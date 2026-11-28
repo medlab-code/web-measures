@@ -557,7 +557,6 @@ après.
   légende donnent le **dévers de la plateforme** (LiDAR HD seulement), arrondi au point : un chiffre si elle penche d'un seul sens, sinon un
   par demi-chaussée, avec la pente moyenne pour un toit symétrique, ou « non déterminé » si les travers diffèrent trop. Sur une route à une
   chaussée, un toit reste difficile à reconnaître (voir `docs/CALCULS.md`, 8.7) : ce chiffre n'a pas été comparé à des mesures de terrain. Le bouton « Analyse fine » de la fenêtre n'est proposé que pour un profil calculé.
-  Temporairement (28/11/2026), un profil calculé sur un pont n'affiche plus la plateforme grise (trait épais) : l'élément n'est pas créé, les étiquettes de la plateforme (largeur et dévers, avec la ligne « Plateforme » de la légende) non plus, et les cases « Plateforme grise », « Largeur de la plateforme » et « Dévers de la plateforme » des options avancées sont grisées.
 
 
   **Recaler les bords** (groupe « Bords » de la fenêtre) : quand le bord trouvé est faux (talus, accotement, trottoir

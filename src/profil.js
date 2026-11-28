@@ -611,7 +611,6 @@ const Profil = (() => {
   }
 
   // Avertissement d'un profil sur un pont ou à ses abords (option « Autoriser le profil sur les ponts »), dans le coin du graphique, le PNG et le PDF
-  const PLATEFORME_SUR_PONT = false;  // temporaire (28/11/2026) : plateforme grise affichée aussi sur un pont ?
   const BRIDGE_WARNING = "Pont\u00a0: relief LiDAR peut-être faux (dessous du pont ou abords)";
 
   /** Chute et dévers de chaque côté, dessinés sur le travers où ils ont été mesurés (svg) ; rend leur liste pour la
@@ -628,7 +627,7 @@ const Profil = (() => {
       item.append(symbol("carrefour"), html("b", "carrefour", `\u26a0\u00a0${BRIDGE_WARNING}`));
       results.append(item);
     }
-    if (profile.plateforme && (PLATEFORME_SUR_PONT || !profile.pont)) {  // temporaire (28/11/2026) : rien sur un pont
+    if (profile.plateforme) {
       has.devers = true;
       if (show.devers) {
         const item = document.createElement("li");
@@ -795,19 +794,17 @@ const Profil = (() => {
     if (road.length > 1) {
       const under = Math.max(...road.map(([, z]) => Z(z)));  // sous le point le plus bas : pas de texte sur une chaussée en dévers
       const roadAt = `${X((bl + br) / 2)},${Z(zAt(main.points, (bl + br) / 2) ?? ref)}`;
-      // Temporaire (28/11/2026) : plateforme grise et étiquettes de la plateforme (largeur, dévers) masquées sur les ponts, à revoir (PLATEFORME_SUR_PONT = true la rétablit)
-      const grise = PLATEFORME_SUR_PONT || !profile.pont;
-      if (show.plateforme && grise) svg.append(el("path", { d: path(road), class: "chaussee" }));
-      if (show.largeurs && grise) {
+      if (show.plateforme) svg.append(el("path", { d: path(road), class: "chaussee" }));
+      if (show.largeurs) {
         svg.append(el("text", { x: X((bl + br) / 2), y: under + 26, class: "etiquette-profil place", "data-prio": 3, "data-cle": "plateforme", "data-chaussee": "",
           "data-ancre": roadAt, "text-anchor": "middle" },
           `plateforme ${num(br - bl)} m`));
       }
       const slope = platformLabel(profile.plateforme);
-      has.plateforme = grise;
-      has.largeurs = grise;
-      has.devers = grise && Boolean(slope);
-      if (slope && show.devers && grise) {
+      has.plateforme = true;
+      has.largeurs = true;
+      has.devers = Boolean(slope);
+      if (slope && show.devers) {
         // sous la largeur, qu'elle suit ; seule (largeur masquée), posée comme elle l'aurait été
         svg.append(el("text", { x: X((bl + br) / 2), y: under + (show.largeurs ? 42 : 26), class: "etiquette-profil place", "data-prio": 3, "data-chaussee": "",
           ...(show.largeurs ? { "data-suite": "plateforme" } : { "data-ancre": roadAt }), "text-anchor": "middle" }, slope));

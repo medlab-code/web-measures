@@ -139,13 +139,13 @@ try {
     hide("devers", "étiquette du dévers de la plateforme", "text[data-suite]", 1, (d) => !/Plateforme/.test(d.legend.textContent));
     hide("largeurs", "étiquette de largeur", "text[data-cle=plateforme]", 1);
     hide("plateforme", "bande grise", "path.chaussee", 1);
-    // Temporaire (28/11/2026) : plateforme grise non créée sur un pont (PLATEFORME_SUR_PONT), case grisée sans objet ; présente sans pont ; de même l'étiquette de largeur et celle du dévers de la plateforme
+    // Sur un pont : plateforme grise, étiquettes de largeur et de dévers et ligne « Plateforme » de la légende présentes comme ailleurs
     { const onBridge = opts({}, { ...base, pont: true });
-      expect("profil sur un pont : pas de plateforme grise, case sans objet ; sans pont : présente",
-        shows(onBridge.svg, "path.chaussee") === 0 && onBridge.presence.plateforme === false && shows(full.svg, "path.chaussee") === 1 && full.presence.plateforme === true);
-      expect("profil sur un pont : ni étiquette de plateforme ni dévers de plateforme, cases sans objet, pas de ligne « Plateforme » dans la légende ; sans pont : présents",
-        shows(onBridge.svg, "text[data-cle=plateforme]") === 0 && shows(onBridge.svg, "text[data-suite]") === 0 && onBridge.presence.largeurs === false && onBridge.presence.devers === false
-        && !/Plateforme/.test(onBridge.legend.textContent) && shows(full.svg, "text[data-cle=plateforme]") === 1 && shows(full.svg, "text[data-suite]") === 1 && full.presence.largeurs === true && full.presence.devers === true); }
+      expect("profil sur un pont : plateforme grise présente, case active",
+        shows(onBridge.svg, "path.chaussee") === 1 && onBridge.presence.plateforme === true);
+      expect("profil sur un pont : étiquettes de plateforme et de dévers de plateforme présentes, cases actives, ligne « Plateforme » dans la légende",
+        shows(onBridge.svg, "text[data-cle=plateforme]") === 1 && shows(onBridge.svg, "text[data-suite]") === 1 && onBridge.presence.largeurs === true && onBridge.presence.devers === true
+        && /Plateforme/.test(onBridge.legend.textContent)); }
     hide("bords", "traits et noms des bords", "line.bord[data-bord]", 2);
     hide("separateur", "barre du séparateur", "line.separateur", 1);
     hide("eau", "repère et bandes d'eau", "path.eau, path.eau-surface, path.eau-nuage", 3, (d) => !/Bleu/.test(d.legend.textContent));
