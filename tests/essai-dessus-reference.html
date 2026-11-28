@@ -36,14 +36,17 @@ const WAIT = 90000;  // ms par photo : photo, terrain, voisines et hauteur de ca
 const frame = document.getElementById("f");
 const number = (v, d = 2) => (v == null || Number.isNaN(v) ? "-" : v.toFixed(d).replace(".", ","));
 
+/** Image montrée sur la carte (canevas d'affichage, sans PNG) : stamp() change à chaque affichage, png() l'encode à la demande. */
+const view = (w) => ({
+  stamp: () => w.modules.Dessus.shownView()?.drawn,
+  png: () => { const v = w.modules.Dessus.shownView(); return v && new Promise((resolve) => v.canvas.toBlob(resolve, "image/png")); },
+});
+
 /** Ouvre la page sur la photo et attend la vue du dessus prête (rien en cours) ; renvoie la fenêtre et l'image, ou null. */
 async function open(id, enough = () => false) {
   frame.contentWindow.localStorage?.setItem("web-measures/photo", id);
   await new Promise((resolve) => { frame.onload = resolve; frame.src = `../index.html?essai=${Date.now()}`; });
   const w = frame.contentWindow, doc = w.document, $ = (s) => doc.querySelector(s);
-  let blob = null;
-  const create = w.URL.createObjectURL.bind(w.URL);
-  w.URL.createObjectURL = (b) => { if (b instanceof w.Blob && b.type === "image/png") blob = b; return create(b); };
   const start = Date.now();
   while (Date.now() - start < WAIT) {
     [...doc.querySelectorAll("dialog[open] button.oui, dialog[open] button.non")].forEach((b) => b.click());
@@ -58,11 +61,11 @@ async function open(id, enough = () => false) {
   while (Date.now() - start < WAIT) {
     const state = $("#dessus-etat").textContent;
     const times = () => `page ${number(loaded, 0)} s, vue ${number((Date.now() - start) / 1000 - loaded, 0)} s`;
-    if (/caméra à/.test(state) && !/en calcul|en cours|Lecture/.test(state)) return { w, state, blob: () => blob, times: times() };
-    if (enough(state)) return { w, state, blob: () => blob, partial: true, times: times() };
+    if (/caméra à/.test(state) && !/en calcul|en cours|Lecture/.test(state)) return { w, state, ...view(w), times: times() };
+    if (enough(state)) return { w, state, ...view(w), partial: true, times: times() };
     await sleep(250);
   }
-  return { w, state: $("#dessus-etat").textContent, blob: () => blob, late: true };
+  return { w, state: $("#dessus-etat").textContent, ...view(w), late: true };
 }
 
 (async () => {
@@ -74,8 +77,8 @@ async function open(id, enough = () => false) {
     if (!shown) { await expect(`${name} : vue du dessus disponible`, false); continue; }
     if (ALONE) {
       await log(`${name} (${id}, ${shown.times || "délai dépassé"}) : ${shown.state}`);
-      if (shown.blob()) await fetch(`/capture/dessus-seule-${id}.png`, { method: "POST", body: shown.blob() });
-      await expect(`${name} : vue de la photo seule déposée`, Boolean(shown.blob()));
+      if (shown.stamp()) await fetch(`/capture/dessus-seule-${id}.png`, { method: "POST", body: await shown.png() });
+      await expect(`${name} : vue de la photo seule déposée`, Boolean(shown.stamp()));
       continue;
     }
     const { w, state } = shown, Dessus = w.modules.Dessus, now = Dessus.layersNow(), [main, ...others] = now.layers, pose = main.pose;
@@ -157,21 +160,21 @@ async function open(id, enough = () => false) {
     }
     // « Bords gardés » : vue entière sur ±15 m, sans la découpe à ±8 m de l'axe de la route ; image déposée pour la regarder
     {
-      const box = w.document.querySelector("#dessus-bords"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.blob();
+      const box = w.document.querySelector("#dessus-bords"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.stamp();
       await expect(`${name} : bords gardés proposés`, !box.disabled);
       box.click();
-      const redrawn = await soon(() => shown.blob() !== before && !/en cours|en calcul/.test(etat()), 30000);
+      const redrawn = await soon(() => shown.stamp() !== before && !/en cours|en calcul/.test(etat()), 30000);
       await expect(`${name} : bords gardés, vue refaite`, redrawn);
-      if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-bords.png`, { method: "POST", body: shown.blob() });
-      const kept = shown.blob();
+      if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-bords.png`, { method: "POST", body: await shown.png() });
+      const kept = shown.stamp();
       box.click();
-      await soon(() => shown.blob() !== kept && !/en cours|en calcul/.test(etat()), 30000);
+      await soon(() => shown.stamp() !== kept && !/en cours|en calcul/.test(etat()), 30000);
     }
     // « Limiter à la zone mesurable » : rectangle net autour de la photo (sans fondu : plus de pixels semi-transparents), hors vue au-delà,
     // export suivant l'image ; décochée : image refaite
     if (name === "ville") {
-      const box = w.document.querySelector("#dessus-zone"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.blob();
-      const faded = async (blob) => {  // pixels ni transparents ni opaques (fondu du grisé)
+      const box = w.document.querySelector("#dessus-zone"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.stamp();
+      const faded = async (blob) => {  // blob : PNG de l'image montrée  // pixels ni transparents ni opaques (fondu du grisé)
         const bitmap = await createImageBitmap(blob), canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
         canvas.getContext("2d").drawImage(bitmap, 0, 0);
         const data = canvas.getContext("2d").getImageData(0, 0, bitmap.width, bitmap.height).data;
@@ -180,23 +183,23 @@ async function open(id, enough = () => false) {
         bitmap.close();
         return n;
       };
-      const fadedBefore = await faded(before), layers = Dessus.layersNow().layers, depth = layers[0].pose.width_depth, reach = layers[0].pose.width_reach;
+      const fadedBefore = await faded(await shown.png()), layers = Dessus.layersNow().layers, depth = layers[0].pose.width_depth, reach = layers[0].pose.width_reach;
       await expect(`${name} : zone mesurable proposée, décochée, butée et portée lues de la pose`, !box.disabled && !box.checked && depth > 0 && reach > 0, `${depth} / ${reach}`);
       box.click();
-      const redrawn = await soon(() => shown.blob() !== before && !/en cours|en calcul/.test(etat()), 30000);
+      const redrawn = await soon(() => shown.stamp() !== before && !/en cours|en calcul/.test(etat()), 30000);
       await expect(`${name} : zone mesurable, vue refaite`, redrawn);
       const zone = Dessus.zoneRect(layers), at = (t, u) => [t * zone.axis[0] - u * zone.axis[1], t * zone.axis[1] + u * zone.axis[0]];
       await expect(`${name} : zone mesurable, points au-delà du rectangle hors vue, en deçà vus`,
         Dessus.sourceOf(at(zone.along + 0.2, 0), layers) === null && Dessus.sourceOf(at(-zone.along - 0.2, 0), layers) === null
         && Dessus.sourceOf(at(0, zone.across + 0.2), layers) === null && Dessus.sourceOf(at(zone.along - 0.2, 0), layers) !== null
         && Dessus.sourceOf(at(0, zone.across - 0.2), layers) !== null, `${zone.along} / ${zone.across} m`);
-      const fadedAfter = await faded(shown.blob()), cut = await Dessus.exportView();
+      const fadedAfter = await faded(await shown.png()), cut = await Dessus.exportView();
       await expect(`${name} : zone mesurable, bord net (plus de pixels semi-transparents)`, fadedBefore > 0 && fadedAfter === 0, `${fadedBefore} -> ${fadedAfter} px`);
       await expect(`${name} : zone mesurable, export de l'image coupée`, cut?.blob.size > 100000, `${cut?.blob.size} octets`);
-      if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-zone.png`, { method: "POST", body: shown.blob() });
-      const kept = shown.blob();
+      if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-zone.png`, { method: "POST", body: await shown.png() });
+      const kept = shown.stamp();
       box.click();
-      await expect(`${name} : zone mesurable décochée, vue refaite`, await soon(() => shown.blob() !== kept && !/en cours|en calcul/.test(etat()), 30000));
+      await expect(`${name} : zone mesurable décochée, vue refaite`, await soon(() => shown.stamp() !== kept && !/en cours|en calcul/.test(etat()), 30000));
     }
     // « Sol plat » : étiquette « (option) » et sol plat ; décochée : plus d'« (option) », relief relu (sans recharger la photo)
     {
@@ -256,7 +259,7 @@ async function open(id, enough = () => false) {
       await expect("sans cache : vue refaite, contour relu", Array.isArray(again?.outline) && again.outline !== now.outline, `${((Date.now() - before) / 1000).toFixed(0)} s`);
       await log(`  couches : ${now.layers.map((l) => `${l.pose.pic.slice(0, 8)} ${l.pose.outline ? "contour" : "ellipse"} à ${l.at.map((v) => v.toFixed(1)).join(", ")} m`).join(" ; ")}`);
     }
-    const blob = shown.blob();
+    const blob = await shown.png();
     await expect(`${name} : vue recomposée`, Boolean(blob));
     if (blob) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}.png`, { method: "POST", body: blob });
   }

@@ -2095,7 +2095,7 @@ const Dessus = (() => {
   }
   /** Réglage qui refait l'image : attente nommée d'après lui (« Raccords… », « Haute résolution… »), seulement si la vue est posée. */
   function redo(message) {
-    if (!shown?.url) return;
+    if (!shown?.corners) return;
     shown.waitMessage = message;
     showImage();
   }
@@ -2404,7 +2404,6 @@ const Dessus = (() => {
   /** Vue jetée : image et photos libérées (mémoire graphique). */
   function forget(view) {
     stopWait(view);
-    if (view?.url) URL.revokeObjectURL(view.url);
     view?.panos.forEach((pano) => gl.deleteTexture(pano.texture));
   }
   // Bird Eye éteinte : la dernière vue gardée (photos, terrain, hauteur, raccords, position) pour la rallumer sur la même
@@ -2458,7 +2457,6 @@ const Dessus = (() => {
   // Les hauteurs possibles viennent de la pose (pose.mounts : hauteurs des profils du CD21 de py/web_profils.py, triées ; pose.mount_sigma :
   // leur incertitude), jamais recopiées ici ; seuls les contours (OUTLINES) sont indexés par hauteur
   const mountOf = (h) => shown.pose.mounts.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a));
-  let drawing = 0;  // dernier dessin demandé : l'image d'un dessin dépassé est jetée
 
   /** Inclinaison par la route, pour le message d'état : part du dévers prise en roulis, défaut de la caméra, virage,
    * tangage (réglé à la main, ou lu : auto), roulis propre à la séquence, puis l'incertitude. */
@@ -2536,12 +2534,14 @@ const Dessus = (() => {
    * Fait aussi par la vue allumée ; gardé avec ce que la vue retient d'une photo (computed), la photo reprise sans rien refaire. */
   const calibrated = (pic) => (shown?.pic === pic ? shown : parked?.pic === pic ? parked : computed.get(pic))?.calage;
   let calageListener = null;  // (pic, ok, final) : photo affichée calée (Dessus.onCalibrated) ; final faux : première lecture, raffinement en cours
+  const displayed = document.createElement("canvas");  // image montrée sur la carte (source « canvas »), réutilisée à chaque affichage
+  let drawn = 0;  // nombre d'affichages de l'image (essais : image refaite ou non)
   async function showImage() {
     wait(shown, shown.waitMessage);  // calcul relancé par un réglage : attente à son nom ; en cours : la même
     delete shown.waitMessage;
     placeFor(shown);
     shown.joinKeyNow = joinKey();  // recalage des raccords valable pour ces réglages seulement
-    const layers = readyLayers(), pose = shown.pose, mine = ++drawing, axis = roadAxis(layers);
+    const layers = readyLayers(), pose = shown.pose, axis = roadAxis(layers);
     announceTilt(layers[0]);
     showShare(layers[0]);
     // roulis et tangage : seulement pour l'inclinaison tirée de la route (pas de verticales lues, terrain LiDAR)
@@ -2557,21 +2557,27 @@ const Dessus = (() => {
       const size = fine ? FINE_SIZE : SHOWN_SIZE;
       const canvas = withNeighbours() ? renderBlended(layers, shown.terrain, layers[0].pose, band, size, zone)
         : render(layers, shown.terrain, layers[0].pose, band, size, 0, null, REACH, zone);
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (mine !== drawing || !shown) return;
-      const old = shown.url, url = shown.url = URL.createObjectURL(blob);
+      // Image copiée dans le canevas d'affichage (un seul, réutilisé), source « canvas » de la carte : aucun encodage PNG
+      if (displayed.width !== canvas.width || displayed.height !== canvas.height) [displayed.width, displayed.height] = [canvas.width, canvas.height];
+      const g = displayed.getContext("2d", { willReadFrequently: true });
+      g.clearRect(0, 0, displayed.width, displayed.height);
+      g.drawImage(canvas, 0, 0);
       // Sous les mesures de la page (source « mesures », src/carte.js) et le tracé en cours ; le reste de la carte reste dessous
       const below = map.getStyle().layers.find((l) => l.source === "mesures" || l.id === LINE_ID)?.id;
       const [de, dn] = shiftOf(), placed = (e, n) => toLonLat(e + de, n + dn, pose);
       const coordinates = [[-REACH, REACH], [REACH, REACH], [REACH, -REACH], [-REACH, -REACH]].map(([e, n]) => placed(e, n));
-      Object.assign(shown, { blob, corners: coordinates });  // pour l'export géoréférencé (exportView)
-      if (map.getSource(IMAGE_ID)) {
-        map.getSource(IMAGE_ID).updateImage({ url, coordinates });
+      shown.corners = coordinates;  // pour l'export géoréférencé (exportView), avec les pixels du canevas d'affichage
+      drawn++;
+      const source = map.getSource(IMAGE_ID);
+      if (source) {
+        source.setCoordinates(coordinates);
+        source.play();  // play() puis pause() : le canevas est relu une fois dans la texture de la carte
+        source.pause();
+        map.triggerRepaint();
       } else {
-        map.addSource(IMAGE_ID, { type: "image", url, coordinates });
+        map.addSource(IMAGE_ID, { type: "canvas", canvas: displayed, coordinates, animate: false });
         map.addLayer({ id: IMAGE_ID, type: "raster", source: IMAGE_ID, paint: { "raster-fade-duration": 0 } }, below);
       }
-      if (old) setTimeout(() => URL.revokeObjectURL(old), 5000);
     }
     if (shown.relief === undefined && !flatGround(pose)) {  // diagnostic du relief, lu une fois par photo (grille déjà en mémoire)
       const mine = shown;
@@ -2832,16 +2838,11 @@ const Dessus = (() => {
    * carte (position calée comprise), sans fond de carte ni mesures. */
   async function exportView() {
     const view = shown;
-    if (!view?.blob) return null;
-    const bitmap = await createImageBitmap(view.blob);
-    const canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
-    const g = canvas.getContext("2d");
-    g.drawImage(bitmap, 0, 0);
-    bitmap.close();
+    if (!view?.corners) return null;
+    const pixels = displayed.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, displayed.width, displayed.height);
     const date = view.photo.properties?.datetime?.slice(0, 10) || "";
-    const blob = await geotiff(g.getImageData(0, 0, canvas.width, canvas.height), view.corners,
+    const blob = await geotiff(pixels, view.corners,
       `Bird Eye, photo Panoramax ${view.pic}${date ? ` du ${date}` : ""}, ${2 * REACH} m de cote`);
-    canvas.width = 0;
     return { blob, name: `bird-eye-${view.pic.slice(0, 8)}.tif` };
   }
 
@@ -2915,7 +2916,7 @@ const Dessus = (() => {
     shown = {
       photo, pic: photo.id, sequence: photo.collection, key, pose, features, silent,
       height: sequenceParallax(photo.collection), estimated: false, estimating: false,
-      panos: new Map(), loading: new Set(), terrain: null, sigmaGround: FLAT_SIGMA, terrainFailed: false, url: null,
+      panos: new Map(), loading: new Set(), terrain: null, sigmaGround: FLAT_SIGMA, terrainFailed: false,
     };
     const known = computed.get(photo.id);
     if (known) Object.assign(shown, known);  // déjà vue : terrain, raccords, position et calage repris
@@ -2980,7 +2981,7 @@ const Dessus = (() => {
   }
 
   return {
-    setup, update, prefetch, exportView, onTilt: (listener) => { tiltListener = listener; }, calibrated,
+    setup, update, prefetch, exportView, shownView: () => (shown?.corners ? { canvas: displayed, corners: shown.corners, drawn } : null), onTilt: (listener) => { tiltListener = listener; }, calibrated,
     onCalibrated: (listener) => { calageListener = listener; }, geotiff, addPoint, cancelStart, setMeasuring,
     hasStart: () => trace.length > 0, measuring: () => measuringOn, setTool, tool: () => tool,
     layersNow: () => shown && { layers: readyLayers(), terrain: shown.terrain, height: shown.height, joins: shown.joins,
