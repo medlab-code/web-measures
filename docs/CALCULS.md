@@ -427,7 +427,7 @@ la chaussée.
 peuvent être écartées, ensemble par distance (celle de la photo, à 0 m, est toujours gardée). Une coupe écartée n'est
 ni lue, ni dessinée, et n'entre dans aucun résultat : bords (médiane des travers, § 8.2), séparateur, plateforme et son
 dévers (§ 8.7), chute et dévers du talus (§ 8.4) sont refaits avec les seules coupes retenues, par la même méthode ; la
-chute et le dévers du talus, retenus sur le cas le plus défavorable, ne viennent plus que des coupes encore dessinées.
+chute (la plus grande des coupes) et le talus du travers de la chute ne viennent plus que des coupes encore dessinées.
 Moins de 3 coupes : la médiane des bords (3 travers dans le relief au moins) n'a plus lieu, un travers sans rupture de
 pente garde le bord supposé (largeur type) ; le dévers de la plateforme exige alors toutes les coupes retenues (au
 plus 3, `PLATFORM_MIN_CROSSINGS`), jusqu'à la coupe de la photo seule. Les bords recalés à la main restent tels quels
@@ -505,17 +505,29 @@ Le profil dit d'où il vient : « (relief) », « (BD TOPO) » ou « (nuage LiDA
   Prise au plus bas, elle est majorée par le bruit du MNT : 3 à 4 cm au bruit mesuré sur chaussée
   (moins de 1 cm d'un point au suivant), 6 cm à 2 cm de bruit (fossé synthétique de 1 m, 200 tirages),
   sous l'incertitude affichée. Le plus bas est gardé : c'est le cas le plus défavorable.
-- **Dévers** : pente moyenne du talus le plus raide (0,5 m de haut au moins) avant cet arrêt,
-  sur les cinq travers, de son haut à son pied (hauteur divisée par largeur), en % et en degrés.
-  Le talus est la partie d'une descente (pente lue sur 2 m d'au moins 10 %) dont la pente vaut au
-  moins le **tiers** de la plus forte. Cela écarte l'accotement en pente douce au-dessus et la
-  queue du pied. Les pentes sur 2 m débordent sur le plat du haut et du fond : le haut avance tant
-  que le pas suivant descend de moins de 5 %, le pied est le premier point à **5 cm** du plus bas.
-  Sans cela, un talus de 1 m à 50 % se lisait 33 % (terrain synthétique, `BordsTalus` dans
-  `tests/test_calculs.py`). Au-delà de **150 %** (56°), le dévers s'écrit « paroi quasi verticale
-  (mur, enrochement) », avec sa hauteur et sans pourcentage : le MNT adoucit les parois (un mur de
-  2 m y fait 100 à 200 %) et le pas de 0,5 m plafonne la pente lue à 400 % (76°) ; le chiffre serait
-  une fausse précision. La chute, elle, reste juste.
+- **Dévers** : pente moyenne du talus d'un travers (0,5 m de haut au moins) avant cet arrêt, de son haut à son pied
+  (hauteur divisée par largeur, comme la chute), en % et en degrés. Le talus est la suite de pentes lues sur 2 m
+  d'au moins 10 % ; il est pris **entier**, sans resserrage autour de la pente la plus forte (l'ancien cœur de talus,
+  pentes d'au moins le tiers de la plus forte, raccourcissait un versant bruité à pointe raide : sur la D70, photo
+  7af95369-e007-4f15-b189-a908a82a78c7, côté droit, le haut passait du bord à +12 m et la pente de 65 à 89 %).
+  Les pentes sur 2 m débordent sur le plat du haut et du fond : le haut avance tant que le pas suivant descend de moins de
+  5 %, le pied est le premier point à **5 cm** du plus bas (un talus de 1 m à 50 % se lisait 33 % sans cela ; `BordsTalus`
+  dans `tests/test_calculs.py`). Le talus retenu est celui du **travers de la chute** (même point bas, même hauteur : les
+  deux chiffres portent sur le même terrain), et non plus le plus raide des cinq, qui favorisait un segment court et raide
+  d'un travers bruité ; sans talus sur ce travers, la médiane des pentes des travers. Au-delà de **150 %** (56°), le dévers
+  s'écrit « paroi quasi verticale (mur, enrochement) », avec sa hauteur et sans pourcentage : le MNT adoucit les parois (un
+  mur de 2 m y fait 100 à 200 %) et le pas de 0,5 m plafonne la pente lue à 400 % (76°) ; le chiffre serait une fausse
+  précision. La chute, elle, reste juste.
+  **Deux parties** (`App._split_talus`, sur le modèle de `Profil.cassure` du profil en long) : à l'intérieur du talus,
+  deux droites des moindres carrés sont ajustées aux points, séparées en un point mesuré ; la meilleure coupure
+  qui est nette est gardée. Nette : chaque partie a au moins `TALUS_MIN_HAUT` (1 m) de dénivelé et `TALUS_MIN_PART`
+  (le quart) de celui du talus, et `TALUS_MIN_LONG` (2 m) de long ; la partie raide a au moins `TALUS_RAPPORT` (2)
+  fois la pente de l'autre (pentes hauteur / distance) ; l'écart des deux droites aux points est d'au plus `TALUS_GAIN`
+  (0,75) fois celui d'une seule (du bruit seul : 0,9 et plus) ; les deux pentes ajustées diffèrent d'au moins
+  `TALUS_SIGMAS` (3) fois leur incertitude. Le critère porte sur les droites, non sur des pentes locales. Chaque partie a
+  sa pente et sa hauteur ; une partie de `TALUS_PAROI` (100 %) ou plus s'appelle « paroi », sinon « talus ». Sans rupture
+  nette : une seule pente, du bord au pied. D70, même photo : talus de 65 % (10,7 m) en deux parties, 42 % sur 3,1 m puis
+  84 % sur 7,6 m.
 
 ### 8.5 Eau
 

@@ -114,6 +114,24 @@ try {
       expect(`enveloppe, ${what} : ${overlaps} chevauchement(s) ou étiquettes à moins de ${E.ecart} px l'une de l'autre`, overlaps === 0);
     }
     E.mode = saved; }
+  // Talus en deux parties (App._split_talus) : une droite et une étiquette par partie (« talus 42 % » puis « paroi 120 % »), deux lignes
+  // dans la légende, masquées toutes deux par l'option « talus » ; un talus d'une seule partie garde « dévers N % »
+  { const cs = [0, 5, -5].map((a) => crossing(a, (x) => (x < 2 ? -0.1 : -Math.min(1.5, (x - 2) * 0.6)), 17));
+    const parts = [[0.42, 1, 2.5, 1.0, false, false], [1.2, 2.5, 4, 1.4, false, true]];
+    const two = { ...profile(cs), resultats: { droit: { chute: [0.8, 1.5, false, 0], devers: [0.64, 1, 0, 4, 2.4, false, parts] } } };
+    const one = { ...profile(cs), resultats: { droit: { chute: [0.8, 1.5, false, 0], devers: [0.52, 1, 0, 4, 2.4, false, []] } } };
+    const draw = (p, o) => Profil.draw(structuredClone(p), false, fine([]), false, 1.9, null, o);
+    const split = draw(two, {}), simple = draw(one, {}), off = draw(two, { talus: false });
+    const names = (d) => [...d.svg.querySelectorAll("text.devers-texte")].map((t) => t.textContent.replace(/\s+/g, " "));
+    const lines = (d) => [...d.svg.querySelectorAll("line.devers")].filter((e) => !e.closest("g.cle-lecture")).length;  // hors clé de lecture
+    const info = (d) => [lines(d), d.legend.querySelectorAll("span.devers").length, d.legend.textContent.length].join("/");
+    expect(`talus en deux parties : ${names(split).join(" | ")} (${info(split)})`, lines(split) === 2
+      && names(split).join("|") === "talus 42 %|paroi 120 %" && split.legend.querySelectorAll("span.devers").length === 2
+      && /talus 42.%/.test(split.legend.textContent) && /paroi 120.%/.test(split.legend.textContent) && /deux droites/.test(split.legend.textContent));
+    expect(`talus d'une seule partie : ${names(simple).join(" | ")} (${info(simple)})`, lines(simple) === 1
+      && names(simple).join("|") === "dévers 52 %" && !/deux droites/.test(simple.legend.textContent));
+    expect(`option « talus » : les deux parties masquées (${info(off)})`, off.svg.querySelectorAll("line.devers, text.devers-texte").length === 0
+      && off.legend.querySelectorAll("span.devers").length === 0); }
   // Options avancées : un élément masqué n'est pas créé (ni dans le SVG, ni dans la légende), et declutter ne lui réserve aucune place
   // (étiquettes posées comme s'il n'existait pas) ; les coupes voisines retenues dictent la clé, la légende et la bande du profil en long
   { const E = Profil.etiquettes, saved = E.mode;

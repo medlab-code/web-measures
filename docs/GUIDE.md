@@ -459,14 +459,15 @@ après.
     la lecture s'arrête là où le terrain remonte de 1 m au-dessus du bord (talus, butte) : ce
     qu'il y a derrière n'est pas une chute (« pas de chute avant le terrain qui remonte… ») ;
     ne dépend pas de l'altitude GPS : pas besoin de RTK ;
-  - **dévers** : pente moyenne du talus le plus raide (0,5 m de haut au moins) avant cet arrêt,
-    sur les cinq travers, de son haut à son pied (hauteur divisée par largeur), en % et en degrés,
-    avec sa hauteur ; le talus est la partie d'une descente (pente lue sur 2 m d'au moins 10 %)
-    dont la pente vaut au moins le tiers de la plus forte : ni l'accotement en pente douce
-    au-dessus, ni la queue du pied ; son haut est le dernier point avant la descente, son pied
-    le premier point à 5 cm du plus bas ; au-delà de 150 % (56°), « paroi quasi verticale (mur,
-    enrochement) » avec sa hauteur, sans pourcentage (le MNT adoucit les murs : le chiffre ne
-    serait pas une mesure).
+  - **dévers** : pente moyenne du talus avant cet arrêt, sur le travers de la chute, de son haut à son pied
+    (hauteur divisée par largeur, comme la chute : les deux chiffres portent sur le même talus), en % et en degrés,
+    avec sa hauteur ; le talus est la suite de pentes lues sur 2 m d'au moins 10 %, prise entière ; son haut est le
+    dernier point avant la descente, son pied le premier point à 5 cm du plus bas ; au-delà de 150 % (56°), « paroi
+    quasi verticale (mur, enrochement) » avec sa hauteur, sans pourcentage (le MNT adoucit les murs : le chiffre ne
+    serait pas une mesure) ; quand deux pentes nettes se succèdent (la plus raide au moins deux fois l'autre, chacune sur
+    1 m de haut et 2 m de long au moins, bien au-delà du bruit du relevé), le talus est écrit en deux parties, chacune
+    avec sa pente et sa hauteur, par exemple « talus 42 % » puis « paroi 121 % » (« paroi » dès 100 %) ; sans rupture
+    nette, une seule pente, du bord au pied.
 
   Sinon s'affichent « Aucun bord ne descend de 0,5 m ou plus », « Pas de
   route de la BD TOPO à moins de 15 m » ou « Calcul impossible » avec sa cause.
@@ -525,7 +526,7 @@ après.
   trait plein, un bord supposé, de largeur type ou d'après les travers voisins, des tirets longs et l'étiquette « bord supposé »), milieu du
   séparateur de chaussée sur une route à chaussées séparées (petite barre verticale ; la légende dit s'il a
   été trouvé dans le relief ou placé d'après la BD TOPO), flèche
-  de la chute et droite rouge du talus (haut → pied) sur le travers où ils ont été mesurés,
+  de la chute et droite rouge du talus (haut → pied ; une droite par partie quand il est en deux parties, chacune avec son étiquette) sur le travers où ils ont été mesurés,
   une clé de lecture d'une ou deux lignes sous le graphique (échantillon et mot pour chaque élément dessiné seulement : terrain, plateforme, bord mesuré ou supposé, chute, dévers, eau, herbe, végétation…, aussi dans le PNG et le PDF), valeurs au survol ou au toucher du graphique en travers (trait vertical, point sur le terrain de la photo et étiquette : distance à la caméra ou à l'axe, position par rapport au bord, hauteur par rapport à la plateforme ; une flèche de chute ou une droite de dévers proche du pointeur est mise en évidence avec son côté dans la légende ; rien de cela dans le PNG ni le PDF), hauteurs exagérées (facteur écrit sous le graphique et, en haut à gauche, « Hauteurs ×N » sur le graphique, donc aussi dans le PNG et le PDF) ; la case « Hauteurs à l'échelle » (cochée à chaque
   ouverture, grisée quand les hauteurs sont déjà à l'échelle sur ce travers) les remet à l'échelle des distances, caméra dessinée à sa hauteur (réglage « Hauteur de caméra »), masquée quand
   les hauteurs sont exagérées. Les commandes sous le graphique sont en quatre groupes : « Affichage » (« Hauteurs à

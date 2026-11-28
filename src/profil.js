@@ -604,6 +604,10 @@ const Profil = (() => {
           + "autres) ; bord supposé, placé à la médiane des travers voisins où elle a été trouvée."] : []),
       ...(show.chute || show.talus ? [`Chute et dévers lus du bord jusqu'à ce que le terrain remonte de ${num(profile.remontee, 0)} m au-dessus du bord `
         + "(talus, butte)\u00a0: derrière, ce n'est pas une chute."] : []),
+      ...(show.talus && ["gauche", "droit"].some((side) => profile.resultats?.[side]?.devers?.[6]?.length > 1)
+        ? ["Talus en deux droites\u00a0: deux pentes nettes se succèdent (la plus raide au moins deux fois l'autre, chacune sur 1 m de haut "
+          + "et 2 m de long au moins, pas du bruit du relevé)\u00a0; « paroi » à partir de 100\u00a0% (45°). Le talus entier, du bord au pied, "
+          + "est mesuré comme la chute."] : []),
       `${factor > 1 ? `Hauteurs exagérées ×${factor} pour la lisibilité` : "Hauteurs à l'échelle des distances"}. `
         + `Terrain ${profile.source} (IGN), altitudes à ±${num(profile.erreur)} m près.`,
       ...(profile.en_long?.points?.length && longLegend(profile.en_long, show, profile) ? [longLegend(profile.en_long, show, profile)] : []),
@@ -679,27 +683,34 @@ const Profil = (() => {
           ` ${r.chute[2] ? "au-delà de" : "à"} ${dist(r.chute[1], r.chute[2])} m du bord${where}`);
       }
       if (r.devers && show.talus) {
-        // talus : droite de son haut à son pied (pente moyenne), sur le travers où il a été mesuré
+        // talus : droite de son haut à son pied (pente moyenne), sur le travers où il a été mesuré ; en deux droites, deux pentes
+        // nettes (App._split_talus) : « talus » puis « paroi » si elle est très raide (App.TALUS_PAROI)
         const td = all.get(r.devers[2]) || main, bd = td.bords[side].x;
-        const x0 = bd + sign * r.devers[1], x1 = bd + sign * r.devers[3];
-        const [z0, z1] = [zAt(td.points, x0), zAt(td.points, x1)];
-        // étiquette contre la droite ; sous elle si le talus est presque à plat (hauteurs à l'échelle)
-        const flat = Math.abs(Z(z0) - Z(z1)) < 60;
-        svg.append(el("line", { x1: X(x0), y1: Z(z0), x2: X(x1), y2: Z(z1), class: "devers", "data-cote": side }),
-          el("text", { x: X((x0 + x1) / 2) - (flat ? 0 : sign * 12), y: flat ? Math.max(Z(z0), Z(z1)) + 18 : Z((z0 + z1) / 2) + 4,
-            class: "etiquette-profil devers-texte place", "data-prio": 2, "data-couleur": "devers",
-            "data-ancre": `${X((x0 + x1) / 2)},${Z((z0 + z1) / 2)}`, "text-anchor": flat ? "middle" : sign < 0 ? "start" : "end" },
-          r.devers[5] ? "paroi" : `dévers ${num(100 * r.devers[0], 0)} %`));
-        // paroi quasi verticale (App.WALL_SLOPE) : sans pourcentage, le MNT adoucit les murs
         const where2 = td === main ? "" : `, travers à ${td.along > 0 ? "+" : "−"}${Math.abs(td.along)} m`;
-        const link = show.chute ? " · " : "";
-        if (r.devers[5]) {
-          item.append(link, symbol("devers"), html("span", "devers", "paroi quasi verticale"),
-            ` (mur, enrochement\u00a0: ${num(r.devers[4])} m de haut${where2})`);
-        } else {
-          item.append(link, symbol("devers"), html("span", "devers", `dévers du talus ${num(100 * r.devers[0], 0)}\u00a0%`),
-            ` (pente moyenne\u00a0: ${num(r.devers[4])} m de haut sur ${num(Math.abs(x1 - x0))} m${where2})`);
-        }
+        const split = r.devers[6]?.length > 1;
+        // [pente, haut, pied, hauteur, paroi quasi verticale, nommée « paroi »]
+        const segments = split ? r.devers[6] : [[r.devers[0], r.devers[1], r.devers[3], r.devers[4], r.devers[5], false]];
+        segments.forEach(([slope, from, to, height, wall, steep], n) => {
+          const x0 = bd + sign * from, x1 = bd + sign * to;
+          const [z0, z1] = [zAt(td.points, x0), zAt(td.points, x1)];
+          const name = steep ? "paroi" : split ? "talus" : "dévers";
+          // étiquette contre la droite ; sous elle si le talus est presque à plat (hauteurs à l'échelle)
+          const flat = Math.abs(Z(z0) - Z(z1)) < 60;
+          svg.append(el("line", { x1: X(x0), y1: Z(z0), x2: X(x1), y2: Z(z1), class: "devers", "data-cote": side }),
+            el("text", { x: X((x0 + x1) / 2) - (flat ? 0 : sign * 12), y: flat ? Math.max(Z(z0), Z(z1)) + 18 : Z((z0 + z1) / 2) + 4,
+              class: "etiquette-profil devers-texte place", "data-prio": 2, "data-couleur": "devers",
+              "data-ancre": `${X((x0 + x1) / 2)},${Z((z0 + z1) / 2)}`, "text-anchor": flat ? "middle" : sign < 0 ? "start" : "end" },
+            wall ? "paroi" : `${name} ${num(100 * slope, 0)} %`));
+          // paroi quasi verticale (App.WALL_SLOPE) : sans pourcentage, le MNT adoucit les murs
+          const link = n || show.chute ? " · " : "";
+          if (wall) {
+            item.append(link, symbol("devers"), html("span", "devers", "paroi quasi verticale"),
+              ` (mur, enrochement\u00a0: ${num(height)} m de haut${where2})`);
+          } else {
+            item.append(link, symbol("devers"), html("span", "devers", `${split ? name : "dévers du talus"} ${num(100 * slope, 0)}\u00a0%`),
+              ` (pente moyenne\u00a0: ${num(height)} m de haut sur ${num(Math.abs(x1 - x0))} m${where2})`);
+          }
+        });
       }
       if (item.childNodes.length > 1) results.append(item);
     }
@@ -1428,7 +1439,7 @@ footer { margin-top: auto; padding-top: 2mm; border-top: 1px solid #ddd; font-si
       if (r.devers) {
         const td = all.get(r.devers[2]) || main, bd = td.bords[side].x;
         out.push(feature({ type: "LineString", coordinates: [onto(td.along, bd + sign * r.devers[1]), onto(td.along, bd + sign * r.devers[3])] },
-          { role: "devers", couleur: color("--devers"), fond: color("--fond") }));
+          { role: "devers", couleur: color("--devers"), fond: color("--fond") }));  // le talus entier, même en deux parties
       }
     }
     // Les autres travers du profil (sans chute ni dévers retenus) : tous sur la carte, dans le même style que le voisin (rôle « voisin », trait plein gris)

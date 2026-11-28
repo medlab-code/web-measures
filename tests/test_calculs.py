@@ -549,6 +549,50 @@ class BordsTalus(unittest.TestCase):
             self.assertAlmostEqual(r["devers"][4], depth, delta=0.05)  # hauteur du talus (pied à EDGE_FLAT près)
             self.assertFalse(r["devers"][5])
 
+    # D70, photo 7af95369-e007-4f15-b189-a908a82a78c7, côté droit, coupe de la photo (MNT LiDAR HD, du bord à +2 m, tous les 0,5 m) :
+    # versant boisé de 55 à 60 %, plus raide vers le bas (pointe à 148 % sur 1 m), au-dessus du ruisseau qui passe sous la route
+    D70_VERSANT = (319.83, 319.83, 319.81, 319.77, 319.76, 319.74, 319.7, 319.65, 319.65, 319.54, 319.47, 319.37, 319.36, 319.09,
+                   319.09, 318.78, 318.4, 317.77, 317.44, 317.09, 317.09, 316.56, 316.19, 315.88, 315.2, 315.2, 314.83, 314.55, 314.27,
+                   313.97, 313.4, 313.4, 313.04, 312.5, 312.23, 311.93, 311.29, 310.13, 310.13, 308.97, 309.02, 309.0, 309.02, 309.05,
+                   309.0, 309.0, 308.98, 308.96, 309.14)
+
+    def talus(self, ground):
+        """Talus (dévers, parties) du côté droit d'un terrain z(x) dont le bord de chaussée est à 4 m (plat avant)."""
+        res = edges_on(lambda x, y: ground(x), zone=30)
+        r = res["profile"]["resultats"]["droit"]
+        return r["devers"], r["chute"]
+
+    def test_talus_en_deux_parties(self):  # le haut du talus au bord, non à +12 m ; deux pentes nettes
+        def ground(x):
+            k = (x - 4.0) / 0.5
+            return 319.83 if k <= 0 else self.D70_VERSANT[min(int(k), len(self.D70_VERSANT) - 1)] if k >= len(self.D70_VERSANT) - 1 else (
+                self.D70_VERSANT[int(k)] + (self.D70_VERSANT[int(k) + 1] - self.D70_VERSANT[int(k)]) * (k - int(k)))
+        devers, chute = self.talus(ground)
+        self.assertAlmostEqual(chute[0], 10.9, delta=0.2)
+        self.assertLess(devers[1], 4.0)  # haut du talus : près du bord (était à 12 m)
+        self.assertAlmostEqual(devers[4], chute[0], delta=0.6)  # même hauteur que la chute
+        self.assertAlmostEqual(devers[0], 0.64, delta=0.04)  # pente d'ensemble hauteur / distance (était 89 %)
+        first, second = devers[6]
+        self.assertAlmostEqual(first[0], 0.45, delta=0.1)
+        self.assertGreater(second[0], 0.75)
+        self.assertGreater(second[0], 1.8 * first[0])
+        self.assertAlmostEqual(first[1], devers[1], delta=0.01)
+        self.assertAlmostEqual(first[2], second[1], delta=0.01)
+        self.assertAlmostEqual(second[2], devers[3], delta=0.01)
+        self.assertAlmostEqual(first[3] + second[3], devers[4], delta=0.01)
+
+    def test_talus_simple_une_seule_partie(self):  # 52 % (côté gauche de la même photo) : une pente, valeur inchangée
+        devers, _ = self.talus(lambda x: -0.52 * (x - 4.0) if 4.0 < x < 18.0 else 0.0 if x <= 4.0 else -7.28)
+        self.assertAlmostEqual(devers[0], 0.52, delta=0.02)
+        self.assertEqual(devers[6], [])
+
+    def test_talus_bruite_sans_rupture(self):  # bruit du MNT (±5 cm) sur une pente régulière : pas de découpage
+        noise = [0.04, -0.05, 0.02, -0.03, 0.05, -0.02, 0.0, 0.03, -0.05, 0.04, -0.01, 0.02, -0.04, 0.05, -0.03, 0.01, 0.03, -0.02]
+        devers, _ = self.talus(lambda x: -0.55 * (x - 4.0) + noise[int((x - 4.0) / 0.5) % len(noise)] if 4.0 < x < 16.0
+                               else 0.0 if x <= 4.0 else -6.6)
+        self.assertAlmostEqual(devers[0], 0.55, delta=0.05)
+        self.assertEqual(devers[6], [])
+
     def test_mur(self):  # mur de 2 m (P18) : paroi quasi verticale, pas de pourcentage
         _, r = self.profile(4.0, 20.0, 2.0)
         self.assertAlmostEqual(r["chute"][0], 2.0, delta=0.01)

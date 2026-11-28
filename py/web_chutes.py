@@ -616,7 +616,16 @@ class Chutes:
     EDGE_ALONG = (-10.0, -5.0, 0.0, 5.0, 10.0)  # m le long de la route, depuis la photo (toutes les coupes ; set_edge_along en retient)
     EDGE_WINDOW = 2.0  # m en travers : pente lue entre deux points au moins aussi écartés (bruit du MNT ±5 cm)
     EDGE_TALUS = 0.10  # pente vers le bas (sur EDGE_WINDOW m) d'une descente : en dessous, plat
-    EDGE_CORE = 1 / 3  # talus : partie de la descente dont la pente vaut au moins ce rapport de sa pente la plus forte
+    # Talus : de son haut (le bord de la plateforme, sans le plat qui le précède) à son pied, une seule pente d'ensemble, calculée
+    # comme la chute (hauteur / distance). Découpé en deux parties (« talus » puis « paroi » si elle est très raide) quand deux droites
+    # ajustées aux points du terrain, et non des pentes locales (bruit du MNT), rendent une rupture nette entre deux pentes
+    TALUS_RAPPORT = 2.0  # la partie raide a au moins cette fois la pente de l'autre
+    TALUS_MIN_HAUT = 1.0  # m : dénivelé d'au moins, de chaque partie (un accotement en pente douce de moins n'est pas une partie)
+    TALUS_MIN_PART = 0.25  # et au moins cette part de la hauteur du talus (un accotement ou un pied court n'est pas une partie)
+    TALUS_MIN_LONG = 2.0  # m : longueur horizontale d'au moins, de chaque partie (EDGE_WINDOW)
+    TALUS_GAIN = 0.75  # écart quadratique de deux droites au plus cette part de celui d'une seule droite (bruit : 0,9 et plus)
+    TALUS_SIGMAS = 3.0  # écart des pentes ajustées d'au moins ce nombre de fois leur incertitude (issue des résidus)
+    TALUS_PAROI = 1.0  # pente (100 %, 45°) d'une partie à partir de laquelle on l'appelle « paroi », et non « talus »
     EDGE_FLAT = 0.05  # m : pied du talus, et point le plus bas de la chute, le plus proche du bord à cela près du plus bas
     EDGE_STEP = 0.5  # m entre deux points du profil, de l'origine jusqu'où la chute peut être lue (_edge_profiles)
     EDGE_SEARCH = 3.0  # m au-delà du bord BD TOPO où la rupture de pente est encore cherchée
@@ -1485,11 +1494,12 @@ class Chutes:
     def _edge_falls(self, read, sides, manual, zone):
         """Chute et dévers de chaque côté depuis les bords lus (_edge_reads), jusqu'à zone m du milieu de la chaussée (entre
         les deux bords du travers), soit zone moins la demi-largeur au-delà du bord, EDGE_ZONE_MIN m au moins. Rend (côté ->
-        [(chute, à m du bord, bout du profil, travers), (dévers, haut du talus à m du bord, travers, pied du talus à m du
-        bord, hauteur du talus)], bords [(m depuis l'origine, relief, d'après les travers voisins)], côté -> distances au
+        [(chute, à m du bord, bout du profil, travers), (dévers : pente moyenne du talus (médiane des travers), haut du talus
+        à m du bord, travers, pied du talus à m du bord, hauteur du talus, ses deux parties s'il a une rupture nette de pente)], bords [(m depuis l'origine, relief, d'après les travers voisins)], côté -> distances au
         bord où le terrain remonte de EDGE_RISE, profils pour le graphique de la page (bouton « Graphiques »)). manual : côté ->
         bord recalé à la main (m depuis l'origine), qui remplace celui du relief."""
         found = {name: [None, None] for name, _ in sides}
+        candidates = {name: [] for name, _ in sides}  # talus de chaque travers
         borders = {name: [] for name, _ in sides}
         stops = {name: [] for name, _ in sides}
         drawn = []
@@ -1528,14 +1538,21 @@ class Chutes:
                       key=lambda c: (round(c[0] / self.EDGE_FLAT), -c[1]))
             if found[name][0] is None or low[0] > found[name][0][0]:
                 found[name][0] = low + (end, along)
-            # Dévers : pente moyenne du talus le plus raide (FALL_MIN m de haut au moins), du haut au pied,
-            # tous travers confondus (le cas le plus défavorable), et non la pente la plus forte sur
-            # 2 m (un détail). Talus : pentes sur EDGE_WINDOW m d'au moins EDGE_TALUS, resserrées autour de la plus
-            # forte sur celles d'au moins EDGE_CORE fois elle (sans l'accotement en pente douce ni la queue du pied)
+            # Dévers : talus de ce travers (le plus haut, FALL_MIN m de haut au moins), du haut au pied : pente moyenne
+            # hauteur / distance, comme la chute. Pentes sur EDGE_WINDOW m d'au moins EDGE_TALUS, voir _taluses
             slopes = [self._edge_slope(zz, oo, j, self.EDGE_WINDOW) or 0 for j in range(len(oo))]
-            for mean, top, foot, height in self._taluses(zz, oo, slopes):
-                if height >= self.FALL_MIN and (found[name][1] is None or mean > found[name][1][0]):
-                    found[name][1] = (mean, top, along, foot, height)
+            tall = [t for t in self._taluses(zz, oo, slopes) if t[3] >= self.FALL_MIN]
+            if tall:
+                mean, top, foot, height, parts = max(tall, key=lambda t: t[3])
+                candidates[name].append((mean, top, along, foot, height, parts))
+        # Un talus par côté : celui du travers de la chute (même point bas, même hauteur : les deux chiffres portent sur le même
+        # terrain), non plus le plus raide de tous, qui favorisait un segment court et raide d'un travers bruité ; à défaut (aucun
+        # talus sur ce travers), la médiane des travers, pour la pente moyenne
+        for name, cands in candidates.items():
+            if cands:
+                fall = found[name][0]
+                same = [c for c in cands if fall and c[2] == fall[3]]
+                found[name][1] = same[0] if same else sorted(cands, key=lambda c: c[0])[len(cands) // 2]
         return found, borders, stops, drawn
 
     def _edges_sides(self, sides, borders, found, stops, drawn, twins, sigma, origin):
@@ -1565,17 +1582,25 @@ class Chutes:
                 name, "≥ " if beyond else "", measures._num(fall[0], 1), measures._num(sigma, 1),
                 "au-delà de" if beyond else "à", _distance(fall[1], whole=beyond))  # au-delà : le bout du profil, au mètre
             wall = bool(slope_max) and slope_max[0] >= self.WALL_SLOPE
-            if wall:
+            parts = [[round(p, 3), round(a, 2), round(b, 2), round(h, 2), p >= self.WALL_SLOPE, p >= self.TALUS_PAROI]
+                     for p, a, b, h in slope_max[5]] if slope_max else []
+            if parts:  # deux pentes nettes : « talus 45 % sur 7 m de haut, puis paroi 121 % sur 3 m de haut »
+                text += ", " + ", puis ".join("{}{} sur {} m de haut".format(
+                    "paroi quasi verticale (mur, enrochement)" if q[4] else "{} {} %".format("paroi" if q[5] else "talus",
+                    measures._num(100 * q[0], 0)), "" if q[4] else " ({}°)".format(measures._num(math.degrees(math.atan(q[0])), 0)),
+                    measures._num(q[3], 1)) for q in parts)
+            elif wall:
                 text += ", paroi quasi verticale (mur, enrochement) sur {} m de haut".format(measures._num(slope_max[4], 1))
             elif slope_max and slope_max[0] > 0:
                 text += ", dévers du talus {} % ({}°) sur {} m de haut".format(
                     measures._num(100 * slope_max[0], 0), measures._num(math.degrees(math.atan(slope_max[0])), 0),
                     measures._num(slope_max[4], 1))
             lines.append(text)
-            # devers : [pente, haut, travers, pied, hauteur, paroi quasi verticale]
+            # devers : [pente, haut, travers, pied, hauteur, paroi quasi verticale, parties] ; parties : [] ou deux fois
+            # [pente, haut, pied, hauteur, paroi quasi verticale, « paroi » (pente d'au moins TALUS_PAROI)]
             shown[name] = {"chute": [round(fall[0], 2), round(fall[1], 2), beyond, fall[3]],
                            "devers": [round(slope_max[0], 3), round(slope_max[1], 2), slope_max[2],
-                                      round(slope_max[3], 2), round(slope_max[4], 2), wall]
+                                      round(slope_max[3], 2), round(slope_max[4], 2), wall, parts]
                            if slope_max and slope_max[0] > 0 else None}
         return lines, seen, shown
 
@@ -1692,36 +1717,71 @@ class Chutes:
         return grade
 
     def _taluses(self, zz, oo, slopes):
-        """Talus d'un travers, depuis le bord : [(pente moyenne, haut et pied en m du bord, hauteur)]. Talus : pentes sur
-        EDGE_WINDOW m (slopes, une par point) d'au moins EDGE_TALUS, resserrées autour de la plus forte sur celles d'au moins
-        EDGE_CORE fois elle (sans l'accotement en pente douce ni la queue du pied). Les fenêtres de EDGE_WINDOW m débordent
+        """Talus d'un travers, depuis le bord : [(pente moyenne, haut et pied en m du bord, hauteur, parties)]. Un talus est une
+        suite de pentes sur EDGE_WINDOW m (slopes, une par point) d'au moins EDGE_TALUS. Les fenêtres de EDGE_WINDOW m débordent
         sur le plat du haut et du fond : le haut avance tant que le pas suivant descend de moins de EDGE_TALUS / 2, le pied
         est le premier point à EDGE_FLAT m du plus bas (jusqu'au bout de la dernière fenêtre en pente) ; sinon le talus
-        compte ces plats et sa pente est minorée (50 % lu à 33 % : piste P8 de docs/analyses/pistes-profil.md)."""
+        compte ces plats et sa pente est minorée (50 % lu à 33 % : piste P8 de docs/analyses/pistes-profil.md). Le talus va du haut
+        au pied, entier : une pointe de pente locale (versant bruité) ne le raccourcit pas. Sa pente moyenne est hauteur / distance,
+        comme la chute. parties : _split_talus, [] s'il n'a qu'une pente."""
         out, k = [], 0
         while k < len(oo):
             if slopes[k] < self.EDGE_TALUS:
                 k += 1
                 continue
-            first = k
+            top = k
             while k < len(oo) and slopes[k] >= self.EDGE_TALUS:
                 k += 1
-            steep = max(range(first, k), key=lambda j: slopes[j])
-            floor = max(self.EDGE_TALUS, self.EDGE_CORE * slopes[steep])
-            top, end = steep, steep + 1
-            while top > first and slopes[top - 1] >= floor:
-                top -= 1
-            while end < k and slopes[end] >= floor:
-                end += 1
-            last = next((j for j in range(end - 1, len(oo)) if oo[j] - oo[end - 1] >= self.EDGE_WINDOW - 1e-6), len(oo) - 1)
+            last = next((j for j in range(k - 1, len(oo)) if oo[j] - oo[k - 1] >= self.EDGE_WINDOW - 1e-6), len(oo) - 1)
             foot = min((j for j in range(top, last + 1) if zz[j] is not None), key=lambda j: zz[j])
             foot = next(j for j in range(top, foot + 1) if zz[j] is not None and zz[j] <= zz[foot] + self.EDGE_FLAT)
             while (top + 1 < foot and zz[top] is not None and zz[top + 1] is not None
                    and zz[top] - zz[top + 1] < self.EDGE_TALUS / 2 * (oo[top + 1] - oo[top])):
                 top += 1
             height = zz[top] - zz[foot]
-            out.append((height / (oo[foot] - oo[top]) if foot > top else 0, oo[top], oo[foot], height))
+            out.append((height / (oo[foot] - oo[top]) if foot > top else 0, oo[top], oo[foot], height,
+                        self._split_talus(zz, oo, top, foot)))
         return out
+
+    @staticmethod
+    def _line_fit(pts):
+        """Droite des moindres carrés de pts [(x, z)] : (pente descendante, somme des carrés des écarts, incertitude de la pente)."""
+        n = len(pts)
+        mx, mz = sum(x for x, _ in pts) / n, sum(v for _, v in pts) / n
+        sxx = sum((x - mx) ** 2 for x, _ in pts)
+        slope = sum((x - mx) * (v - mz) for x, v in pts) / sxx if sxx else 0.0
+        sse = sum((v - mz - slope * (x - mx)) ** 2 for x, v in pts)
+        return -slope, sse, math.sqrt(sse / n / sxx) if sxx else float("inf")
+
+    def _split_talus(self, zz, oo, top, foot):
+        """Rupture nette entre deux pentes d'un talus (points top à foot) : [(pente, haut, pied, hauteur)] de ses deux parties,
+        ou [] s'il n'en a qu'une. Comme Profil.cassure (profil en long de la page) : deux droites ajustées aux moindres carrés,
+        séparées en un point mesuré, la meilleure coupure parmi celles qui sont nettes ; nette si chaque partie a au moins TALUS_MIN_HAUT m de
+        dénivelé (et TALUS_MIN_PART de celui du talus) et TALUS_MIN_LONG m de long, si la plus raide a au moins TALUS_RAPPORT fois la pente de l'autre, si l'écart des
+        deux droites aux points est d'au plus TALUS_GAIN fois celui d'une seule, et si leurs pentes diffèrent de TALUS_SIGMAS
+        fois leur incertitude (pas du bruit). Les pentes rendues sont hauteur / distance, comme celle du talus entier."""
+        idx = [j for j in range(top, foot + 1) if zz[j] is not None]
+        pts = [(oo[j], zz[j]) for j in idx]
+        if len(pts) < 6:
+            return []
+        whole = self._line_fit(pts)[1]
+        best = None
+        high_min = max(self.TALUS_MIN_HAUT, self.TALUS_MIN_PART * (pts[0][1] - pts[-1][1]))
+        for c in range(2, len(pts) - 2):  # coupure sur un point mesuré, commun aux deux parties
+            left, right = pts[:c + 1], pts[c:]
+            if (left[-1][0] - left[0][0] < self.TALUS_MIN_LONG - 1e-6 or right[-1][0] - right[0][0] < self.TALUS_MIN_LONG - 1e-6
+                    or left[0][1] - left[-1][1] < high_min or right[0][1] - right[-1][1] < high_min):
+                continue
+            (sa, ssa, ua), (sb, ssb, ub) = self._line_fit(left), self._line_fit(right)
+            chords = [(left[0][1] - left[-1][1]) / (left[-1][0] - left[0][0]), (right[0][1] - right[-1][1]) / (right[-1][0] - right[0][0])]
+            low, high = sorted(chords)
+            if (low <= 0 or high < self.TALUS_RAPPORT * low or ssa + ssb > self.TALUS_GAIN ** 2 * whole
+                    or abs(sb - sa) < self.TALUS_SIGMAS * math.hypot(ua, ub)):
+                continue
+            if best is None or ssa + ssb < best[0]:
+                best = (ssa + ssb, [(chords[0], left[0][0], pts[c][0], left[0][1] - left[-1][1]),
+                                    (chords[1], pts[c][0], right[-1][0], right[0][1] - right[-1][1])])
+        return best[1] if best else []
 
     def _terrain(self, points, done):
         """precision.fetch_terrain par paquets de FALL_POINTS points (une requête chacun), l'un après l'autre ;
