@@ -126,14 +126,33 @@ const Carte = (() => {
   const EMPTY = { type: "FeatureCollection", features: [] };
   const kind = (...kinds) => ["in", ["get", "kind"], ["literal", kinds]];
 
-  /** Option : vectorPlan, Plan IGN vectoriel au lieu de ses images. */
-  let mapOptions = { vectorPlan: false };
+  /** Options : vectorPlan, Plan IGN vectoriel au lieu de ses images ; background, fond de départ (nom normalisé, ou null). */
+  let mapOptions = { vectorPlan: false, background: null };
+  /** Nom de fond valide : OpenStreetMap France (images) remplacé par OpenFreeMap le 14/11/2026 ; fond inconnu (fond retiré,
+   * comme le PCRS) : l'orthophoto avec noms, fond par défaut, comme le choix des réglages (src/reglages.js). */
+  const backgroundName = (name) => (name === "osm" ? "ofm" : BACKGROUNDS.includes(name) ? name : "noms");
+  /** Couche d'images id (plan, ortho, express, mnt, mns, mnh) visible pour le fond name ? Pas les fonds « noms » et
+   * « ofm » (orthophoto, noms, voies et limites s'ajoutent ailleurs : « noms » montre l'ortho) ; pas le Plan IGN s'il
+   * est vectoriel. Une seule règle, pour le style de départ (baseStyle) et pour setBackground. */
+  function imageLayerShown(id, name, vectorPlan) {
+    if (id === "plan" && vectorPlan) return false;
+    // Ortho-express : orthophoto standard dessous, là où l'année choisie n'a pas été survolée
+    return id === name || (["noms", "express"].includes(name) && id === "ortho");
+  }
+  /** Style d'une couche d'images au départ : visible selon le fond de départ s'il est connu, sinon (comportement
+   * d'origine) le Plan IGN seul. */
+  const startLayout = (id) => {
+    const name = mapOptions.background ?? "plan";
+    return { visibility: imageLayerShown(id, name, mapOptions.vectorPlan) ? "visible" : "none" };
+  };
   // cadastre du Plan IGN vectoriel, jamais dessiné (celui du réglage « Cadastre » suffit) : parcelles, sections et leurs
   // numéros ; numéros d'adresse gardés
   const PLAN_PARCELS = ["parcellaire_parcelle", "parcellaire_section", "toponyme_parcellaire_parcelle", "toponyme_parcellaire_section"];
   /** Style de départ de la carte (MapLibre) : sources (fonds en images, filaire Panoramax, cadastre, limites,
    * couche, mesures) et couches dans l'ordre d'affichage ; les fonds vectoriels s'ajoutent ensuite. Une fonction :
-   * il lit des constantes déclarées plus bas (CADASTRE_MINZOOM…). */
+   * il lit des constantes déclarées plus bas (CADASTRE_MINZOOM…). Les couches d'images sont visibles ou non dès le
+   * départ selon le fond demandé à createMap (option background) : pas de tuiles du Plan IGN téléchargées pour rien ;
+   * sans cette option, le Plan IGN en images est visible. */
   function baseStyle() {
     return {
       version: 8,
@@ -187,12 +206,12 @@ const Carte = (() => {
         ...Object.fromEntries(ADMIN_LEVELS.map((level) => ["admin-" + level.id, { type: "geojson", data: EMPTY }])),
       },
       layers: [
-        { id: "plan", type: "raster", source: "plan" },
-        { id: "ortho", type: "raster", source: "ortho", layout: { visibility: "none" } },
-        { id: "express", type: "raster", source: "express", layout: { visibility: "none" } },
-        { id: "mnt", type: "raster", source: "mnt", layout: { visibility: "none" } },
-        { id: "mns", type: "raster", source: "mns", layout: { visibility: "none" } },
-        { id: "mnh", type: "raster", source: "mnh", layout: { visibility: "none" } },
+        { id: "plan", type: "raster", source: "plan", layout: startLayout("plan") },
+        { id: "ortho", type: "raster", source: "ortho", layout: startLayout("ortho") },
+        { id: "express", type: "raster", source: "express", layout: startLayout("express") },
+        { id: "mnt", type: "raster", source: "mnt", layout: startLayout("mnt") },
+        { id: "mns", type: "raster", source: "mns", layout: startLayout("mns") },
+        { id: "mnh", type: "raster", source: "mnh", layout: startLayout("mnh") },
         // Cadastre, sur le fond et sous le filaire (couleurs du Parcellaire Express de l'IGN) : parcelles numérotées teintées (le
         // domaine public, voirie et cours d'eau, n'en a pas : sans teinte), bâtiments, limites des parcelles (pas celles des feuilles)
         {
@@ -418,9 +437,12 @@ const Carte = (() => {
   }
 
   /** Carte MapLibre dans container ; center, zoom : vue de départ (par défaut la Côte-d'Or) ; rotation : faux pour une carte toujours orientée
-   * nord en haut (ni glisser du clic droit, ni deux doigts, ni clavier, ni boussole : l'application principale). */
-  function createMap(container, { vectorPlan = false, center = [5.04, 47.32], zoom = 9, rotation = true } = {}) {
-    mapOptions = { vectorPlan };
+   * nord en haut (ni glisser du clic droit, ni deux doigts, ni clavier, ni boussole : l'application principale) ;
+   * background : fond mémorisé, appliqué dès le style de départ aux couches d'images (le Plan IGN en images n'est
+   * alors pas chargé quand un autre fond est choisi) ; setBackground reste à appeler au « load » (fonds vectoriels, noms,
+   * voies, limites). Sans lui, le Plan IGN en images est visible au départ. */
+  function createMap(container, { vectorPlan = false, center = [5.04, 47.32], zoom = 9, rotation = true, background = null } = {}) {
+    mapOptions = { vectorPlan, background: background == null ? null : backgroundName(background) };
     const map = new maplibregl.Map({
       container,
       attributionControl: false,  // ajouté replié ci-dessous
@@ -575,8 +597,7 @@ const Carte = (() => {
   }
 
   function setBackground(map, name) {
-    if (name === "osm") name = "ofm";  // OpenStreetMap France (images), remplacé par OpenFreeMap le 14/11/2026
-    if (!BACKGROUNDS.includes(name)) name = "plan";  // fond mémorisé inconnu
+    name = backgroundName(name);
     const vector = name === "ofm" ? "ofm" : name === "plan" && mapOptions.vectorPlan ? "planv" : null;
     for (const [key, base] of Object.entries(vectorBases)) {
       for (const id of base.ids) map.setLayoutProperty(id, "visibility", key === vector ? "visible" : "none");
@@ -586,13 +607,8 @@ const Carte = (() => {
     // Teinte orange des parcelles allégée sur le jaune des parcelles du Plan IGN vectoriel (PARCEL_GROUND)
     map.setPaintProperty("cadastre-parcelles", "fill-opacity", vector === "planv" ? PARCEL_TINT_ON_PLAN : PARCEL_TINT);
     for (const id of BACKGROUNDS) {
-      if (id === "noms" || id === "ofm" || (id === "plan" && vector)) {  // pas une couche d'images : l'orthophoto et les noms par-dessus
-        if (id === "plan") map.setLayoutProperty(id, "visibility", "none");
-        continue;
-      }
-      // Ortho-express : orthophoto standard dessous, là où l'année choisie n'a pas été survolée
-      const shown = id === name || (["noms", "express"].includes(name) && id === "ortho");
-      map.setLayoutProperty(id, "visibility", shown ? "visible" : "none");
+      if (id === "noms" || id === "ofm") continue;  // pas une couche d'images : l'orthophoto et les noms par-dessus
+      map.setLayoutProperty(id, "visibility", imageLayerShown(id, name, mapOptions.vectorPlan) ? "visible" : "none");
     }
     namesShown = name === "noms";
     if (namesShown) loadNames(map);

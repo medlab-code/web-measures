@@ -637,8 +637,19 @@ p.aide { position: fixed; left: 0; right: 0; bottom: 24px; margin: 0; text-align
     return `${name} (IGN)`;
   }
 
+  /** Bibliothèque qrcode-generator (jsDelivr, version épinglée), chargée au premier besoin seulement (export de la fiche) :
+   * promesse gardée ; null si le chargement échoue (la fiche se fait alors sans QR). */
+  let qrLib = null;
+  function loadQr() {
+    qrLib ??= import("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm").then((m) => m.default, (err) => {
+      console.warn("Bibliothèque de QR code indisponible : fiche sans QR code", err);
+      return null;
+    });
+    return qrLib;
+  }
+
   /** Page de la fiche (voir la maquette du 24/10/2026) : HTML complet, styles compris. */
-  function ficheHtml(data, picture, mapImage, state) {
+  async function ficheHtml(data, picture, mapImage, state) {
     const e = host.escapeHtml, now = new Date();
     const date = `${now.toLocaleDateString("fr-FR")} · ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
     const place = placeText() || "Lieu inconnu";
@@ -648,13 +659,14 @@ p.aide { position: fixed; left: 0; right: 0; bottom: 24px; margin: 0; text-align
     const coords = `${data.lat.toFixed(5).replace(".", ",")}° N · ${data.lon.toFixed(5).replace(".", ",")}° E`;
     const api = Carte.apiUrl();
     const link = `${api.replace(/\/api\/?$/, "")}/#focus=pic&pic=${data.photo || host.photo?.id || ""}`;
-    let qrSvg = "";  // lien vers la photo en QR code (bibliothèque qrcode-generator ; sans elle, pas de QR)
+    let qrSvg = "";  // lien vers la photo en QR code (bibliothèque qrcode-generator, chargée ici ; sans elle, pas de QR)
+    const qrcode = await loadQr();
     try {
       const qr = qrcode(0, "M");
       qr.addData(link);
       qr.make();
       qrSvg = qr.createSvgTag(2, 0);
-    } catch { /* bibliothèque non chargée */ }
+    } catch (err) { if (qrcode) console.warn("QR code non créé : fiche sans QR code", err); }
     // Objet de la couche : ses attributs ; sinon les points (A, puis le point d'arrivée de chaque mesure),
     // la mesure en gras sur sa ligne, dessous
     const table = data.attributes
