@@ -103,7 +103,7 @@ const Nez = {
     const LABEL_LIFT = 26;  // px : étiquette décollée de la droite, au-dessus d'elle ; si elle sortait de la vue en haut, sous la droite
     const LABEL_FLIP = -LABEL_LIFT;  // px : lift de l'étiquette passée dessous
     const DEPTH_STEP = 0.05;  // m : pas de la distance de la droite pendant le glissement en profondeur
-    const TICK_PX = 28;  // px : longueur à l'écran d'une poignée (trait vertical, quel que soit le zoom)
+    const TICK_PX = 28;  // px : longueur d'une poignée à l'écran (trait vertical, quel que soit le zoom) ; seule la moitié haute (14 px) est dessinée, du point mesuré vers le haut, avec un point blanc de 1 px de rayon au pied
     const HANDLE_PX = 10;  // px : portée d'une poignée (distance du pointeur au trait)
     const MIN_OFFSET = 0.2;  // m : bord minimal d'un profil en travers repris comme position de départ d'une poignée
     const MIN_GAP = 0.1;  // m : écart minimal entre les deux poignées (l'une ne dépasse pas l'autre pendant le glissement)
@@ -491,7 +491,7 @@ const Nez = {
       Traits.setExtra({
         lines: [...(turning && ghost ? [{ points: ghost, color: lineColor(), width: 1.5, dash: [5, 5], alpha: 0.7 }] : []),
           { points, color: lineColor(), width: hoverLine || drag?.line ? LINE_WIDTH_HOVER : LINE_WIDTH }],
-        ticks: sides.map(([, o]) => ({ at: at(o), color: RED, length: TICK_PX, width: 3 })),
+        ticks: sides.map(([, o]) => ({ at: at(o), color: RED, length: TICK_PX, width: 3, up: true, dot: 1 })),
         // largeur entre les poignées : étiquette « mesure » des largeurs de Mesure (↔ valeur ± incertitude, comme l'encart),
         // au milieu de la droite ; les distances de chaque bord restent dans l'encart
         labels: [{ at: at((handles.gauche + handles.droit) / 2), type: "mesure", place: "dessus", lift: LABEL_LIFT, flip: true, flipLift: LABEL_FLIP,
@@ -534,7 +534,7 @@ const Nez = {
       let best = null, bestD = HANDLE_PX;
       for (const side of ["gauche", "droit"]) {
         const s = screenOf(...locate(handles[side]));
-        const d = s ? segmentDistance(x, y, s.x, s.y - TICK_PX / 2, s.x, s.y + TICK_PX / 2) : Infinity;
+        const d = s ? segmentDistance(x, y, s.x, s.y - TICK_PX / 2, s.x, s.y) : Infinity;
         if (d <= bestD) [best, bestD] = [side, d];
       }
       return best ?? (lineNear(x, y) ? "droite" : null);
@@ -732,7 +732,7 @@ const Nez = {
      * à la sortie, fermée après LOUPE_LEAVE ms (rentrer avant annule la fermeture). Le simple survol d'une poignée n'ouvre pas la loupe. */
     function checkLoupeHover(x, y) {
       const s = line && !line.error ? screenOf(...locate(handles[loupeSide])) : null;
-      const near = s && segmentDistance(x, y, s.x, s.y - TICK_PX / 2, s.x, s.y + TICK_PX / 2) <= HANDLE_PX + LOUPE_TOLERANCE;
+      const near = s && segmentDistance(x, y, s.x, s.y - TICK_PX / 2, s.x, s.y) <= HANDLE_PX + LOUPE_TOLERANCE;
       if (near) {
         clearTimeout(loupeTimer);
         loupeTimer = null;
@@ -833,7 +833,7 @@ const Nez = {
       ctx.strokeStyle = lineColor();
       ctx.lineWidth = 2;
       ctx.stroke();
-      for (const side of ["gauche", "droit"]) {  // poignées agrandies, vide au milieu pour garder le point visé visible
+      for (const side of ["gauche", "droit"]) {  // poignées agrandies (moitié haute seulement), vide au pied pour garder le point visé visible
         const s = screenOf(...locate(handles[side]));
         if (!s) continue;
         const [x, y] = map(s), half = TICK_PX * Z / 2, gap = 9;
@@ -842,7 +842,6 @@ const Nez = {
           ctx.lineWidth = width;
           ctx.beginPath();
           ctx.moveTo(x, y - half); ctx.lineTo(x, y - gap);
-          ctx.moveTo(x, y + gap); ctx.lineTo(x, y + half);
           ctx.stroke();
         }
       }
@@ -885,7 +884,7 @@ const Nez = {
       }
       for (const r of Traits.labelRects()) list.push(rel(r));
       const s = screenOf(...locate(handles[other]));
-      if (s) list.push({ left: s.x - 12, right: s.x + 12, top: s.y - TICK_PX / 2 - 6, bottom: s.y + TICK_PX / 2 + 6 });
+      if (s) list.push({ left: s.x - 12, right: s.x + 12, top: s.y - TICK_PX / 2 - 6, bottom: s.y + 6 });
       return list;
     }
 

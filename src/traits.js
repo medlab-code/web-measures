@@ -128,7 +128,7 @@ const Traits = (() => {
    * Seconde couche, que les mesures (set) n'écrasent pas : « Largeur dans la visionneuse » (src/nez.js). Mêmes formes que set :
    * lines [{points, color, width}], crosses [{at, color}], labels [{at, type, place, text, lift (px : étiquette
    * remontée ; flip : si elle sortirait de la vue, elle passe de l'autre côté du point (place inversée), à flipLift px (signé comme lift, par défaut -lift))}] ; ticks : petits traits verticaux d'écran, de longueur constante en px, centrés sur le point
-   * [{at, color, width (px), length (px), edge (couleur du liseré, facultatif : sans lui, pas de liseré)}] ; une ligne peut avoir alpha (0 à 1) et
+   * [{at, color, width (px), length (px), edge (couleur du liseré, facultatif : sans lui, pas de liseré), up (facultatif : seule la moitié haute, length / 2 au-dessus du point), dot (facultatif : rayon en px d'un point blanc posé sur le point, dessiné après tous les traits)}] ; une ligne peut avoir alpha (0 à 1) et
    * dash [trait, blanc] (tirets fixes). Dans les captures (largeur dans la visionneuse comprise). Sans argument : couche vidée. Prévient la page
    * (événement « annotations-changed » sur document) : le bouton « Avec annotations » se recalcule.
    */
@@ -370,9 +370,15 @@ const Traits = (() => {
     for (const c of ticks) {  // poignées : trait vertical d'écran, avec un liseré si edge est donné
       const s = at(c.vector);
       if (!s) continue;
-      const half = c.length / 2;
-      if (c.edge) segment(out, s[0], s[1] - half, s[0], s[1] + half, c.width + 3, rgba(c.edge));  // liseré seulement si demandé
-      segment(out, s[0], s[1] - half, s[0], s[1] + half, c.width, rgba(c.color));
+      // up : seule la moitié haute (length / 2 au-dessus du point, le trait s'arrête au point) ; sinon centré sur le point
+      const top = s[1] - c.length / 2, bottom = c.up ? s[1] - c.width / 2 : s[1] + c.length / 2;
+      if (c.edge) segment(out, s[0], top, s[0], bottom, c.width + 3, rgba(c.edge));  // liseré seulement si demandé
+      segment(out, s[0], top, s[0], bottom, c.width, rgba(c.color));
+    }
+    // points de visée (dot : rayon en px, carré de 2 r de côté, couleur dotColor), dessinés après tous les traits pour rester visibles dessus
+    for (const c of ticks) {
+      const s = c.dot && at(c.vector);
+      if (s) segment(out, s[0], s[1] - 1e-3, s[0], s[1] + 1e-3, 2 * c.dot, rgba(c.dotColor || "#ffffff"));
     }
 
     const quads = placeLabels(at, out, drawnLabels);  // étiquettes : [étiquette, rectangle, texture]
