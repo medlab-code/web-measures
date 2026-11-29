@@ -1127,6 +1127,24 @@ const Profil = (() => {
   /** Ponts du profil en long (ouvrages avec leur fond LiDAR « relief », App._long_profile) : le tablier en trait plein, le fond brut dessous en
    * remplissage plus clair (si « Terrain sous les ponts » est cochée), et d'où vient le tablier (discret). */
   const deckBridges = (long) => (long.ouvrages || []).filter((o) => o.type === "pont" && o.relief?.length);
+  /** Vrai si le segment (x1, y1)-(x2, y2) touche le rectangle [x0, y0, x1, y1] (découpage de Liang-Barsky). */
+  function segmentCutsRect(ax, ay, bx, by, [rx0, ry0, rx1, ry1]) {
+    let t0 = 0, t1 = 1;
+    const [dx, dy] = [bx - ax, by - ay];
+    for (const [p, q] of [[-dx, ax - rx0], [dx, rx1 - ax], [-dy, ay - ry0], [dy, ry1 - ay]]) {
+      if (p === 0) {
+        if (q < 0) return false;  // parallèle au bord, en dehors
+      } else if (p < 0) {
+        if (q / p > t1) return false;
+        t0 = Math.max(t0, q / p);
+      } else {
+        if (q / p < t0) return false;
+        t1 = Math.min(t1, q / p);
+      }
+    }
+    return true;
+  }
+
   const bottomName = (o) => BOTTOM_NAMES[o.fond] || "fond (LiDAR)";  // fond inconnu : BD TOPO pas encore lue
   function bridgeLegend(long, show) {
     const deck = deckBridges(long), sources = [...new Set(deck.map((o) => DECK_SOURCES[o.tablier]).filter(Boolean))];
@@ -1273,21 +1291,17 @@ const Profil = (() => {
       }
       from = b;
     }
+    const names = [];  // noms des fonds à poser (voir placeNames)
     for (const o of bottoms) {
       const rel = o.relief.filter(([d]) => d >= d0 && d <= d1);
       if (rel.length < 2) continue;
       const line = rel.map(([d, z], k) => `${k ? "L" : "M"}${X(d).toFixed(1)},${Z(z).toFixed(1)}`).join("");
       svg.append(el("path", { d: `${line}L${X(rel.at(-1)[0])},${T + ph}L${X(rel[0][0])},${T + ph}Z`, class: `fond-pont ${o.fond === "eau" ? "eau" : "sec"}` }),
         el("path", { d: line, class: "fond-pont-trait" }));
+      // nom du fond : posé plus bas (placeNames), une fois tous les traits connus
       const [a, b] = [Math.max(o.de, d0), Math.min(o.a, d1)], name = bottomName(o), nw = textWidth(name, 12, 400);
-      // nom du fond contre sa courbe : au point le plus bas sous le pont, centré dessus, dans la zone de tracé
       const under = rel.filter(([d]) => d >= a && d <= b), low = (under.length ? under : rel).reduce((m, p) => (p[1] < m[1] ? p : m));
-      if (X(b) - X(a) > nw + 12) {
-        const x = Math.min(Math.max(X(low[0]), L + nw / 2 + 4), L + pw - nw / 2 - 4), zLow = Z(low[1]), deck = Z(at(low[0]));
-        // 6 px au-dessus du trait ; si le tablier est trop près (moins de 16 px de marge au-dessus du texte), sous le trait
-        const above = zLow - 6 >= deck + 16 || zLow + 16 > T + ph;
-        svg.append(el("text", { x, y: above ? zLow - 6 : zLow + 14, class: "graduation fond-pont-nom", "text-anchor": "middle" }, name));
-      }
+      if (X(b) - X(a) > nw + 12) names.push({ name, nw, a: X(a), b: X(b), lowX: X(low[0]), rel: rel.map(([d, z]) => [X(d), Z(z)]) });
     }
     svg.append(el("path", { d: path, class: "sol" }));
     for (const o of show.ponts ? long.ouvrages || [] : []) {  // creux comblés, tunnels (et ponts sans fond) : le tablier (droite d'un bord à l'autre) en tirets
@@ -1316,9 +1330,10 @@ const Profil = (() => {
     // pointillé vertical du point 0 (sol sous la caméra, jusqu'à sa hauteur) ; la caméra elle-même n'est pas dessinée (pas à l'échelle)
     has.camera = top !== null;
     if (show.camera && top !== null) svg.append(el("line", { x1: X(0), x2: X(0), y1: Z(ground), y2: Z(top), class: "bord" }));
+    const baseline = (m) => 30 + m.row * LINE + 10;  // ligne de base de la 1re ligne du nom
+    placeNames();
     declutter(svg, { top: T, bottom: T + ph, left: L, right: L + pw }, [], { mode: ETIQ.mode });
     // repères : pointillé de leur nom jusqu'à un point du terrain, puis les noms (liserés), par-dessus les traits
-    const baseline = (m) => 30 + m.row * LINE + 10;  // ligne de base de la 1re ligne du nom
     for (const m of marks) {
       const y2 = Z(m.target) - (m.kind === "pont" ? 4 : 0);
       svg.append(el("line", { x1: X(m.d), x2: X(m.d), y1: baseline(m) + 3 + (m.lines.length - 1) * LINE, y2, class: "repere" }),
@@ -1349,6 +1364,64 @@ const Profil = (() => {
         `hauteurs exagérées, 0 = le sol sous la caméra${long.suivi
           ? ` · le long de ${long.suivi === "axe BD TOPO" ? "l'axe BD TOPO de la route" : `la ${long.suivi}`}` : ""}`));
     return { svg, presence: has };
+
+    // Nom du fond LiDAR sous chaque pont : posé là où sa boîte ne coupe aucun trait. Jamais la courbe du terrain (candidat exclu ; si aucun
+    // n'est libre, pas de nom). Autres traits pris en compte : le profil (sol, tablier), la courbe
+    // de chaque fond, les ouvrages en tirets, la cassure, les pointillés des repères, les autres noms et les pentes. Les graduations (grille,
+    // lignes 0 horizontale et verticale du travers, caméra) peuvent être coupées (liseré du texte). Recherche : abscisses balayées entre les culées en partant du point le plus bas, puis, pour chacune,
+    // hauteurs par paliers de 6 px au-dessus de la courbe (sous elle en dernier recours) ; coût = traits coupés (pondérés) puis éloignement.
+    function placeNames() {
+      if (!names.length) return;
+      const terrain = [], hard = [], boxes = [];  // terrain : courbes LiDAR, jamais coupées ; segments [x1, y1, x2, y2] ; rectangles [x0, y0, x1, y1]
+      const poly = (pts) => pts.slice(1).forEach(([x, y], k) => hard.push([pts[k][0], pts[k][1], x, y]));
+      poly(long.points.map(([d, z]) => [X(d), Z(z)]));
+      for (const n of names) n.rel.slice(1).forEach(([x, y], k) => terrain.push([n.rel[k][0], n.rel[k][1], x, y]));
+      for (const m of marks) hard.push([X(m.d), baseline(m) + 3 + (m.lines.length - 1) * LINE, X(m.d), Z(m.target) - (m.kind === "pont" ? 4 : 0)]);
+      for (const o of show.ponts ? long.ouvrages || [] : []) {
+        if (o.type === "pont" && o.relief?.length) continue;
+        const [a, b] = [Math.max(o.de, d0, first), Math.min(o.a, d1, last)];
+        if (b > a) hard.push([X(a), Z(at(a)) - 4, X(b), Z(at(b)) - 4]);
+      }
+      for (const p of fit?.parties || []) {  // pentes (étiquettes centrées au-dessus de leur partie) et cassure
+        const [a, b] = [Math.max(p.de, d0), Math.min(p.a, d1)];
+        if (b <= a || (!fit.cassure && Math.abs(p.pente) < 0.5) || !show.pentes) continue;
+        const [mx, my] = [X((a + b) / 2), Z(at((a + b) / 2)) - 8], w = textWidth(`${num(Math.abs(p.pente))}\u00a0%`, 12, 600) / 2 + 8;
+        boxes.push([mx - w - 4, my - 16, mx + w + 4, my + 4]);
+      }
+      if (show.cassure && fit?.cassure) hard.push([X(fit.parties[0].a), Z(at(fit.parties[0].a)) - 9, X(fit.parties[0].a), Z(at(fit.parties[0].a)) + 9]);
+      const H = 16, STEP = 6;  // hauteur de la boîte (texte 12 px, marge comprise), pas des abscisses et des hauteurs
+      const yAt = (pts, x) => {  // y de la courbe pts à l'abscisse x (bout le plus proche hors de la courbe)
+        const k = pts.findIndex(([px]) => px >= x);
+        if (k <= 0) return pts[Math.max(k, 0)][1];
+        return pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * (x - pts[k - 1][0]) / ((pts[k][0] - pts[k - 1][0]) || 1);
+      };
+      for (const n of names) {
+        const lo = Math.max(n.a, L) + n.nw / 2 + 4, hi = Math.min(n.b, L + pw) - n.nw / 2 - 4;
+        const start = Math.min(Math.max(n.lowX, lo), hi);
+        let best = null;
+        for (let k = 0; start - k * STEP >= lo || start + k * STEP <= hi; k++) {
+          for (const cx of k ? [start - k * STEP, start + k * STEP] : [start]) {
+            if (cx < lo || cx > hi) continue;
+            const x0 = cx - n.nw / 2 - 2, x1 = cx + n.nw / 2 + 2;
+            const ys = [x0, x1, ...n.rel.map(([x]) => x).filter((x) => x > x0 && x < x1)].map((x) => yAt(n.rel, x));
+            const [high, deep] = [Math.min(...ys), Math.max(...ys)];  // courbe : point le plus haut et le plus bas sous la boîte
+            for (let lift = -3 * STEP; lift <= 15 * STEP; lift += STEP) {
+              const y1 = lift < 0 ? deep + 3 + H + (-lift - STEP) : high - 3 - lift;  // lift < 0 : sous la courbe
+              const box = [x0, y1 - H, x1, y1];
+              if (box[1] < T + 2 || box[3] > T + ph - 2) continue;
+              if (terrain.some((s) => segmentCutsRect(...s, box))) continue;  // contrainte absolue : jamais la courbe du terrain
+              const cost = 1e6 * hard.filter((s) => segmentCutsRect(...s, box)).length
+                + 1e7 * boxes.filter((r) => box[0] < r[2] && r[0] < box[2] && box[1] < r[3] && r[1] < box[3]).length
+                + 0.2 * Math.abs(cx - n.lowX) + 0.5 * Math.abs(lift) + (lift < 0 ? 50 : 0);
+              if (!best || cost < best.cost) best = { cost, box, cx };
+            }
+          }
+        }
+        if (!best) continue;  // aucune place sans couper la courbe du terrain (ou hors cadre) : pas de nom
+        boxes.push(best.box);
+        svg.append(el("text", { x: best.cx, y: best.box[3] - 4, class: "graduation fond-pont-nom", "text-anchor": "middle" }, n.name));
+      }
+    }
   }
 
   /** Page HTML A4 paysage (impression en PDF) : 1re page, graphique svg en vectoriel et légende legend en petits
