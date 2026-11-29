@@ -103,7 +103,8 @@ const Nez = {
     const LABEL_LIFT = 26;  // px : étiquette décollée de la droite, au-dessus d'elle ; si elle sortait de la vue en haut, sous la droite
     const LABEL_FLIP = -LABEL_LIFT;  // px : lift de l'étiquette passée dessous
     const DEPTH_STEP = 0.05;  // m : pas de la distance de la droite pendant le glissement en profondeur
-    const TICK_PX = 28;  // px : longueur d'une poignée à l'écran (trait vertical, quel que soit le zoom) ; seule la moitié haute (14 px) est dessinée, du point mesuré vers le haut, avec un point blanc de 1 px de rayon au pied
+    const TICK_PX = 28;  // px : longueur à l'écran d'une poignée agrandie de la loupe (trait vertical, centré, quel que soit le zoom)
+    const TICK_UP_PX = 21;  // px : longueur à l'écran d'un curseur rouge de la visionneuse : seule une moitié haute, du point mesuré vers le haut, avec un point blanc de 1 px de rayon au pied
     const HANDLE_PX = 10;  // px : portée d'une poignée (distance du pointeur au trait)
     const MIN_OFFSET = 0.2;  // m : bord minimal d'un profil en travers repris comme position de départ d'une poignée
     const MIN_GAP = 0.1;  // m : écart minimal entre les deux poignées (l'une ne dépasse pas l'autre pendant le glissement)
@@ -120,6 +121,8 @@ const Nez = {
     const LOUPE_TEXEL_MAX = 1.5;  // agrandissement d'un texel natif de la photo au plus dans la loupe : au-delà, l'image serait pixellisée (la photo n'a pas plus de détail), l'agrandissement est réduit (plancher ×1)
     const LOUPE_WAIT = "chargement…";  // pastille tant que la tuile pleine résolution de la zone n'est pas arrivée (sinon, l'aperçu flou de la base)
     const LOUPE_W = LOUPE_PX + 30, LOUPE_H = LOUPE_PX + 26;  // px : encombrement de la loupe, légende comprise (marge de 15 px de part et d'autre ; légende de 22 px sous la pastille, écart de 4 px)
+    const LOUPE_GAP_PX = 9;  // px (dans la loupe) : rayon du vide autour du point visé de chaque poignée agrandie ; ni la tige rouge ni la droite verte n'y entrent
+    const LOUPE_DOT_PX = 1.5;  // px (dans la loupe) : rayon du point blanc de visée au centre de chaque poignée agrandie
     const LOUPE_LEAVE = 300, LOUPE_TOLERANCE = 10;  // ms : délai après que le pointeur a quitté la poignée avant que la loupe se ferme (pas de clignotement au bord) ; px de tolérance de plus que la portée de la poignée (HANDLE_PX)
     const WHEEL_NOTCH = 40;  // deltaY (px) au-delà duquel un événement de molette vaut un cran entier (pas d'accélération) ; en deçà : pavé tactile, fractions
     const WHEEL_PX = 1;  // px de la photo affichée par cran de molette
@@ -491,7 +494,7 @@ const Nez = {
       Traits.setExtra({
         lines: [...(turning && ghost ? [{ points: ghost, color: lineColor(), width: 1.5, dash: [5, 5], alpha: 0.7 }] : []),
           { points, color: lineColor(), width: hoverLine || drag?.line ? LINE_WIDTH_HOVER : LINE_WIDTH }],
-        ticks: sides.map(([, o]) => ({ at: at(o), color: RED, length: TICK_PX, width: 3, up: true, dot: 1 })),
+        ticks: sides.map(([, o]) => ({ at: at(o), color: RED, length: 2 * TICK_UP_PX, width: 3, up: true, dot: 1 })),
         // largeur entre les poignées : étiquette « mesure » des largeurs de Mesure (↔ valeur ± incertitude, comme l'encart),
         // au milieu de la droite ; les distances de chaque bord restent dans l'encart
         labels: [{ at: at((handles.gauche + handles.droit) / 2), type: "mesure", place: "dessus", lift: LABEL_LIFT, flip: true, flipLift: LABEL_FLIP,
@@ -534,7 +537,7 @@ const Nez = {
       let best = null, bestD = HANDLE_PX;
       for (const side of ["gauche", "droit"]) {
         const s = screenOf(...locate(handles[side]));
-        const d = s ? segmentDistance(x, y, s.x, s.y - TICK_PX / 2, s.x, s.y) : Infinity;
+        const d = s ? segmentDistance(x, y, s.x, s.y - TICK_UP_PX, s.x, s.y) : Infinity;
         if (d <= bestD) [best, bestD] = [side, d];
       }
       return best ?? (lineNear(x, y) ? "droite" : null);
@@ -732,7 +735,7 @@ const Nez = {
      * à la sortie, fermée après LOUPE_LEAVE ms (rentrer avant annule la fermeture). Le simple survol d'une poignée n'ouvre pas la loupe. */
     function checkLoupeHover(x, y) {
       const s = line && !line.error ? screenOf(...locate(handles[loupeSide])) : null;
-      const near = s && segmentDistance(x, y, s.x, s.y - TICK_PX / 2, s.x, s.y) <= HANDLE_PX + LOUPE_TOLERANCE;
+      const near = s && segmentDistance(x, y, s.x, s.y - TICK_UP_PX, s.x, s.y) <= HANDLE_PX + LOUPE_TOLERANCE;
       if (near) {
         clearTimeout(loupeTimer);
         loupeTimer = null;
@@ -820,6 +823,17 @@ const Nez = {
       ctx.lineJoin = "round";
       const pts = [locate(handles.gauche), ...line.points.filter(([o]) => o > handles.gauche && o < handles.droit).map(([, yaw, pitch]) => [yaw, pitch]),
         locate(handles.droit)];
+      ctx.save();  // la droite s'arrête au bord de la mire (LOUPE_GAP_PX autour du point visé de chaque poignée), centre dégagé autour du point blanc
+      ctx.beginPath();
+      ctx.rect(0, 0, LOUPE_PX, LOUPE_PX);
+      for (const side of ["gauche", "droit"]) {
+        const s = screenOf(...locate(handles[side]));
+        if (!s) continue;
+        const [x, y] = map(s);
+        ctx.moveTo(x + LOUPE_GAP_PX, y);
+        ctx.arc(x, y, LOUPE_GAP_PX, 0, 2 * Math.PI);
+      }
+      ctx.clip("evenodd");
       ctx.beginPath();
       let pen = false;
       for (const [yaw, pitch] of pts) {
@@ -833,17 +847,23 @@ const Nez = {
       ctx.strokeStyle = lineColor();
       ctx.lineWidth = 2;
       ctx.stroke();
-      for (const side of ["gauche", "droit"]) {  // poignées agrandies (moitié haute seulement), vide au pied pour garder le point visé visible
+      ctx.restore();
+      for (const side of ["gauche", "droit"]) {  // poignées agrandies, vide au milieu pour garder le point visé visible, petit point blanc de visée au centre (dessiné après les traits)
         const s = screenOf(...locate(handles[side]));
         if (!s) continue;
-        const [x, y] = map(s), half = TICK_PX * Z / 2, gap = 9;
+        const [x, y] = map(s), half = TICK_PX * Z / 2, gap = LOUPE_GAP_PX;
         for (const [width, color] of [[5, "rgba(0,0,0,0.45)"], [3, RED]]) {
           ctx.strokeStyle = color;
           ctx.lineWidth = width;
           ctx.beginPath();
           ctx.moveTo(x, y - half); ctx.lineTo(x, y - gap);
+          ctx.moveTo(x, y + gap); ctx.lineTo(x, y + half);
           ctx.stroke();
         }
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(x, y, LOUPE_DOT_PX, 0, 2 * Math.PI);
+        ctx.fill();
       }
       for (const [width, color] of [[3, "rgba(0,0,0,0.55)"], [1, "#fff"]]) {  // réticule fin, centre ouvert
         ctx.strokeStyle = color;
@@ -884,7 +904,7 @@ const Nez = {
       }
       for (const r of Traits.labelRects()) list.push(rel(r));
       const s = screenOf(...locate(handles[other]));
-      if (s) list.push({ left: s.x - 12, right: s.x + 12, top: s.y - TICK_PX / 2 - 6, bottom: s.y + 6 });
+      if (s) list.push({ left: s.x - 12, right: s.x + 12, top: s.y - TICK_UP_PX - 6, bottom: s.y + 6 });
       return list;
     }
 
