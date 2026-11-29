@@ -258,7 +258,7 @@ c'est ce que corrigent les raccords (§ 4.3).
    (dispersion d'environ 10 cm) : il passe après la calée et le profil dans `Session.camera_of` (#59).
    Étude du 27/11/2026 : 1,94 m puis 2,055 m lues entre photos, rupture le 23/06 (IC 19-30/06), qui est un changement de véhicule (Renault Clio 5 blanche, puis Renault Captur bleu le 24/06, puis Renault Captur bicolore dès le 10/07 ; constat de l'auteur, #75), pas de montage : une seule sangle, le « dispositif large » du 16/06/2025 était une paire de chaussures sous la sangle, sans effet mesuré sur la hauteur ; l'hypothèse des ventouses et des barres de toit est abandonnée. Le 10/07/2025, premier jour du Renault Captur bicolore, tangage décalé d'environ −0,6° (9 photos de 4 flèches), normal ensuite : caméra probablement repositionnée ; écart RTK − sol
    1,93 → 2,11 m. Étude 2026 (séquence 7d66f208-acb4-46f6-bb23-65d8717557a7, 11/06/2026) : 1,929 m en médiane (33 photos, IC 95 % [1,888 ; 1,940]),
-   écart RTK − sol 1,94 m (69 photos), mêmes niveaux que la Renault Clio 5 blanche 2025 : fiche `cd21-2026-clio5-blanche` (1,93 m ±0,05, roulis repris de 2025).
+   écart RTK − sol 1,94 m (69 photos), mêmes niveaux que la Renault Clio 5 blanche 2025 : fiche `cd21-2026-renault-clio5-blanche` (1,93 m ±0,05, roulis repris de 2025).
    **Hauteurs côte à côte** (#59) : l'étiquette d'informations a une ligne « Hauteur : 2,07 m (Renault Captur bleu) ; lue entre
    photos 2,05 m ; écart RTK − sol 2,09 m (borne) » (`heightLine`) : la hauteur retenue et son origine, puis, seulement si
    elles sont connues et différentes d'elle, la hauteur lue entre photos (avec « Véhicule masqué ») et l'écart RTK − sol de la photo

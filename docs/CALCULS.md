@@ -231,12 +231,12 @@ exécuté à l'import du module : une table invalide empêche le chargement. San
 (« Profil : … (du 24/06/2025 au 09/07/2025) »), dans le panneau de calage (« Profil : … ») et dans la colonne `profil` de l'export.
 Quatre fiches aujourd'hui, une par véhicule (#75 : la hauteur de la caméra suit le véhicule, pas un montage ; une seule sangle, le
 « dispositif large » du 16/06/2025 était une paire de chaussures calant la sangle, sans effet mesuré sur la hauteur ; étude des véhicules
-du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-clio5-blanche` « CD21 2025, Renault Clio 5 blanche »
-(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-captur-bleu` « CD21 2025, Renault Captur bleu »
+du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-renault-clio5-blanche` « CD21 2025, Renault Clio 5 blanche »
+(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « CD21 2025, Renault Captur bleu »
 (du 24/06 au 09/07/2025, aucune prise de vue le 09/07 ; 2,07 m ±0,04, roulis +1,0° ±1,0, tangage +0,2° ±0,3),
-`cd21-2025-captur-bicolore` « CD21 2025, Renault Captur bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
+`cd21-2025-renault-captur-bicolore` « CD21 2025, Renault Captur bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
 du véhicule, tangage décalé d'environ −0,6° d'après 9 photos de 4 flèches de rabattement, donc incertain ce jour-là, noté dans la
-provenance) et `cd21-2026-clio5-blanche` « CD21 2026, Renault Clio 5 blanche » (du 01/01 au 11/06/2026, fin
+provenance) et `cd21-2026-renault-clio5-blanche` « CD21 2026, Renault Clio 5 blanche » (du 01/01 au 11/06/2026, fin
 exclue au 12/06 : seul le 11/06/2026 est observé, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 ; 1,93 m ±0,05, roulis +1,0° ±1,0
 repris de 2025, non mesuré en 2026 ; à étendre quand d'autres séquences 2026 seront publiées). Les hauteurs possibles du CD21 hors campagne connue (`pose.mounts`) sont les hauteurs distinctes des fiches du producteur
 (1,93 et 2,07 m, sans doublon) ; l'incertitude de la hauteur (`pose.mount_sigma`) est celle de la fiche de la photo (±0,04 m en 2025, ±0,05 m en 2026) ; hors campagne connue, `fleet_height_sigma`, la plus grande des fiches du producteur (±0,05 m).

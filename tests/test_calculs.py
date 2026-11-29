@@ -143,19 +143,19 @@ class VueDessus(unittest.TestCase):
         a = App.__new__(App)
         photo = lambda producer, date: {"providers": [{"id": producer}], "properties": {"datetime": date}}
         low, high = (a._profile(photo(App.FLEET_PRODUCER, d)) for d in ("2025-06-23T12:39:00Z", "2025-06-24T12:12:00Z"))
-        self.assertEqual((low["id"], low["height"], low["roll"]), ("cd21-2025-clio5-blanche", 1.93, 1.0))
-        self.assertEqual((high["id"], high["height"], high["roll"], high["height_sigma"], high["roll_sigma"]), ("cd21-2025-captur-bleu", 2.07, 1.0, 0.04, 1.0))
+        self.assertEqual((low["id"], low["height"], low["roll"]), ("cd21-2025-renault-clio5-blanche", 1.93, 1.0))
+        self.assertEqual((high["id"], high["height"], high["roll"], high["height_sigma"], high["roll_sigma"]), ("cd21-2025-renault-captur-bleu", 2.07, 1.0, 0.04, 1.0))
         self.assertEqual(a._mount_height(photo(App.FLEET_PRODUCER, "2025-06-23T12:39:00Z")), (1.93, 0.04))
         self.assertEqual(a._fleet_mount(photo(App.FLEET_PRODUCER, "2025-06-24T00:00:00Z")), 2.07)
         for producer, date in (("autre", "2025-07-03T10:53:25Z"), (App.FLEET_PRODUCER, "2024-12-31T23:00:00Z"), (App.FLEET_PRODUCER, "2026-06-12T00:00:00Z")):
             self.assertIsNone(web_profils.profile_of(photo(producer, date)))
         self.assertIsNone(web_profils.profile_of({}))
         p26 = web_profils.profile_of(photo(App.FLEET_PRODUCER, "2026-06-11T08:00:00Z"))  # fiche 2026 (Renault Clio 5 blanche, fin exclue au 12/06)
-        self.assertEqual((p26["id"], p26["height"]), ("cd21-2026-clio5-blanche", 1.93))
+        self.assertEqual((p26["id"], p26["height"]), ("cd21-2026-renault-clio5-blanche", 1.93))
         self.assertIsNone(web_profils.profile_of(photo(App.FLEET_PRODUCER, "2026-06-12T08:00:00Z")))
-        self.assertEqual(web_profils.profile_of(photo(App.FLEET_PRODUCER, "2025-12-31T10:00:00Z"))["id"], "cd21-2025-captur-bicolore")
-        for date, ident, vehicle in (("2025-06-23", "cd21-2025-clio5-blanche", "Renault Clio 5 blanche"), ("2025-07-08", "cd21-2025-captur-bleu", "Renault Captur bleu (1re génération probable)"),
-                                     ("2025-07-10", "cd21-2025-captur-bicolore", "Renault Captur bicolore (2019)"), ("2026-06-11", "cd21-2026-clio5-blanche", "Renault Clio 5 blanche")):
+        self.assertEqual(web_profils.profile_of(photo(App.FLEET_PRODUCER, "2025-12-31T10:00:00Z"))["id"], "cd21-2025-renault-captur-bicolore")
+        for date, ident, vehicle in (("2025-06-23", "cd21-2025-renault-clio5-blanche", "Renault Clio 5 blanche"), ("2025-07-08", "cd21-2025-renault-captur-bleu", "Renault Captur bleu (1re génération probable)"),
+                                     ("2025-07-10", "cd21-2025-renault-captur-bicolore", "Renault Captur bicolore (2019)"), ("2026-06-11", "cd21-2026-renault-clio5-blanche", "Renault Clio 5 blanche")):
             p = web_profils.profile_of(photo(App.FLEET_PRODUCER, date + "T10:00:00Z"))
             self.assertEqual((p["id"], p["vehicle"]), (ident, vehicle))
         info = a._profile_info(photo(App.FLEET_PRODUCER, "2025-08-01T10:00:00Z"))
@@ -300,11 +300,11 @@ class VueDessus(unittest.TestCase):
                          [(1.93, 0.04), (2.07, 0.04)])
         self.assertEqual(pose_on("2024-05-28T05:40:22Z")["height"], 2.1)
         low, high = pose_on("2025-05-28T05:40:22Z"), pose_on("2025-07-07T05:56:32Z")  # montures et profil transmis à la vue (src/dessus.js)
-        self.assertEqual((low["mounts"], low["mount_sigma"], low["profile"]["id"]), ([1.93, 2.07], 0.04, "cd21-2025-clio5-blanche"))
+        self.assertEqual((low["mounts"], low["mount_sigma"], low["profile"]["id"]), ([1.93, 2.07], 0.04, "cd21-2025-renault-clio5-blanche"))
         self.assertEqual(high["profile"]["label"], "CD21 2025, Renault Captur bleu")
         self.assertIsNone(pose_on("2024-05-28T05:40:22Z")["profile"])
         p26 = pose_on("2026-06-11T08:00:00Z")  # fiche 2026 : sigma de la fiche (0,05) ; hors campagne connue : le plus grand du producteur
-        self.assertEqual((p26["height"], p26["mount_sigma"], p26["profile"]["id"]), (1.93, 0.05, "cd21-2026-clio5-blanche"))
+        self.assertEqual((p26["height"], p26["mount_sigma"], p26["profile"]["id"]), (1.93, 0.05, "cd21-2026-renault-clio5-blanche"))
         self.assertEqual(pose_on("2024-05-28T05:40:22Z")["mount_sigma"], 0.05)
 
     def test_verticales_moins_sures(self):
@@ -1939,8 +1939,8 @@ class Parcours(unittest.TestCase):
         profiles = {p["id"]: p for p in web_profils.CAMPAIGN_PROFILES}
         self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values()], [(0.7, 0.3), (0.2, 0.3), (0.2, 0.3), (0.7, 0.3)])
         self.assertEqual(web_profils.pitch_of(None), (0.0, None))
-        self.assertEqual(web_profils.pitch_of(dict(profiles["cd21-2025-clio5-blanche"], pitch=None, pitch_sigma=None)), (0.0, None))
-        self.assertTrue(any("vont ensemble" in p for p in web_profils.check_profiles([dict(profiles["cd21-2025-clio5-blanche"], pitch_sigma=None)])))
+        self.assertEqual(web_profils.pitch_of(dict(profiles["cd21-2025-renault-clio5-blanche"], pitch=None, pitch_sigma=None)), (0.0, None))
+        self.assertTrue(any("vont ensemble" in p for p in web_profils.check_profiles([dict(profiles["cd21-2025-renault-clio5-blanche"], pitch_sigma=None)])))
 
     def test_roulis_par_defaut_hors_campagne(self):
         """Hors CD21 : défaut 0, la part du dévers seule ; sans dévers disponible, rien (rang 7)."""
