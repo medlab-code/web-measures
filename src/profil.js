@@ -1279,11 +1279,14 @@ const Profil = (() => {
       const line = rel.map(([d, z], k) => `${k ? "L" : "M"}${X(d).toFixed(1)},${Z(z).toFixed(1)}`).join("");
       svg.append(el("path", { d: `${line}L${X(rel.at(-1)[0])},${T + ph}L${X(rel[0][0])},${T + ph}Z`, class: `fond-pont ${o.fond === "eau" ? "eau" : "sec"}` }),
         el("path", { d: line, class: "fond-pont-trait" }));
-      const [a, b] = [Math.max(o.de, d0), Math.min(o.a, d1)], name = bottomName(o), mid = (a + b) / 2;
-      const lowAt = rel.reduce((best, [d, z]) => (Math.abs(d - mid) < Math.abs(best[0] - mid) ? [d, z] : best), rel[0])[1];
-      // nom du fond sous le tablier, dans l'air au-dessus du remplissage, s'il y a la place (16 px du tablier, 8 px du fond)
-      if (X(b) - X(a) > textWidth(name, 12, 400) + 12 && Z(lowAt) - Z(at(mid)) >= 34) {
-        svg.append(el("text", { x: X(mid), y: Z(at(mid)) + 18, class: "graduation fond-pont-nom", "text-anchor": "middle" }, name));
+      const [a, b] = [Math.max(o.de, d0), Math.min(o.a, d1)], name = bottomName(o), nw = textWidth(name, 12, 400);
+      // nom du fond contre sa courbe : au point le plus bas sous le pont, centré dessus, dans la zone de tracé
+      const under = rel.filter(([d]) => d >= a && d <= b), low = (under.length ? under : rel).reduce((m, p) => (p[1] < m[1] ? p : m));
+      if (X(b) - X(a) > nw + 12) {
+        const x = Math.min(Math.max(X(low[0]), L + nw / 2 + 4), L + pw - nw / 2 - 4), zLow = Z(low[1]), deck = Z(at(low[0]));
+        // 6 px au-dessus du trait ; si le tablier est trop près (moins de 16 px de marge au-dessus du texte), sous le trait
+        const above = zLow - 6 >= deck + 16 || zLow + 16 > T + ph;
+        svg.append(el("text", { x, y: above ? zLow - 6 : zLow + 14, class: "graduation fond-pont-nom", "text-anchor": "middle" }, name));
       }
     }
     svg.append(el("path", { d: path, class: "sol" }));
