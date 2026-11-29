@@ -413,6 +413,7 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
           w.mesures.psv.dispatchEvent(e);
         };
         const key = (k) => w.document.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+        const wheelUp = () => box.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));  // un cran vers le haut
         select();
         const chosen = !!box.querySelector(`.pastille-couche.choisie[data-objet="${point.id}"]`);
         const [ty, tp] = [start.yaw + 0.05, start.pitch + 0.02];
@@ -421,12 +422,12 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
         select();
         select();  // second clic sur l'objet choisi : désélectionné
         expect("couche : second clic sur l'objet choisi, désélectionné", !box.querySelector(".pastille-couche.choisie"));
-        select();  // ajusté : choisi à nouveau, ↑, Entrée
-        key("ArrowUp");
+        select();  // ajusté : choisi à nouveau, un cran de molette vers le haut, Entrée
+        wheelUp();
         key("Enter");
         const moved = posOf(point.id), step = 0.05 * Math.PI / 180;
         log(`couche recalée : (${start.yaw.toFixed(4)}, ${start.pitch.toFixed(4)}) → (${moved.yaw.toFixed(4)}, ${moved.pitch.toFixed(4)})`);
-        expect("couche : objet recalé dans la photo (clic puis ↑), carte inchangée", chosen
+        expect("couche : objet recalé dans la photo (clic puis molette), carte inchangée", chosen
           && Math.abs(moved.yaw - ty) < 1e-6 && Math.abs(moved.pitch - (tp + step)) < 1e-6 && onMap() === mapBefore
           && !box.querySelector(".pastille-couche.choisie"));
         psvClick(start.yaw, start.pitch);  // fini : le clic suivant ne le déplace plus

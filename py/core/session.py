@@ -32,7 +32,7 @@ GROUND_MODES = ("height",)  # mesures appuyées sur un point de référence
 CALIBRATION_MODES = ("tilt",)  # calage du cap (« heading ») : plus d'entrée dans la page depuis le 16/10/2026
 MODES = GROUND_MODES + ("tri",) + CALIBRATION_MODES
 REF_MODES = ("height",)  # mesures appuyées sur un point de référence triangulé
-NUDGE = 0.01  # pas (m) d'un point de hauteur déplacé aux flèches du clavier
+NUDGE = 0.01  # pas (m) d'un point de hauteur déplacé à la molette
 VERTICAL_LENGTH = 12.0  # m : verticale tracée au-dessus du point de référence d'une hauteur
 NUDGE_WORDS = {"left": "vers la gauche", "right": "vers la droite", "up": "en s'éloignant",
                "down": "en se rapprochant"}
@@ -438,7 +438,7 @@ class Session:
         if self.mode == "height" and tool.selected is not None and \
                 click.get("pic") != tool.selected[0].clicks[0].get("pic"):
             self.message = ("Ce point se recale par un clic sur la photo de sa mesure (le pied et le sommet "
-                            "y sont visés ensemble) ; ici, flèches ↑ ↓ : 1 cm ; Entrée pour terminer.")
+                            "y sont visés ensemble) ; ici, molette : 1 cm ; Entrée pour terminer.")
             return self.status()
         if self.mode == "height" and tool.selected is None and (
                 tool.current is None or len(tool.current.clicks) >= tool.current.needed()):
@@ -508,7 +508,7 @@ class Session:
 
     def _locked_text(self):
         return ("Hauteur mesurée depuis le point {0} : cliquez une de ses croix pour l'ajuster (nouveau clic sur "
-                "la photo de la mesure, ou flèches ↑ ↓ : 1 cm sur la verticale ; Entrée pour terminer). Autre "
+                "la photo de la mesure, ou molette : 1 cm sur la verticale ; Entrée pour terminer). Autre "
                 "hauteur depuis ce point : « Nouvelle mesure depuis {0} » ; autre point : « Nouveau point de "
                 "référence ».").format(self.ref_point["name"])
 
@@ -661,8 +661,8 @@ class Session:
         return best
 
     def nudge_point(self, key):
-        """Flèches du clavier sur le point sélectionné (key : "left", "right", "up", "down"),
-        qui reste sélectionné : hauteur, pied ou sommet monté (↑) ou descendu (↓) de 1 cm."""
+        """Molette (un cran = un pas) sur le point sélectionné (key : "left", "right", "up", "down"),
+        qui reste sélectionné : hauteur, pied ou sommet monté (cran vers le haut) ou descendu (vers le bas) de 1 cm."""
         if key not in NUDGE_WORDS or not self.item:
             return self.status()
         if self.mode == "height" and self.ref_sel:
@@ -671,8 +671,8 @@ class Session:
                 self.message = "Pied au point de référence {} {} de 1 cm sur cette photo.".format(
                     self.ref_point["name"], "monté" if key == "up" else "descendu")
             else:
-                self.message = "← → sans effet : le point de référence reste sur sa verticale."
-            self.message += " Flèches ↑ ↓ : encore 1 cm ; clic : recaler ; Entrée : terminer."
+                self.message = "Maj + molette sans effet : le point de référence reste sur sa verticale."
+            self.message += " Molette : encore 1 cm ; clic : recaler ; Entrée : terminer."
             return self.status()
         if self.mode == "height" and self.tool.selected is not None:
             m, index = self.tool.selected
@@ -681,8 +681,8 @@ class Session:
                 self._sync_ref_foot(m, index)
                 self.message = (m.error + " " if m.error else "") + (m.status() if m.result else "")
             else:
-                self.message = "← → sans effet sur une hauteur : ↑ ↓ montent ou descendent le point."
-            self.message += " Flèches ↑ ↓ : encore 1 cm ; clic : recaler ; Entrée : terminer."
+                self.message = "Maj + molette sans effet sur une hauteur : la molette monte ou descend le point."
+            self.message += " Molette : encore 1 cm ; clic : recaler ; Entrée : terminer."
         return self.status()
 
     def finish_point(self):
@@ -992,11 +992,11 @@ class Session:
             return self.message
         if self.mode == "height" and self.ref_sel:
             return ("Point de référence {} sélectionné : cliquez la position exacte du pied sur cette photo (il "
-                    "reste sur sa verticale), ou flèches du clavier ↑ ↓ : 1 cm ; Entrée pour terminer.").format(
+                    "reste sur sa verticale), ou molette : 1 cm ; Entrée pour terminer.").format(
                 self.ref_point["name"])
         if self.mode == "height" and self.tool.selected is not None:
             return ("{} de la hauteur sélectionné : cliquez sa position exacte sur la photo de la mesure, ou "
-                    "flèches du clavier ↑ ↓ : 1 cm ; Entrée pour terminer.").format(
+                    "molette : 1 cm ; Entrée pour terminer.").format(
                 "Pied" if self.tool.selected[1] == 0 else "Sommet")
         if self.mode == "tilt":
             return self._calibration_text()

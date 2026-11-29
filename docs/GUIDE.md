@@ -65,6 +65,13 @@ par le **requêteur route + PR**, ou coller l'**identifiant** d'une photo (ou un
 Panoramax) dans « Aller à la photo » ; « 📋 Copier » sous l'identifiant de la photo affichée
 le copie, pour la passer à un collègue.
 
+**Raccourcis clavier** (dans tous les modes, sauf dans un champ de saisie ; sans `Ctrl`, `Alt` ni `Méta` ; la carte ne bouge pas) :
+`↑` ouvre la photo voisine devant, dans le sens du regard de la vue, `↓` la photo voisine derrière (l'axe de la
+séquence est le cap de la photo vers la suivante ; le cap de la vue est gardé sur la nouvelle photo, et la mesure en cours continue,
+comme au clic sur la carte) ; `←` et `→` tournent la vue de 90° vers la gauche ou vers la droite (inclinaison de la vue et zoom gardés). Ces flèches marchent aussi quand les flèches
+dessinées dans la photo sont masquées (mesure). Avec un point de mesure sélectionné ou un objet de la couche en recalage, la **molette** de la souris
+(un cran = un pas ; pavé tactile : pas à chaque seuil de défilement) remplace les flèches d'autrefois : voir « Recaler un point » et « Recalage dans la photo ».
+
 **Plein écran** : le bouton en haut à droite de la visionneuse (quatre coins vers l'extérieur, vers l'intérieur en plein écran, à la suite des deux
 boutons de capture ; grisé sans photo) affiche la photo sur tout l'écran, sans
 la barre du haut, la carte ni le panneau ; à nouveau, ou `Échap`, pour revenir. Les boutons de capture et de plein écran y restent, presque
@@ -344,7 +351,7 @@ après.
      cliquer le pied puis le sommet.
 
   Une fois la hauteur faite, les clics ne servent plus qu'à l'ajuster (clic sur une de ses
-  croix, puis nouveau clic sur la photo de la mesure ou flèches ↑ ↓ : 1 cm sur la verticale).
+  croix, puis nouveau clic sur la photo de la mesure ou molette : 1 cm par cran sur la verticale).
   Le point de référence se recale de même dès qu'il est validé, sur sa verticale (seule
   l'élévation du clic compte). Pour une autre hauteur depuis le même point, depuis n'importe
   quelle photo, cliquer « ↺ Nouvelle mesure depuis A » dans la visionneuse (elle repart du pied
@@ -726,7 +733,7 @@ séquence Panoramax, chaque objet sur la plus proche de cette séquence. « Cadr
 après dans la séquence, par les flèches de la visionneuse) s'y règlent, puis sont repris pour chaque objet, le cap
 tourné vers lui. Un objet sans photo trouvée est sauté et signalé. **Recalage dans la photo** (hors mesure) : clic sur la pastille ou l'étiquette d'un objet,
 puis clic à sa place vue dans la photo, qui le pose et finit le recalage (le clic suivant ne le bouge plus) ; pour
-l'ajuster, clic sur l'objet, flèches (0,05°), Entrée pour finir ; un second clic sur l'objet choisi le désélectionne ; Suppr pour le remettre à sa place calculée ; décalage propre à cette photo, la carte n'est pas modifiée. Gardé
+l'ajuster, clic sur l'objet, molette de la souris (0,05° par cran, partout sur la page ; Maj + molette pour le sens horizontal), Entrée pour finir ; un second clic sur l'objet choisi le désélectionne ; Suppr pour le remettre à sa place calculée ; décalage propre à cette photo, la carte n'est pas modifiée. Gardé
 avec la couche ; « Exporter » écrit un GeoJSON (WGS 84) où chaque objet porte ses
 recalages (membre `recalages` du Feature, hors attributs, ignoré par QGIS : décalage, position et
 séquence de la photo) : importé sur un autre poste, les objets y reviennent à leur place. À l'import,
@@ -771,7 +778,7 @@ soit le zoom ; ailleurs, le clic est un point de mesure), puis :
 
 - clic gauche : nouvelle position (hauteur : sur la photo de la mesure ; le point de référence
   se recale de même dès qu'il est validé, sur sa verticale) ;
-- flèches du clavier, par pas de 1 cm : hauteur, ↑ ↓ montent ou descendent le point ;
+- molette de la souris sur la visionneuse, par pas de 1 cm (un cran, ou un seuil de défilement cumulé pour un pavé tactile ; la visionneuse ne zoome pas tant que le point est sélectionné) : hauteur, un cran vers le haut monte le point, vers le bas le descend ;
 - **Entrée** pour terminer.
 
 **Caler les photos** (bouton équerre « Calage de l'inclinaison » de la visionneuse, qui entre en mesure en mode calage) : inclinaison calculée automatiquement

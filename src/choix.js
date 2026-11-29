@@ -137,19 +137,50 @@ const Choix = {
       if (etat.measuring || event.composedPath().some((el) => el.dataset?.objet !== undefined)) event.preventDefault();
     });
 
-    // Point sélectionné déplacé de 1 cm par les flèches : largeur, le long de la droite de mesure,
-    // dans le sens vu sur la photo (← →) ou en s'éloignant de la caméra (↑ ↓) ; hauteur, monté ou
-    // descendu (↑ ↓). Entrée termine son calage.
-    const NUDGE_KEYS = { ArrowRight: "right", ArrowLeft: "left", ArrowUp: "up", ArrowDown: "down" };
+    // Point sélectionné déplacé de 1 cm par un cran de molette (voir onNudgeWheel) : largeur, le long de la droite de
+    // mesure, dans le sens vu sur la photo (Maj + molette : ← →) ou en s'éloignant de la caméra (molette : ↑ ↓) ;
+    // hauteur, monté ou descendu (molette). Entrée termine son calage.
     function onNudgeKey(event) {
-      const direction = NUDGE_KEYS[event.key];
-      if ((!direction && event.key !== "Enter") || !etat.app || !etat.measuring || !etat.pointSelected) return;
+      if (event.key !== "Enter" || !etat.app || !etat.measuring || !etat.pointSelected) return;
       if (event.target.closest?.("input, select, textarea, button")) return;  // champ ou bouton actif
       event.preventDefault();
       event.stopPropagation();
-      refresh(direction ? etat.app.nudge_point(direction) : etat.app.finish_point());  // Entrée : calage terminé
+      refresh(etat.app.finish_point());  // calage terminé
     }
     document.addEventListener("keydown", onNudgeKey, true);
+
+    // Molette : un cran = un pas (point sélectionné : 1 cm ; objet en recalage : 0,05°), le deltaY cumulé des pavés tactiles
+    // ne donnant un pas qu'à chaque WHEEL_STEP ; vers le haut = ↑, vers le bas = ↓ ; Maj + molette (ou deltaX d'un pavé) : → et ←.
+    // Elle ne sert ici que si un point est sélectionné (sur la visionneuse) ou un objet en recalage (partout, même sur la carte) ;
+    // sinon elle garde son rôle (zoom). Sur une poignée de la largeur ↔, la loupe (nez.js) la prend avant : l'outil est exclusif
+    // d'un point sélectionné ; en recalage d'objet, la molette règle l'objet même sur une poignée.
+    const WHEEL_STEP = 100, WHEEL_IDLE = 400;
+    let wheelSum = { x: 0, y: 0 }, wheelTimer = null;
+    function onNudgeWheel(event) {
+      const picking = etat.app && etat.measuring && etat.pointSelected && event.composedPath().includes(viewer);
+      const moving = host.movingId() !== null;
+      if ((!picking && !moving) || event.ctrlKey) return;  // Ctrl + molette : zoom du navigateur
+      event.preventDefault();
+      event.stopPropagation();
+      const unit = event.deltaMode === 0 ? 1 : WHEEL_STEP;  // lignes ou pages : un cran par événement
+      const horizontal = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
+      const delta = (horizontal ? (event.deltaX || event.deltaY) : event.deltaY) * unit;
+      wheelSum[horizontal ? "x" : "y"] += delta;
+      wheelSum[horizontal ? "y" : "x"] = 0;
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => { wheelSum = { x: 0, y: 0 }; }, WHEEL_IDLE);
+      const sum = horizontal ? wheelSum.x : wheelSum.y;
+      const steps = Math.trunc(sum / WHEEL_STEP);
+      if (!steps) return;
+      wheelSum[horizontal ? "x" : "y"] -= steps * WHEEL_STEP;
+      for (let i = 0; i < Math.abs(steps); i++) {
+        // vers le haut (deltaY < 0) : ↑ ; vers le bas : ↓ ; horizontale : deltaX > 0 : →
+        const direction = horizontal ? (steps > 0 ? "right" : "left") : (steps < 0 ? "up" : "down");
+        if (moving) shiftObject(direction);
+        else refresh(etat.app.nudge_point(direction));
+      }
+    }
+    document.addEventListener("wheel", onNudgeWheel, { capture: true, passive: false });
 
     /** Nom de l'objet n° id de la couche dans sa fiche : sa colonne id (ou nom), sinon son rang. */
     function overlayObjectName(id) {
@@ -232,7 +263,7 @@ const Choix = {
       etat.objectCurrent = id;  // ses attributs et son statut dans le parcours
       host.showObjectState();
       document.activeElement?.blur?.();  // un bouton cliqué avant (« Exporter »…) ne reçoit pas l'Entrée
-      setStatus("Objet de la couche : cliquez sa place dans la photo (le clic le pose et finit), ou flèches pour l'ajuster "
+      setStatus("Objet de la couche : cliquez sa place dans la photo (le clic le pose et finit), ou molette pour l'ajuster "
         + "puis Entrée ; Suppr le remet à sa place calculée. La carte n'est pas modifiée.");
       host.drawViewerMarks(etat.currentMarks);
     }
@@ -296,20 +327,20 @@ const Choix = {
       host.drawViewerMarks(etat.currentMarks);
     }
 
-    // Objet en recalage : flèches de 0,05° (environ un pixel sans zoom), Entrée ou Échap : fini,
+    // Objet en recalage : molette de 0,05° par cran (environ un pixel sans zoom ; voir onNudgeWheel), Entrée ou Échap : fini,
     // Suppr : remis à sa place calculée
     const SHIFT_STEP = 0.05 * Math.PI / 180;
-    const SHIFT_KEYS = { ArrowLeft: [-SHIFT_STEP, 0], ArrowRight: [SHIFT_STEP, 0], ArrowUp: [0, SHIFT_STEP], ArrowDown: [0, -SHIFT_STEP] };
+    const SHIFT_DIRS = { left: [-SHIFT_STEP, 0], right: [SHIFT_STEP, 0], up: [0, SHIFT_STEP], down: [0, -SHIFT_STEP] };
+    function shiftObject(direction) {
+      const step = SHIFT_DIRS[direction];
+      const [dyaw, dpitch] = etat.overlay.features[etat.moving.id].recalages?.[etat.photo.id]?.decalage || [0, 0];
+      setShift([dyaw + step[0], dpitch + step[1]]);
+    }
     function onOverlayKey(event) {
-      const step = SHIFT_KEYS[event.key];
-      if (host.movingId() === null || (!step && !["Enter", "Escape", "Delete"].includes(event.key))) return;
+      if (host.movingId() === null || !["Enter", "Escape", "Delete"].includes(event.key)) return;
       if (event.target.closest?.("input, select, textarea")) return;  // les boutons, eux, n'y ont pas droit
       event.preventDefault();
       event.stopPropagation();
-      if (step) {
-        const [dyaw, dpitch] = etat.overlay.features[etat.moving.id].recalages?.[etat.photo.id]?.decalage || [0, 0];
-        return setShift([dyaw + step[0], dpitch + step[1]]);
-      }
       if (event.key === "Delete") setShift(null);
       endMoving();
     }
@@ -320,6 +351,91 @@ const Choix = {
       host.drawViewerMarks(etat.currentMarks);
     }
     document.addEventListener("keydown", onOverlayKey, true);
+
+    // Flèches du clavier, dans tous les modes (visionnage, mesure, profil, vue du dessus) : ↑ photo voisine devant dans le sens
+    // du regard, ↓ derrière, ← → la vue tourne de 90° à gauche ou à droite (cap, pitch et zoom gardés). La molette, elle, règle
+    // les points et objets (onNudgeWheel). Ignorées dans un champ de saisie, avec Ctrl, Alt ou Méta, ou sans photo ouverte.
+    // La vue du dessus (Bird Eye) est un fond de la carte : la visionneuse reste celle de la photo, les flèches s'y appliquent telles quelles.
+    const deg = (rad) => rad * 180 / Math.PI;
+    /** Cap (degrés, depuis le nord) du point a vers le point b ([lon, lat]), à plat : suffit pour des photos à quelques mètres. */
+    function bearingBetween(a, b) {
+      const dx = (b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), dy = b[1] - a[1];
+      return (deg(Math.atan2(dx, dy)) + 360) % 360;
+    }
+    const angleGap = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+    let navigating = false;  // photo voisine demandée, pas encore affichée : les ↑ ↓ suivants sont ignorés
+    let turnTarget = null, turnAt = 0;  // dernière rotation de 90° demandée : un appui répété part de sa cible, pas du milieu du mouvement
+
+    /** Fiche de la photo voisine de la photo affichée (rel : « next » ou « prev »), ou null. */
+    async function neighbour(rel) {
+      const link = (etat.photo.links || []).find((l) => l.rel === rel);
+      const id = link?.href.split("?")[0].split("/").pop();
+      return id ? Carte.photoById(id).catch(() => null) : null;
+    }
+
+    /** Photo voisine devant (forward) ou derrière dans le sens du regard : l'axe de la séquence est le relèvement de la photo vers la suivante
+     * (à défaut, de la précédente vers elle) ; la vue regarde du côté de la suivante si elle en est à moins de 90°. */
+    async function navigate(forward) {
+      if (navigating || !etat.photo) return;
+      navigating = true;
+      const shown = etat.photo;
+      let timer = null;
+      try {
+        const [next, prev] = await Promise.all([neighbour("next"), neighbour("prev")]);
+        if (etat.photo !== shown) return;  // autre photo choisie entre-temps
+        const here = shown.geometry.coordinates.slice(0, 2);
+        const axis = next ? bearingBetween(here, next.geometry.coordinates) : prev ? bearingBetween(prev.geometry.coordinates, here) : null;
+        if (axis === null) return;
+        const heading = host.viewHeading();
+        const toNext = heading === null || angleGap(heading, axis) < 90;  // sans cap (photo sans azimut) : le sens de la séquence
+        const target = forward === toNext ? next : prev;
+        if (!target || (etat.app && !passesFilter(target))) return;
+        const pitch = etat.psv ? etat.psv.getPosition().pitch : 0;
+        openPhoto(target);
+        if (heading === null || !etat.psv) return;
+        // Cap absolu gardé : la vue de la nouvelle photo est tournée vers le même cap, dès qu'elle est affichée
+        await new Promise((resolve) => {
+          const t0 = Date.now();
+          timer = setInterval(() => {
+            if (Date.now() - t0 > 30000 || etat.photo?.id !== target.id) return resolve();  // trop long, ou autre photo choisie
+            if (etat.psv?.getPictureMetadata?.()?.id !== target.id) return;
+            const azimuth = Number(target.properties?.["view:azimuth"]) || 0;
+            const yaw = (((heading - azimuth) % 360 + 540) % 360 - 180) * Math.PI / 180;
+            setTimeout(() => {
+              etat.psv?.rotate({ yaw, pitch });
+              resolve();
+            }, 150);  // après la mise en place de la vue
+            clearInterval(timer);
+          }, 150);
+        });
+      } finally {
+        clearInterval(timer);
+        navigating = false;
+      }
+    }
+
+    /** Vue tournée de 90° vers la droite (right) ou la gauche ; en PSV, le yaw qui augmente tourne vers la droite. */
+    function turn(right) {
+      const { yaw, pitch } = etat.psv.getPosition();
+      const from = turnTarget !== null && Date.now() - turnAt < 600 ? turnTarget : yaw;
+      turnTarget = from + (right ? 1 : -1) * Math.PI / 2;
+      turnAt = Date.now();
+      etat.psv.animate({ yaw: turnTarget, pitch, zoom: etat.psv.getZoomLevel(), speed: 600 });
+    }
+
+    function onNavKey(event) {
+      if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      if (event.ctrlKey || event.altKey || event.metaKey || !etat.photo || viewer.hidden) return;
+      const target = event.target;
+      if (target?.closest?.("input, select, textarea") || target?.isContentEditable) return;
+      const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+      if (!vertical && !etat.psv) return;
+      event.preventDefault();
+      event.stopPropagation();  // la carte MapLibre ne se déplace pas
+      if (vertical) navigate(event.key === "ArrowUp");
+      else turn(event.key === "ArrowRight");
+    }
+    document.addEventListener("keydown", onNavKey, true);
 
     // Ctrl+Z (⌘Z), comme le bouton « Effacer » : dernier geste de mesure annulé (visée, clic, mesure
     // en cours, dernier point) ; dans un champ de saisie, l'annulation du texte reste celle du navigateur
@@ -376,6 +492,8 @@ const Choix = {
       win.document.body.classList.add("fenetre-carte");
       win.document.body.append(mapBox);
       win.document.addEventListener("keydown", onNudgeKey, true);
+      win.document.addEventListener("keydown", onNavKey, true);
+      win.document.addEventListener("wheel", onNudgeWheel, { capture: true, passive: false });
       win.document.addEventListener("keydown", onUndoKey);
       win.document.addEventListener("keydown", onLineEscape);
       // Glisser la carte : MapLibre suit la souris sur le document qui la contenait à sa création

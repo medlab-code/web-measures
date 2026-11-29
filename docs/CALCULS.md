@@ -318,7 +318,7 @@ sur les autres photos, à 100 m au plus.
 Une **couche importée** est dessinée à l'altitude de son fichier (z, en NGF). Sinon, elle est
 posée sur le MNT lu sous la caméra et sous chaque objet (lignes redécoupées tous les 5 m). Ce
 n'est qu'un affichage. Le **recalage dans la photo** est un décalage angulaire propre à la photo
-(pas de 0,05°). La position de l'objet sur la carte ne change pas.
+(pas de 0,05°, un cran de molette). La position de l'objet sur la carte ne change pas.
 
 ### 6.1 Cadastre (mini-carte)
 

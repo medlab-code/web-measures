@@ -1014,7 +1014,7 @@ import { Visionneuse } from "./visionneuse.js";
     get setTravelPick() { return setTravelPick; }, get showModeOptions() { return showModeOptions; },
     get showObjectState() { return showObjectState; }, get showOverlayInfo() { return showOverlayInfo; },
     get showPlanets() { return showPlanets; }, get showPoiZone() { return showPoiZone; },
-    get updatePlayer() { return updatePlayer; }, get viewFov() { return viewFov; },
+    get updatePlayer() { return updatePlayer; }, get viewFov() { return viewFov; }, get viewHeading() { return viewHeading; },
   });
 
   // Photo loin des mesures, aller à une photo, favoris : src/favoris.js
