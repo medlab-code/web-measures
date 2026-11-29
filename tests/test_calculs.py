@@ -2047,6 +2047,7 @@ class Parcours(unittest.TestCase):
         a, pic = self.app, "p1"
         self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)
         a.tilts.pending = lambda p: False
+        a.set_mode("tilt")  # en hauteur et en relevé, le calcul automatique n'est pas lancé (test_inclinaison_pas_automatique)
         a.set_active(False)
         text, alert = a._tilt_line()  # verticales pas encore cherchées : pas « non calée »
         self.assertIn("calculée à l'activation de la mesure", text)
@@ -2066,6 +2067,30 @@ class Parcours(unittest.TestCase):
         self.assertEqual(a._tilt_line(), ("inclinaison calée dans la vue du dessus (±0,8°)", False))
         a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": True}))
         self.assertEqual(a._tilt_line()[0], "inclinaison calée dans la vue du dessus (à la main) (±0,8°)")
+
+    def test_inclinaison_pas_automatique(self):
+        """Hauteur et relevé d'objets : l'inclinaison automatique de la photo n'est lancée ni à l'activation de « Mesure » ni au clic ;
+        elle l'est toujours en calage vertical (à la demande). Sans elle, la ligne d'état dit pourquoi et les autres sources servent."""
+        a, pic, asked = self.app, "p1", []
+        a.tilts.check = lambda item, cal, done=None: asked.append(item["id"])
+        a.set_mode("height")
+        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)  # active la mesure
+        a.set_active(True)
+        self.aim(pic, self.A)
+        self.assertEqual(asked, [])
+        text, _ = a._tilt_line()
+        self.assertIn("calcul automatique non lancé", a._tilt_reason())
+        self.assertEqual([v for n, v in a._lights(pic) if n == "Inclinaison"], ["non"])  # ni « avant » ni attente
+        self.assertIn("roulis par défaut de la campagne 2025", text)  # la campagne sert à la place
+        a.set_mode("releve")
+        a.set_active(True)
+        self.assertEqual(asked, [])
+        a.set_mode("tilt")  # à la demande : calage vertical
+        a.set_active(True)
+        self.assertEqual(asked, [pic])
+        a.set_mode("height")  # déjà calculée : gardée pour la hauteur
+        a.calibration.auto[pic] = {"verticals": {"up": list(self._up(1.0)), "count": 7, "sigma": 0.2}}
+        self.assertEqual(a.calibration.tilt(pic)["source"], "verticales")
 
     def test_mesures_suivent_la_vue_du_dessus(self):
         """Les mesures déjà faites (ici une visée) se recalculent quand la vue du dessus change l'inclinaison de la photo (comme à

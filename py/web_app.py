@@ -233,9 +233,9 @@ class App(Pose, Chutes, Nez, session.Session):
     def set_active(self, on):
         """Bouton « Mesure » : l'inclinaison automatique de la photo est calculée dès l'activation,
         pas au premier clic comme dans le cœur (_check_tilt), qui la lance encore au premier clic
-        sur une autre photo."""
+        sur une autre photo ; sauf en hauteur et en relevé (_no_auto_tilt)."""
         super().set_active(on and not self.map_mode)  # mesure sur la carte : clics dans la photo sans effet
-        self._check_tilt()  # rien hors mesure, en relevé (voir _check_tilt) ou si déjà calculée
+        self._check_tilt()  # rien hors mesure, en hauteur, en relevé (voir _no_auto_tilt) ou si déjà calculée
         return self.status()
 
     def state(self):
@@ -578,13 +578,17 @@ class App(Pose, Chutes, Nez, session.Session):
         how = "posé sur la carte" if values["nb_visees"] == 0 else "gardé (±{} m)".format(measures._num(values["incert_m"], 2))
         self.message = "Objet {} {} : renseignez ses champs, puis visez l'objet suivant.".format(values["nom"], how)
 
+    def _no_auto_tilt(self):
+        """Hauteur et relevé d'objets : l'inclinaison automatique de la photo n'est plus lancée d'elle-même (ni à
+        l'activation de « Mesure », ni au clic). Elle reste à la demande : mode « Calage vertical » (clic ou activation),
+        vue du dessus, largeur dans la visionneuse ; une fois calculée, ces modes l'utilisent. Sans elle, l'ordre de
+        Calibration.tilt continue par les autres sources (vue du dessus, tangage des raccords, seuil élargi, route et
+        profil de campagne), puis rien (UNCALIBRATED, ±2°)."""
+        return self.releve or self.mode == "height"
+
     def _check_tilt(self):
-        """Relevé : inclinaison de la photo calculée comme en mesure (le cœur s'en passe en mesure
-        libre), car un objet posé sur une seule photo en dépend (voir releve_single)."""
-        if self.releve and self.active and self.item:
-            pic = self.item.get("id")
-            before = self.calibration.auto.get(pic)
-            self.tilts.check(self.item, self.calibration, lambda: self._on_tilt(pic, before))
+        """Pas de calcul automatique en hauteur ni en relevé (voir _no_auto_tilt) ; ailleurs, celui du cœur."""
+        if self._no_auto_tilt():
             return
         super()._check_tilt()
 

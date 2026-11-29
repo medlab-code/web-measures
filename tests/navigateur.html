@@ -134,7 +134,8 @@ async function feature(id) {
 
   // Montbard (imajbox) : inclinaison automatique, calculée en arrière-plan
   await open(MONTBARD);
-  const wasActive = app.active;
+  const wasActive = app.active, wasMode = app.mode;
+  app.set_mode("tilt");  // calcul automatique à la demande : ni la hauteur ni le relevé ne le lancent
   app.set_active(false);
   expect("inclinaison pas calculée hors mesure", state().quality.includes("calculée à l'activation de la mesure"));
   app.set_active(true);  // calcul lancé dès le bouton « Mesure » (ticket #29), pas au premier clic
@@ -146,6 +147,7 @@ async function feature(id) {
   // Valeur reprise de l'ancienne page tests/inclinaison.html (plugin : 1,95° ±0,22°)
   const tilt = parseFloat((/inclinaison ([\d,]+)°/.exec(state().calibration)?.[1] || "").replace(",", "."));
   near("inclinaison automatique de Montbard", tilt, 1.95, 0.3);
+  app.set_mode(wasMode);
   app.set_active(wasActive);
 
   // Pont de la RD111 (BD TOPO) : le mode « sur un pont » s'active tout seul (plus de case ni de question)

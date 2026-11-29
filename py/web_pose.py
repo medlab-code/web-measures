@@ -68,8 +68,9 @@ class Pose:
         return pic in self.calibration.auto or pic in self.tilt_reasons
 
     def _tilt_final(self):
-        """Photo affichée sans inclinaison automatique à attendre : calcul fait, ou impossible."""
-        return self._tilt_tried((self.item or {}).get("id")) or not autotilt.is_360(self.item or {})
+        """Photo affichée sans inclinaison automatique à attendre : calcul fait, impossible, ou non lancé dans ce mode (_no_auto_tilt)."""
+        return (self._tilt_tried((self.item or {}).get("id")) or not autotilt.is_360(self.item or {})
+                or self._no_auto_tilt())
 
     def _lights(self, pic):
         """Voyants du cœur ; inclinaison pas encore calculée : « avant » (jaune), pas « non » (rouge,
@@ -90,6 +91,8 @@ class Pose:
         if not autotilt.is_360(item):
             return "photo non 360°"
         if not self._tilt_tried(pic):
+            if self._no_auto_tilt():
+                return "calcul automatique non lancé en hauteur et en relevé (mode « Calage vertical » pour le lancer)"
             if self.mode == "tri":
                 return "pas calculée dans ce mode"
             return "calculée au premier clic sur la photo" if self.active else "calculée à l'activation de la mesure"

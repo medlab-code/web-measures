@@ -51,9 +51,13 @@ incohérentes. La hauteur de chute d'un pont n'est pas calculée.
 
 Les panoramas ne sont pas mis à niveau : la caméra penche de 1 à 3° avec le véhicule, et 1°
 déplace d'environ 37 cm un point au sol à 6 m. L'inclinaison automatique est calculée en
-arrière-plan à l'activation de « Mesure » pour la photo affichée, puis au premier clic sur une
-autre photo (`App.set_active`, `_check_tilt`) ; la vue du dessus et la largeur dans la
-visionneuse la lancent à l'affichage (`birdeye_request`).
+arrière-plan à la demande : en calage vertical, à l'activation de « Mesure » pour la photo
+affichée, puis au premier clic sur une autre photo (`App.set_active`, `_check_tilt`) ; la vue du
+dessus et la largeur dans la visionneuse la lancent à l'affichage (`birdeye_request`). Elle n'est
+plus lancée d'elle-même en hauteur ni en relevé d'objets (`App._no_auto_tilt`, depuis le
+29/11/2026) : ces modes utilisent l'inclinaison déjà calculée de la photo, sinon la suite de
+l'ordre ci-dessous (vue du dessus, tangage des raccords, seuil élargi, route et profil de
+campagne), sinon rien (±2°).
 
 **Un seul ordre de priorité**, défini à un endroit, `Calibration.tilt` (`py/core/calibration.py`),
 pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visionneuse
@@ -332,7 +336,8 @@ La projection dans la photo a été essayée puis abandonnée (30/10/2026). À P
 limite apparaissait au-dessus du sol au pied des façades. Trois causes y concourent : le plan du
 cadastre (0,46 m de décalage avec les bâtiments de la BD TOPO), le sol interpolé sous les
 bâtiments (0,8 m plus bas que le trottoir) et l'inclinaison de la photo, calculée alors seulement au
-premier clic (depuis le 20/11/2026 : à l'activation de « Mesure » pour la photo affichée).
+premier clic (depuis le 20/11/2026 : à l'activation de « Mesure » pour la photo affichée ; depuis le 29/11/2026, plus
+d'elle-même en hauteur : voir § 1.3).
 
 ## 7. Hauteur de chute sur un pont
 
