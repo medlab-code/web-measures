@@ -32,8 +32,8 @@ const Dessus = (() => {
   // Contour du véhicule dans le panorama, par hauteur de caméra (hauteurs de py/web_profils.py) : élévation (degrés) sous laquelle le véhicule cache le sol,
   // tous les 2,8° depuis l'arrière (bord du panorama), avant au milieu ; marge de 1,5° comprise (environ 10 cm au sol ; à 1°, des bords de
   // carrosserie des voisines restaient visibles). Relevé le
-  // 09/11/2026 sur la médiane de 16 photos d'une séquence (1,93 m, Clio 5 blanche : 67e2ef09, 10/06/2025 ; 2,07 m, Captur bleu : 5bab4dc2, 03/07/2025). Le Captur bicolore (dès le 10/07/2025,
-  // même hauteur) prend le contour 2,07 du Captur bleu, sans relevé à lui (#75).
+  // 09/11/2026 sur la médiane de 16 photos d'une séquence (1,93 m, Renault Clio 5 blanche : 67e2ef09, 10/06/2025 ; 2,07 m, Renault Captur bleu : 5bab4dc2, 03/07/2025). Le Renault Captur bicolore (dès le 10/07/2025,
+  // même hauteur) prend le contour 2,07 du Renault Captur bleu, sans relevé à lui (#75).
   // shortcut: relevé à la main sur deux séquences, à refaire si le véhicule change
   const OUTLINES = {
     1.93: [
@@ -499,7 +499,7 @@ const Dessus = (() => {
   }
 
   /** Ligne des hauteurs de caméra côte à côte pour l'étiquette (#59) : { text, title, alert }. height : hauteur retenue (m) ; origin :
-   * son origine (« Captur bleu », « calée pour la séquence »…) ; read : hauteur lue entre photos, ou null (absente, ou déjà celle
+   * son origine (« Renault Captur bleu », « calée pour la séquence »…) ; read : hauteur lue entre photos, ou null (absente, ou déjà celle
    * retenue) ; rtk : écart RTK − sol LiDAR de la photo (une borne), ou null (absent, ou déjà celui retenu). Chaque terme seulement s'il
    * est connu ; alerte quand read ou rtk s'écarte de la hauteur retenue de plus de HEIGHT_ALERT. */
   function heightLine(height, origin, read = null, rtk = null) {
@@ -626,7 +626,7 @@ const Dessus = (() => {
     const outline = [...Array(128)].map((_, k) => {
       const top = Math.min(...[...Array(9)].map((__, d) => shape[(8 * k + d - 4 + W) % W]));
       // côtés : le bas des portières touche presque le logo, hors de la recherche ; 1° au-dessus de son bas au moins ; jamais
-      // sous le plus bas des contours relevés (même Clio)
+      // sous le plus bas des contours relevés (même Renault Clio)
       return Math.round(Math.max(-(top + 0.5 - H / 2) * 180 / H + OUTLINE_MARGIN, OUTLINE_FLOOR + 1, LOWEST[k]) * 10) / 10;
     });
     // fermeture sur ±2 valeurs (±5,6°) : pas d'encoche d'une ou deux valeurs (rétroviseurs, 7e0cd23d), puis symétrie
@@ -2445,10 +2445,10 @@ const Dessus = (() => {
   /** Hauteur de la séquence lue entre photos (médiane), ou null. */
   const sequenceParallax = (sequence) => median(Object.values(readParallax()[sequence] || {}).flat()) ?? null;
   const parallaxCount = (sequence) => Object.keys(readParallax()[sequence] || {}).length;
-  // Photos du CD21 (pose.fleet) : imajbox sur sangle, trois véhicules (Clio 5 blanche 1,93 m, Captur bleu et bicolore 2,07 m : la hauteur suit le véhicule, #75). Hauteurs lues entre
+  // Photos du CD21 (pose.fleet) : imajbox sur sangle, trois véhicules (Renault Clio 5 blanche 1,93 m, Renault Captur bleu et bicolore 2,07 m : la hauteur suit le véhicule, #75). Hauteurs lues entre
   // photos sur 36 vues (08/11/2026) : 1,90 à 1,95 m du 28/05 au 23/06/2025, 2,05 à 2,07 m le 03/07 (2,15 le 07/07 ; dispersé en
   // octobre, 2,04 à 2,34 m) ; l'altitude RTK moins le sol reste vers 2,05-2,10 m tout du long (antenne fixe, caméra plus basse
-  // sur la Clio 5). La séquence prend la hauteur de véhicule la plus proche de sa hauteur lue, même par la seule inclinaison de
+  // sur la Renault Clio 5). La séquence prend la hauteur de véhicule la plus proche de sa hauteur lue, même par la seule inclinaison de
   // la route (verticales et route concordent au cm près là où les deux existent). Depuis le 13/11/2026, la hauteur vient
   // d'abord de la date de prise de vue (pose.mount, profil de campagne de py/web_profils.py) : la hauteur lue se joue à quelques cm du seuil de
   // 2,00 m (f2a245d0-aeea-4249-ba9c-fad83b442a23, 07/07/2025 : 2,03 ou 1,98 m selon le terrain) ; lue entre photos

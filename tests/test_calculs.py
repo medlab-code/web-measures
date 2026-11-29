@@ -133,7 +133,7 @@ class VueDessus(unittest.TestCase):
 
     def test_profils_de_campagne(self):
         """Table des profils datés (#70) : valide ; contrôle qui détecte champ manquant et chevauchement ; profil par producteur et date
-        (Clio 5 blanche jusqu'au 23/06/2025, Captur bleu du 24/06 au 09/07, Captur bicolore dès le 10/07, Clio 5 blanche 2026) ; rien ailleurs (#75)."""
+        (Renault Clio 5 blanche jusqu'au 23/06/2025, Renault Captur bleu du 24/06 au 09/07, Renault Captur bicolore dès le 10/07, Renault Clio 5 blanche 2026) ; rien ailleurs (#75)."""
         profiles = web_profils.CAMPAIGN_PROFILES
         self.assertEqual(web_profils.check_profiles(profiles), [])
         broken = [dict(profiles[0], first="2025-03-01"), dict(profiles[1], first="2025-03-01")]  # deux périodes du même producteur se chevauchent
@@ -150,16 +150,16 @@ class VueDessus(unittest.TestCase):
         for producer, date in (("autre", "2025-07-03T10:53:25Z"), (App.FLEET_PRODUCER, "2024-12-31T23:00:00Z"), (App.FLEET_PRODUCER, "2026-06-12T00:00:00Z")):
             self.assertIsNone(web_profils.profile_of(photo(producer, date)))
         self.assertIsNone(web_profils.profile_of({}))
-        p26 = web_profils.profile_of(photo(App.FLEET_PRODUCER, "2026-06-11T08:00:00Z"))  # fiche 2026 (Clio 5 blanche, fin exclue au 12/06)
+        p26 = web_profils.profile_of(photo(App.FLEET_PRODUCER, "2026-06-11T08:00:00Z"))  # fiche 2026 (Renault Clio 5 blanche, fin exclue au 12/06)
         self.assertEqual((p26["id"], p26["height"]), ("cd21-2026-clio5-blanche", 1.93))
         self.assertIsNone(web_profils.profile_of(photo(App.FLEET_PRODUCER, "2026-06-12T08:00:00Z")))
         self.assertEqual(web_profils.profile_of(photo(App.FLEET_PRODUCER, "2025-12-31T10:00:00Z"))["id"], "cd21-2025-captur-bicolore")
-        for date, ident, vehicle in (("2025-06-23", "cd21-2025-clio5-blanche", "Clio 5 blanche"), ("2025-07-08", "cd21-2025-captur-bleu", "Captur bleu (1re génération probable)"),
-                                     ("2025-07-10", "cd21-2025-captur-bicolore", "Captur bicolore (2019)"), ("2026-06-11", "cd21-2026-clio5-blanche", "Clio 5 blanche")):
+        for date, ident, vehicle in (("2025-06-23", "cd21-2025-clio5-blanche", "Renault Clio 5 blanche"), ("2025-07-08", "cd21-2025-captur-bleu", "Renault Captur bleu (1re génération probable)"),
+                                     ("2025-07-10", "cd21-2025-captur-bicolore", "Renault Captur bicolore (2019)"), ("2026-06-11", "cd21-2026-clio5-blanche", "Renault Clio 5 blanche")):
             p = web_profils.profile_of(photo(App.FLEET_PRODUCER, date + "T10:00:00Z"))
             self.assertEqual((p["id"], p["vehicle"]), (ident, vehicle))
         info = a._profile_info(photo(App.FLEET_PRODUCER, "2025-08-01T10:00:00Z"))
-        self.assertEqual((info["label"], info["first"], info["end"]), ("CD21 2025, Captur bicolore (2019)", "2025-07-10", "2026-01-01"))
+        self.assertEqual((info["label"], info["first"], info["end"]), ("CD21 2025, Renault Captur bicolore (2019)", "2025-07-10", "2026-01-01"))
 
     def test_roulis_vehicule_convention(self):
         """Roulis du véhicule : positif = penché à droite ; le cœur a la convention inverse (verticale penchée à droite = caméra à gauche),
@@ -301,7 +301,7 @@ class VueDessus(unittest.TestCase):
         self.assertEqual(pose_on("2024-05-28T05:40:22Z")["height"], 2.1)
         low, high = pose_on("2025-05-28T05:40:22Z"), pose_on("2025-07-07T05:56:32Z")  # montures et profil transmis à la vue (src/dessus.js)
         self.assertEqual((low["mounts"], low["mount_sigma"], low["profile"]["id"]), ([1.93, 2.07], 0.04, "cd21-2025-clio5-blanche"))
-        self.assertEqual(high["profile"]["label"], "CD21 2025, Captur bleu")
+        self.assertEqual(high["profile"]["label"], "CD21 2025, Renault Captur bleu")
         self.assertIsNone(pose_on("2024-05-28T05:40:22Z")["profile"])
         p26 = pose_on("2026-06-11T08:00:00Z")  # fiche 2026 : sigma de la fiche (0,05) ; hors campagne connue : le plus grand du producteur
         self.assertEqual((p26["height"], p26["mount_sigma"], p26["profile"]["id"]), (1.93, 0.05, "cd21-2026-clio5-blanche"))
@@ -1279,7 +1279,7 @@ class CameraPont(unittest.TestCase):
         self.assertEqual(a.camera_of(other, None), (1.9, None, 0.15))
         used = a._camera_used(item)  # infobulle du réglage « Hauteur de caméra »
         self.assertEqual((used["height"], used["source"]), (1.93, "monture"))
-        self.assertIn("Hauteur utilisée pour cette photo : 1,93 m (profil CD21 2025, Clio 5 blanche)", used["text"])
+        self.assertIn("Hauteur utilisée pour cette photo : 1,93 m (profil CD21 2025, Renault Clio 5 blanche)", used["text"])
         self.assertIn("écart RTK − sol LiDAR, une borne", a._camera_used(other)["text"])
         self.assertIn("(réglage)", self.app(None, item=other)._camera_used(other)["text"])
 
@@ -1935,7 +1935,7 @@ class Parcours(unittest.TestCase):
         self.assertEqual(json.loads(a.birdeye_pose())["pitch_default_sigma"], 0.3)
 
     def test_profils_tangage(self):
-        """Profils : tangage et incertitude vont ensemble ; CD21 : +0,7 ± 0,3 (Clio 5 blanche 2025 et 2026), +0,2 ± 0,3 (Captur)."""
+        """Profils : tangage et incertitude vont ensemble ; CD21 : +0,7 ± 0,3 (Renault Clio 5 blanche 2025 et 2026), +0,2 ± 0,3 (Renault Captur)."""
         profiles = {p["id"]: p for p in web_profils.CAMPAIGN_PROFILES}
         self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values()], [(0.7, 0.3), (0.2, 0.3), (0.2, 0.3), (0.7, 0.3)])
         self.assertEqual(web_profils.pitch_of(None), (0.0, None))

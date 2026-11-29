@@ -383,7 +383,7 @@ class Pose:
                                                                       self.BIRDEYE_DECK_SCAN)]
 
     # Producteur et profils de campagne datés (hauteur de caméra par véhicule, défaut de roulis : py/web_profils.py, CAMPAIGN_PROFILES)
-    FLEET_PRODUCER = web_profils.FLEET_PRODUCER  # CD21 : imajbox sur Clio 5 puis Captur, deux hauteurs (pose « mounts », src/dessus.js)
+    FLEET_PRODUCER = web_profils.FLEET_PRODUCER  # CD21 : imajbox sur Renault Clio 5 puis Renault Captur, deux hauteurs (pose « mounts », src/dessus.js)
     # Colonne camera_calee de l'export des mesures : 0 réglage, 1 calée, 2 altitude GPS (measures.CAMERA_SOURCES), 3 monture
     CAMERA_CODES = {**measures.CAMERA_SOURCES, "monture": 3}
     # Provenance de la hauteur de caméra dans les textes (camera_of) : l'altitude GPS est un écart RTK − sol LiDAR, pas une mesure
