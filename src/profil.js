@@ -1435,6 +1435,7 @@ const Profil = (() => {
     // légende du profil en long : avec lui, sur la 2e page (sinon, pas de profil en long du tout)
     const first = legend.cloneNode(true), longText = first.querySelector(".legende-long")?.outerHTML || "";
     first.querySelector(".legende-long")?.remove();
+    first.querySelectorAll(".survol").forEach((el) => el.classList.remove("survol"));  // pas d'encart de survol imprimé
     const foot = `<footer><span>Mesures Panoramax — terrain IGN (MNT LiDAR HD ou RGE ALTI), tronçons BD TOPO</span><span>${
       photo ? `Photo Panoramax ${esc(photo)}` : ""}</span></footer>`;
     return `<!doctype html><html lang="fr" data-theme="light"><head><meta charset="utf-8"><title>Profil en travers</title>
@@ -1451,7 +1452,8 @@ header { display: flex; justify-content: space-between; align-items: flex-end; g
 h1 { margin: 0; font-size: 20px; letter-spacing: -0.2px; }
 .lieu { font-size: 14px; color: #444; margin-top: 3px; } .lieu b { color: #1c1c1c; font-weight: 600; }
 .date { font-size: 11px; color: #555; text-align: right; white-space: nowrap; }
-dialog.profil { position: static; max-width: none; max-height: none; width: auto; height: auto; overflow: visible; margin: 0;
+/* aussi :not(:modal) : la règle de style.css (dialogue fixe avec ombre) l'emporterait dans le PDF */
+dialog.profil, dialog.profil:not(:modal) { position: static; z-index: auto; border-radius: 0; max-width: none; max-height: none; width: auto; height: auto; overflow: visible; margin: 0;
   padding: 0; border: 0; box-shadow: none; background: #fff; color: #1c1c1c; display: block; }
 dialog.profil .graphique { flex: none; margin: 2.5mm 0 0; }
 dialog.profil .graphique svg { width: 100%; height: auto; max-height: var(--haut, 125mm); }

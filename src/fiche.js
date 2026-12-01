@@ -711,7 +711,9 @@ footer { margin-top: auto; border-top: 1px solid #c8c8c8; padding-top: 10px; fon
 .pied { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .qr { flex: none; } .qr svg { display: block; width: 72px; height: 72px; }
 footer a { color: #1a56c4; word-break: break-all; } .mono { font-family: "JetBrains Mono", monospace; color: #1c1c1c; }
-@media screen { body { background: #888; } .page { margin: 16px auto; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.4); } }
+/* pas d'ombre : imprimée sous Windows */
+@media screen { body { background: #888; } .page { margin: 16px auto; background: #fff; } }
+@media print { body { background: #fff; } .page { margin: 0; box-shadow: none; } }
 </style></head><body><div class="page">
 <header><div><h1>Mesures Panoramax</h1>
 <div class="sous-titre">${data.attributes ? "Fiche d'objet" : "Fiche de mesure"} — ${e(data.title)}</div></div>
