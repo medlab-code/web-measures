@@ -48,16 +48,22 @@ const BRIDGES = ["2eed13c0-cb03-437f-9752-2f3b6b0d0478", "e375c98e-31c5-426a-ba9
       if (!button.disabled) button.click();
       await computed();
       await soon(() => doc.querySelector("#fenetre-profil").open || button.getAttribute("aria-pressed") === "false", 10000);
+      const dialog = doc.querySelector("#fenetre-profil"), blocked = dialog.open && dialog.classList.contains("bloque");
+      const profileOpen = dialog.open && !blocked;
       const c = doc.querySelector("#chute");
       if (!c.hidden) shown++;
-      if (!c.hidden && doc.querySelector("#fenetre-profil").open) both++;  // encadré et profil ensemble : l'encadré aurait dû se masquer
+      if (!c.hidden && profileOpen) both++;  // encadré et graphique ensemble : sur un pont, seule la notice « bloque » s'ouvre
       // l'encadré ne recouvre pas les curseurs de luminosité et de contraste (même coin de la visionneuse)
       const a = c.getBoundingClientRect(), b = doc.querySelector("#reglage-image").getBoundingClientRect();
       if (!c.hidden && b.height && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) covered++;
       butte ||= /pas de chute avant le terrain qui remonte/.test(c.textContent);  // lecture arrêtée au moins une fois
-      if (doc.querySelector("#fenetre-profil").open) {
+      if (blocked) {
+        expect("pont : fenêtre ouverte sur le message de désactivation", !doc.querySelector("#profil-pont-bloque").hidden);
+        dialog.close();
+      }
+      if (profileOpen) {
         await soon(() => doc.querySelector("#fenetre-profil svg .sol"));
-        const dialog = doc.querySelector("#fenetre-profil"), svg = dialog.querySelector("svg");
+        const svg = dialog.querySelector("svg");
         drawn += dialog.open && svg?.querySelector(".sol") ? 1 : 0;
         // Légende pliée à l'ouverture, dépliée par son bouton, repliée ensuite ; PNG et PDF la gardent (elle n'est que masquée)
         const fold = doc.querySelector("#profil-legende"), legend = dialog.querySelector(".legende");

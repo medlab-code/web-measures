@@ -52,6 +52,20 @@ voies=${ESSAIS_VOIES:-$voies}
 base=${XDG_CACHE_HOME:-$HOME/.cache}/web-measures-essais
 journaux=${TMPDIR:-/tmp}/web-measures-essais
 mkdir -p "$journaux"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost" no_proxy="${no_proxy:+$no_proxy,}127.0.0.1,localhost"
+# Proxy HTTPS local avec certificat CA dédié (ex. SSL_CERT_FILE=/tmp/proxy_cert_*.pem sous Antigravity) : Chrome sous
+# Linux ignore SSL_CERT_FILE et lit $HOME/.pki/nssdb ; base NSS jetable pour Chrome seul, sans toucher ~/.pki/nssdb.
+chrome_home=
+chrome_env=()
+if [ -n "${SSL_CERT_FILE:-}" ] && [ -f "$SSL_CERT_FILE" ] && [ "${SSL_CERT_FILE#/etc/}" = "$SSL_CERT_FILE" ] \
+  && command -v certutil > /dev/null; then
+  chrome_home=$(mktemp -d "$journaux/home-XXXX")
+  mkdir -p "$chrome_home/.pki/nssdb"
+  certutil -d "sql:$chrome_home/.pki/nssdb" -N --empty-password
+  certutil -d "sql:$chrome_home/.pki/nssdb" -A -t "C,," -n "proxy-ca" -i "$SSL_CERT_FILE"
+  chrome_env=(env "HOME=$chrome_home")
+fi
 total=0 echecs=0
 if [ "${1:-rapide}" = rapide ] || [ "${1:-rapide}" = complet ]; then
   # Statut gardé à part : derrière « | tail -1 », un échec des tests Python passait inaperçu.
@@ -103,8 +117,9 @@ essai() {
   timeout "$DELAI" python3 tools/serveur-essai.py "$port" > "$journaux/$nom.log" 2>&1 &
   serveur=$!
   sleep 0.5
+  # shellcheck disable=SC2086  # options de CHROME_OPTIONS séparées par des espaces
   ( systemd-run --user --scope --quiet --unit="essai-$nom-$$" -p MemoryMax=6G -p MemorySwapMax=1G \
-    setsid google-chrome --headless=new $CHROME_OPTIONS --user-data-dir="$dossier" --disk-cache-dir="$cache" --no-first-run \
+    setsid "${chrome_env[@]}" google-chrome --headless=new $CHROME_OPTIONS --user-data-dir="$dossier" --disk-cache-dir="$cache" --no-first-run \
     --remote-debugging-port=0 --window-size=1400,1000 "http://127.0.0.1:$port/tests/$fichier.html$suite" > /dev/null 2>&1 & )
   wait "$serveur"
   fin=$?
@@ -131,6 +146,7 @@ for (( v = 0; v < voies; v++ )); do
 done
 wait
 rm -f "$rang" "$rang.verrou"
+[ -z "$chrome_home" ] || rm -rf "$chrome_home"
 for page in "${liste[@]}"; do
   fichier=${page%%#*}; suite=${page#"$fichier"}; nom=${fichier}${suite:+-${suite#\#}}
   IFS='|' read -r duree bilan < "$journaux/$nom.bilan" 2> /dev/null || bilan="sans bilan"

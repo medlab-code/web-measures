@@ -48,8 +48,8 @@ class H(http.server.SimpleHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 ' "$port" serveur-local-http > "$LOG" 2>&1 < /dev/null 9>&- &
   echo $! > "$PIDF"; echo "$port" > "$PORTF"
-  for _ in $(seq 12); do curl -sf -o /dev/null "http://127.0.0.1:$port/index.html" && break; sleep 0.25; done
-  if curl -sf -o /dev/null "http://127.0.0.1:$port/index.html"; then
+  for _ in $(seq 12); do curl --noproxy 127.0.0.1 -sf -o /dev/null "http://127.0.0.1:$port/index.html" && break; sleep 0.25; done
+  if curl --noproxy 127.0.0.1 -sf -o /dev/null "http://127.0.0.1:$port/index.html"; then
     echo "Serveur prêt : http://127.0.0.1:$port/ (PID $(cat "$PIDF"), journal $LOG)"
   else
     echo "Le serveur ne répond pas, voir $LOG"; tail -5 "$LOG"

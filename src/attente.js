@@ -90,11 +90,13 @@ const Attente = (() => {
   function start(zone, { icone = icones.neutre, message = "Calcul en cours…", delai = DELAI } = {}) {
     const a = { icone, message, sousLigne: "", etat: "cours", element: null, delai: null, sortie: null };
     zones.set(zone, [...(zones.get(zone) || []), a]);
-    a.delai = setTimeout(() => {
+    const afficher = () => {
       if (a.etat !== "cours") return;
       a.element = creerElement(zone, a);
       montrer(zone);
-    }, delai);
+    };
+    if (delai <= 0) afficher();
+    else a.delai = setTimeout(afficher, delai);
     /** Termine avec un état affiché `duree` ms (si l'attente a été montrée ; sinon rien du tout). */
     const finir = (etat, duree, texte) => {
       if (a.etat !== "cours") return;
