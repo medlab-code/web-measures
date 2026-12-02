@@ -504,15 +504,15 @@ const Choix = {
         win.document.addEventListener("mousemove", handlers.handleWindowEvent, { capture: true });
         win.document.addEventListener("mouseup", handlers.handleWindowEvent);
       }
-      win.addEventListener("resize", () => map.resize());
+      win.addEventListener("resize", () => map.syncPixelRatio(true));
       win.addEventListener("pagehide", () => {
         place.parent.insertBefore(mapBox, place.next);
         etat.mapWindow = null;
         showDetached(false);
-        map.resize();
+        map.syncPixelRatio(true);
       });
       showDetached(true);
-      map.resize();
+      map.syncPixelRatio(true);
     }
 
     function showDetached(detached) {

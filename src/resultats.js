@@ -206,12 +206,18 @@ const Resultats = {
     // détachée : déjà à part, rien à échanger.
     const viewerSlot = $("#place-vue"), mapSlot = $("#place-carte");
     function placeSwapped() {
+      const ratio = window.devicePixelRatio || 1;
+      const snap = (v) => Math.round(v * ratio) / ratio;
       const set = (name, rect) => {
-        for (const side of ["left", "top", "width", "height"]) document.body.style.setProperty(`--${name}-${side}`, `${rect[side]}px`);
+        const left = snap(rect.left), top = snap(rect.top);
+        const width = snap(rect.right) - left, height = snap(rect.bottom) - top;
+        for (const [side, val] of [["left", left], ["top", top], ["width", width], ["height", height]]) {
+          document.body.style.setProperty(`--${name}-${side}`, `${val}px`);
+        }
       };
       set("place-vue", viewerSlot.getBoundingClientRect());
       set("place-carte", mapSlot.getBoundingClientRect());
-      map.resize();
+      map.syncPixelRatio(true);
       window.dispatchEvent(new Event("resize"));  // visionneuse à la nouvelle taille
     }
     const swapWatch = new ResizeObserver(placeSwapped);

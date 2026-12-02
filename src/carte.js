@@ -443,6 +443,8 @@ const Carte = (() => {
    * voies, limites). Sans lui, le Plan IGN en images est visible au départ. */
   function createMap(container, { vectorPlan = false, center = [5.04, 47.32], zoom = 9, rotation = true, background = null } = {}) {
     mapOptions = { vectorPlan, background: background == null ? null : backgroundName(background) };
+    const el = typeof container === "string" ? document.getElementById(container) : container;
+    const ownerWindow = () => el?.ownerDocument?.defaultView || window;
     const map = new maplibregl.Map({
       container,
       attributionControl: false,  // ajouté replié ci-dessous
@@ -451,7 +453,37 @@ const Carte = (() => {
       maxZoom: 24,  // 0,6 cm par pixel : la Bird Eye (1,5 cm par pixel) se vise de près ; les fonds de carte sont agrandis
       maxPitch: 0,  // carte toujours vue d'aplomb : le clic droit glissé ne l'incline plus
       pitchWithRotate: false,
+      pixelRatio: ownerWindow().devicePixelRatio || 1,
+      maxCanvasSize: [8192, 8192],  // au-delà de 4096 px physiques (multi-écrans, 4K), MapLibre abaissait pixelRatio et floutait la carte
       style: baseStyle(),
+    });
+    // Multi-écrans (ex. Windows à 100 % et 125 % / 150 %) et carte détachée : ResizeObserver ne voit pas changer
+    // devicePixelRatio, et MapLibre lit celui de la fenêtre principale au lieu de celle où se trouve réellement #carte.
+    let watchedWin = null, dprMedia = null;
+    function watchDpr() {
+      dprMedia?.removeEventListener("change", onDprChange);
+      watchedWin = ownerWindow();
+      dprMedia = watchedWin.matchMedia?.(`(resolution: ${watchedWin.devicePixelRatio || 1}dppx)`) || null;
+      dprMedia?.addEventListener("change", onDprChange, { once: true });
+    }
+    function syncPixelRatio(forceResize = false) {
+      if (map._removed) return;
+      const win = ownerWindow(), ratio = win.devicePixelRatio || 1;
+      if (map.getPixelRatio() !== ratio) map.setPixelRatio(ratio);
+      else if (forceResize) map.resize();
+      if (win !== watchedWin || !dprMedia) watchDpr();
+    }
+    function onDprChange() {
+      dprMedia = null;
+      syncPixelRatio();
+    }
+    watchDpr();
+    const onWinResize = () => syncPixelRatio();
+    window.addEventListener("resize", onWinResize);
+    map.syncPixelRatio = syncPixelRatio;
+    map.once("remove", () => {
+      dprMedia?.removeEventListener("change", onDprChange);
+      window.removeEventListener("resize", onWinResize);
     });
     map.on("styleimagemissing", (e) => {
       if (e.id === "nez-bord" && !map.hasImage("nez-bord")) map.addImage("nez-bord", edgeTickImage(), { pixelRatio: 2 });
@@ -1686,7 +1718,7 @@ const Carte = (() => {
     // sources (licences) : en bas à droite
     const credit = (container.querySelector(".maplibregl-ctrl-attrib-inner")?.textContent || "").replace(/\s+/g, " ").trim();
     if (credit && nue) {  // image nue : mention discrète (blanc translucide, contour sombre), sans cadre ni fond
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = (container.ownerDocument?.defaultView || window).devicePixelRatio || 1;
       g.save();
       g.font = `${10 * dpr}px sans-serif`;
       g.textAlign = "right";
