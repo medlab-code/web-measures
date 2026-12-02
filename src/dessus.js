@@ -1163,21 +1163,53 @@ const Dessus = (() => {
     return n ? sum / n : NaN;
   });
 
+  /** Passe-haut en travers sur une rangée (moyenne glissante sur 2r + 1 colonnes en O(cols)), rend un Float32Array. */
+  function highPassRow(row, r) {
+    const cols = row.length, out = new Float32Array(cols);
+    let sum = 0, count = 0;
+    for (let k = 0; k <= Math.min(cols - 1, r); k++) {
+      const v = row[k];
+      if (!Number.isNaN(v)) { sum += v; count++; }
+    }
+    for (let c = 0; c < cols; c++) {
+      const v = row[c];
+      out[c] = count && !Number.isNaN(v) ? v - sum / count : NaN;
+      const add = c + r + 1, rem = c - r;
+      if (add < cols) { const va = row[add]; if (!Number.isNaN(va)) { sum += va; count++; } }
+      if (rem >= 0) { const vr = row[rem]; if (!Number.isNaN(vr)) { sum -= vr; count--; if (!count) sum = 0; } }
+    }
+    return out;
+  }
+
+  /** Images brute et passe-haut dans le repère de la route (cap theta, rad) en une seule lecture : [hp, raw]. */
+  function roadFrames(sample, theta, along = ALONG) {
+    const ua = [Math.sin(theta), Math.cos(theta)], us = [ua[1], -ua[0]], cols = Math.round(2 * SIDE / 0.02);
+    const rows = Math.round(2 * along / GRID), raw = new Array(rows), hp = new Array(rows);
+    for (let r = 0; r < rows; r++) {
+      const a = -along + (r + 0.5) * GRID, row = new Float32Array(cols), ax = a * ua[0], ay = a * ua[1];
+      for (let c = 0; c < cols; c++) {
+        const s = -SIDE + (c + 0.5) * 0.02;
+        row[c] = sample(ax + s * us[0], ay + s * us[1]);
+      }
+      raw[r] = row;
+      hp[r] = highPassRow(row, 15);
+    }
+    return [hp, raw];
+  }
+
   /** Image dans le repère de la route (cap theta, rad) : rangées le long (a), colonnes en travers (s, vers la droite), sans le
    * fond (moyenne glissante sur 0,6 m en travers). */
   function roadFrame(sample, theta, raw = false, along = ALONG) {  // raw : sans retirer le fond (bords de chaussée)
     const ua = [Math.sin(theta), Math.cos(theta)], us = [ua[1], -ua[0]], cols = Math.round(2 * SIDE / 0.02);
     const rows = Math.round(2 * along / GRID);
-    const out = [];
+    const out = new Array(rows);
     for (let r = 0; r < rows; r++) {
-      const a = -along + (r + 0.5) * GRID, row = new Float32Array(cols);
+      const a = -along + (r + 0.5) * GRID, row = new Float32Array(cols), ax = a * ua[0], ay = a * ua[1];
       for (let c = 0; c < cols; c++) {
         const s = -SIDE + (c + 0.5) * 0.02;
-        row[c] = sample(a * ua[0] + s * us[0], a * ua[1] + s * us[1]);
+        row[c] = sample(ax + s * us[0], ay + s * us[1]);
       }
-      if (raw) { out.push(row); continue; }
-      const base = smooth([...row], 15);
-      out.push(row.map((v, c) => v - base[c]));
+      out[r] = raw ? row : highPassRow(row, 15);
     }
     return out;
   }
@@ -1238,6 +1270,8 @@ const Dessus = (() => {
   // en travers sans la faire varier le long : il ne se confond pas avec le tangage.
   // m : tranche, portée, écart de suivi ; tranches par ligne au moins ; écart admis à l'ajustement (m)
   const LINE_BIN = 1, LINE_FAR = 10, LINE_GAP = 0.25, LINE_MIN = 3, LINE_FIT = 0.04;
+  // Balayage de la courbure κ (±3° pour 2 m de hauteur) : pas initial puis affinage autour du minimum
+  const LINE_KAPPA_MAX = 0.026, LINE_KAPPA_STEP = 0.0005, LINE_KAPPA_FINE = 0.00005;
   /** Lignes claires d'un profil en travers (passe-haut, pas de 2 cm) : { s (m en travers, centre de gravité du pic), w (largeur à
    * mi-hauteur, m) }. */
   function linePeaks(profile) {
@@ -1283,16 +1317,22 @@ const Dessus = (() => {
    * rad, height : hauteur de caméra) : { pitch, lines, spread (m entre les lignes extrêmes), rms (m) } ou null (moins de
    * deux lignes vues devant et derrière). */
   function linesPitch(sample, theta, height, far = LINE_FAR) {
-    const along = Math.max(ALONG, far + 1), frame = roadFrame(sample, theta, false, along);
-    const rawFrame = roadFrame(sample, theta, true, along);
-    const per = Math.round(LINE_BIN / GRID), bins = [];
+    const along = Math.max(ALONG, far + 1), [frame, rawFrame] = roadFrames(sample, theta, along);
+    const per = Math.round(LINE_BIN / GRID), cols = frame[0].length, colBuf = new Float32Array(per), bins = [];
+    const colPercentile = (rows, r0, c, q) => {
+      let n = 0;
+      for (let k = 0; k < per; k++) { const v = rows[r0 + k][c]; if (!Number.isNaN(v)) colBuf[n++] = v; }
+      if (!n) return NaN;
+      const view = colBuf.subarray(0, n);
+      view.sort();
+      return view[Math.min(n - 1, Math.floor(q * n))];
+    };
     for (let r0 = 0; r0 + per <= frame.length; r0 += per) {
       const a = -along + (r0 + per / 2) * GRID;
       if (Math.abs(a) - LINE_BIN / 2 < CAR_GAP || Math.abs(a) > far) continue;
-      const rows = frame.slice(r0, r0 + per), cols = rows[0].length;
-      const profile = smooth(Array.from({ length: cols }, (_, c) => percentile(rows.map((row) => row[c]), 0.75)), 1);
-      const paint = linePeaks(profile), raws = rawFrame.slice(r0, r0 + per);
-      const edges = lineEdges(Array.from({ length: cols }, (_, c) => percentile(raws.map((row) => row[c]), 0.5)), paint);
+      const profile = smooth(Array.from({ length: cols }, (_, c) => colPercentile(frame, r0, c, 0.75)), 1);
+      const paint = linePeaks(profile);
+      const edges = lineEdges(Array.from({ length: cols }, (_, c) => colPercentile(rawFrame, r0, c, 0.5)), paint);
       bins.push({ a, peaks: [...paint.map(({ s, w }) => ({ s, w, kind: 0 })), ...edges] });
     }
     // suivi de chaque côté du véhicule, du plus près au plus loin (une ligne peut n'être vue que d'un côté)
@@ -1309,45 +1349,76 @@ const Dessus = (() => {
       }
       return tracks.filter((t) => t.length >= LINE_MIN);
     };
-    let lines = [...follow(bins.filter((b) => b.a > 0)), ...follow(bins.filter((b) => b.a < 0).reverse())];
-    // s_i(a) = p_i (1 + κ a) + q a + c a² : à κ donné, linéaire en p_i, q, c ; κ balayé (±3° pour 2 m), puis affiné
-    const fit = (set, kappa) => {
-      const n = set.length, X = [], y = [];
-      set.forEach((t, i) => t.forEach(({ a, s }) => {
-        const row = new Array(n + 2).fill(0);
-        row[i] = 1 + kappa * a; row[n] = a; row[n + 1] = a * a;
-        X.push(row); y.push(s);
-      }));
-      const x = leastSquares(X, y), res = X.map((row, k) => row.reduce((t, v, j) => t + v * x[j], 0) - y[k]);
-      return { p: x.slice(0, n), sse: res.reduce((t, v) => t + v * v, 0), res, count: X.length };
+    const lines = [...follow(bins.filter((b) => b.a > 0)), ...follow(bins.filter((b) => b.a < 0).reverse())];
+    // s_i(a) = p_i (1 + κ a) + q a + c a² : à κ donné, linéaire en p_i, q, c ; chaque piste ne dépend des autres
+    // que par (q, c) : élimination analytique des p_i (complément de Schur) -> système 2×2 en (q, c), sans matrice dense
+    let stats = lines.map((t) => {
+      let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0, yy = 0;
+      for (const { a, s } of t) {
+        const a2 = a * a;
+        s0 += 1; s1 += a; s2 += a2; s3 += a2 * a; s4 += a2 * a2;
+        y0 += s; y1 += a * s; y2 += a2 * s; yy += s * s;
+      }
+      return { t, s0, s1, s2, s3, s4, y0, y1, y2, yy };
+    });
+    const evalSse = (set, kappa) => {
+      let m11 = 0, m12 = 0, m22 = 0, r1 = 0, r2 = 0, baseSse = 0;
+      for (let i = 0; i < set.length; i++) {
+        const st = set[i], d = st.s0 + kappa * (2 * st.s1 + kappa * st.s2);
+        if (d < 1e-12) return null;
+        const g1 = st.s1 + kappa * st.s2, g2 = st.s2 + kappa * st.s3, b = st.y0 + kappa * st.y1, inv = 1 / d;
+        m11 += st.s2 - g1 * g1 * inv;
+        m12 += st.s3 - g1 * g2 * inv;
+        m22 += st.s4 - g2 * g2 * inv;
+        r1 += st.y1 - g1 * b * inv;
+        r2 += st.y2 - g2 * b * inv;
+        baseSse += st.yy - b * b * inv;
+      }
+      const det = m11 * m22 - m12 * m12;
+      if (Math.abs(det) < 1e-12) return null;
+      const q = (m22 * r1 - m12 * r2) / det, c = (m11 * r2 - m12 * r1) / det;
+      return { sse: baseSse - (q * r1 + c * r2), q, c };
     };
     const search = (set) => {
       let best = null;
-      for (let kappa = -0.026; kappa <= 0.026; kappa += 0.0005) {
-        const f = fit(set, kappa);
-        if (!best || f.sse < best.sse) best = { ...f, kappa };
+      for (let kappa = -LINE_KAPPA_MAX; kappa <= LINE_KAPPA_MAX; kappa += LINE_KAPPA_STEP) {
+        const f = evalSse(set, kappa);
+        if (f && (!best || f.sse < best.sse)) best = { ...f, kappa };
       }
-      for (let kappa = best.kappa - 0.0005; kappa <= best.kappa + 0.0005; kappa += 0.00005) {
-        const f = fit(set, kappa);
-        if (f.sse < best.sse) best = { ...f, kappa };
+      if (!best) return null;
+      for (let kappa = best.kappa - LINE_KAPPA_STEP; kappa <= best.kappa + LINE_KAPPA_STEP; kappa += LINE_KAPPA_FINE) {
+        const f = evalSse(set, kappa);
+        if (f && f.sse < best.sse) best = { ...f, kappa };
       }
-      return best;
+      const { kappa, q, c } = best;
+      const p = set.map((st) => (st.y0 + kappa * st.y1 - (st.s1 + kappa * st.s2) * q - (st.s2 + kappa * st.s3) * c)
+        / (st.s0 + kappa * (2 * st.s1 + kappa * st.s2)));
+      let sse = 0, count = 0;
+      const rms = set.map((st, i) => {
+        let e = 0;
+        for (const { a, s } of st.t) {
+          const r = p[i] * (1 + kappa * a) + q * a + c * a * a - s;
+          e += r * r;
+        }
+        sse += e; count += st.t.length;
+        return Math.sqrt(e / st.t.length);
+      });
+      return { p, sse, rms, count, kappa };
     };
     let best = null;
     // lignes qui ne s'accordent pas (bord flou, ombre) écartées une à une : 4 au plus sur 10 m, 20 sur 25 m (A38 : 22 pistes)
-    for (let pass = 0; pass < (far > LINE_FAR ? 20 : 4) && lines.length >= 2; pass++) {
-      best = search(lines);
-      let k = 0;
-      const rms = lines.map((t) => Math.sqrt(t.reduce((sum) => sum + best.res[k++] ** 2, 0) / t.length));
-      const ratio = rms.map((v, i) => v / (lines[i].kind ? EDGE_FIT : LINE_FIT)), worst = ratio.indexOf(Math.max(...ratio));
+    for (let pass = 0; pass < (far > LINE_FAR ? 20 : 4) && stats.length >= 2; pass++) {
+      best = search(stats);
+      if (!best) break;
+      const ratio = best.rms.map((v, i) => v / (stats[i].t.kind ? EDGE_FIT : LINE_FIT)), worst = ratio.indexOf(Math.max(...ratio));
       if (ratio[worst] < 1) break;
-      lines = lines.filter((_, i) => i !== worst);
+      stats = stats.filter((_, i) => i !== worst);
       best = null;
     }
-    if (!best || lines.length < 2) return null;
+    if (!best || stats.length < 2) return null;
     const spread = Math.max(...best.p) - Math.min(...best.p);
     if (spread < 1.5) return null;  // lignes trop proches (ligne double) : κ mal déterminé
-    return { pitch: -Math.atan(best.kappa * height) / toRad, lines: lines.length, edges: lines.filter((t) => t.kind).length,
+    return { pitch: -Math.atan(best.kappa * height) / toRad, lines: stats.length, edges: stats.filter((st) => st.t.kind).length,
       spread, rms: Math.sqrt(best.sse / best.count) };
   }
 
