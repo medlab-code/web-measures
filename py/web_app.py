@@ -1227,7 +1227,8 @@ class App(Pose, Chutes, Nez, session.Session):
         hors de la vue, longueur sur le fond de carte seul (contrôle rapide de cohérence)."""
         sigma = float(sigma) if isinstance(sigma, (int, float)) else None  # null de la page : JsNull, pas None
         self.map_lengths.append({"ends": [[lon1, lat1], [lon2, lat2]], "valeur_m": float(value), "incert_m": sigma,
-                                 "photos": photos, "commentaire": ""})
+                                 "photos": photos, "commentaire": "",
+                                 "date_mesure": datetime.now().isoformat(timespec="seconds")})
         self.message = "Longueur sur la carte : {}.".format(_length_text(value, sigma))
         return self.status()
 
@@ -1239,7 +1240,8 @@ class App(Pose, Chutes, Nez, session.Session):
         pairs = list(zip(local, local[1:] + local[:1]))
         area = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairs)) / 2
         self.map_lengths.append({"ends": pts, "valeur_m": sum(math.hypot(x2 - x1, y2 - y1) for (x1, y1), (x2, y2) in pairs),
-                                 "incert_m": None, "photos": "", "commentaire": "", "surface_m2": area})
+                                 "incert_m": None, "photos": "", "commentaire": "", "surface_m2": area,
+                                 "date_mesure": datetime.now().isoformat(timespec="seconds")})
         self.message = "Surface sur la carte : {}.".format(_area_text(area))
         return self.status()
 
@@ -1442,6 +1444,8 @@ class App(Pose, Chutes, Nez, session.Session):
             def num(value, digits=3):
                 return None if value is None else round(value, digits)
 
+            if not getattr(m, "date_mesure", None):
+                m.date_mesure = datetime.now().isoformat(timespec="seconds")
             out.append((ends, {
                 "type": measures.KIND_NAMES[m.kind],
                 "surface": measures.SURFACE_NAMES.get(m.surface, m.surface),
@@ -1452,7 +1456,7 @@ class App(Pose, Chutes, Nez, session.Session):
                 "camera_calee": self.CAMERA_CODES.get(source, 0),
                 "recales": len(m.overrides),
                 "photos": ",".join(dict.fromkeys(c.get("pic") or "" for c in m.clicks)),
-                "date_mesure": datetime.now().isoformat(timespec="seconds"),
+                "date_mesure": m.date_mesure,
                 "commentaire": getattr(m, "comment", ""),
                 # Pour la revoir à l'import (src/choix.js, reviewMeasure) : photo d'où elle a été prise (celle
                 # de la fiche) et repères tels que dessinés dessus ([[cap, élévation]] en radians, texte JSON)
@@ -1468,16 +1472,19 @@ class App(Pose, Chutes, Nez, session.Session):
             if "releve" not in values:  # objets relevés : export à part, gardés à part dans le navigateur
                 out.append(([(lon, lat)], dict({"type": "point triangulé"}, **values)))
         for v in self.map_lengths:
+            if not v.get("date_mesure"):
+                v["date_mesure"] = datetime.now().isoformat(timespec="seconds")
+            date = v["date_mesure"]
             if "surface_m2" in v:  # contour fermé ; périmètre en valeur_m
                 out.append(([tuple(p) for p in v["ends"] + v["ends"][:1]], {
                     "type": "surface sur la carte", "surface_m2": round(v["surface_m2"], 2), "valeur_m": round(v["valeur_m"], 3),
-                    "date_mesure": datetime.now().isoformat(timespec="seconds"), "commentaire": v["commentaire"]}))
+                    "date_mesure": date, "commentaire": v["commentaire"]}))
                 continue
             out.append(([tuple(p) for p in v["ends"]], {
                 "type": "longueur sur la carte ({})".format("vue du dessus" if v["incert_m"] is not None else "hors vue du dessus"),
                 "valeur_m": round(v["valeur_m"], 3), "incert_m": None if v["incert_m"] is None else round(v["incert_m"], 3),
                 "horiz_m": round(v["valeur_m"], 3), "photos": v["photos"],
-                "photo_ref": v["photos"].split(",")[0] or None, "date_mesure": datetime.now().isoformat(timespec="seconds"),
+                "photo_ref": v["photos"].split(",")[0] or None, "date_mesure": date,
                 "commentaire": v["commentaire"]}))
         return out
 

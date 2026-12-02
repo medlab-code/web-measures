@@ -34,8 +34,8 @@ const Releve = {
       try { return JSON.parse(store.get("releve-champs") || "[]"); } catch { return []; }
     }
 
-    function saveReleve() {
-      const n = JSON.parse(etat.app.results()).filter((r) => r.releve).length;
+    function saveReleve(resultsList = JSON.parse(etat.app.results())) {
+      const n = resultsList.filter((r) => r.releve).length;
       $("#releve-couche").disabled = !n;
       $("#releve-vider").disabled = !n;
       $("#releve-infos").textContent = n ? `${n} objet${n > 1 ? "s" : ""}` : "Aucun objet";
@@ -345,10 +345,16 @@ const Releve = {
     // affichés en lecture seule et proposés à l'export, pendant cette session seulement.
     // shortcut: deux onglets ouverts à la fois écrivent au même endroit ; à revoir si l'on
     // travaille en plusieurs onglets.
-    let savedKey = null;
+    let savedKey = "";
     function saveResults() {  // à chaque rafraîchissement : écrit seulement ce qui a changé
       clearTimeout(etat.saveTimer);
       if (!etat.app) return;
+      if (!etat.app.has_results()) {
+        if (savedKey === "") return;
+        savedKey = "";
+        store.set("resultats", "");
+        return;
+      }
       const geojson = etat.app.export_geojson(), key = geojson + (geojson === etat.exported);  // exporté depuis : réécrit
       if (key === savedKey) return;
       savedKey = key;

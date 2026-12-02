@@ -538,5 +538,5 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 Sans enjeu pour une mesure, non détaillées : `NEAR_LIMIT` (`dessus.js:71`, largeur des photos voisines, 6144 px, mémoire
 graphique), `WGS84_A` et `WGS84_E2` (`dessus.js:22`, ellipsoïde des positions GPS, identiques à `py/core/triangulation.py`),
 `ELEVATION_URL`, `LIDAR_RESOURCE`, `ORTHO_URL`, `ORTHO_LAYER`, `*_KEY` (clés `localStorage`), `IMAGE_ID`, `LINE_ID`,
-`DEFAULT_ROLL`, `DEFAULT_PITCH`, et, côté Python, `TIMEOUT_MS`, `SPACING` et `RETRIES` (`web_host.py`, cadence des
+`DEFAULT_ROLL`, `DEFAULT_PITCH`, `TIMEOUT_MS` (`web_host.py`) et `ALTI_GAP`, `ALTI_TRIES`, `ALTI_RETRY_AFTER` (`app.js`, cadence des
 requêtes), `RELAY_*` (recherche de photos de référence, sans effet sur la projection).

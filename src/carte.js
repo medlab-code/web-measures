@@ -1468,14 +1468,23 @@ const Carte = (() => {
     }
   }
 
+  let measuresMap = null, measuresKey = "";
+
   function showMeasures(map, geojson) {
-    shownMeasures = geojson;
-    map.getSource("mesures")?.setData(geojson);
+    const raw = typeof geojson === "string" ? geojson : null;
+    const key = raw ?? JSON.stringify(geojson);
+    const source = map.getSource("mesures");
+    if (map === measuresMap && key === measuresKey && source) return;
+    measuresMap = source ? map : null;
+    measuresKey = source ? key : "";
+    const data = raw ? JSON.parse(raw) : geojson;
+    shownMeasures = data;
+    source?.setData(data);
     for (const marker of labels.splice(0)) marker.remove();
     sublabels.length = 0;
     stacked.length = 0;
     labelMap = map;
-    for (const feature of geojson.features) {
+    for (const feature of data.features) {
       const { label, sublabel, kind: featureKind } = feature.properties;
       const coords = feature.geometry.type === "Point" ? feature.geometry.coordinates
         : middle(feature.geometry.coordinates);
@@ -1742,6 +1751,7 @@ const Carte = (() => {
    * étiquette d'une hauteur) passe en `to`, avant le recalcul au lâcher. */
   function follow(map, from, to) {
     if (!shownMeasures) return;
+    measuresKey = "";
     const same = (c) => Math.abs(c[0] - from[0]) < 1e-9 && Math.abs(c[1] - from[1]) < 1e-9;
     const move = (c) => same(c) ? to : c;
     for (const feature of shownMeasures.features) {

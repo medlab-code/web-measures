@@ -72,8 +72,11 @@ const Calcul = (() => {
   const sourcesPromise = fetchSources();
   sourcesPromise.catch(() => {});
 
-  // Grille du géoïde (RAF20 de l'IGN), servie avec le site : voir py/geoid.py
+  // Grille du géoïde (RAF20 de l'IGN), servie avec le site : voir py/geoid.py ; préchargée en parallèle de Pyodide
   const GEOID_FILE = "donnees/fr_ign_RAF20.tif";
+  const geoidPromise = fetch(GEOID_FILE + versionSuffix())
+    .then((response) => (response.ok ? response.arrayBuffer() : null))
+    .catch(() => null);
 
   function install(pyodide, sources) {
     for (const [path, source] of Object.entries(sources)) {
@@ -123,14 +126,36 @@ const Calcul = (() => {
     return new Promise((resolve, reject) => {
       const id = nextId++;
       waiting.set(id, { resolve, reject });
-      worker.postMessage({ ...message, id }, transfer);
+      try {
+        worker.postMessage({ ...message, id }, transfer);
+      } catch (error) {
+        waiting.delete(id);
+        reject(error);
+      }
     });
+  }
+
+  /** Tampons binaires transférables sans copie vers le Worker (vues entières seules : jamais une vue partielle). */
+  function transferables(values) {
+    const out = [], seen = new Set();
+    const visit = (value) => {
+      if (ArrayBuffer.isView(value) && value.buffer instanceof ArrayBuffer) {
+        if (value.byteOffset === 0 && value.byteLength === value.buffer.byteLength && !seen.has(value.buffer)) {
+          seen.add(value.buffer);
+          out.push(value.buffer);
+        }
+      } else if (Array.isArray(value)) {
+        for (const item of value) visit(item);
+      }
+    };
+    visit(values);
+    return out;
   }
 
   /** Fonction d'un module du cœur, en arrière-plan (voir web_host.run_task) : texte JSON. */
   function runRemote(module, name, args) {
     const plain = Array.from(args, (a) => (a && a.toJs ? a.toJs() : a));
-    return request({ type: "call", module, name, args: plain }).catch((error) => {
+    return request({ type: "call", module, name, args: plain }, transferables(plain)).catch((error) => {
       console.error(error);
       return "";
     });
@@ -142,7 +167,7 @@ const Calcul = (() => {
     return request({
       type: "capture",
       args: [bytes, p.azimuth, p.is360, p.heading, p.pitch, p.vfov, p.photo_hfov, p.up],
-    }, [bytes.buffer]);
+    }, transferables([bytes]));
   }
 
   /**
@@ -166,7 +191,8 @@ const Calcul = (() => {
     etape("fichiers du calcul");
     install(pyodide, sources);
     etape("géoïde");
-    await pyodide.pyimport("web_host").load_geoid(GEOID_FILE + versionSuffix());
+    const geoidData = await geoidPromise;
+    await pyodide.pyimport("web_host").load_geoid(GEOID_FILE + versionSuffix(), geoidData ? new Uint8Array(geoidData) : null);
     const webApp = pyodide.pyimport("web_app");
     return webApp.App(notify, worker ? runRemote : null, apiUrl);
   }

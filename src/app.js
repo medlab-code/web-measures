@@ -249,6 +249,7 @@ import { Visionneuse } from "./visionneuse.js";
     headers.set("x-mis-en-cache", String(Date.now()));
     headers.set("x-vide", emptyAnswer(text) ? "1" : "0");
     headers.set("x-taille", String(new Blob([text]).size));
+    headers.set("x-json-ok", "1");
     await cache.put(url, new Response(text, { status: response.status, statusText: response.statusText, headers }));
     if (geoStored++ % 50 === 0) pruneIfFull();  // taille contrôlée de temps en temps
   }
@@ -313,7 +314,7 @@ import { Visionneuse } from "./visionneuse.js";
     const cache = gardee ? await cacheStep(openGeoCache(), null, false) : null;
     if (!cache) return gardee ? geoFetch(input, init) : trackedFetch(input, init);
     let hit = await cacheStep(cache.match(key).catch(() => undefined), undefined);
-    if (hit && !readable(await hit.clone().text().catch(() => ""))) {  // gardée avant le contrôle de storeGeo : jetée
+    if (hit && hit.headers.get("x-json-ok") !== "1" && !readable(await hit.clone().text().catch(() => ""))) {  // gardée avant le contrôle de storeGeo : jetée
       cache.delete(key).catch(() => {});
       hit = undefined;
     }
@@ -954,15 +955,16 @@ import { Visionneuse } from "./visionneuse.js";
     drawViewerMarks(JSON.parse(etat.app.viewer_marks()));
     etat.heightAxis = JSON.parse(etat.app.height_axis());
     if (!etat.heightAxis && etat.slideKind === "hauteur") slideOnGuide(null);
-    Carte.showMeasures(map, JSON.parse(etat.app.map_geojson()));
+    Carte.showMeasures(map, etat.app.map_geojson());
     Carte.showHandles(map, JSON.parse(etat.app.handles()), (index, lon, lat) => refresh(etat.app.move_handle(index, lon, lat)));
     frame(etat.app.focus());
-    showResults(JSON.parse(etat.app.results()));
+    const resultsList = JSON.parse(etat.app.results());
+    showResults(resultsList);
     saveResults();
     const results = etat.app.has_results();
     $("#csv").disabled = !results;
     $("#geojson").disabled = !results;
-    saveReleve();
+    saveReleve(resultsList);
     document.dispatchEvent(new Event("calage-maj"));  // voyant et panneau du calage manuel (src/calage.js)
   }
 

@@ -10,6 +10,7 @@ import json
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 for name in ("pyodide", "pyodide.ffi", "pyodide.http"):
     sys.modules.setdefault(name, types.ModuleType(name))
@@ -49,11 +50,16 @@ class LongueurCarte(unittest.TestCase):
         self.assertEqual((a.mode, a.map_mode, a._can_undo()), ("tri", True, False))
         a.add_map_length(5.0, 47.0, 5.0001, 47.0, 7.6, 0.38, "p,q")
         a.add_map_length(5.0, 47.0, 5.0, 47.0001, 11.1, 0.56, "p")
+        first_export = a.export_geojson()
         rows = [r for r in json.loads(a.results()) if r["kind"] == "longueur"]
         self.assertEqual([r["text"] for r in rows], ["↔ 7,60 m ± 0,38 m (carte)", "↔ 11,10 m ± 0,56 m (carte)"])
         a.set_comment("longueur", 1, "bord à bord")
         records = [attrs for _, attrs in a._records() if attrs["type"].startswith("longueur")]
         self.assertEqual([(r["valeur_m"], r["photo_ref"], r["commentaire"]) for r in records], [(7.6, "p", ""), (11.1, "p", "bord à bord")])
+        with mock.patch("web_app.datetime") as dt:
+            dt.now.return_value.isoformat.return_value = "2099-01-01T00:00:00"
+            self.assertEqual([r["date_mesure"] for _, r in a._records()],
+                             [f["properties"]["date_mesure"] for f in json.loads(first_export)["features"]])
         self.assertIn("longueur sur la carte", a.export_csv())
         self.assertEqual(sum(f["properties"]["label"] == "7,60 m" for f in json.loads(a.map_geojson())["features"]), 1)
         a.undo()  # Effacer : la dernière
@@ -1315,10 +1321,15 @@ class GrilleGeoide(unittest.TestCase):
     """Grille du géoïde servie avec le site (ticket #62) : le fichier est là et se décode, sans réseau."""
 
     def test_fichier_local_decode(self):
+        import asyncio
+        import web_host
         from geoid import URL, Grid
         self.assertEqual(URL, "donnees/fr_ign_RAF20.tif")
-        grille = Grid((Path(__file__).resolve().parent.parent / URL).read_bytes())
+        raw = (Path(__file__).resolve().parent.parent / URL).read_bytes()
+        grille = Grid(raw)
         self.assertTrue(40 < grille.undulation(5.04, 47.32) < 55)  # Dijon : environ 48 m
+        self.assertTrue(asyncio.run(web_host.load_geoid(data=raw)))
+        self.assertTrue(40 < web_host.ngf_altitude(5.04, 47.32, 300.0) < 260)
 
 
 class Parcours(unittest.TestCase):
@@ -1398,6 +1409,9 @@ class Parcours(unittest.TestCase):
         route = {"up": list(calibration.up_from_components(3.0, 0.5, 0.0)), "sigma": 0.5}
         a.birdeye_tilt_set("p2", json.dumps({"up": None, "sigma": 0.3, "route": route, "height": None, "ground": None}))
         feature = json.loads(a.export_geojson())["features"][0]["properties"]
+        with mock.patch("web_app.datetime") as dt:
+            dt.now.return_value.isoformat.return_value = "2099-01-01T00:00:00"
+            self.assertEqual(json.loads(a.export_geojson())["features"][0]["properties"]["date_mesure"], feature["date_mesure"])
         self.assertEqual(feature["confiance_inclinaison"], "desaccord")
         self.assertIsNone(feature["profil"])  # photo hors campagne connue ; colonne ajoutée en dernier (#70)
         header = a.export_csv().splitlines()[0].split(";")
