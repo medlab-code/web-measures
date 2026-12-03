@@ -233,8 +233,17 @@ class App(Pose, Chutes, Nez, session.Session):
     def set_active(self, on):
         """Bouton « Mesure » : l'inclinaison automatique de la photo est calculée dès l'activation,
         pas au premier clic comme dans le cœur (_check_tilt), qui la lance encore au premier clic
-        sur une autre photo ; sauf en hauteur et en relevé (_no_auto_tilt)."""
+        sur une autre photo ; sauf en hauteur et en relevé (_no_auto_tilt).
+        En hauteur, si au moins une mesure a déjà été prise depuis le point de référence, arrêter
+        la mesure libère ce point : en rallumant la hauteur sur une autre photo plus loin, son
+        guide vertical ne réapparaît pas (ticket #91) ; sans mesure encore prise, il reste gardé
+        pour aller viser le sommet depuis une autre photo."""
         super().set_active(on and not self.map_mode)  # mesure sur la carte : clics dans la photo sans effet
+        if not self.active and self.mode == "height" and self.ref_point and any(
+                (m.reference or {}).get("name") == self.ref_point["name"] for m in self._heights()):
+            self.ref_point = None
+            self.measure_done = False
+            self.ref_sel = False
         self._check_tilt()  # rien hors mesure, en hauteur, en relevé (voir _no_auto_tilt) ou si déjà calculée
         return self.status()
 

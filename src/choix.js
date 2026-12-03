@@ -19,7 +19,7 @@ const Choix = {
     const {
       map, setStatus, etat, refresh, showPhotoInfo, passesFilter, filterActive, viewer, notice, showOverViewer,
       setSwapped, mapBox, setFolded, grip, swapButton, measureButton, captureButton,
-      exportButton, store, showFavorites, photoProducer, updateProducers, checkFarFromMeasures, showPlace, nez, showMapMeasureButton,
+      exportButton, store, showFavorites, photoProducer, updateProducers, showPlace, nez, showMapMeasureButton,
     } = host;
 
     // Choix de la photo sur la carte ---------------------------------------------------------
@@ -710,7 +710,6 @@ const Choix = {
       nez.update();  // largeur dans la visionneuse : bouton selon la photo 360°, droite refaite
       proposeRecaledPhoto();
       updateProducers();
-      checkFarFromMeasures(coords);
     }
 
     /** Détails de la photo tirés des services : lieu, ortho-express de son année. */

@@ -1393,6 +1393,36 @@ class Parcours(unittest.TestCase):
         a.new_measure()  # « Nouvelle mesure depuis A »
         self.assertTrue(self.aim("p1", self.A, pitch=0.2).startswith("Hauteur :"))
 
+    def test_hauteur_arret_vide_point_reference(self):
+        """Arrêter le mode Hauteur libère le point de référence dès qu'une mesure y est prise (ticket #91),
+        mais le garde tant qu'aucune hauteur n'a été mesurée depuis lui."""
+        a = self.app
+        a.set_mode("height")
+        self.sighted(self.A, pitch=-0.35)
+        # Aucune hauteur encore mesurée : désactiver pour changer de photo garde le point de référence
+        a.set_active(False)
+        self.assertIsNotNone(a.ref_point)
+        # Sommet visé depuis p2 : la hauteur est mesurée
+        self.show("p2")
+        self.assertTrue(self.aim("p2", self.A, pitch=0.3).startswith("Hauteur :"))
+        self.assertEqual(sum(r["text"].startswith("↕") for r in json.loads(a.results())), 1)
+        # Désactiver le mode Hauteur libère le point de référence sans effacer la mesure faite
+        a.set_active(False)
+        self.assertIsNone(a.ref_point)
+        self.assertFalse(a.measure_done)
+        self.assertFalse(a.ref_sel)
+        self.assertEqual(sum(r["text"].startswith("↕") for r in json.loads(a.results())), 1)
+        # En rallumant sur une photo déjà visée (p1) : plus de guide vertical ni de hauteur ; ailleurs (p3 à 120 m) : rien du tout
+        self.show("p1")
+        self.assertFalse(any(m.get("vertical") for m in json.loads(a.viewer_marks())))
+        lon3, lat3 = triangulation._geographic(0.0, 120.0, 5.0415, 47.3220)
+        a.set_picture(json.dumps({
+            "id": "p3", "collection": "s1", "type": "Feature", "geometry": {"type": "Point", "coordinates": [lon3, lat3]},
+            "properties": {"view:azimuth": 0, "datetime": "2026-01-01T00:00:00Z",
+                           "pers:interior_orientation": {"field_of_view": 360}}, "links": []}))
+        a.set_active(True)
+        self.assertEqual(json.loads(a.viewer_marks()), [])
+
     def test_confiance_inclinaison_des_mesures(self):
         """Chaque mesure garde la confiance de l'inclinaison de sa photo : mention dans les résultats, colonnes des exports ;
         la route annoncée par la vue du dessus (champ route, même quand les verticales priment) sert de témoin."""

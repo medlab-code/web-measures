@@ -1007,9 +1007,8 @@ import { Visionneuse } from "./visionneuse.js";
     map, setStatus, etat, refresh, passesFilter, filterActive, viewer, notice, showOverViewer,
     setSwapped, mapBox, setFolded, grip, swapButton, measureButton, birdeyeButton, captureButton,
     exportButton, store, photoProducer, updateProducers, showPlace, nez, showMapMeasureButton,
-    // favoris et photo éloignée : déclarés plus bas (Favoris.init)
+    // favoris et fiche photo : déclarés plus bas (Favoris.init)
     showPhotoInfo: (...args) => showPhotoInfo(...args), showFavorites: (...args) => showFavorites(...args),
-    checkFarFromMeasures: (...args) => checkFarFromMeasures(...args),
     get ZONE_ID() { return ZONE_ID; }, get addObjectAt() { return addObjectAt; },
     get applyMeasureUi() { return applyMeasureUi; }, get attachViewer() { return attachViewer; },
     get coneHeading() { return coneHeading; }, get drawViewerMarks() { return drawViewerMarks; },
@@ -1025,13 +1024,12 @@ import { Visionneuse } from "./visionneuse.js";
     get updatePlayer() { return updatePlayer; }, get viewFov() { return viewFov; }, get viewHeading() { return viewHeading; },
   });
 
-  // Photo loin des mesures, aller à une photo, favoris : src/favoris.js
+  // Fiche photo, aller à une photo, favoris : src/favoris.js
   const {
-    showPhotoInfo, showFavorites, checkFarFromMeasures, favorites, importFavorites,
+    showPhotoInfo, showFavorites, favorites, importFavorites,
   } = Favoris.init({
-    etat, refresh, showOverViewer, photoProducer, openPhoto, map, store, notice, download, exportName,
+    etat, photoProducer, openPhoto, map, store, notice, download, exportName,
     passesFilter, currentFilter,
-    get stopPlayer() { return stopPlayer; },
   });
 
   // Couche importée dans la page (filtre, tableau des objets, recalages, ajout) et import commun : src/objets.js

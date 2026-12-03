@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Cédric COCHART
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Photo loin des mesures (proposer de repartir de zéro), fiche de la photo affichée, aller à une photo par son
-// identifiant, favoris gardés dans le navigateur (noms, liste, export et import).
+// Fiche de la photo affichée, aller à une photo par son identifiant, favoris gardés dans le navigateur (noms,
+// liste, export et import).
 // Sorti de la page (app.js) : Favoris.init s'exécute à la même place qu'avant.
 
 import { Attente } from "./attente.js";
@@ -10,58 +10,13 @@ import { Carte } from "./carte.js";
 import { Lieu } from "./lieu.js";
 
 const Favoris = {
-  /** Branche la photo éloignée et les favoris sur la page ; host : etat (état partagé), fonctions de la page, et
-   * noms déclarés plus bas (lus à chaque appel). Rend ce dont la page se sert ailleurs. */
+  /** Branche la fiche photo, l'accès par identifiant et les favoris sur la page ; host : etat (état partagé),
+   * fonctions de la page, et noms déclarés plus bas (lus à chaque appel). Rend ce dont la page se sert ailleurs. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, refresh, showOverViewer, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter,
-      currentFilter,
+      etat, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter, currentFilter,
     } = host;
-
-    // Photo loin des mesures : proposer de repartir de zéro ------------------------------------
-
-    const FAR_FROM_MEASURES = 100;  // m
-    let farAsked = false;  // déjà proposé pour cet éloignement : redemandé après un retour près des mesures
-
-    /** Distance (m) de la photo en lonlat à la mesure la plus proche (points triangulés, cibles des
-     * visées, points et traits des mesures), ou null sans mesure. Les traits de visée partent des
-     * photos, la droite de mesure et le calage ne comptent pas. */
-    function distanceToMeasures(lonlat) {
-      if (!etat.app) return null;
-      const kinds = new Set(["mesure", "point", "etiquette", "triangule", "cible"]);
-      const k = Math.cos(lonlat[1] * Math.PI / 180) * 111320;
-      let best = null;
-      for (const f of JSON.parse(etat.app.map_geojson()).features) {
-        if (!kinds.has(f.properties.kind)) continue;
-        const coords = f.geometry.type === "Point" ? [f.geometry.coordinates] : f.geometry.coordinates;
-        for (const [lon, lat] of coords) {
-          const d = Math.hypot((lon - lonlat[0]) * k, (lat - lonlat[1]) * 111320);
-          if (best == null || d < best) best = d;
-        }
-      }
-      return best;
-    }
-
-    function checkFarFromMeasures(lonlat) {
-      if ($("#mode").value === "releve") return;  // relevé : on avance le long de la voie, objet après objet
-      const d = distanceToMeasures(lonlat);
-      if (d == null || d <= FAR_FROM_MEASURES) {
-        farAsked = false;
-        return;
-      }
-      const dialog = $("#loin-mesures");
-      if (farAsked || dialog.open) return;
-      farAsked = true;
-      host.stopPlayer();  // lecture de la séquence arrêtée le temps de répondre
-      dialog.querySelector("p span").textContent = d >= 1000 ? `${(d / 1000).toFixed(1).replace(".", ",")} km`
-        : `${Math.round(d)} m`;
-      dialog.returnValue = "";
-      dialog.addEventListener("close", () => {
-        if (dialog.returnValue === "oui") refresh(etat.app.clear_all());
-      }, { once: true });
-      showOverViewer(dialog);
-    }
 
     function showPhotoInfo(feature, message) {
       const section = $("#fiche");
@@ -277,7 +232,7 @@ const Favoris = {
     }
 
     return {
-      showPhotoInfo, showFavorites, checkFarFromMeasures, favorites, importFavorites,
+      showPhotoInfo, showFavorites, favorites, importFavorites,
     };
   },
 };
