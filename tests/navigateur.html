@@ -269,6 +269,11 @@ async function feature(id) {
     log(`département ${dept} · contour de ${outline?.properties.nom_officiel} (${outline?.geometry.coordinates.flat(2).length} points, ${lo?.toFixed(3)}, ${la?.toFixed(3)})`);
     expect("département et contour de commune (Géoplateforme)", dept === "21" && outline?.properties.nom_officiel === "Commarin"
       && Math.abs(lo - 4.64) < 0.1 && Math.abs(la - 47.25) < 0.1);
+    // Repère « dernier PR passé + distance » commun à l'étiquette de la visionneuse et au requêteur (pur, sans réseau)
+    const fictifs = [{ n: 25, s: 0 }, { n: 26, s: 1000 }, { n: 27, s: 2100 }];
+    const reperes = [-300, 300, 999.6, 1000, 2250].map((s) => Lieu.repereText(Lieu.repereDe(fictifs, s)));
+    expect("repère : dernier PR passé et distance (négative avant le premier PR)",
+      reperes.join("|") === "PR 25 -0300|PR 25 +0300|PR 25 +1000|PR 26 +0000|PR 27 +0150", reperes.join("|"));
     // Entrée du hameau par la route, à 88 m de la zone de Crépey (Aubaine) : hameau le plus proche
     const crepey = await Lieu.describe(...(await feature("a04557c8-3b4d-4184-8b3e-ff7ed9fa4197")).geometry.coordinates.slice(0, 2));
     log(`lieu à l'entrée d'un hameau : « ${crepey.text} »`);

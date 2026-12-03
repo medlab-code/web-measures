@@ -178,12 +178,21 @@ const Lieu = (() => {
       for (const pr of prs) pr.s = total - pr.s;
       s = total - s;
     }
+    return { text: repereText(repereDe(prs, s)), section: section.f.properties.identifiant_de_section };
+  }
+
+  /** Repère de l'abscisse curviligne `s` parmi les PR `prs` ([{ n, s }] triés dans le sens de l'abscisse) : le dernier
+   * PR passé et la distance depuis lui, { n, m } (m négatif avant le premier PR de la section). Règle de l'étiquette de la
+   * visionneuse, reprise par le requêteur. */
+  function repereDe(prs, s) {
     let i = prs.findLastIndex((pr) => pr.s <= s);
     if (i < 0) i = 0;  // avant le premier PR de la section : distance négative
-    const pr = prs[i];
-    const m = Math.round(s - pr.s);
-    return { text: `PR ${pr.n} ${m < 0 ? "-" : "+"}${String(Math.abs(m)).padStart(4, "0")}`,
-      section: section.f.properties.identifiant_de_section };
+    return { n: prs[i].n, m: Math.round(s - prs[i].s) };
+  }
+
+  /** « PR 4 +0185 » (ou « PR 4 -0185 ») pour un repère { n, m }. */
+  function repereText({ n, m }) {
+    return `PR ${n} ${m < 0 ? "-" : "+"}${String(Math.abs(m)).padStart(4, "0")}`;
   }
 
   // Tronçons où ne roule pas le véhicule de prise de vue : un trottoir saisi en sentier peut
@@ -415,7 +424,7 @@ const Lieu = (() => {
     return { text, complete: !failed, parts };
   }
 
-  return { describe, inTown, numeroRoute, features, milestone, project, segmentLength };
+  return { describe, inTown, numeroRoute, features, milestone, project, segmentLength, repereDe, repereText };
 })();
 
 export { Lieu };

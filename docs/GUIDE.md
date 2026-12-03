@@ -843,7 +843,7 @@ pas utilisé (talus et murs pris pour la route).
 - plus de voyants en haut à droite de la visionneuse (RTK, LiDAR HD, inclinaison retirés) : précision RTK et modèle de terrain restent
   dans la liste « Position » du panneau, l'inclinaison est dite par le message de la carte d'étape ;
 - fonds de carte, choisis dans le panneau du bouton en forme de carte pliée (ancien « i ») de la carte : 1. Orthophoto + (par défaut) ; 2. Plan IGN ; 3. Orthophoto ; 4. Ortho-express (année de la photo) ; 5. LiDAR MNT ; 6. LiDAR MNS ; 7. LiDAR MNH ; 8. OpenFreeMap ; recherche de lieux ; points de repère
-  (PR) des routes ; requêteur route + PR (+ distance), à listes qui se réduisent à la frappe ;
+  (PR) des routes ; requêteur route + PR (+ distance), à listes qui se réduisent à la frappe  ; la distance peut être négative (« -300 » : 300 m avant le PR), le libellé du repère est ramené au dernier PR passé comme l'étiquette de la visionneuse, et au début ou à la fin du tracé de la section le point est borné, un message le dit ;
 - lieu de la photo incrusté en bas à gauche de la visionneuse : route, PR et distance mesurée
   le long du filaire IGN depuis le dernier PR passé, nom de la voie précédé du numéro de l'adresse
   la plus proche dans la même rue (à 40 m au plus, base adresse nationale ; approximatif : le côté

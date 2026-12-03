@@ -112,27 +112,33 @@ const Requeteur = (() => {
 
   /** Point à `offset` mètres après le PR `pr`, le long du filaire IGN de sa section, sans mise
    * à l'échelle (comme Lieu.describe, en sens inverse) : { lonlat, heading }, le cap étant
-   * celui des PR croissants (null si la section manque). */
+   * celui des PR croissants (null si la section manque), `repere` (dernier PR passé et distance,
+   * comme l'étiquette de la visionneuse) et `borne` ("debut" ou "fin" si le point a été ramené au
+   * début ou à la fin du tracé de la section, sinon ""). `offset` peut être négatif (avant le PR). */
   async function locate(pr, offset) {
     const id = quote(pr.section);
     const [section] = await Lieu.features("section_de_points_de_repere", { filter: `identifiant_de_section='${id}'`, count: 1 });
     const g = section?.geometry;
-    if (!g) return { lonlat: pr.coords, heading: null };
+    if (!g) return { lonlat: pr.coords, heading: null, repere: null, borne: "" };
     const line = g.type === "MultiLineString" ? g.coordinates.flat() : g.coordinates;
     const prs = (await Lieu.features("point_de_repere", { filter: `identifiant_de_section='${id}'`, count: 500 }))
       .filter((f) => /^\d+$/.test(String(f.properties?.numero)) && f.properties.abscisse != null)
-      .map((f) => ({ a: f.properties.abscisse, s: Lieu.project(line, ...f.geometry.coordinates).s }))
+      .map((f) => ({ n: Number(f.properties.numero), a: f.properties.abscisse, s: Lieu.project(line, ...f.geometry.coordinates).s }))
       .sort((x, y) => x.a - y.a);
     // Section tracée dans le sens des PR décroissants : abscisses curvilignes retournées
     const total = Lieu.project(line, ...line[line.length - 1]).s;
     const reversed = prs.length > 1 && prs[prs.length - 1].s < prs[0].s;
     const along = (v) => (reversed ? total - v : v);
-    const s = Math.max(0, Math.min(total, along(Lieu.project(line, ...pr.coords).s) + offset));
+    const wanted = along(Lieu.project(line, ...pr.coords).s) + offset;
+    const s = Math.max(0, Math.min(total, wanted));
+    const borne = wanted < 0 ? "debut" : wanted > total ? "fin" : "";
     const at = (v) => pointAt(line, along(v));
     const lonlat = offset ? at(s) : pr.coords;
     // Sens des PR croissants : cap pris sur 10 m de part et d'autre du point
     const heading = bearing(at(Math.max(0, s - 10)), at(Math.min(total, s + 10)));
-    return { lonlat, heading };
+    // Repère comme la visionneuse : `s` et les abscisses des PR dans le sens des PR croissants
+    const repere = Lieu.repereDe(prs.map((p) => ({ n: p.n, s: along(p.s) })).sort((x, y) => x.s - y.s), s);
+    return { lonlat, heading, repere, borne };
   }
 
   /** Champ à suggestions : `items(texte)` donne les choix [{ label, value }] (ou une promesse),
@@ -203,20 +209,33 @@ const Requeteur = (() => {
     return /^\d/.test(t) ? `D${t}` : t;
   }
 
-  /** Champ de distance depuis un PR : chiffres seulement (champ texte, sans flèches), « 0 » de tête
-   * prérempli et saisie après lui ; il s'efface pour un écart de plus de 1 000 m (« 1052 »). */
-  function distanceField(input) {
+  /** Champ de distance depuis un PR : un « - » de tête possible (avant le PR), puis des chiffres (champ texte, sans
+   * flèches), « 0 » de tête prérempli et saisie après lui ; il s'efface pour un écart de plus de 1 000 m (« 1052 »).
+   * Le signe du label (`sign`) suit la valeur : « + » ou « − ». */
+  function distanceField(input, sign) {
+    let before = input.value;  // valeur avant la frappe
+    const showSign = () => { sign.textContent = input.value.startsWith("-") ? "\u2212" : "+"; };
     input.addEventListener("input", () => {
-      const digits = input.value.replace(/\D/g, "").slice(0, 4);
-      if (digits !== input.value) input.value = digits;
+      const v = input.value;
+      let clean = (v.startsWith("-") ? "-" : "") + v.replace(/\D/g, "");
+      // « 0 » prérempli puis « - » tapé : « 0- » ou « -0 » devient « - »
+      if (before === "0" && clean === "-0") clean = "-";
+      clean = clean.slice(0, 5);
+      if (clean !== v) input.value = clean;
+      before = input.value;
+      showSign();
     });
     input.addEventListener("focus", () => {
       if (!input.value) input.value = "0";
+      before = input.value;
+      showSign();
       const end = input.value.length;
       setTimeout(() => input.setSelectionRange(end, end));  // après le clic qui place le curseur
     });
     input.addEventListener("blur", () => {
-      if (!input.value) input.value = "0";
+      if (!input.value || input.value === "-") input.value = "0";
+      before = input.value;
+      showSign();
     });
   }
 
@@ -235,16 +254,16 @@ const Requeteur = (() => {
       + '<div class="champ pr"><span class="prefixe" aria-hidden="true">PR</span><input placeholder="n°"'
       + ' aria-label="Point de repère" inputmode="numeric"'
       + ' autocomplete="off" disabled><ul role="listbox" hidden></ul></div>'
-      + '<label title="Distance depuis le PR le long du filaire IGN, dans le sens des PR croissants (plus de 1 000 m'
-      + ' possible : effacer le 0)">+ <input class="distance" type="text" maxlength="4" value="0"'
-      + ' inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Distance depuis le PR (m)"> m</label>';
+      + '<label title="Distance depuis le PR le long du filaire IGN, dans le sens des PR croissants ;'
+      + ' -300 : 300 m avant le PR (plus de 1 000 m possible : effacer le 0)"><span class="signe">+</span> <input class="distance"'
+      + ' type="text" maxlength="5" value="0" inputmode="text" autocomplete="off" aria-label="Distance depuis le PR (m)"> m</label>';
     map.getContainer().append(box);
     const [routeInput, prInput] = box.querySelectorAll(".champ input");
     const [routeList, prList] = box.querySelectorAll(".champ ul");
     const distanceInput = box.querySelector(".distance");
     // Distance « 0xyz » : le 0 de tête est prérempli et la saisie commence après lui ; il
     // s'efface pour un écart de plus de 1 000 m (« 1052 »)
-    distanceField(distanceInput);
+    distanceField(distanceInput, box.querySelector(".signe"));
     let dept = "", route = "", pr = null, marker = null, going = 0;
 
     async function currentDept() {
@@ -325,12 +344,12 @@ const Requeteur = (() => {
         attente?.echec(`PR ${typed} introuvable`);
         return;
       }
-      const offset = Math.max(0, Math.round(Number(distanceInput.value) || 0));
+      const offset = Math.round(Number(distanceInput.value) || 0);  // négatif : avant le PR
       const ticket = ++going;
-      let lonlat = pr.coords, heading = null;
+      let lonlat = pr.coords, heading = null, repere = null, borne = "";
       map.flyTo({ center: lonlat, zoom: Math.max(map.getZoom(), 18), duration: FLIGHT });  // vers le PR, sans attendre la distance
       try {
-        ({ lonlat, heading } = await locate(pr, offset));
+        ({ lonlat, heading, repere, borne } = await locate(pr, offset));
       } catch (error) {
         console.warn("Requêteur, distance depuis le PR :", error);
         attente?.echec("Distance depuis le PR introuvable : PR seul montré");
@@ -339,7 +358,8 @@ const Requeteur = (() => {
         attente?.fin();
         return;
       }
-      const label = `${route} PR ${pr.n} +${String(offset).padStart(4, "0")}`;
+      // Libellé comme l'étiquette de la visionneuse : dernier PR passé et distance depuis lui
+      const label = `${route} ${Lieu.repereText(repere || { n: pr.n, m: offset })}`;
       marker?.remove();
       const element = document.createElement("div");
       element.className = "repere-requete";
@@ -347,7 +367,8 @@ const Requeteur = (() => {
       marker = new maplibregl.Marker({ element }).setLngLat(lonlat).addTo(map);
       const apart = 111320 * Math.hypot((lonlat[0] - pr.coords[0]) * Math.cos(lonlat[1] * Math.PI / 180), lonlat[1] - pr.coords[1]);
       if (apart > 5) map.easeTo({ center: lonlat, zoom: Math.max(map.getZoom(), 18), duration: FLIGHT });  // point à la distance
-      attente?.ok();
+      if (borne) attente?.ok(borne === "debut" ? "Début de la route atteint : point placé au début" : "Fin de la route atteinte : point placé à la fin");
+      else attente?.ok();
       found(lonlat[0], lonlat[1], heading, NEAR_PR);
     }
 
