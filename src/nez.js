@@ -13,10 +13,11 @@
 // est montrée au centre de la visionneuse, Attente ; poignées sans effet, aucun geste) ; le calage part dès l'ouverture de l'outil et à chaque nouvelle photo, sans attendre un déplacement ; une fois fait, la largeur est recalculée sur
 // la photo calée (les poignées gardent leur place dans l'image, pas leur distance en mètres) ; le calage est gardé par photo, partagé
 // avec la vue Bird Eye (rallumée sur la photo, elle est prête plus vite).
-// Gestes sur la droite elle-même (aucune croix ni flèche : rien ne gêne la mesure des petits objets), dans une bande de saisie invisible de ±8 px, sur la photo comme sur la carte : clic gauche maintenu et glissé = déplacer la droite en profondeur (sur la carte, le long du cap) ; clic droit maintenu et glissé, ou Maj + clic gauche glissé (pavés tactiles, Mac), = la tourner autour du droit de la caméra (0,1° par px, Alt pendant le glissement : dix fois plus fin) ; double clic = la remettre perpendiculaire au trajet. Pendant le glissement, aperçu géométrique rapide (droite d'avant en pointillés pour la rotation) ; au relâchement la droite se fixe et le relief est relu. Près des deux poignées des bords, celles-ci sont prioritaires. La droite reste toujours
+// Gestes sur la droite elle-même (aucune croix ni flèche : rien ne gêne la mesure des petits objets), dans une bande de saisie invisible de ±8 px (±22 px, comme la portée des poignées, quand le pointeur est un doigt), sur la photo comme sur la carte : clic gauche maintenu et glissé = déplacer la droite en profondeur (sur la carte, le long du cap) ; clic droit maintenu et glissé, ou Maj + clic gauche glissé (pavés tactiles, Mac), = la tourner autour du droit de la caméra (0,1° par px, Alt pendant le glissement : dix fois plus fin) ; double clic = la remettre perpendiculaire au trajet. Pendant le glissement, aperçu géométrique rapide (droite d'avant en pointillés pour la rotation) ; au relâchement la droite se fixe et le relief est relu. Près des deux poignées des bords, celles-ci sont prioritaires. La droite reste toujours
 // perpendiculaire à l'axe du véhicule (hors rotation) : butées renvoyées par nose_line (d_min : capot ; d_max : nez + écart à la photo suivante + 1 m,
 // nez + 6 m sans suivante), les extrémités gardent leur écart latéral en mètres, la largeur est recalculée aussitôt, sans relancer
 // le calage. Une fois prête, la droite est verte si la photo est calée (Bird Eye), rouge si le calage est impossible ici (largeur sans calage) ; sa distance est dans l'étiquette et l'encart.
+// Au doigt (événements Pointer, pointerType « touch ») : la poignée garde son décalage initial sous le doigt, la visionneuse ne prend pas le geste (touch-action: none sur son conteneur, pointercapture), la loupe s'ouvre plus haut (LOUPE_GAP_TOUCH) et l'appui long n'ouvre pas de menu.
 // Réglage fin d'une poignée des bords : pendant son glissement et pendant la molette (un pixel de la photo affichée par cran, vers
 // la droite de l'écran en roulant vers le haut, la gauche vers le bas, pour les deux poignées), une loupe ronde (×3) suit la poignée et montre le point visé avec la droite, la poignée,
 // un réticule, l'échelle au sol et la distance du bord à la caméra. Image : la scène de la visionneuse (three.js) est redessinée en
@@ -106,6 +107,10 @@ const Nez = {
     const TICK_PX = 28;  // px : longueur à l'écran d'une poignée agrandie de la loupe (trait vertical, centré, quel que soit le zoom)
     const TICK_UP_PX = 21;  // px : longueur à l'écran d'un curseur rouge de la visionneuse : seule une moitié haute, du point mesuré vers le haut, avec un point blanc de 1 px de rayon au pied
     const HANDLE_PX = 10;  // px : portée d'une poignée (distance du pointeur au trait)
+    const LINE_PX_TOUCH = 22, HANDLE_PX_TOUCH = 22;  // px : mêmes zones de saisie au doigt (pointerType « touch »), plus larges : le doigt couvre ce qu'il vise
+    const LOUPE_GAP_TOUCH = 64;  // px : écart de la loupe au point visé au doigt (30 à la souris) : la pastille reste au-dessus du doigt, pas dessous
+    let touch = false;  // dernier pointeur vu : un doigt (zones de saisie élargies, poignée gardant son décalage sous le doigt, loupe plus haute), sinon souris ou stylet
+    const linePx = () => (touch ? LINE_PX_TOUCH : LINE_PX), handlePx = () => (touch ? HANDLE_PX_TOUCH : HANDLE_PX);
     const MIN_OFFSET = 0.2;  // m : bord minimal d'un profil en travers repris comme position de départ d'une poignée
     const MIN_GAP = 0.1;  // m : écart minimal entre les deux poignées (l'une ne dépasse pas l'autre pendant le glissement)
     const WAIT_MAX = 12000;  // ms : attente au plus de la position définitive de la droite (deux lectures du MNT de 5 s au plus), puis meilleure droite disponible
@@ -518,13 +523,13 @@ const Nez = {
       return Math.hypot(x - ax - t * dx, y - ay - t * dy);
     }
 
-    /** Droite à LINE_PX px au plus de (x, y) : distance au tracé affiché (entre les deux poignées latérales). */
+    /** Droite à linePx() px au plus de (x, y) : distance au tracé affiché (entre les deux poignées latérales). */
     function lineNear(x, y) {
       const pts = [locate(handles.gauche), ...line.points.filter(([o]) => o > handles.gauche && o < handles.droit).map(([, yaw, pitch]) => [yaw, pitch]), locate(handles.droit)];
       let previous = null;
       for (const [yaw, pitch] of pts) {
         const s = screenOf(yaw, pitch);
-        if (previous && s && segmentDistance(x, y, previous.x, previous.y, s.x, s.y) <= LINE_PX) return true;
+        if (previous && s && segmentDistance(x, y, previous.x, previous.y, s.x, s.y) <= linePx()) return true;
         previous = s;
       }
       return false;
@@ -534,7 +539,7 @@ const Nez = {
      * prioritaire près des extrémités), « droite » (bande de saisie de la droite), ou null. */
     function handleAt(x, y) {
       if (!usable()) return null;
-      let best = null, bestD = HANDLE_PX;
+      let best = null, bestD = handlePx();
       for (const side of ["gauche", "droit"]) {
         const s = screenOf(...locate(handles[side]));
         const d = s ? segmentDistance(x, y, s.x, s.y - TICK_UP_PX, s.x, s.y) : Infinity;
@@ -588,6 +593,7 @@ const Nez = {
     }
 
     function onDown(event) {
+      touch = event.pointerType === "touch";
       const mouse = event.pointerType === "mouse";
       if (!usable() || (mouse && event.button !== 0 && event.button !== 2)) return;
       const [x, y] = local(event), found = handleAt(x, y), right = mouse && event.button === 2;
@@ -605,6 +611,10 @@ const Nez = {
         drag.o = projectOffset(x, y, handles.gauche, handles.droit) ?? (handles.gauche + handles.droit) / 2;
         drag.grab = pointerPitch(x, y) - locate(drag.o)[1];
       }
+      if (touch && (side === "gauche" || side === "droit")) {  // au doigt : la poignée garde son décalage initial sous le doigt (pas de saut à la saisie)
+        const foot = screenOf(...locate(handles[side]));
+        if (foot) [drag.dx, drag.dy] = [foot.x - x, foot.y - y];
+      }
       try {
         etat.psv.container.setPointerCapture(event.pointerId);
       } catch { /* pointeur déjà relâché : le glisser s'arrêtera au pointerup */ }
@@ -618,6 +628,7 @@ const Nez = {
     }
 
     function onMove(event) {
+      touch = event.pointerType === "touch";
       if (!usable()) return;
       if (!drag) {
         setCursor(handleAt(...local(event)));
@@ -636,7 +647,7 @@ const Nez = {
       }
       if (drag.side === "rotation") return rotateBy(x - drag.x, event.altKey, x);
       if (drag.side === "profondeur") return slideDepth(depthFromPointer(x, y));
-      const o = nearestOffset(drag.side, x, y);
+      const o = nearestOffset(drag.side, x + (drag.dx ?? 0), y + (drag.dy ?? 0));
       if (o === null || o === handles[drag.side]) return;
       setHandle(drag.side, o);
     }
@@ -735,7 +746,7 @@ const Nez = {
      * à la sortie, fermée après LOUPE_LEAVE ms (rentrer avant annule la fermeture). Le simple survol d'une poignée n'ouvre pas la loupe. */
     function checkLoupeHover(x, y) {
       const s = line && !line.error ? screenOf(...locate(handles[loupeSide])) : null;
-      const near = s && segmentDistance(x, y, s.x, s.y - TICK_UP_PX, s.x, s.y) <= HANDLE_PX + LOUPE_TOLERANCE;
+      const near = s && segmentDistance(x, y, s.x, s.y - TICK_UP_PX, s.x, s.y) <= handlePx() + LOUPE_TOLERANCE;
       if (near) {
         clearTimeout(loupeTimer);
         loupeTimer = null;
@@ -985,7 +996,7 @@ const Nez = {
         && point.y > loupePlace.top - margin && point.y < loupePlace.top + size.h + margin)) at = loupePlace;
       const trace = [locate(handles.gauche), ...line.points.filter(([q]) => q > handles.gauche && q < handles.droit).map(([, yaw, pitch]) => [yaw, pitch]), locate(handles.droit)]
         .map(([yaw, pitch]) => screenOf(yaw, pitch)).filter(Boolean);  // tracé de la droite à l'écran : la loupe reste au-dessus
-      at ??= Nez.placeLoupe(point, size, bounds, loupePlace ? [] : loupeObstacles(box, other), 30, margin, loupePlace?.name, trace);
+      at ??= Nez.placeLoupe(point, size, bounds, loupePlace ? [] : loupeObstacles(box, other), touch ? LOUPE_GAP_TOUCH : 30, margin, loupePlace?.name, trace);
       if (loupePlace && at.name !== loupePlace.name) {  // changement forcé de côté : la loupe glisse vers sa nouvelle place (pas de transition au simple suivi)
         loupe.root.classList.add("saute");
         clearTimeout(loupePlaceTimer);
@@ -1000,12 +1011,12 @@ const Nez = {
 
     // Droite sur la carte : mêmes gestes (profondeur le long du cap, rotation, double clic) ---------------
 
-    /** Droite de la carte (prolongements compris) à LINE_PX px au plus du point (x, y) de la carte. */
+    /** Droite de la carte (prolongements compris) à linePx() px au plus du point (x, y) de la carte. */
     function mapLineNear(point) {
       if (!active || !usable() || !line.lonlat) return false;
       const [a, b] = line.lonlat;
       const p = map.project([a[0] - (b[0] - a[0]) / 2, a[1] - (b[1] - a[1]) / 2]), q = map.project([b[0] + (b[0] - a[0]) / 2, b[1] + (b[1] - a[1]) / 2]);
-      return segmentDistance(point.x, point.y, p.x, p.y, q.x, q.y) <= LINE_PX;
+      return segmentDistance(point.x, point.y, p.x, p.y, q.x, q.y) <= linePx();
     }
 
     /** Écart (m) du point lngLat à l'origine, le long du cap (perpendiculaire à la droite, vers l'avant). La droite va de gauche (a) à
@@ -1163,6 +1174,7 @@ const Nez = {
     /** mousedown et touchstart sur la droite ou une poignée : la visionneuse ne les voit pas (elle y verrait le début d'une rotation). */
     function onLegacyDown(event) {
       const t = event.touches ? event.touches[0] : event;
+      if (event.touches) touch = true;
       if (t && usable() && handleAt(...local(t))) event.stopImmediatePropagation();
     }
 
@@ -1171,7 +1183,8 @@ const Nez = {
       if (usable() && handleAt(...local(event)) === "droite") event.stopImmediatePropagation();
     }
 
-    const onMenu = (event) => blockMenu(event, usable() && handleAt(...local(event)) === "droite");
+    // appui long au doigt : pas de menu contextuel sur la droite ni sur une poignée, ni pendant un glissement de poignée
+    const onMenu = (event) => blockMenu(event, usable() && (Boolean(drag) || (touch ? Boolean(handleAt(...local(event))) : handleAt(...local(event)) === "droite")));
 
     /** Pointeur sorti de la visionneuse : loupe gardée fermée après le délai (sauf glissement en cours). */
     function onLeave() {
@@ -1181,6 +1194,7 @@ const Nez = {
     function bind() {
       const container = etat.psv.container;
       container.addEventListener("dblclick", onDouble, true);
+      container.style.touchAction = "none";  // au doigt, le navigateur ne prend jamais le geste (ni défilement ni zoom de la page, qui annuleraient le glissement par pointercancel) : la visionneuse gère les siens
       bound = { container, down: onDown, move: onMove, up: onUp, legacy: onLegacyDown };
       container.addEventListener("pointerdown", onDown, true);
       container.addEventListener("pointermove", onMove, true);
@@ -1198,6 +1212,7 @@ const Nez = {
       if (!bound) return;
       const { container } = bound;
       container.removeEventListener("dblclick", onDouble, true);
+      container.style.touchAction = "";
       container.removeEventListener("pointerdown", onDown, true);
       container.removeEventListener("pointermove", onMove, true);
       container.removeEventListener("pointerup", onUp, true);
