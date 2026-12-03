@@ -1061,7 +1061,8 @@ class Chutes:
     def _water_across(self, frame, lon, lat):
         """Eau de la BD TOPO sur le travers de la photo (frame : origine et unité vers la droite, mètres locaux) : cours
         d'eau croisés ({"x", "nom", "nature"}) et plans ou surfaces d'eau traversés ({"de", "a", "nature"}), en m vers la
-        droite ; None pendant la lecture. Souterrains et tronçons fictifs (à travers un lac) écartés."""
+        droite ; None pendant la lecture. Souterrains et tronçons fictifs (à travers un lac) écartés. Une surface qui
+        recouvre un bout du travers (lac plus large que WATER_REACH) est fermée à ce bout."""
         ox, oy, rx, ry = frame
         a, b = (ox - self.WATER_REACH * rx, oy - self.WATER_REACH * ry), (ox + self.WATER_REACH * rx, oy + self.WATER_REACH * ry)
         cell = roads._cell(lon, lat)
@@ -1075,6 +1076,15 @@ class Chutes:
         def cuts(ring):  # abscisses où le travers coupe la ligne (ou l'anneau) ring, en lon, lat
             pts = [triangulation._local(q[0], q[1], lon, lat) for q in ring]
             return [across(x) for c, d in zip(pts, pts[1:]) for x in [_crossing(a, b, c, d)] if x]
+
+        def inside(p, rings):  # point p (mètres locaux) dans la surface, anneaux en lon, lat (règle pair-impair)
+            odd = False
+            for ring in rings:
+                pts = [triangulation._local(q[0], q[1], lon, lat) for q in ring]
+                for c, d in itertools.pairwise(pts):
+                    if (c[1] > p[1]) != (d[1] > p[1]) and p[0] < c[0] + (p[1] - c[1]) / (d[1] - c[1]) * (d[0] - c[0]):
+                        odd = not odd
+            return odd
 
         out = []
         for feat in lines:
@@ -1090,9 +1100,14 @@ class Chutes:
             if not kept(props):
                 continue
             coords = geom.get("coordinates") or []
-            xs = sorted(x for poly in (coords if geom.get("type") == "MultiPolygon" else [coords]) for ring in poly
-                        for x in cuts(ring))
-            # shortcut: traversées prises deux à deux ; un bout du travers dans l'eau laisse une traversée seule, écartée
+            rings = [ring for poly in (coords if geom.get("type") == "MultiPolygon" else [coords]) for ring in poly]
+            xs = sorted(x for ring in rings for x in cuts(ring))
+            # un bout du travers dans l'eau (plan d'eau qui dépasse la portée) : la traversée seule se ferme à ce bout
+            reach = round(self.WATER_REACH, 1)
+            if inside(a, rings):
+                xs.insert(0, -reach)
+            if inside(b, rings):
+                xs.append(reach)
             out += [{"de": xs[k], "a": xs[k + 1], "nature": props.get("nature")} for k in range(0, len(xs) - 1, 2)]
         return out
 

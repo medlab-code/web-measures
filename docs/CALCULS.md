@@ -538,7 +538,8 @@ Le profil dit d'où il vient : « (relief) », « (BD TOPO) » ou « (nuage LiDA
 
 Cours d'eau de la BD TOPO croisés par le travers de la photo, sur 45 m de part et d'autre : les
 tronçons fictifs et souterrains sont écartés. Les surfaces d'eau traversées (canal, plan d'eau)
-sont dessinées sur le terrain : le MNT y donne la surface de l'eau le jour du relevé.
+sont dessinées sur le terrain : le MNT y donne la surface de l'eau le jour du relevé. Un plan d'eau plus large que
+la portée (45 m), dont un bout du travers est dans l'eau, est fermé à ce bout (ticket #93, d).
 
 ### 8.6 Caméra
 

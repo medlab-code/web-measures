@@ -807,6 +807,22 @@ class BordsCas(unittest.TestCase):
         self.assertEqual(res["profile"]["resultats"]["droit"]["chute"][1], 10.5)
         self.assertIn("à 11 m du bord", res["text"])  # 10,5 : « 10 » au pair, « 11 » dans la légende du graphique
 
+    def test_plan_d_eau_plus_large_que_la_portee(self):
+        """a9e6570e-7718-4c2b-95d7-8f786b463093 (#93 d) : le plan d'eau commence à 10,7 m à droite et dépasse les 45 m du
+        travers : une seule traversée, fermée au bout du travers (et non écartée) ; un étang entièrement dedans : deux."""
+        lon, lat = 5.0, 47.0
+        geo = lambda x, y: list(web_app.triangulation._geographic(x, y, lon, lat))
+        frame = (0.0, 0.0, 1.0, 0.0)  # origine et unité vers la droite (est)
+        for xs, want in (((10.7, 200.0), [{"de": 10.7, "a": 45.0, "nature": "Retenue"}]),
+                         ((10.0, 20.0), [{"de": 10.0, "a": 20.0, "nature": "Retenue"}]),
+                         ((-200.0, 200.0), [{"de": -45.0, "a": 45.0, "nature": "Retenue"}])):
+            ring = [geo(xs[0], -50.0), geo(xs[1], -50.0), geo(xs[1], 50.0), geo(xs[0], 50.0), geo(xs[0], -50.0)]
+            calc = App.__new__(App)
+            calc._bdtopo = lambda layer, cell, ring=ring: [{"properties": {"nature": "Retenue", "position_par_rapport_au_sol": "0"},
+                                                            "geometry": {"type": "MultiPolygon", "coordinates": [[ring]]}}] \
+                if layer == "surface_hydrographique" else []
+            self.assertEqual(calc._water_across(frame, lon, lat), want)
+
 
 class BordsBombement(unittest.TestCase):
     """Profil depuis la caméra, dans sa voie à 1,75 m à droite de l'axe : de l'autre côté, la recherche du bord franchit le
