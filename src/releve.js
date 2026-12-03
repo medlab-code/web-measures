@@ -15,9 +15,9 @@ const Releve = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      store, etat, parcours, refreshPoiTargets, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
-      setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map, savedRoutes,
-      favorites, overlaySaved, notice, applySavedOverlay, importRoutes, importFavorites, UUID, goToPhoto,
+      store, etat, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
+      setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map,
+      favorites, overlaySaved, notice, applySavedOverlay, importFavorites, UUID, goToPhoto,
     } = host;
 
     // Relevé d'objets ---------------------------------------------------------------------------
@@ -40,7 +40,6 @@ const Releve = {
       $("#releve-vider").disabled = !n;
       $("#releve-infos").textContent = n ? `${n} objet${n > 1 ? "s" : ""}` : "Aucun objet";
       const json = n ? etat.app.releve_json() : "";
-      if (json !== releveSaved || !parcours.poiTargets.size !== !n) refreshPoiTargets(json);
       if (json === releveSaved) return;
       releveSaved = json;
       store.set("releve", json);
@@ -402,7 +401,7 @@ const Releve = {
       };
     }
     // Dossier de travail : tout ce qui est gardé dans ce navigateur en un fichier (couche et réglages, relevé, calage,
-    // parcours, favoris, modèles de champs, photo ouverte), pour passer la main ou sauvegarder la séance. Sans les mesures :
+    // favoris, modèles de champs, photo ouverte), pour passer la main ou sauvegarder la séance. Sans les mesures :
     // reprises en lecture seule, elles n'avaient pas de sens (second bord d'une largeur affiché seul, 15/11/2026) ; à y
     // mettre avec leur reprise modifiable (pour plus tard, docs/analyses/pistes-partage.md). Réglages personnels non repris.
     const DOSSIER_FORMAT = "web-measures/dossier";
@@ -411,8 +410,7 @@ const Releve = {
     /** « Exporter le dossier » grisé tant qu'il n'y a rien à y mettre (à l'ouverture des réglages, et après un import). */
     function showFolderExport() {
       $("#dossier-exporter").disabled = !etat.app || !(etat.overlay || releveCount()
-        || calibrationCount(JSON.parse(etat.app.calibration_json())) || savedRoutes().length
-          || favorites().length || releveModels().length);
+        || calibrationCount(JSON.parse(etat.app.calibration_json())) || favorites().length || releveModels().length);
     }
     /** Dossier de travail (objet du fichier) : seules les parties non vides. */
     function workFolder() {
@@ -421,7 +419,6 @@ const Releve = {
         ...(etat.overlay && { couche: overlaySaved() }),
         ...(releveCount() && { releve: { objets: JSON.parse(etat.app.releve_json()), champs: releveFields() } }),
         ...(calibrationCount(calibration) && { calage: calibration }),
-        ...(savedRoutes().length && { parcours: savedRoutes() }),
         ...(favorites().length && { favoris: favorites() }),
         ...(releveModels().length && { modeles: releveModels() }),
         ...(etat.photo && { photo: etat.photo.id }) };
@@ -460,8 +457,6 @@ const Releve = {
         calibrationCount(d.calage) && { key: "calage", checked: true,
           text: `Calage (${n(calibrationCount(d.calage), "photo ou séquence", "photos ou séquences")})`,
           help: "complétera le vôtre", apply: () => importCalibration(JSON.stringify(d.calage)) },
-        d.parcours?.length && { key: "parcours", checked: true, text: n(d.parcours.length, "parcours", "parcours"),
-          help: "ajoutés aux vôtres", apply: () => importRoutes({ parcours: d.parcours }) },
         d.favoris?.length && { key: "favoris", checked: true, text: n(d.favoris.length, "favori"),
           help: "ajoutés aux vôtres", apply: () => importFavorites(d.favoris) },
         d.modeles?.length && { key: "modeles", checked: true, text: n(d.modeles.length, "modèle de champs", "modèles de champs"),

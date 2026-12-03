@@ -531,24 +531,21 @@ const Objets = {
         try { data = JSON.parse(text); } catch { /* illisible : non reconnu */ }
         const kind = jsonKind(data);
         if (kind === "couche") await importOverlay([file], handles.filter((h) => h.name === file.name));
-        else if (kind === "parcours") host.importRoutes(data);
         else if (kind === "modeles") host.importModels(data, file.name);
         else if (kind === "calage") host.importCalibration(text);
         else if (kind === "favoris") importFavorites(data);
         else if (kind === "dossier") await host.importFolder(data, file.name);
         else if (own && own !== importOverlay) own(data, file.name, text);
         else if (own) await importOverlay([file]);  // couche : l'erreur de lecture du GeoJSON
-        else notice(`« ${file.name} » : fichier non reconnu (ni couche ni mesures, ni favoris, parcours, calage ou modèles de champs).`);
+        else notice(`« ${file.name} » : fichier non reconnu (ni couche ni mesures, ni favoris, calage ou modèles de champs).`);
       }
     }
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    /** Sorte d'un fichier JSON lu, d'après son contenu : « couche », « dossier », « parcours », « modeles », « calage », « favoris »
+    /** Sorte d'un fichier JSON lu, d'après son contenu : « couche », « dossier », « modeles », « calage », « favoris »
      * ou "". */
     function jsonKind(d) {
       if (d?.type === "FeatureCollection" || d?.type === "Feature") return "couche";
       if (d?.format === host.DOSSIER_FORMAT) return "dossier";
-      if (d?.format === "parcours-panoramax" || (d && !Array.isArray(d) && d.travel)
-        || (Array.isArray(d) && d.length && d.every((r) => r?.travel))) return "parcours";
       if (d?.format === host.MODELES_FORMAT) return "modeles";
       if (d?.format === 1 && d.verticals) return "calage";  // App.calibration_json (Calibration.FORMAT)
       if (Array.isArray(d) && d.length && d.every((f) => UUID.test(f?.id))) return "favoris";

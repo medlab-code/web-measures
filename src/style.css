@@ -390,35 +390,18 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 .requeteur input.inconnu { box-shadow: inset 0 -2px 0 #ff5a5a; }  /* numéro absent */
 .requeteur label { flex: none; display: flex; align-items: center; gap: 2px; white-space: nowrap; }  /* « + 1234 m » */
 .requeteur label .distance { width: calc(4ch + 0.8rem); padding: 0 0.2rem; }
-/* Onglet Parcours : champs en pastilles */
-.champs-route .champ { position: relative; flex: 1 1 0; min-width: 0; }
-.champs-route .prefixe { position: absolute; top: 1px; left: calc(0.5rem + var(--pastille-marge)); line-height: 28px; opacity: 0.7; pointer-events: none; }
-.champs-route .pr input { padding-left: calc(1.9rem + var(--pastille-marge)); }
-.champs-route input {
-  width: 100%; box-sizing: border-box; height: 30px; padding: 0 calc(0.5rem + var(--pastille-marge));
-  border: 1px solid var(--bord); border-radius: 999px; background: var(--champ-fond); color: var(--champ-texte);
-  font: inherit; font-size: 13px; line-height: 28px;
-}
-.champs-route input::placeholder { color: inherit; opacity: 0.6; }
-.champs-route input:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
-.champs-route input:disabled { opacity: 0.6; }
-.champs-route input.inconnu { border-color: #d40000; box-shadow: 0 0 0 1px #d40000; }
-.champs-route .distance { width: calc(4ch + 1rem + 2px); font-variant-numeric: tabular-nums; }
 /* Listes de suggestions : au gabarit de l'étiquette sur la carte */
-:is(.recherche, .requeteur, .champs-route) ul {
-  list-style: none; padding: 0; max-height: 16rem; overflow-y: auto; border-radius: var(--etiquette-rayon);
+:is(.recherche, .requeteur) ul {
+  list-style: none; padding: 0; max-height: 16rem; overflow-y: auto; border: 0; border-radius: var(--etiquette-rayon);
   background: var(--champ-liste); color: var(--champ-texte); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); font-size: 13px;
 }
-:is(.recherche, .requeteur) ul { border: 0; }
-.champs-route ul { border: 1px solid var(--bord); border-radius: 14px; }
 .recherche ul { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; }
 .recherche li small { opacity: 0.7; }
-:is(.requeteur, .champs-route) ul { position: absolute; top: 100%; left: 0; right: 0; margin: 4px 0 0; }
-:is(.recherche, .requeteur, .champs-route) ul[hidden] { display: none; }
-:is(.recherche, .requeteur, .champs-route) li { padding: 0.3rem calc(0.6rem + var(--pastille-marge)); cursor: pointer; }
-:is(.requeteur, .champs-route) li { white-space: nowrap; }
+.requeteur ul { position: absolute; top: 100%; left: 0; right: 0; margin: 4px 0 0; }
+:is(.recherche, .requeteur) ul[hidden] { display: none; }
+:is(.recherche, .requeteur) li { padding: 0.3rem calc(0.6rem + var(--pastille-marge)); cursor: pointer; }
+.requeteur li { white-space: nowrap; }
 :is(.recherche, .requeteur) li.active, :is(.recherche, .requeteur) li:hover { background: rgba(255, 255, 255, 0.18); }
-.champs-route li.active, .champs-route li:hover { background: color-mix(in srgb, var(--bord) 45%, var(--fond)); }
 /* Point demandé : pastille rouge cerclée de blanc */
 .repere-requete {
   width: 14px;
@@ -428,37 +411,6 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
   background: #d40000;
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
 }
-/* Parcours : épingles (tête ronde, pointe longue et fine pour bien voir le point posé, rond blanc), départ vert,
-   arrivée rouge ; pastilles reprises devant « Départ » et « Arrivée ». Forme dans ::before (masque SVG) : MapLibre
-   impose son transform à l'élément du repère ; pas de position ici : celle de MapLibre (absolue) doit rester, sinon
-   les repères s'empilent (arrivée décalée de la hauteur du départ) */
-.repere-requete:is(.depart, .arrivee, .tonneau, .planete, .tour) { width: 26px; height: 42px; border: 0; border-radius: 0;
-  background: none; box-shadow: none; --epingle: #d40000; filter: drop-shadow(-1px 1px 2px rgba(0, 0, 0, 0.5)); }
-.repere-requete.depart { --epingle: #1e9e3a; }
-.repere-requete.etape { --epingle: #3949ab; }  /* étape de la vidéo, entre le départ et l'arrivée */
-.repere-requete.tonneau { --epingle: #1e6fd9; }  /* endroit du tonneau de la vidéo */
-.repere-requete.planete { --epingle: #00897b; }  /* endroit de la petite planète */
-.repere-requete.tour { --epingle: #6d4c41; }  /* endroit du tour d'horizon */
-.repere-requete.arret { --epingle: #c62828; }  /* arrêt du mode Présentation */
-.repere-requete.ralenti { --epingle: #ef6c00; }  /* croisement ou ouvrage d'art où ralentir (mode Présentation) */
-/* Aperçu de la vidéo sur la mini-carte : point ambre au point courant, vitesse et temps écoulé à côté */
-.apercu-video { display: flex; align-items: center; gap: 6px; pointer-events: none; }
-.apercu-video::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #ffb300; border: 2px solid #fff;
-  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6); }
-.apercu-video span { padding: 1px 7px; border-radius: 9px; background: rgba(12, 18, 26, 0.85); color: #fff;
-  font: 600 12px Inter, sans-serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.texte-option .avertissement-option { color: #e65100; }
-.texte-option .avertissement-option[hidden] { display: none; }
-#interet-cible { max-width: 15em; }
-.repere-requete:is(.depart, .arrivee, .tonneau, .planete, .tour)::before { content: ""; position: absolute; inset: 0; background: var(--epingle);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 42'%3E%3Cpath d='M13 42 L4.6 21.5 A12 12 0 1 1 21.4 21.5 Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
-.repere-requete:is(.depart, .arrivee, .tonneau, .planete, .tour)::after { content: ""; position: absolute; left: 8px; top: 8px; width: 10px; height: 10px;
-  border-radius: 50%; background: #fff; }
-.pastille.depart { background: #1e9e3a; }
-.pastille.arrivee { background: #d40000; }
-.pastille.etape { background: #3949ab; }
-.pastille { display: inline-block; width: 10px; height: 10px; margin-right: 0.3rem; border: 1px solid #555; border-radius: 50%;
-  vertical-align: -1px; }
 
 /* Poignée entre la carte et le panneau : glisser pour la hauteur, bouton pour replier */
 #poignee-carte {
@@ -489,7 +441,7 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #onglets, #outils { display: flex; flex: none; background: var(--fond); }
 #onglets { padding: 0 0.4rem; border-bottom: 1px solid var(--bord); }
 #onglets button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 0.35rem;
-  min-height: 2.75rem; padding: 0 0.15rem; white-space: nowrap;  /* cinq onglets dans un panneau étroit */ border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  min-height: 2.75rem; padding: 0 0.15rem; white-space: nowrap; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
   background: none; color: var(--discret); font-weight: 600; cursor: pointer; }
 #onglets button:hover { color: var(--texte); }
 #onglets button[aria-selected="true"] { color: var(--texte); border-bottom-color: var(--panoramax); }
@@ -524,10 +476,7 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
   white-space: pre-line;
 }
 .statut.echec { border-left-color: var(--echec); }
-.statut.avertissement { border-left-color: #ff6f00; }  /* à lire avant de continuer (vidéo : changement de séquence) */
-/* Avancement d'un calcul (vidéo) : ligne remplie d'orange jusqu'à --avancement, texte par-dessus */
-.statut.avancement { font-variant-numeric: tabular-nums; background: linear-gradient(to right, color-mix(in srgb, var(--panoramax) 40%, var(--encart))
-  var(--avancement, 0%), var(--encart) var(--avancement, 0%)); }
+.statut.avertissement { border-left-color: #ff6f00; }  /* à lire avant de continuer */
 .statut svg { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
 
 .ligne { margin: 0.4rem 0 0; color: var(--discret); font-size: 0.9em; }
@@ -545,20 +494,16 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #ajouter-favori:disabled:not(.en-favori) .etoile { color: var(--discret); }
 .fiche-couche #ajouter-favori.en-favori:disabled { opacity: 1; }
 /* Favoris : une ligne par photo (étoile, nom, ×), celle de la photo affichée entourée */
-:is(#favoris, #mes-parcours) ol { margin: 0.8rem 0 0; padding: 0; list-style: none; }
-:is(#favoris, #mes-parcours) ol:empty { display: none; }
-:is(#favoris, #mes-parcours) ol:not(:empty) + .aide { display: none; }
-:is(#favoris, #mes-parcours) li { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem; padding: 0.35rem 0.35rem 0.35rem 0.6rem;
+#favoris ol { margin: 0.8rem 0 0; padding: 0; list-style: none; }
+#favoris ol:empty { display: none; }
+#favoris ol:not(:empty) + .aide { display: none; }
+#favoris li { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem; padding: 0.35rem 0.35rem 0.35rem 0.6rem;
   border: 1px solid transparent; border-radius: 8px; background: var(--encart); }
 #favoris li.actuelle { border-color: var(--panoramax); }
 #favoris li::before { content: "★"; flex: none; color: #ffa000; }
-/* Parcours gardé : pastille jaune avec un effet « communication » (tonneau, planète, point d'intérêt, regard, panoramique), verte sinon */
-#mes-parcours li .pastille { flex: none; margin: 0; }
-.pastille.communication { background: #fbc02d; }
-.pastille.sobre { background: #2e9d4a; }
-:is(#favoris, #mes-parcours) li .aller-favori { flex: 1; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+#favoris li .aller-favori { flex: 1; padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; cursor: pointer; }
-:is(#favoris, #mes-parcours) li .aller-favori:hover { text-decoration: underline; }
+#favoris li .aller-favori:hover { text-decoration: underline; }
 
 /* Résultats : un bloc par point de référence (pastille bordeaux, comme sur la photo), ses mesures dessous */
 #resultats ol { list-style: none; margin: 0.8rem 0 0; padding: 0; }
@@ -579,7 +524,7 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #resultats li .fiche { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.9rem;
   height: 1.9rem; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
 #resultats li .fiche:hover { background: var(--bord); }
-#resultats .effacer-resultat, :is(#favoris, #mes-parcours) .effacer-resultat {
+#resultats .effacer-resultat, #favoris .effacer-resultat {
   flex: none;
   width: 1.4rem;
   height: 1.4rem;
@@ -593,11 +538,11 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
   opacity: 0.6;
   cursor: pointer;
 }
-#resultats .effacer-resultat:hover, :is(#favoris, #mes-parcours) .effacer-resultat:hover { opacity: 1; background: var(--bord); }
+#resultats .effacer-resultat:hover, #favoris .effacer-resultat:hover { opacity: 1; background: var(--bord); }
 #resultats li input { width: 100%; margin-top: 0.3rem; }
 .fiche-resultats .nom-couche { padding-left: 0.5rem; }
-#favoris-titre, #mes-parcours-titre, #filtre-titre, #reglages-titre, #reseau-titre { margin: 0; font-weight: 600; }
-#favoris-infos, #mes-parcours-infos, #filtre-infos, #reglages-infos, #reseau-infos { margin: 0; color: var(--discret); font-size: 0.85em; }
+#favoris-titre, #filtre-titre, #reglages-titre, #reseau-titre { margin: 0; font-weight: 600; }
+#favoris-infos, #filtre-infos, #reglages-infos, #reseau-infos { margin: 0; color: var(--discret); font-size: 0.85em; }
 /* Réglages : une option par ligne (texte et explication à gauche, interrupteur à droite) */
 .reglage-couche input[type="number"] { width: 4.5rem; flex: none; }
 .reglage-couche .unite { color: var(--discret); }
@@ -608,31 +553,7 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
   cursor: pointer; }
 .options .option:first-child { border-top: 0; }
 .texte-option { flex: 1; min-width: 0; }
-/* Format de la vidéo : vert encodeur matériel, jaune logiciel ; couleurs vives, texte foncé dans les deux thèmes */
-#video-formats { display: grid; grid-template-columns: auto repeat(3, 1fr); align-items: center; gap: 0.25rem; font-size: 0.85em; white-space: nowrap; }
-#video-formats button { padding: 0.15rem 0.35rem; border: 1px solid var(--bord); border-radius: 4px; background: var(--encart); color: var(--texte); font-size: 1em; }
-#video-formats button[data-encodeur="materiel"]:not(:disabled) { border-color: #2e7d32; background: #8fd694; color: #111; cursor: pointer; }
-#video-formats button[data-encodeur="logiciel"]:not(:disabled) { border-color: #a88600; background: #ffdf6b; color: #111; cursor: pointer; }
-#video-formats button[aria-pressed="true"]:not(:disabled) { outline: 2px solid var(--texte); outline-offset: 1px; font-weight: 600; }
 .texte-option .aide { display: block; margin-top: 0.1rem; font-size: 0.85em; }
-.texte-option .reglette-option { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.2rem; font-size: 0.85em; }
-.texte-option .reglette-option input { width: 8em; margin: 0; }
-/* Titre de la vidéo : champs à la hauteur des listes de l'onglet (28 px), sur toute la largeur ; rappel à la taille normale */
-.texte-option .reglette-option.champ-titre { font-size: 1em; }
-.texte-option .reglette-option.champ-titre input[type="text"] { width: 100%; height: 28px; box-sizing: border-box; padding: 0 0.5em; }
-.texte-option .reglette-option.champ-titre input.interrupteur { width: 2.4rem; }
-/* Valeur de largeur fixe (« 3 s », « 4,5 s », « 100 km/h ») : la réglette ne se décale pas pendant qu'on la tire */
-.texte-option .reglette-option output { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
-#tonneau-valeur, #planete-valeur, #tour-valeur { min-width: 3.2em; }
-#planete-rotation-valeur { min-width: 4em; }
-#interet-vitesse-valeur { min-width: 6.6em; }
-#interet-zoom-valeur { min-width: 3.2em; }
-/* Petits interrupteurs dans une option (point d'intérêt) */
-.reglette-option input.interrupteur.petit { width: 2.1em; height: 1.2em; }
-.reglette-option input.interrupteur.petit::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
-.reglette-option input.interrupteur.petit:checked::before { transform: translateX(0.9em); }
-
-#regard-valeur { min-width: 4.8em; }
 input.interrupteur { appearance: none; flex: none; position: relative; width: 2.4rem; height: 1.35rem; margin: 0;
   border-radius: 999px; background: var(--bord); cursor: pointer; transition: background 0.15s; }
 input.interrupteur::before { content: ""; position: absolute; top: 0.15rem; left: 0.15rem; width: 1.05rem; height: 1.05rem;
@@ -1283,43 +1204,6 @@ dialog {
 }
 dialog form { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
 /* Bouton « Profil » : coupe du terrain en travers de la route (src/profil.js) */
-/* Onglet « Parcours » : champs du requêteur (route, PR) sur des lignes étiquetées */
-#parcours .ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0.45rem 0; }  /* boutons de la vidéo : à la ligne plutôt qu'en largeur */
-#parcours .champs-route .ligne > span:first-child { width: 5rem; font-weight: 600; white-space: nowrap; }
-#parcours .champ { flex: 0 0 auto; }
-#parcours .champ.route { width: 7rem; }
-#parcours .champ.pr { width: 5rem; }
-#parcours select { flex: none; height: 28px; }
-#parcours .aide { font-size: 0.85em; opacity: 0.8; }
-#parcours button:disabled { opacity: 0.5; cursor: default; }
-#parcours .sur-carte { padding: 0 0.4rem; height: 28px; flex: none; }
-#parcours .sur-carte[aria-pressed="true"] { outline: 2px solid #ff6f00; }
-#parcours .ligne[hidden] { display: none; }
-#parcours-tracer, #parcours-video, #parcours-video-arret { width: 100%; min-height: 36px; }
-#parcours-tracer[aria-pressed="true"] { outline: 2px solid #ff6f00; }
-#parcours #video-mode { display: none; }
-.bandeau-video { margin: 0.6rem 0; padding: 0.5rem 0.65rem; border: 1px solid var(--bord); border-radius: 7px; background: var(--encart); font-size: 0.93em; }
-.bandeau-video[hidden] { display: none; }
-.bandeau-video.ok { border-color: var(--ok); }
-.bandeau-video.ok strong { color: var(--ok); }
-.bandeau-video.alerte { border: 2px solid #ff6f00; }
-.bandeau-video strong { display: block; }
-.bandeau-video ul { margin: 0.3rem 0 0; padding: 0; list-style: none; }
-.bandeau-video li { margin-top: 0.2rem; }
-.bandeau-video p { margin: 0.2rem 0 0; }
-.bandeau-video progress, #video-barre { display: block; width: 100%; height: 8px; accent-color: var(--panoramax); }
-#video-barre { margin-top: 0.4rem; }
-#video-barre[hidden] { display: none; }
-.modes-video { display: flex; margin: 0.6rem 0 0.3rem; border: 1px solid var(--bord); border-radius: 7px; overflow: hidden; }
-.modes-video button { flex: 1; min-height: 36px; border: 0; border-radius: 0; background: var(--fond); color: var(--discret); }
-.modes-video button + button { border-left: 1px solid var(--bord); }
-.modes-video button[aria-pressed="true"] { background: var(--encart); color: var(--texte); font-weight: 600; box-shadow: inset 0 -2px 0 var(--panoramax); }
-.action-video { margin: 0.5rem 0 0; }
-.secondaires-video { display: flex; gap: 6px; margin: 0.5rem 0; }
-.secondaires-video button { flex: 1; min-height: 28px; }
-#video-avancees { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--bord); }
-.theme-video { margin-top: 0.5rem; }
-.repere-requete.raccord { --epingle: #ff6f00; }  /* changement de séquence du parcours de la vidéo */
 dialog.profil { max-width: min(52rem, calc(100vw - 16px)); }
 dialog.profil:not(:modal) { position: fixed; z-index: 40; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45); }  /* non modale (carte utilisable dessous) : au-dessus de la visionneuse et de la carte, dans la page */
 dialog.profil:not(.agrandi) { scrollbar-gutter: stable; }  /* légende plus courte, sans ascenseur : les boutons ne bougent pas */

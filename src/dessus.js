@@ -11,7 +11,6 @@ import { Attente } from "./attente.js";
 import { Lieu } from "./lieu.js";
 import { Nuage } from "./nuage.js";
 import { Services } from "./services.js";
-import { Video } from "./video.js";
 
 // Convention du roulis du véhicule, dans tout ce fichier et dans le code qui lui parle (py/web_pose.py : profils de campagne, pose.roll_defect) :
 // positif = véhicule penché à DROITE (côté droit plus bas, vu dans le sens de la marche), négatif = à gauche. Le cœur de calcul
@@ -555,14 +554,47 @@ const Dessus = (() => {
     });
   }
 
-  /** Moitié basse du panorama sur un canevas : { canvas, top (part du panorama au-dessus) }. tiles : voir Video.record. */
+  const IMAGE_STALL = 15;  // s : requête d'image sans réponse abandonnée, puis reprise
+
+  /** Grille de tuiles HD d'une fiche STAC (sinon l'image SD ou HD entière). */
+  function tilesOf(feature) {
+    const matrix = feature.properties?.["tiles:tile_matrix_sets"]?.geovisio?.tileMatrix?.[0];
+    const sd = feature.assets?.sd?.href || "";
+    const template = feature.asset_templates?.tiles?.href
+      || (/\/sd\.jpg$/.test(sd) ? sd.replace(/sd\.jpg$/, "tiles/{TileCol}_{TileRow}.jpg") : "");
+    return matrix && template
+      ? { template, cols: matrix.matrixWidth, rows: matrix.matrixHeight, size: matrix.tileWidth }
+      : { image: sd || feature.assets?.hd?.href, cols: 1, rows: 1, size: 2048 };
+  }
+
+  /** Image (ImageBitmap) de l'adresse url, reprise en cas de panne passagère jusqu'à l'annulation par signal. */
+  async function fetchImage(url, signal) {
+    for (let attempt = 1; ; attempt++) {
+      let response = null, blob = null;
+      try {
+        const timeout = AbortSignal.timeout(IMAGE_STALL * 1000);
+        response = await fetch(url, { signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+        if (response.ok) blob = await response.blob();
+      } catch (error) {
+        if (signal?.aborted) throw error;
+      }
+      if (blob) return createImageBitmap(blob);
+      if (response && !response.ok && response.status < 500 && response.status !== 429 && attempt >= 2) {
+        throw new Error(`serveur d'images, ${url.split("/").slice(2, 3)} : HTTP ${response.status}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.min(5000, 500 * 2 ** attempt)));
+      if (signal?.aborted) throw new DOMException("Téléchargement arrêté", "AbortError");
+    }
+  }
+
+  /** Moitié basse du panorama sur un canevas : { canvas, top (part du panorama au-dessus) }. tiles : voir tilesOf. */
   async function loadPano(tiles, limit, signal) {
     const { cols, rows, template, image } = tiles, first = Math.floor(rows / 2);
     const jobs = [];
     for (let r = image ? 0 : first; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const url = image || template.replace("{TileCol}", c).replace("{TileRow}", r);
-        jobs.push(Video.fetchImage(url, signal).then((bitmap) => ({ bitmap, c, r })));
+        jobs.push(fetchImage(url, signal).then((bitmap) => ({ bitmap, c, r })));
       }
     }
     const parts = await Promise.all(jobs), { width, height } = parts[0].bitmap;
@@ -590,7 +622,7 @@ const Dessus = (() => {
     }
     const urls = items.map((f) => f.assets?.sd?.href).filter(Boolean), step = urls.length / OUTLINE_PHOTOS;
     const picked = urls.length < OUTLINE_PHOTOS ? urls : [...Array(OUTLINE_PHOTOS)].map((_, i) => urls[Math.floor(i * step)]);
-    const bitmaps = (await Promise.allSettled(picked.map((url) => Video.fetchImage(url, signal))))
+    const bitmaps = (await Promise.allSettled(picked.map((url) => fetchImage(url, signal))))
       .filter((r) => r.status === "fulfilled").map((r) => r.value);
     if (signal.aborted) throw new DOMException("Interrompu", "AbortError");
     const W = 1024, H = 512, canvas = new OffscreenCanvas(W, H), context = canvas.getContext("2d");
@@ -2934,7 +2966,7 @@ const Dessus = (() => {
       if (!feature || pose.pending || mine.panos.has(pose.pic) || mine.loading.has(pose.pic)
           || Math.hypot(...toLocal(pose.lon, pose.lat, mine.pose)) > REACH) continue;
       mine.loading.add(pose.pic);
-      const tiles = Video.record(feature, { coords: feature.geometry.coordinates }).tiles;
+      const tiles = tilesOf(feature);
       loadPano(tiles, Math.min(NEAR_LIMIT, context().getParameter(gl.MAX_TEXTURE_SIZE)), signal).then((part) => {
         if (shown !== mine) { part.canvas.width = 0; return; }
         mine.panos.set(pose.pic, panoTexture(part));
@@ -3103,7 +3135,7 @@ const Dessus = (() => {
     dropPrefetch();
     const controller = new AbortController();
     readGrid(pose, LINES_WIDE).catch(() => {});
-    const tiles = Video.record(photo, { coords: photo.geometry.coordinates }).tiles;
+    const tiles = tilesOf(photo);
     const part = loadPano(tiles, context().getParameter(gl.MAX_TEXTURE_SIZE), controller.signal);
     part.catch(() => {});
     prefetched = { pic: photo.id, part, abort: controller };
@@ -3187,7 +3219,7 @@ const Dessus = (() => {
       mine.attente?.etape("lecture de la photo et du terrain");
     }
     try {
-      const tiles = Video.record(photo, { coords: photo.geometry.coordinates }).tiles;
+      const tiles = tilesOf(photo);
       const pre = prefetched?.pic === photo.id ? prefetched : null;  // panorama lu à l'avance
       if (pre) prefetched = null;
       else dropPrefetch();  // lecture à l'avance d'une autre photo : inutile

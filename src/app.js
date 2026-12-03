@@ -28,7 +28,6 @@ import { Requeteur } from "./requeteur.js";
 import { Resultats } from "./resultats.js";
 import { Services } from "./services.js";
 import { Traits } from "./traits.js";
-import { Video } from "./video.js";
 import { Vignette } from "./vignette.js";
 import { Visionneuse } from "./visionneuse.js";
 
@@ -72,7 +71,7 @@ import { Visionneuse } from "./visionneuse.js";
     mapWindow: null,
     overlay: null,  // { name, features (WGS 84, Couche.read), columns, crs }
     moving: null,  // { id, photo } : objet en cours de recalage
-    objectCurrent: null,  // n° de l'objet du parcours
+    objectCurrent: null,  // n° de l'objet suivi
     addingObject: false,
     overlaySaving: Promise.resolve(true),
     slideKind: null,  // réticule affiché : "hauteur" (trait jaune en travers), ou null
@@ -111,7 +110,7 @@ import { Visionneuse } from "./visionneuse.js";
   }
   const rawFetch = window.fetch.bind(window);
   // Calcul altimétrique de la Géoplateforme : 5 requêtes/s par adresse IP au plus, puis HTTP 429 (en-tête Retry-After : 4 à 5 s).
-  // Toutes les requêtes à ce service (GET en blocs, POST de la vue du dessus, sol des mesures de py/web_host.py, parcours) passent
+  // Toutes les requêtes à ce service (GET en blocs, POST de la vue du dessus, sol des mesures de py/web_host.py) passent
   // par une seule file : au plus une requête tous les ALTI_GAP ms (4,5/s), et un refus bloque la file pour la durée de Retry-After
   // (5 s si l'en-tête n'est pas lisible : il n'est pas exposé par CORS) avant de repartir, au lieu d'un recul aveugle qui
   // retombait sur le même refus et laissait des sols « plats (relief indisponible) » (essais du 21/11/2026).
@@ -386,7 +385,7 @@ import { Visionneuse } from "./visionneuse.js";
       : `Vider le cache (${(size / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo)`;
   }
   // Panneau : une section affichée à la fois, choisie par les onglets (Résultats, Photo, Favoris,
-  // Couche, Vidéo, Parcours) ou les outils du pied (Mesure, Filtre, Réglages, Services) ; la dernière est rouverte à la visite suivante
+  // Couche) ou les outils du pied (Mesure, Filtre, Réglages, Services) ; la dernière est rouverte à la visite suivante
   const paneButtons = [...document.querySelectorAll("#panneau [data-panneau]")];
   function showPane(id) {
     if (!paneButtons.some((b) => b.dataset.panneau === id)) id = "resultats";
@@ -515,7 +514,6 @@ import { Visionneuse } from "./visionneuse.js";
     viewer.setAttribute("endpoint", etat.apiUrl);
     etat.app?.set_api_url(etat.apiUrl);
     checkPhoto();
-    updatePlayer();  // parcours gardé rouvert : modifié (« ☆ Enregistrer… »)
   });
 
   // Hauteur de la carte, plein écran de la visionneuse, largeur de la colonne : src/disposition.js
@@ -1001,7 +999,7 @@ import { Visionneuse } from "./visionneuse.js";
   // Choix de la photo sur la carte, carte détachée, tracés et recalages au clavier : src/choix.js
   const {
     openNearest, checkPhoto, openPhoto, overlayObjectName, overlayFicheData, overlayEnds,
-    proposeRecaledPhoto, reviewMeasure, endMoving, moveOverlayObject, placeOverlayObject, setPhoto, follow, metresBetween,
+    proposeRecaledPhoto, reviewMeasure, endMoving, moveOverlayObject, placeOverlayObject, setPhoto, follow,
     overlayPoints, setPlacing,
   } = Choix.init({
     map, setStatus, etat, refresh, passesFilter, filterActive, viewer, notice, showOverViewer,
@@ -1009,18 +1007,16 @@ import { Visionneuse } from "./visionneuse.js";
     exportButton, store, photoProducer, updateProducers, showPlace, nez, showMapMeasureButton,
     // favoris et fiche photo : déclarés plus bas (Favoris.init)
     showPhotoInfo: (...args) => showPhotoInfo(...args), showFavorites: (...args) => showFavorites(...args),
-    get ZONE_ID() { return ZONE_ID; }, get addObjectAt() { return addObjectAt; },
+    get addObjectAt() { return addObjectAt; },
     get applyMeasureUi() { return applyMeasureUi; }, get attachViewer() { return attachViewer; },
     get coneHeading() { return coneHeading; }, get drawViewerMarks() { return drawViewerMarks; },
     get editReleve() { return editReleve; }, get frameView() { return frameView; }, get movingId() { return movingId; },
     get openPhotoReady() { return openPhotoReady; }, get overlayAt() { return overlayAt; },
     get overlayLabels() { return overlayLabels; }, get overlayProperties() { return overlayProperties; },
-    get parcours() { return parcours; }, get pickTravelPoint() { return pickTravelPoint; },
-    get playing() { return playing; }, get poi() { return poi; }, get saveOverlay() { return saveOverlay; },
+    get playing() { return playing; }, get saveOverlay() { return saveOverlay; },
     get setAddingObject() { return setAddingObject; }, get setOverlayChanged() { return setOverlayChanged; },
-    get setTravelPick() { return setTravelPick; }, get showModeOptions() { return showModeOptions; },
+    get showModeOptions() { return showModeOptions; },
     get showObjectState() { return showObjectState; }, get showOverlayInfo() { return showOverlayInfo; },
-    get showPlanets() { return showPlanets; }, get showPoiZone() { return showPoiZone; },
     get updatePlayer() { return updatePlayer; }, get viewFov() { return viewFov; }, get viewHeading() { return viewHeading; },
   });
 
@@ -1035,7 +1031,7 @@ import { Visionneuse } from "./visionneuse.js";
   // Couche importée dans la page (filtre, tableau des objets, recalages, ajout) et import commun : src/objets.js
   const {
     restoreOverlay, addObjectAt, setAddingObject, overlayAt, overlayProperties, overlayLabels, showObjectState,
-    setOverlayChanged, saveOverlay, showOverlayInfo, movingId, fileInput, ask, overlayHiddenTest,
+    setOverlayChanged, saveOverlay, showOverlayInfo, movingId, fileInput, overlayHiddenTest,
     exportOverlay, loadOverlay, setOverlayFile, overlaySaved, applySavedOverlay, UUID, importOverlay,
     fileStore,
   } = Objets.init({
@@ -1044,7 +1040,7 @@ import { Visionneuse } from "./visionneuse.js";
     get DOSSIER_FORMAT() { return DOSSIER_FORMAT; }, get MODELES_FORMAT() { return MODELES_FORMAT; },
     get fieldsError() { return fieldsError; }, get frameView() { return frameView; },
     get importCalibration() { return importCalibration; }, get importFolder() { return importFolder; },
-    get importModels() { return importModels; }, get importRoutes() { return importRoutes; },
+    get importModels() { return importModels; },
     get openPhotoReady() { return openPhotoReady; }, get overlayFields() { return overlayFields; },
   });
 
@@ -1060,17 +1056,12 @@ import { Visionneuse } from "./visionneuse.js";
     get stopPlayer() { return stopPlayer; }, get waitParcelTiles() { return waitParcelTiles; },
   });
 
-  // Lecture de la séquence et onglet « Vidéo » (parcours, effets, parcours gardés, vidéo) : src/parcours.js
-  const parcours = Parcours.init({
-    get psv() { return etat.psv; }, get photo() { return etat.photo; }, get app() { return etat.app; },
+  // Lecture de la séquence : src/parcours.js
+  const { updatePlayer, stopPlayer, playing, attachPlayer, loadRanks } = Parcours.init({
+    get psv() { return etat.psv; }, get photo() { return etat.photo; },
     get measuring() { return etat.measuring && $("#mode").value !== "carte"; },  // mesure de la visionneuse (la mesure sur la carte ne bloque pas le lecteur)
-    map, viewer, store, instance, follow, metresBetween, setStatus, refresh, showPane, fileInput, ask, passesFilter,
-    filterActive, notice, applyFilter, addProducer, saveAs, exportName, download, showOverViewer,
+    viewer, follow, refresh, notice,
   });
-  const {
-    updatePlayer, stopPlayer, playing, attachPlayer, loadRanks, savedRoutes, importRoutes, poi, ZONE_ID, showPoiZone,
-    showPlanets, setTravelPick, pickTravelPoint, refreshPoiTargets,
-  } = parcours;
 
   // Commande « Mesure », visées guidées, mode et réglages de la mesure : src/mesure.js
   const {
@@ -1161,10 +1152,7 @@ import { Visionneuse } from "./visionneuse.js";
     }
   } catch { /* filtre enregistré illisible : aucun */ }
   map.on("load", () => applyFilter(false));
-  for (const id of ["#depuis", "#type", "#gps", "#producteur"]) $(id).addEventListener("change", () => {
-    applyFilter();
-    updatePlayer();  // parcours gardé rouvert : modifié (« ☆ Enregistrer… »)
-  });
+  for (const id of ["#depuis", "#type", "#gps", "#producteur"]) $(id).addEventListener("change", () => applyFilter());
 
   // Exports ----------------------------------------------------------------------------------
 
@@ -1187,9 +1175,9 @@ import { Visionneuse } from "./visionneuse.js";
     showFolderExport, saveResults, saveReleve, editReleve, fieldsError, overlayFields, importModels, importCalibration,
     importFolder, DOSSIER_FORMAT, MODELES_FORMAT,
   } = Releve.init({
-    store, etat, parcours, refreshPoiTargets, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
-    setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map, savedRoutes,
-    favorites, overlaySaved, notice, applySavedOverlay, importRoutes, importFavorites, UUID, goToPhoto,
+    store, etat, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
+    setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map,
+    favorites, overlaySaved, notice, applySavedOverlay, importFavorites, UUID, goToPhoto,
   });
 
   // Enregistrement des fichiers ---------------------------------------------------------------
@@ -1297,12 +1285,12 @@ import { Visionneuse } from "./visionneuse.js";
 
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
-    Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Video, Vignette, Visionneuse };
+    Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
   // Pour les essais depuis la console : window.mesures.app.click(yaw, pitch)
   window.mesures = {
     refresh, map, openPhoto, buildFiche, paginateFiche, photoAtOffset, importOverlay, thumbnail,
-    get app() { return etat.app; }, get psv() { return etat.psv; }, get videoPlan() { return parcours.videoPlan; },
+    get app() { return etat.app; }, get psv() { return etat.psv; },
     overlayFile: (handle) => { etat.overlay.fichier = handle; },  // fichier de la couche remplacé (essais)
     // couche gardée (essais)
     savedOverlay: async () => {

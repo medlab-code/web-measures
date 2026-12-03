@@ -25,15 +25,6 @@ const Choix = {
     // Choix de la photo sur la carte ---------------------------------------------------------
 
     map.on("click", (event) => {
-      // Clic sur le trait de la zone du point d'intérêt (hors tracé) : zone retirée
-      if (!host.parcours.travelPick && host.poi.zone && map.getLayer(host.ZONE_ID) && map.queryRenderedFeatures(
-        [[event.point.x - 6, event.point.y - 6], [event.point.x + 6, event.point.y + 6]], { layers: [host.ZONE_ID] }).length) {
-        host.poi.zone = null;
-        host.showPoiZone();
-        setStatus("Zone de l'effet retirée : 150 m avant et après le passage au plus près de la cible.");
-        host.updatePlayer();
-        return;
-      }
       if (etat.measuring && $("#mode").value === "carte") {  // mesure sur la carte : jamais d'autre photo ouverte d'un clic
         const done = Dessus.addPoint(event.lngLat);
         if (done?.kind === "surface") refresh(etat.app.add_map_area(JSON.stringify(done.ring)));
@@ -42,7 +33,6 @@ const Choix = {
         host.applyMeasureUi();
       } else if (etat.placing) placeOnMap(event.lngLat);
       else if (etat.addingObject) host.addObjectAt(event.lngLat);
-      else if (host.parcours.travelPick) host.pickTravelPoint(event.lngLat);
       else if ($("#fenetre-profil").open) return;  // profil ouvert : un clic raté près des curseurs de bord ne change pas de photo (ni ne ferme le profil)
       else {
         // Mesure exportée de la couche sous le clic : revue sur sa photo ; sinon la photo la plus proche
@@ -77,13 +67,6 @@ const Choix = {
         refresh();
       }
       if (event.key === "Escape" && etat.addingObject) host.setAddingObject(false);
-      if (event.key === "Escape" && host.parcours.travelPick) {
-        host.poi.draft = null;  // tracé de la zone ou de la planète interrompu
-        host.parcours.planetDraft = null;
-        host.setTravelPick(null);
-        host.showPoiZone();
-        host.showPlanets();
-      }
     }
     document.addEventListener("keydown", onLineEscape);
 
