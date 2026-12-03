@@ -17,6 +17,11 @@ const Profil = (() => {
   const DECK_OVERHANG = 0.3;  // m : débord du bloc de chaque côté des bords (corniches)
   const GUARDRAIL_HEIGHT = 1.0;  // m : hauteur des garde-corps au-dessus de la chaussée
   const LINE = 14;  // px entre deux lignes d'une étiquette
+  // Profil en long : exagération verticale FIXE (hauteurs ×2 par rapport aux distances), choisie pour faire tenir des pentes jusqu'à
+  // environ 9 % sur 100 m dans 160 px (9 % × 2 × 692 px / 100 m ≈ 125 px) et garder lisibles une pente de 2 % (28 px sur 100 m) et un creux de
+  // 50 cm (7 px). Le graphique grandit (jusqu'à LONG_PH_MAX) si le relief ne tient pas dans 160 px, jamais le facteur.
+  const LONG_EXAGERATION = 2, LONG_PH_MIN = 160, LONG_PH_MAX = 480;
+  let longCount = 0;  // numéro du cadre de découpe (identifiant unique par graphique, plusieurs dans une page)
   const ROAD_ROOM = 58;  // px sous la chaussée : ses deux étiquettes (largeur, dévers) et une marge au-dessus du bas du cadre
   /** Placement des étiquettes du graphique en travers et du profil en long (declutter), réglable. Mode par défaut « enveloppe »
    * (choix de l'auteur, 27/11/2026). Règles : étiquette horizontale sur une rangée régulière ; boîte entière à `marge` px au moins de toute
@@ -1446,8 +1451,8 @@ const Profil = (() => {
       + (parts.length ? ` ${parts.join(" · ")}.` : "");
   }
 
-  /** Profil en long (App._compute_edges : en_long, points [d, z], d > 0 dans le sens de la photo) : graphique d'environ
-   * 160 px de haut sous le profil en travers, 0 = le sol sous la caméra, la caméra flottant à camera m au-dessus ; null
+  /** Profil en long (App._compute_edges : en_long, points [d, z], d > 0 dans le sens de la photo) : graphique de 160 px
+   * de haut au moins (hauteurs ×LONG_EXAGERATION, plus haut si le relief ne tient pas) sous le profil en travers, 0 = le sol sous la caméra, la caméra flottant à camera m au-dessus ; null
    * sans données. Pour le lire avec le profil en travers : bande pâle de −10 à +10 m autour de la photo, graduée aux 5
    * travers (−10, −5, 0, +5, +10 m ; la photo en trait plus marqué). Les parties du profil (une, ou deux si cassure nette : voir cassure) ont leur pente calculée, en étiquette violette
    * (le rouge est réservé au dévers), étiquetés avec leur pente ; l'étiquette se place sous le trait, côté bas de la
@@ -1457,8 +1462,9 @@ const Profil = (() => {
    * place du côté extérieur et se coupe en lignes plus courtes si la place manque, pour ne pas sembler être à la photo. */
   function drawLong(long, camera = 1.9, show = SHOW, profile = null) {
     if (!long?.points?.length) return null;
-    const LW = 760, L = 52, R = 16, B = 56, pw = LW - L - R, ph = 160;
+    const LW = 760, L = 52, R = 16, B = 56, pw = LW - L - R;
     const [d0, d1] = [-50, 50];  // axe fixe (App.LONG_REACH) ; au-delà du bout du tronçon, pas de terrain : vide
+    const pxm = LONG_EXAGERATION * pw / (d1 - d0);  // échelle verticale en px/m : toujours la même (jamais ajustée au relief)
     // Travers du graphique du dessus (profile.profils : coupes retenues, App.set_edge_along), à leur distance dans le sens de la photo
     const cuts = profile
       ? [...new Set(profile.profils.map((p) => (profile.avant === false ? -p.le_long : p.le_long)))].sort((a, b) => a - b) : [-10, -5, 0, 5, 10];
@@ -1523,15 +1529,28 @@ const Profil = (() => {
       placed.push(m);
     }
     // zone des repères : la hauteur des rangs réellement utilisés (rien : juste le titre)
-    const T = 30 + Math.max(0, ...marks.map((m) => m.row + m.lines.length)) * LINE + 6, LH = T + ph + B;
+    const T = 30 + Math.max(0, ...marks.map((m) => m.row + m.lines.length)) * LINE + 6;
     const ground = zs[ds.indexOf(0)], top = ground !== undefined ? ground + camera : null;  // caméra dans le cadre aussi
     const bottoms = show.fond ? deckBridges(long).filter((o) => Math.min(o.a, d1) > Math.max(o.de, d0)) : [];  // fond LiDAR sous les ponts affichés
     const all = [...zs, ...(top !== null ? [top] : []), ...bottoms.flatMap((o) => o.relief.filter(([d]) => d >= d0 && d <= d1).map(([, z]) => z))];
-    const zmid = (Math.min(...all) + Math.max(...all)) / 2;
-    const span = Math.max(2, (Math.max(...all) - Math.min(...all)) * 1.25);  // 2 m au moins : une route plate reste plate
-    const Z = (z) => T + (zmid + span / 2 - z) / span * ph;
+    // Facteur fixe : c'est la hauteur du graphique qui s'adapte (160 px au moins, LONG_PH_MAX au plus), jamais l'échelle. Marge de 25 %,
+    // 2 m au moins : une route plate reste plate. Au plafond, la fenêtre est centrée sur le terrain le long de la route (pas sur un
+    // fond de vallée sous un pont) et ce qui dépasse est coupé au cadre (clipPath).
+    const ph = Math.round(Math.min(LONG_PH_MAX, Math.max(LONG_PH_MIN, Math.max(2, (Math.max(...all) - Math.min(...all)) * 1.25) * pxm)));
+    const span = ph / pxm, LH = T + ph + B;
+    const fits = Math.max(...all) - Math.min(...all) <= span / 1.25 + 1e-9;
+    const centre = fits ? all : [...zs, ...(top !== null ? [top] : [])];
+    const zmid = (Math.min(...centre) + Math.max(...centre)) / 2;
+    const Z = (z) => T + (zmid + span / 2 - z) * pxm;
     const svg = el("svg",
       { viewBox: `0 0 ${LW} ${LH}`, class: "profil-svg profil-long", role: "img", "aria-label": "Profil en long de la route" });
+    const clip = `profil-long-cadre-${++longCount}`;  // cadre du graphique : ce qui dépasse (plafond de hauteur) est coupé
+    const cadre = el("clipPath", { id: clip });
+    cadre.append(el("rect", { x: L, y: T, width: pw, height: ph }));
+    const defs = el("defs", {});
+    defs.append(cadre);
+    svg.append(defs);
+    const coupe = { "clip-path": `url(#${clip})` };
     // bande des travers, sous tout le reste
     if (BAND > 0) svg.append(el("rect", { x: X(Math.min(...cuts)), y: T, width: X(Math.max(...cuts)) - X(Math.min(...cuts)), height: ph, class: "bande-travers" }));
     // graduations des hauteurs par rapport au sol sous la caméra (0), sinon au milieu
@@ -1562,7 +1581,7 @@ const Profil = (() => {
       const part = long.points.filter(([d]) => d >= from && d <= a);
       if (part.length > 1) {
         const line = part.map(([d, z], k) => `${k ? "L" : "M"}${X(d).toFixed(1)},${Z(z).toFixed(1)}`).join("");
-        svg.append(el("path", { d: `${line}L${X(part.at(-1)[0])},${T + ph}L${X(part[0][0])},${T + ph}Z`, class: "terre" }));
+        svg.append(el("path", { d: `${line}L${X(part.at(-1)[0])},${T + ph}L${X(part[0][0])},${T + ph}Z`, class: "terre", ...coupe }));
       }
       from = b;
     }
@@ -1571,18 +1590,18 @@ const Profil = (() => {
       const rel = o.relief.filter(([d]) => d >= d0 && d <= d1);
       if (rel.length < 2) continue;
       const line = rel.map(([d, z], k) => `${k ? "L" : "M"}${X(d).toFixed(1)},${Z(z).toFixed(1)}`).join("");
-      svg.append(el("path", { d: `${line}L${X(rel.at(-1)[0])},${T + ph}L${X(rel[0][0])},${T + ph}Z`, class: `fond-pont ${o.fond === "eau" ? "eau" : "sec"}` }),
-        el("path", { d: line, class: "fond-pont-trait" }));
+      svg.append(el("path", { d: `${line}L${X(rel.at(-1)[0])},${T + ph}L${X(rel[0][0])},${T + ph}Z`, class: `fond-pont ${o.fond === "eau" ? "eau" : "sec"}`, ...coupe }),
+        el("path", { d: line, class: "fond-pont-trait", ...coupe }));
       // nom du fond : posé plus bas (placeNames), une fois tous les traits connus
       const [a, b] = [Math.max(o.de, d0), Math.min(o.a, d1)], name = bottomName(o), nw = textWidth(name, 12, 400);
       const under = rel.filter(([d]) => d >= a && d <= b), low = (under.length ? under : rel).reduce((m, p) => (p[1] < m[1] ? p : m));
       if (X(b) - X(a) > nw + 12) names.push({ name, nw, a: X(a), b: X(b), lowX: X(low[0]), rel: rel.map(([d, z]) => [X(d), Z(z)]) });
     }
-    svg.append(el("path", { d: path, class: "sol" }));
+    svg.append(el("path", { d: path, class: "sol", ...coupe }));
     for (const o of show.ponts ? long.ouvrages || [] : []) {  // creux comblés, tunnels (et ponts sans fond) : le tablier (droite d'un bord à l'autre) en tirets
       if (o.type === "pont" && o.relief?.length) continue;  // pont à tablier : le profil lui-même, en trait plein
       const [a, b] = [Math.max(o.de, d0, first), Math.min(o.a, d1, last)];
-      if (b > a) svg.append(el("line", { x1: X(a), y1: Z(at(a)) - 4, x2: X(b), y2: Z(at(b)) - 4, class: "ouvrage" }));
+      if (b > a) svg.append(el("line", { x1: X(a), y1: Z(at(a)) - 4, x2: X(b), y2: Z(at(b)) - 4, class: "ouvrage", ...coupe }));
     }
     // pente : un calcul, affiché en étiquette seulement (la courbe du terrain reste celle du LiDAR) : une valeur sur toute la longueur du profil,
     // ou une par partie si deux profils nets se dessinent (voir cassure), au-dessus de sa partie, avec un petit trait à la limite des parties
@@ -1604,7 +1623,7 @@ const Profil = (() => {
     }
     // pointillé vertical du point 0 (sol sous la caméra, jusqu'à sa hauteur) ; la caméra elle-même n'est pas dessinée (pas à l'échelle)
     has.camera = top !== null;
-    if (show.camera && top !== null) svg.append(el("line", { x1: X(0), x2: X(0), y1: Z(ground), y2: Z(top), class: "bord" }));
+    if (show.camera && top !== null) svg.append(el("line", { x1: X(0), x2: X(0), y1: Z(ground), y2: Z(top), class: "bord", ...coupe }));
     const baseline = (m) => 30 + m.row * LINE + 10;  // ligne de base de la 1re ligne du nom
     placeNames();
     declutter(svg, { top: T, bottom: T + ph, left: L, right: L + pw }, [], { mode: ETIQ.mode });
@@ -1636,7 +1655,7 @@ const Profil = (() => {
       cutTitle(fit, g)),
       el("text", { x: L + pw, y: LH - 4, class: "graduation", "text-anchor": "end" }, "sens de la photo →"),
       el("text", { x: L, y: LH - 4, class: "graduation" },
-        `hauteurs exagérées, 0 = le sol sous la caméra${long.suivi
+        `hauteurs ×${LONG_EXAGERATION}, 0 = le sol sous la caméra${long.suivi
           ? ` · le long de ${long.suivi === "axe BD TOPO" ? "l'axe BD TOPO de la route" : `la ${long.suivi}`}` : ""}`));
     return { svg, presence: has };
 

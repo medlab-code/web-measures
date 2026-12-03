@@ -500,7 +500,7 @@ après.
     « creux du terrain (pont ?) », pentes comprises) ; creux ouvert au bout du profil : coupé ; tunnels de la route (BD TOPO) : le dessus remplacé par la droite d'une tête
     à l'autre ; pente moyenne par les moindres
     carrés (montée ou descente dans le sens de la photo) ;
-    un graphique (profil en long, environ 160 px de haut) sous le profil en travers, repris dans l'image PNG : bande pâle de −10 à +10 m
+    un graphique (profil en long, 160 px de haut au moins) sous le profil en travers, hauteurs exagérées d'un facteur fixe ×2 (jamais ajusté au relief : la même pente a toujours la même inclinaison à l'écran ; le graphique grandit, jusqu'à 480 px, si le relief ne tient pas dans 160 px, et au-delà ce qui dépasse est coupé au cadre), repris dans l'image PNG : bande pâle de −10 à +10 m
     autour de la photo, graduée aux 5 travers du graphique du dessus (la photo en trait plus marqué) ; la pente en étiquette violette (voir ci-dessous),
     carrefours, fins de route et ponts nommés au-dessus du cadre, reliés par un pointillé à leur point du
     terrain (un repère hors de la bande n'a jamais son nom au-dessus d'elle) ; une ligne de légende dessous, reprise dans le PNG et sur la
