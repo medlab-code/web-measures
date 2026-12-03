@@ -619,7 +619,7 @@ const Profil = (() => {
 
   /** Chute et dévers de chaque côté, dessinés sur le travers où ils ont été mesurés (svg) ; rend leur liste pour la
    * légende (une puce par côté, et la plateforme). */
-  function drawResults(svg, profile, all, main, { X, Z, path }, show = SHOW, has = {}) {
+  function drawResults(svg, profile, all, main, { X, Z, path, xmin, xmax }, show = SHOW, has = {}) {
     const results = document.createElement("ul");
     if (profile.carrefour?.texte) {  // carrefour près de la photo : en tête, les bords qui suivent sont peu sûrs
       const item = document.createElement("li");
@@ -688,11 +688,23 @@ const Profil = (() => {
         const td = all.get(r.devers[2]) || main, bd = td.bords[side].x;
         const where2 = td === main ? "" : `, travers à ${td.along > 0 ? "+" : "−"}${Math.abs(td.along)} m`;
         const split = r.devers[6]?.length > 1;
-        // [pente, haut, pied, hauteur, paroi quasi verticale, nommée « paroi »]
-        const segments = split ? r.devers[6] : [[r.devers[0], r.devers[1], r.devers[3], r.devers[4], r.devers[5], false]];
-        segments.forEach(([slope, from, to, height, wall, steep], n) => {
-          const x0 = bd + sign * from, x1 = bd + sign * to;
-          const [z0, z1] = [zAt(td.points, x0), zAt(td.points, x1)];
+        // [pente, haut, pied, hauteur, paroi quasi verticale, nommée « paroi », altitude du haut, altitude du pied]
+        const segments = split ? r.devers[6]
+          : [[r.devers[0], r.devers[1], r.devers[3], r.devers[4], r.devers[5], false, r.devers[7], r.devers[8]]];
+        segments.forEach(([slope, from, to, height, wall, steep, zTop, zFoot], n) => {
+          // Altitudes lues par App (haut et pied du talus), non relues sur le dessin du travers : celui-ci peut ne pas couvrir
+          // le pied (bord recalé, cadre imposé), et zAt rendrait null, d'où une droite verticale hors du cadre. Sans altitude
+          // (résultat ancien) : celles du dessin, et pas de droite si elles manquent.
+          let [x0, x1] = [bd + sign * from, bd + sign * to];
+          let [z0, z1] = [zTop ?? zAt(td.points, x0), zFoot ?? zAt(td.points, x1)];
+          if (![x0, x1, z0, z1].every(Number.isFinite)) return;
+          // droite gardée dans le cadre du graphique : coupée à ses bords (altitude interpolée sur la droite elle-même)
+          const clip = (xa, za, xb, zb, limit) => [limit, za + (zb - za) * (limit - xa) / (xb - xa)];
+          if (x0 < xmin && x1 < xmin || x0 > xmax && x1 > xmax) return;
+          if (x0 < xmin) [x0, z0] = clip(x0, z0, x1, z1, xmin);
+          else if (x0 > xmax) [x0, z0] = clip(x0, z0, x1, z1, xmax);
+          if (x1 < xmin) [x1, z1] = clip(x1, z1, x0, z0, xmin);
+          else if (x1 > xmax) [x1, z1] = clip(x1, z1, x0, z0, xmax);
           const name = steep ? "paroi" : split ? "talus" : "dévers";
           // étiquette contre la droite ; sous elle si le talus est presque à plat (hauteurs à l'échelle)
           const flat = Math.abs(Z(z0) - Z(z1)) < 60;

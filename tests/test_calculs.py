@@ -586,6 +586,9 @@ class BordsTalus(unittest.TestCase):
         self.assertAlmostEqual(first[2], second[1], delta=0.01)
         self.assertAlmostEqual(second[2], devers[3], delta=0.01)
         self.assertAlmostEqual(first[3] + second[3], devers[4], delta=0.01)
+        self.assertAlmostEqual(first[6], devers[7], delta=0.01)  # altitudes : du haut du talus au pied, par parties jointives
+        self.assertAlmostEqual(first[7], second[6], delta=0.01)
+        self.assertAlmostEqual(second[7], devers[8], delta=0.01)
 
     def test_talus_simple_une_seule_partie(self):  # 52 % (côté gauche de la même photo) : une pente, valeur inchangée
         devers, _ = self.talus(lambda x: -0.52 * (x - 4.0) if 4.0 < x < 18.0 else 0.0 if x <= 4.0 else -7.28)
@@ -598,6 +601,15 @@ class BordsTalus(unittest.TestCase):
                                else 0.0 if x <= 4.0 else -6.6)
         self.assertAlmostEqual(devers[0], 0.55, delta=0.05)
         self.assertEqual(devers[6], [])
+
+    def test_devers_avec_altitudes_du_haut_et_du_pied(self):  # #93 (c) : la page trace la droite avec ces altitudes, sans relire le travers
+        _, r = self.profile(4.0, 0.5, 3.0)
+        self.assertAlmostEqual(r["devers"][7], 0.0, delta=0.01)  # haut du talus : le plat de la chaussée
+        self.assertAlmostEqual(r["devers"][8], -3.0, delta=0.05)  # pied : le fond
+        devers, _ = self.talus(lambda x: -0.52 * (x - 4.0) if 4.0 < x < 18.0 else 0.0 if x <= 4.0 else -7.28)
+        self.assertAlmostEqual(devers[7] - devers[8], devers[4], delta=0.01)  # hauteur = écart des altitudes
+        for k in (7, 8):
+            self.assertIsNotNone(devers[k])
 
     def test_mur(self):  # mur de 2 m (P18) : paroi quasi verticale, pas de pourcentage
         _, r = self.profile(4.0, 20.0, 2.0)

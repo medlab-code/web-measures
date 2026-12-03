@@ -1543,8 +1543,8 @@ class Chutes:
             slopes = [self._edge_slope(zz, oo, j, self.EDGE_WINDOW) or 0 for j in range(len(oo))]
             tall = [t for t in self._taluses(zz, oo, slopes) if t[3] >= self.FALL_MIN]
             if tall:
-                mean, top, foot, height, parts = max(tall, key=lambda t: t[3])
-                candidates[name].append((mean, top, along, foot, height, parts))
+                mean, top, foot, height, parts, z_top, z_foot = max(tall, key=lambda t: t[3])
+                candidates[name].append((mean, top, along, foot, height, parts, z_top, z_foot))
         # Un talus par côté : celui du travers de la chute (même point bas, même hauteur : les deux chiffres portent sur le même
         # terrain), non plus le plus raide de tous, qui favorisait un segment court et raide d'un travers bruité ; à défaut (aucun
         # talus sur ce travers), la médiane des travers, pour la pente moyenne
@@ -1582,8 +1582,8 @@ class Chutes:
                 name, "≥ " if beyond else "", measures._num(fall[0], 1), measures._num(sigma, 1),
                 "au-delà de" if beyond else "à", _distance(fall[1], whole=beyond))  # au-delà : le bout du profil, au mètre
             wall = bool(slope_max) and slope_max[0] >= self.WALL_SLOPE
-            parts = [[round(p, 3), round(a, 2), round(b, 2), round(h, 2), p >= self.WALL_SLOPE, p >= self.TALUS_PAROI]
-                     for p, a, b, h in slope_max[5]] if slope_max else []
+            parts = [[round(p, 3), round(a, 2), round(b, 2), round(h, 2), p >= self.WALL_SLOPE, p >= self.TALUS_PAROI,
+                      round(za, 2), round(zb, 2)] for p, a, b, h, za, zb in slope_max[5]] if slope_max else []
             if parts:  # deux pentes nettes : « talus 45 % sur 7 m de haut, puis paroi 121 % sur 3 m de haut »
                 text += ", " + ", puis ".join("{}{} sur {} m de haut".format(
                     "paroi quasi verticale (mur, enrochement)" if q[4] else "{} {} %".format("paroi" if q[5] else "talus",
@@ -1596,11 +1596,14 @@ class Chutes:
                     measures._num(100 * slope_max[0], 0), measures._num(math.degrees(math.atan(slope_max[0])), 0),
                     measures._num(slope_max[4], 1))
             lines.append(text)
-            # devers : [pente, haut, travers, pied, hauteur, paroi quasi verticale, parties] ; parties : [] ou deux fois
-            # [pente, haut, pied, hauteur, paroi quasi verticale, « paroi » (pente d'au moins TALUS_PAROI)]
+            # devers : [pente, haut, travers, pied, hauteur, paroi quasi verticale, parties, altitude du haut, altitude du pied] ;
+            # parties : [] ou deux fois [pente, haut, pied, hauteur, paroi quasi verticale, « paroi » (pente d'au moins
+            # TALUS_PAROI), altitude du haut, altitude du pied]. Les altitudes sont celles des points lus : la page y trace la
+            # droite sans relire le travers, dont le dessin peut ne pas couvrir le pied (bords recalés, cadre imposé)
             shown[name] = {"chute": [round(fall[0], 2), round(fall[1], 2), beyond, fall[3]],
                            "devers": [round(slope_max[0], 3), round(slope_max[1], 2), slope_max[2],
-                                      round(slope_max[3], 2), round(slope_max[4], 2), wall, parts]
+                                      round(slope_max[3], 2), round(slope_max[4], 2), wall, parts,
+                                      round(slope_max[6], 2), round(slope_max[7], 2)]
                            if slope_max and slope_max[0] > 0 else None}
         return lines, seen, shown
 
@@ -1717,7 +1720,8 @@ class Chutes:
         return grade
 
     def _taluses(self, zz, oo, slopes):
-        """Talus d'un travers, depuis le bord : [(pente moyenne, haut et pied en m du bord, hauteur, parties)]. Un talus est une
+        """Talus d'un travers, depuis le bord : [(pente moyenne, haut et pied en m du bord, hauteur, parties, altitude du haut,
+        altitude du pied)]. Un talus est une
         suite de pentes sur EDGE_WINDOW m (slopes, une par point) d'au moins EDGE_TALUS. Les fenêtres de EDGE_WINDOW m débordent
         sur le plat du haut et du fond : le haut avance tant que le pas suivant descend de moins de EDGE_TALUS / 2, le pied
         est le premier point à EDGE_FLAT m du plus bas (jusqu'au bout de la dernière fenêtre en pente) ; sinon le talus
@@ -1740,7 +1744,7 @@ class Chutes:
                 top += 1
             height = zz[top] - zz[foot]
             out.append((height / (oo[foot] - oo[top]) if foot > top else 0, oo[top], oo[foot], height,
-                        self._split_talus(zz, oo, top, foot)))
+                        self._split_talus(zz, oo, top, foot), zz[top], zz[foot]))
         return out
 
     @staticmethod
@@ -1754,7 +1758,8 @@ class Chutes:
         return -slope, sse, math.sqrt(sse / n / sxx) if sxx else float("inf")
 
     def _split_talus(self, zz, oo, top, foot):
-        """Rupture nette entre deux pentes d'un talus (points top à foot) : [(pente, haut, pied, hauteur)] de ses deux parties,
+        """Rupture nette entre deux pentes d'un talus (points top à foot) : [(pente, haut, pied, hauteur, altitude du haut,
+        altitude du pied)] de ses deux parties,
         ou [] s'il n'en a qu'une. Comme Profil.cassure (profil en long de la page) : deux droites ajustées aux moindres carrés,
         séparées en un point mesuré, la meilleure coupure parmi celles qui sont nettes ; nette si chaque partie a au moins TALUS_MIN_HAUT m de
         dénivelé (et TALUS_MIN_PART de celui du talus) et TALUS_MIN_LONG m de long, si la plus raide a au moins TALUS_RAPPORT fois la pente de l'autre, si l'écart des
@@ -1779,8 +1784,8 @@ class Chutes:
                     or abs(sb - sa) < self.TALUS_SIGMAS * math.hypot(ua, ub)):
                 continue
             if best is None or ssa + ssb < best[0]:
-                best = (ssa + ssb, [(chords[0], left[0][0], pts[c][0], left[0][1] - left[-1][1]),
-                                    (chords[1], pts[c][0], right[-1][0], right[0][1] - right[-1][1])])
+                best = (ssa + ssb, [(chords[0], left[0][0], pts[c][0], left[0][1] - left[-1][1], left[0][1], left[-1][1]),
+                                    (chords[1], pts[c][0], right[-1][0], right[0][1] - right[-1][1], right[0][1], right[-1][1])])
         return best[1] if best else []
 
     def _terrain(self, points, done):
