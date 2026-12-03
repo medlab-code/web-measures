@@ -64,6 +64,8 @@ attentes de condition (essai complet : environ 7 → 5 min), parcours de mesure 
   `Parcours` (App pilotée comme par la page, cœur sans hôte, photos synthétiques). Les pages d'essai dans le navigateur (plusieurs minutes,
   réseau) : une page ciblée pendant la mise au point, l'ensemble seulement avant de publier.
   Retirer les essais qui ne servent plus (faisabilité, diagnostic, option sans enjeu).
+- Correction ambiguë (corriger le code ou l'essai, cause incertaine, plusieurs lectures possibles) : la session
+  principale la reprend elle-même, sans la confier à un sous-agent (exception à la règle de délégation).
 - Pages d'essai : code commun dans `tests/commun.js` (`Essai` : journal, `until`, `soon`, `expect`, `expectSoon`,
   bilan par `fin()` ou `await verdict()` avant « FIN »). Attendre une condition, pas une durée ; une attente fixe
   seulement pour un contrôle « rien ne change » (sa condition est déjà vraie avant l'action).
