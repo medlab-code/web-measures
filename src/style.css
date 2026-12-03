@@ -160,19 +160,45 @@ main { flex: 1; display: flex; min-height: 0; }
   min-width: 0;
   background: #000;
 }
-/* Liseré : visées de triangulation (bleu), prise de mesure (jaune), comme leurs croix ;
-   calage des photos (orange, comme le cercle du pointeur) */
-#vue.visee::after, #vue.prise::after, #vue.calage::after {
+/* Liseré jaune, une seule couleur, autour de la vue où les clics font une mesure. Visionneuse (navigation désactivée) : visées
+   de triangulation, prise de mesure, largeur ↔ et calage. Carte ou vue du dessus pendant une longueur ou une surface (classe
+   « mesure-carte-liseree » de son conteneur, posée par Dessus.setMeasuring) : sous ses contrôles (z-index 1 ; ils sont à 2) */
+#vue.visee::after, #vue.prise::after, #vue.calage::after, .maplibregl-map.mesure-carte-liseree::after {
   content: "";
   position: absolute;
   inset: 0;
-  border: 4px solid;
+  border: 4px solid #ffeb00;
   pointer-events: none;
   z-index: 6;
 }
-#vue.visee::after { border-color: #00bce6; }
-#vue.prise::after { border-color: #ffeb00; }
-#vue.calage::after { border-color: #ff6f00; }
+.maplibregl-map.mesure-carte-liseree::after { z-index: 1; }
+/* Message qui accompagne le liseré de la visionneuse (hors carte, où la navigation reste active) : en haut au centre, sans prendre les clics */
+/* Bouton qui a lancé la mesure en cours (hauteur, relevé, calage, largeur ↔, longueur ou surface sur la carte) : halo jaune
+   qui respire, même rythme que le halo bleu de « Garder » ; posé et retiré avec son état enfoncé (aria-pressed) */
+button.mesure-en-cours { animation: halo-mesure 1.6s ease-in-out infinite; }
+@keyframes halo-mesure {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 235, 0, 0.6); }
+  50% { box-shadow: 0 0 10px 5px rgba(255, 235, 0, 0.6); }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.mesure-en-cours { animation: none; box-shadow: 0 0 8px 3px rgba(255, 235, 0, 0.55); }
+}
+.nav-desactivee {
+  position: absolute;
+  top: calc(var(--haut-reserve, 2.9rem) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  margin: 0;
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: var(--encart);
+  color: var(--texte);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.nav-desactivee[hidden] { display: none; }
 
 #invite { color: #c8ccd0; padding: 1rem; text-align: center; }
 

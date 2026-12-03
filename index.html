@@ -68,6 +68,8 @@
   <main>
     <div id="place-vue" hidden></div>
     <section id="vue">
+      <!-- Liseré de la vue (#vue.visee, .prise, .calage) : les clics y font une mesure, la navigation est désactivée -->
+      <p id="nav-desactivee" class="nav-desactivee" hidden>Navigation désactivée dans la visionneuse pendant une mesure</p>
       <p id="invite">Cliquez sur le filaire orange de la carte pour choisir une photo.</p>
       <!-- Largeur, hauteur, relevé : centre de la vue, même cap que le trait de la mini-carte -->
       <div id="axe-vue" hidden></div>
@@ -213,7 +215,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
           <ol id="etapes"></ol>
           <p id="etat-mesure" hidden></p>
         </div>
-        <p id="mode-mesure" hidden>Mode mesure en cours : désélectionner pour naviguer</p>
+        <p id="mode-mesure" hidden>Navigation désactivée dans la visionneuse pendant une mesure</p>
         <p id="avis" hidden></p>
         <!-- Parcours en regard libre : la vue de la première photo est réglée avant le départ -->
         <p id="calcul-inclinaison" hidden></p>

@@ -74,7 +74,7 @@ const Mesure = {
     // La largeur dans la visionneuse change le bouton sans passer par applyMeasureUi : on suit son attribut
     const bords = $("#nez-bords");
     // et le lecteur de séquence (◀◀ ▶ ▶▶) est grisé tant que la largeur est active : la photo ne change plus
-    if (bords) new MutationObserver(() => { syncArrows(); updatePlayer(); }).observe(bords, { attributes: true, attributeFilter: ["aria-pressed"] });
+    if (bords) new MutationObserver(() => { syncArrows(); syncFrame(); updatePlayer(); }).observe(bords, { attributes: true, attributeFilter: ["aria-pressed"] });
 
     // Boutons « mode + mesure » de la visionneuse : hauteur (↕), relevé d'objets et calage de l'inclinaison. Chacun met le mode voulu dans
     // la liste (cachée) Mode, puis lance la mesure (comme le bouton caché « Mesure ») ; déjà en mesure dans un autre mode, il change
@@ -90,6 +90,7 @@ const Mesure = {
         const on = isOn();
         button.setAttribute("aria-pressed", String(on));
         button.classList.toggle("actif", on);
+        button.classList.toggle("mesure-en-cours", on);  // pulse tant que sa mesure est en cours
         button.disabled = !on && ($("#mesure").disabled || !etat.photo);  // comme « Mesure », et une photo à mesurer
         if (on && !was) document.dispatchEvent(new CustomEvent("outil-visionneuse", { detail: name }));
         was = on;
@@ -117,6 +118,25 @@ const Mesure = {
     const showModeButtons = () => modeButtons.forEach((show) => show());
     new MutationObserver(showModeButtons).observe($("#mesure"), { attributes: true, attributeFilter: ["disabled"] });
 
+    /** Liseré de la vue où les clics font une mesure (la navigation y est désactivée) et message « Navigation désactivée dans la visionneuse pendant une
+     * mesure » : une seule règle, une seule couleur (jaune). Visionneuse : visées de triangulation (hauteur, relevé), prise de mesure
+     * (hauteur), largeur ↔ (nez.js, suivie par l'attribut du bouton : ni clic au sol ni changement de photo) et calage de l'inclinaison
+     * (classes distinctes gardées pour la lecture des essais). Mesure sur la carte (longueur, surface) : la visionneuse reste
+     * libre, donc ni liseré ni message ici ; c'est la carte ou la vue du dessus qui prend le liseré (Dessus.setMeasuring, sans
+     * message : le glisser-déplacer et la molette y restent actifs). */
+    function syncFrame() {
+      const mode = $("#mode").value;
+      const sighting = etat.measuring && etat.aiming && mode !== "carte";  // longueur sur la carte : le cœur reste en mode « tri », sans visée
+      const taking = etat.measuring && !etat.aiming && mode === "height";
+      const calibrating = etat.measuring && mode === "tilt";
+      const width = $("#nez-bords")?.getAttribute("aria-pressed") === "true";
+      $("#vue").classList.toggle("visee", sighting);
+      $("#vue").classList.toggle("prise", taking || width);
+      $("#vue").classList.toggle("calage", calibrating);
+      $("#nav-desactivee").hidden = !(sighting || taking || calibrating || width);
+      return { sighting, taking, calibrating };
+    }
+
     /** Navigation, flèches, curseur au sol et pointeur de la visionneuse selon le bouton « Mesure ». */
     function applyMeasureUi() {
       $("#mesure").setAttribute("aria-pressed", String(etat.measuring));
@@ -126,15 +146,7 @@ const Mesure = {
       // Longueur sur la carte : tout se fait sur la carte, pas d'aide dans la visionneuse
       $("#mode-mesure").hidden = !etat.measuring || mode === "carte";
       $("#entete-etape").hidden = mode === "carte";
-      // Liseré autour de la visionneuse : bleu pendant les visées de triangulation, jaune pendant la
-      // prise de mesure (couleurs de leurs croix)
-      // longueur sur la carte : le cœur reste en mode « tri », sans visée
-      const sighting = etat.measuring && etat.aiming && mode !== "carte";
-      const taking = etat.measuring && !etat.aiming && ["height", "carte"].includes(mode);
-      const calibrating = etat.measuring && mode === "tilt";
-      $("#vue").classList.toggle("visee", sighting);
-      $("#vue").classList.toggle("prise", taking);
-      $("#vue").classList.toggle("calage", calibrating);
+      const { sighting, taking, calibrating } = syncFrame();
       // Largeur, hauteur, relevé : trait vertical au centre de la vue, le cap tracé sur la
       // carte ; la vue tournée vers le point à viser (take_aim_frame), il le désigne (ticket #26)
       $("#axe-vue").hidden = !etat.measuring || !["height", "releve"].includes(mode) || viewer.hidden;
@@ -166,7 +178,7 @@ const Mesure = {
         : mode === "carte" ? `Longueur sur la carte : cliquez ${Dessus.hasStart() ? "l'arrivée" : "le départ"}, `
           + "de préférence sur la vue Bird Eye (allumée : avec incertitude), en face de la caméra ; Échap : retirer le départ"
         : mode === "tilt" ? "Calage de l'inclinaison : pied puis sommet de deux objets verticaux, à 90° l'un de l'autre"
-        : "Mode mesure en cours : désélectionner pour naviguer";
+        : "Navigation désactivée dans la visionneuse pendant une mesure";
       // Nom de la mesure et étape déjà dans l'en-tête de la carte d'étape (« Hauteur, étape 1 : »…) : retirés
       const MODE_NAMES = /^(?:Hauteur|Largeur|Relevé d'objets|Longueur sur la carte|Surface sur la carte|Calage de l'inclinaison)[^:]*: /;
       const tip = $("#mode-mesure").textContent.replace(MODE_NAMES, "");

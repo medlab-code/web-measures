@@ -450,6 +450,7 @@ const Resultats = {
       birdeyeButton.hidden = !(etat.swapped || etat.mapWindow) && !column;
       const on = etat.measuring && $("#mode").value === "carte";
       measureButton.setAttribute("aria-pressed", String(on));
+      measureButton.classList.toggle("mesure-en-cours", on);  // pulse tant que la longueur ou la surface est en cours
       measureButton.innerHTML = `${RULER}<span>${on ? "Arrêter la mesure" : "Mesurer sur la carte"}</span>`;
       measureButton.title = on ? "Arrêter la mesure sur la carte"
         : "Mesurer sur la carte (longueur ou surface), sur la vue Bird Eye si elle est allumée, sinon sur le fond de carte";

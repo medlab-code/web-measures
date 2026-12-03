@@ -2419,6 +2419,9 @@ const Dessus = (() => {
     // Croix par une classe (règle CSS « mesure-carte-active »), pas par le style en ligne : la droite ↔ (nez.js) pose puis vide ce
     // style en ligne, qui effaçait la croix et rendait la main de MapLibre
     map.getCanvasContainer().classList.toggle("mesure-carte-active", on);
+    // Liseré jaune de la vue qui reçoit les clics de mesure (règle partagée avec la visionneuse, style.css) ; pas de message
+    // « Navigation désactivée » : le glisser-déplacer et la molette restent actifs sur la carte
+    map.getContainer().classList.toggle("mesure-carte-liseree", on);
     swapViews(on);  // carte en grand ; son cadrage et son zoom ne bougent pas
     drawTrace();
   }

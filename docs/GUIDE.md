@@ -669,8 +669,10 @@ Repères visuels :
 
 | | Visées (triangulation) | Prise de mesure | Calage |
 |---|---|---|---|
-| Liseré de la visionneuse | bleu | jaune | orange |
+| Liseré de la visionneuse (la navigation y est désactivée : message « Navigation désactivée dans la visionneuse pendant une mesure » ; aussi pendant la largeur ↔) | jaune | jaune | jaune |
+| Liseré de la carte ou de la vue du dessus, pendant une longueur ou une surface (sans message : la carte se déplace et se zoome toujours) | — | jaune | — |
 | Étiquette animée, en haut à gauche | « Triangulation en cours » | « Mesure en cours » | — |
+| Bouton qui a lancé la mesure (↕, relevé, calage, ↔, longueur ou surface) | halo jaune qui pulse tant que la mesure est active | idem | idem |
 | Cercle du pointeur | bleu | jaune (vert si l'inclinaison est calée) | orange |
 | Croix | bleues | jaunes | — |
 

@@ -1237,6 +1237,7 @@ const Nez = {
       needCalage();  // calage Bird Eye lancé dès l'ouverture, sans attendre un déplacement : la droite n'est utilisable qu'une fois calée
       bind();
       button.setAttribute("aria-pressed", "true");
+      button.classList.add("mesure-en-cours");  // pulse tant que la largeur est active (retirée à deactivate)
       settle();
       draw();
       waitNeighbours(photoId);
@@ -1285,6 +1286,7 @@ const Nez = {
       readout?.remove();
       readout = null;
       button.setAttribute("aria-pressed", "false");
+      button.classList.remove("mesure-en-cours");
     }
 
     button.addEventListener("click", () => (active ? deactivate() : activate()));
