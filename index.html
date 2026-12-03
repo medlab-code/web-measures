@@ -619,6 +619,16 @@ enregistrée en PNG et copiée dans le presse-papiers">
               <select id="type"><option value="">Tous types</option><option value="360">360°</option>
                 <option value="flat">Classiques</option></select></div>
             <div class="champ"><label for="depuis">Depuis le</label><input id="depuis" type="date"></div>
+            <div class="champ large" title="Ne garde sur la carte que cette séquence (lignes et photos) et la cadre. Collez l'identifiant (UUID) d'une séquence, un lien Panoramax qui le contient, ou l'identifiant d'une photo (sa séquence est retrouvée). Non mémorisé.">
+              <label for="sequence">Séquence</label>
+              <div class="ligne-sequence">
+                <input id="sequence" type="text" spellcheck="false" autocomplete="off" placeholder="UUID de la séquence ou de la photo"
+                       aria-label="Identifiant de la séquence à afficher seule sur la carte">
+                <button id="sequence-appliquer" type="button" disabled title="Afficher cette séquence seule sur la carte">Afficher</button>
+                <button id="sequence-retirer" type="button" disabled title="Retirer le filtre par séquence : tout le filaire est de nouveau affiché">Retirer</button>
+              </div>
+              <p id="sequence-message" class="aide" hidden></p>
+            </div>
           </div>
           <div class="encart-calage">
             <p class="aide">S'applique au filaire et aux photos ouvertes par un clic sur la carte ; aux petites

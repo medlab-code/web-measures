@@ -1102,7 +1102,7 @@ import { Visionneuse } from "./visionneuse.js";
     Carte.setFilter(map, f);
     if (etat.app) etat.app.set_filter(JSON.stringify(f));
     const active = filterActive();
-    $("#filtre-actif").textContent = active ? "●" : "";
+    $("#filtre-actif").textContent = active || sequenceActive ? "●" : "";
     $("#filtre-actif").title = active && etat.app ? etat.app.filter_text() : "";
     $("#filtre-infos").textContent = !active ? "aucun" : etat.app ? etat.app.filter_text() : "en attente du calcul";
     if (etat.app) checkPhoto();  // sans le calcul, le filtre n'est pas encore évalué
@@ -1153,6 +1153,44 @@ import { Visionneuse } from "./visionneuse.js";
   } catch { /* filtre enregistré illisible : aucun */ }
   map.on("load", () => applyFilter(false));
   for (const id of ["#depuis", "#type", "#gps", "#producteur"]) $(id).addEventListener("change", () => applyFilter());
+
+  // Filtre par séquence : la carte ne montre que cette séquence, cadrée ; seulement pour la carte (non mémorisé)
+  const sequenceBox = { input: $("#sequence"), apply: $("#sequence-appliquer"), remove: $("#sequence-retirer"), message: $("#sequence-message") };
+  let sequenceActive = null;
+  function sequenceMessage(text) {
+    sequenceBox.message.textContent = text;
+    sequenceBox.message.hidden = !text;
+  }
+  function sequenceButtons() {
+    sequenceBox.apply.disabled = !sequenceBox.input.value.trim();
+    sequenceBox.remove.disabled = !sequenceActive;
+    $("#filtre-actif").textContent = filterActive() || sequenceActive ? "●" : "";
+  }
+  async function applySequence() {
+    sequenceBox.apply.disabled = true;
+    sequenceMessage("Recherche de la séquence…");
+    try {
+      const { id, bbox } = await Carte.resolveSequence(sequenceBox.input.value);
+      sequenceActive = id;
+      sequenceBox.input.value = id;
+      Carte.setSequence(map, id);
+      sequenceMessage(bbox ? `Séquence ${id} seule affichée.` : `Séquence ${id} seule affichée (emprise inconnue : carte non cadrée).`);
+      if (bbox) map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 40, maxZoom: 19 });
+    } catch (error) {
+      sequenceMessage(error.message);
+    }
+    sequenceButtons();
+  }
+  sequenceBox.apply.addEventListener("click", applySequence);
+  sequenceBox.input.addEventListener("input", sequenceButtons);
+  sequenceBox.input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !sequenceBox.apply.disabled) applySequence(); });
+  sequenceBox.remove.addEventListener("click", () => {
+    sequenceActive = null;
+    Carte.setSequence(map, null);
+    sequenceMessage("");
+    sequenceBox.input.value = "";
+    sequenceButtons();
+  });
 
   // Exports ----------------------------------------------------------------------------------
 

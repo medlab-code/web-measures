@@ -595,6 +595,9 @@ input.interrupteur:focus-visible { outline: 2px solid var(--panoramax); outline-
 .champs-filtre { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 0.8rem; }
 .champs-filtre .champ { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 .champs-filtre .champ.large { grid-column: span 2; }
+.champs-filtre .ligne-sequence { display: flex; gap: 0.4rem; }
+.champs-filtre .ligne-sequence input { flex: 1; }
+.champs-filtre .ligne-sequence button { width: auto; }
 .champs-filtre label { color: var(--discret); font-size: 0.9em; }
 .champs-filtre select, .champs-filtre input { min-width: 0; width: 100%; }
 #aller-photo h3 label { display: inline; margin: 0; font: inherit; color: inherit; }

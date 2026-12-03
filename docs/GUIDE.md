@@ -36,7 +36,7 @@ et calage, chacun avec son voyant ; détails ; « Photo aléatoire » (photo tir
 import du calage), **Favoris**
 (photos favorites, export et import), **Couche**, **Vidéo** et **Parcours** (parcours gardés), avec le nombre de
 résultats, de favoris et de parcours sur l'onglet ; en bas, les boutons **Filtre** (instance Panoramax, filtre des photos ; point orange quand un filtre est actif),
-**Réglages** (hauteur de caméra, thème, options) et **Services**. La consigne de
+**Réglages** (hauteur de caméra, thème, options) et **Services**. Dans **Filtre**, le champ **Séquence** (UUID d'une séquence Panoramax, d'un lien qui le contient ou d'une photo) ne garde sur la carte (normale, en grand ou détachée) que les lignes et les photos de cette séquence et la cadre ; « Retirer » (grisé sans filtre) rend tout le filaire, et ce filtre n'est pas gardé d'une visite à l'autre. La consigne de
 mesure est dans la carte d'étape de la visionneuse. Thème jour ou nuit : comme le système par défaut, ou choisi
 dans Réglages. « Taille des boutons et étiquettes » (Réglages › Affichage : normale, grande ×1,25 par défaut, très grande ×1,5 ; gardée dans le navigateur, effet
 immédiat) grossit d'un bloc les boutons du haut de la visionneuse, les trois pastilles du bas et les boutons de la carte ; les tracés et étiquettes

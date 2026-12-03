@@ -851,7 +851,11 @@ const Carte = (() => {
 
   // Filtre des photos (même critères que le plugin, voir core/filters.py) ------------------
 
+  let lastFilter = {};  // dernier filtre des photos, pour le réappliquer quand la séquence change
+  let sequenceFilter = null;  // identifiant de la séquence seule affichée (filtre « Séquence »), ou null
+
   function setFilter(map, f) {
+    lastFilter = f;
     if (!loadedMaps.has(map) && !map.isStyleLoaded()) {  // MapLibre refuse un filtre avant le chargement du style
       map.once("load", () => setFilter(map, f));
       return;
@@ -865,13 +869,49 @@ const Carte = (() => {
         parts.push(["has", "gps_accuracy"], ["<=", ["to-number", ["get", "gps_accuracy"], 1e9], f.max_gps]);
       }
       if (f.producer) parts.push(["==", ["get", "account_id"], f.producer[0]]);
+      if (sequenceFilter) {  // séquence : propriété « id » des lignes ; photos : « sequences » (liste JSON) ou « first_sequence »
+        parts.push(layer === "sequences" ? ["==", ["to-string", ["get", "id"]], sequenceFilter]
+          : ["any", ["==", ["to-string", ["get", "first_sequence"]], sequenceFilter],
+            ["in", sequenceFilter, ["to-string", ["get", "sequences"]]]]);
+      }
       map.setFilter(layer, parts.length > 1 ? parts : null);
     }
     // Grille (vue de loin) : comptes de photos par type seulement ; producteur, date ou précision GPS demandés, elle
     // compterait aussi les photos filtrées : masquée (comme les séquences de loin, sans ces propriétés dans leurs tuiles)
-    const grid = f.producer || f.since || f.max_gps != null ? ["boolean", false]
+    const grid = f.producer || f.since || f.max_gps != null || sequenceFilter ? ["boolean", false]
       : f.kind ? [">", ["to-number", ["get", f.kind === "360" ? "nb_360_pictures" : "nb_flat_pictures"], 0], 0] : null;
     map.setFilter("grille", grid);
+  }
+
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+  /**
+   * Identifiant de séquence (UUID, lien Panoramax le contenant, ou UUID d'une photo : sa séquence est lue dans sa fiche)
+   * et emprise de la séquence ([ouest, sud, est, nord] ou null) ; lève une Error au message lisible sinon.
+   */
+  async function resolveSequence(text) {
+    const found = String(text || "").match(UUID);
+    if (!found) throw new Error("Identifiant de séquence invalide : collez un UUID (ou un lien Panoramax qui en contient un).");
+    let id = found[0].toLowerCase();
+    const get = async (url) => {
+      try { return await fetch(url); } catch { throw new Error("Instance Panoramax injoignable."); }
+    };
+    let response = await get(`${apiUrl}/collections/${id}`);
+    if (!response.ok) {  // peut-être une photo : sa fiche donne la séquence (collection)
+      const search = await get(`${apiUrl}/search?ids=${id}`);
+      const collection = search.ok ? (await search.json()).features?.[0]?.collection : null;
+      if (!collection) throw new Error("Séquence introuvable sur l'instance choisie (Filtre › Instance).");
+      id = collection;
+      response = await get(`${apiUrl}/collections/${id}`);
+    }
+    const bbox = response.ok ? (await response.json()).extent?.spatial?.bbox?.[0] : null;
+    return { id, bbox: bbox?.length >= 4 ? bbox : null };
+  }
+
+  /** Ne montre plus que la séquence `id` (lignes et photos de la carte) ; null : retire le filtre. */
+  function setSequence(map, id) {
+    sequenceFilter = id || null;
+    setFilter(map, lastFilter);
   }
 
   // Points de repère (PR) des routes, avec le fond « orthophoto avec noms » : BD TOPO, zone affichée, à partir de PR_MINZOOM ; leur
@@ -1992,7 +2032,7 @@ const Carte = (() => {
 
   return {
     PANORAMAX_API: META_API, GEOPF, OFM_STYLE: VECTOR_BASES.ofm.style,
-    createMap, setBackground, setNetworkVisible, showAdmin, setExpressYear, instances, setInstance, setFilter,
+    createMap, setBackground, setNetworkVisible, showAdmin, setExpressYear, instances, setInstance, setFilter, resolveSequence, setSequence,
     showMeasures, showPrevious, showNez, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
     onAim: (fn) => { aimListener = fn; }, aimedParcel: aimedParcelNow, apiUrl: () => apiUrl,
     capture, nearestPhoto, photosNear, photoById, randomPhoto, metresBetween,
