@@ -1218,6 +1218,8 @@ class Chutes:
                 self.edges_redo.clear()
             self.edges_redo[frame_key] = (key, lambda: got_ground(ground, source, None))
             manual = getattr(self, "manual", {}).get(frame_key, {})  # bords recalés à la main (use_manual_edges) : priment
+            shoulders = {side: {"largeur": getattr(self, "shoulders", {}).get(frame_key, {}).get(side, self.SHOULDER_DEFAULT),
+                                "manuel": side in getattr(self, "shoulders", {}).get(frame_key, {})} for side in ("gauche", "droit")}
             # Profil en long (derniers points lus) : pente moyenne, montée > 0 dans le sens de la photo, et la plus forte
             tail = len(ground) - len(reads)  # le terrain des bouts de ponts est lu après le profil en long
             pts = [(d, v) for d, v in zip(lengthwise, ground[tail - len(lengthwise):tail]) if v is not None] if lengthwise else []
@@ -1249,6 +1251,7 @@ class Chutes:
                             "plateforme": platform_slope(drawn, min(PLATFORM_MIN_CROSSINGS, len(along))) if source == triangulation.LIDAR_NAME and not deck else None,  # RGE ALTI trop imprécis ; sur un tablier, le terrain n'est pas la plateforme
                             **({"tablier": deck} if deck else {}),
                             "manuel": sorted(manual),  # côtés dont le bord a été recalé à la main
+                            "accotements": shoulders,  # largeur depuis le bord de chaussée (repère dessiné, sans effet sur les mesures)
                             "resultats": shown, "arrets": {name: sorted(v)[len(v) // 2] for name, v in stops.items() if v},
                             "en_long": grade, "carrefour": junction},
                 "text": (self._junction_text(junction) + "\n" if junction else "") + (self.DECK_TEXT if deck else "\n".join(lines) or "Aucun bord ne descend de {} m ou plus jusqu'à {} m du milieu de la chaussée".format(
@@ -1888,6 +1891,28 @@ class Chutes:
             self.manual[frame] = wanted
         else:
             self.manual.pop(frame, None)
+            getattr(self, "shoulders", {}).pop(frame, None)  # bords automatiques : accotements remis à SHOULDER_DEFAULT aussi
+        self._redo_edges(frame)
+
+    SHOULDER_DEFAULT = 3.0  # m : largeur de l'accotement par défaut, depuis le bord de chaussée (vers l'extérieur)
+    SHOULDER_MIN = 0.10  # m : largeur minimale d'un accotement recalé à la main
+
+    def use_manual_shoulders(self, frame, widths):
+        """Accotements recalés à la main (curseurs verts de la carte) pour le profil de repère frame (JSON de profile.repere) :
+        widths, en JSON, largeur en m par côté (« gauche », « droit »), mesurée depuis le bord de chaussée du même côté vers
+        l'extérieur ; un côté absent garde SHOULDER_DEFAULT (ou sa largeur déjà imposée), « {} » les remet tous à
+        SHOULDER_DEFAULT. Largeur gardée, pas une position : l'accotement suit son bord si celui-ci bouge. Repère dessiné et
+        mesuré seulement : aucune chute ni aucun dévers n'en dépend. Largeur de moins de SHOULDER_MIN m : ValueError."""
+        frame = tuple(tuple(p) for p in json.loads(frame))
+        wanted = {side: float(v) for side, v in json.loads(widths).items() if side in ("gauche", "droit")}
+        if any(v < self.SHOULDER_MIN - 1e-9 for v in wanted.values()):
+            raise ValueError(f"accotement de moins de {self.SHOULDER_MIN} m")
+        if not hasattr(self, "shoulders"):
+            self.shoulders = {}
+        if wanted:
+            self.shoulders[frame] = {**self.shoulders.get(frame, {}), **wanted}
+        else:
+            self.shoulders.pop(frame, None)
         self._redo_edges(frame)
 
     def _redo_edges(self, frame):

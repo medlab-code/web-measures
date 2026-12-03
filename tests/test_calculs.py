@@ -455,7 +455,7 @@ class BordsMain(unittest.TestCase):
     def calc(self):
         lon, lat = 5.0, 47.0
         calc = App.__new__(App)
-        calc.edges, calc.edges_redo, calc.manual = {}, {}, {}
+        calc.edges, calc.edges_redo, calc.manual, calc.shoulders = {}, {}, {}, {}
         calc.notify = lambda: None
         self.reads = []
 
@@ -488,6 +488,28 @@ class BordsMain(unittest.TestCase):
         self.assertTrue(all(abs(e["bord"] - 6.0) <= 1.0 and not e["manuel"] for e in back["profils"] if e["cote"] == "droit"))
         self.assertEqual(back["profils"], before["profils"])
         self.assertEqual(len(self.reads), 1)
+
+    def test_accotements(self):
+        """Accotement : 3 m depuis le bord par défaut, largeur recalée à la main gardée si le bord bouge, remise à zéro avec les bords."""
+        calc, key = self.calc()
+        before = calc.edges[key]["profile"]
+        frame = json.dumps(before["repere"])
+        self.assertEqual(before["accotements"], {"gauche": {"largeur": 3.0, "manuel": False}, "droit": {"largeur": 3.0, "manuel": False}})
+        calc.use_manual_shoulders(frame, json.dumps({"droit": 1.25}))
+        after = calc.edges[key]["profile"]
+        self.assertEqual(after["accotements"], {"gauche": {"largeur": 3.0, "manuel": False}, "droit": {"largeur": 1.25, "manuel": True}})
+        self.assertEqual(after["resultats"], before["resultats"])  # repère dessiné : aucune mesure ne change
+        self.assertEqual(len(self.reads), 1)  # sans relire le terrain
+        calc.use_manual_edges(frame, json.dumps({"droit": 8.0}))  # le bord bouge : l'accotement garde sa largeur
+        moved = calc.edges[key]["profile"]
+        self.assertEqual(moved["accotements"]["droit"], {"largeur": 1.25, "manuel": True})
+        self.assertEqual(moved["manuel"], ["droit"])
+        with self.assertRaises(ValueError):
+            calc.use_manual_shoulders(frame, json.dumps({"gauche": 0.05}))
+        calc.use_manual_edges(frame, "{}")  # bords automatiques : accotements à 3 m aussi
+        back = calc.edges[key]["profile"]
+        self.assertEqual(back["manuel"], [])
+        self.assertEqual(back["accotements"], before["accotements"])
 
     def test_lecture_d_une_largeur_perimee_jetee(self):
         """Réglette changée pendant la lecture du terrain : la lecture arrivée après est jetée (pas de calcul inutile, rien de gardé)."""

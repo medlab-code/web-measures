@@ -174,6 +174,7 @@ class App(Pose, Chutes, Nez, session.Session):
         self.edges = {}  # (photo, largeur examinée, caméra, coupes retenues) -> chute et dévers des bords de route (voir _edges)
         self.edges_redo = {}  # repère du profil -> (clé de self.edges, calcul à refaire sans relire le terrain)
         self.manual = {}  # repère du profil -> bords recalés à la main (use_manual_edges), par côté, m depuis l'origine
+        self.shoulders = {}  # repère du profil -> largeur des accotements recalés à la main (use_manual_shoulders), par côté, m depuis le bord
         self.edges_asked = {}  # photo -> (largeur examinée, coupes retenues) au dernier appui sur « Profils »
         self.long_rtk = {}  # photo -> [(x, y, altitude NGF)] des photos de sa séquence alentour (_track_line)
         self.long_tracks = {}  # photo -> trajectoire de la caméra autour d'elle (_track_line), None pendant la lecture

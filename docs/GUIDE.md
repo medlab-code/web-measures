@@ -578,6 +578,7 @@ après.
   cerné de clair pour rester lisible sur l'orthophoto, dans une zone de prise invisible (24 px de large, 44 px au toucher) sur toute
   sa longueur ; un clic ou un glissement à côté déplace la carte comme d'habitude. À l'ouverture de la fenêtre, la vue du dessus
   (Bird Eye) s'allume, pour voir les vrais bords sous la droite (sans elle, si la photo n'en a pas : le recalage marche quand même),
+  avec « Bords gardés » cochée d'office si elle ne l'était pas (sinon la vue est coupée à 8 m de l'axe, et les accotements peuvent rester hors vue ; la case reste cochée à la fermeture),
   et la carte se recentre si les curseurs sont sous la fenêtre : le premier appui sur un curseur glisse aussitôt. Au survol d'un curseur, la molette le
   règle finement (1 cm par cran, 10 cm avec Maj ; vers le bas : à droite du profil, vers le haut : à gauche, quelle que soit
   l'orientation de la carte ; ailleurs, elle zoome la carte) et le calcul est refait une fois la molette arrêtée. On glisse un curseur **le long de la droite
@@ -588,8 +589,17 @@ après.
   bord, sur tous les travers, sans relire le terrain : la bande grise de la plateforme commence et finit exactement aux bords. Le bord
   recalé est tracé comme un bord mesuré, sans mention particulière. Il reste pour cette photo et cette coupe, même fenêtre fermée puis
   rouverte ; il est perdu avec la coupe (autre photo, autre position). « Bords automatiques » (grisé tant qu'aucun bord n'est recalé)
-  remet les bords calculés. Le profil n'a que deux bords par côté de calcul (la plateforme, de bord à bord) : l'accotement n'est pas
-  un bord de plus, c'est le terrain entre le bord calculé et le bord recalé.
+  remet les bords calculés **et** les accotements à 3 m.
+
+  **Accotements** : un repère de plus par côté, défini par sa **largeur depuis le bord de chaussée** du même côté, vers l'extérieur,
+  3,00 m par défaut. Sur la carte, un curseur **vert et plus fin** que ceux des bords (même glissement le long de la droite, même
+  molette, repère en mètres « accotement droit : 3,00 m depuis le bord de chaussée », 0,10 m au moins, dans le terrain lu) ; au
+  lâcher, la largeur est gardée pour cette photo et cette coupe, comme les bords, sans relire le terrain. C'est la largeur qui est
+  retenue, pas la position : si le bord est recalé ensuite (ou recalculé), l'accotement le suit en gardant sa largeur. Sur le
+  graphique, un trait vert fin à sa position, nommé « accotement » en haut du cadre (rangée au-dessus des noms des bords), et une
+  flèche double verte entre le trait du bord et le sien, avec l'écart (« 3,00 m »). L'accotement est un **repère dessiné et
+  mesuré** : il ne change ni la plateforme, ni les chutes, ni les dévers (le profil n'a toujours que deux bords par côté de
+  calcul). Les curseurs sont grisés pendant un recalcul ; « Bords automatiques » est actif dès qu'un bord ou un accotement est recalé.
 
   **« Analyse fine »** (fenêtre du profil) : lit le nuage de points LiDAR HD de l'IGN (dalles COPC, à la volée,
   1 requête par seconde au plus : une vingtaine de secondes, 1 à 2 Mo ; morceaux gardés dans le cache des informations

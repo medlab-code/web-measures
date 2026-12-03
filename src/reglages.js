@@ -141,10 +141,15 @@ const Reglages = {
     // sur un curseur glisse aussitôt.
     const autoButton = $("#profil-bords-auto");
     const metres = (v) => v.toFixed(2).replace(".", ",");
+    // Bord ou accotement recalé à la main : « Bords automatiques » est actif
+    const recaled = (profile) => Boolean(profile?.manuel?.length || Object.values(profile?.accotements || {}).some((a) => a.manuel));
     const showBordHandles = () => {
       const profile = etat.edgeProfile?.profile, rec = $("#fenetre-profil").open && profile ? Profil.recalage(profile) : null;
-      autoButton.disabled = !profile?.manuel?.length;
-      if (!rec) return Carte.showBords(map, null);
+      autoButton.disabled = !recaled(profile);
+      if (!rec) {
+        Carte.showBords(map, null);
+        return Carte.showAccotements(map, null);
+      }
       const from = profile.origine === "caméra" ? "de la caméra" : "de l'axe";
       Carte.showBords(map, {
         repere: rec.repere, x: rec.x, couleur: rec.couleur,
@@ -157,6 +162,18 @@ const Reglages = {
         deplace: (side, x) => {
           const wanted = Object.fromEntries([...rec.manuel, side].map((name) => [name, Math.abs(name === side ? x : rec.x[name])]));
           etat.app.use_manual_edges(JSON.stringify(rec.repere), JSON.stringify(wanted));
+          refresh();
+          drawProfile(true);
+        },
+      });
+      // Accotements : un curseur vert plus fin par côté, à la largeur lue du calcul depuis le bord (3 m par défaut) ; la largeur
+      // est gardée, pas la position : si le bord bouge, l'accotement le suit
+      Carte.showAccotements(map, {
+        repere: rec.repere, x: Profil.accotementsX(rec), couleur: rec.couleurAccotement,
+        limite: (side, x) => Profil.limiteAccotement(rec, side, x),
+        texte: (side, x) => `accotement ${side} : ${metres(Profil.largeurAccotement(rec, side, x))} m depuis le bord de chaussée`,
+        deplace: (side, x) => {
+          etat.app.use_manual_shoulders(JSON.stringify(rec.repere), JSON.stringify({ [side]: Profil.largeurAccotement(rec, side, x) }));
           refresh();
           drawProfile(true);
         },
@@ -188,8 +205,8 @@ const Reglages = {
     };
     autoButton.addEventListener("click", () => {
       const profile = etat.edgeProfile?.profile;
-      if (!profile?.manuel?.length || !etat.app) return;
-      etat.app.use_manual_edges(JSON.stringify(profile.repere), "{}");
+      if (!recaled(profile) || !etat.app) return;
+      etat.app.use_manual_edges(JSON.stringify(profile.repere), "{}");  // remet aussi les accotements à 3 m
       refresh();
       drawProfile(true);
     });
@@ -317,6 +334,14 @@ const Reglages = {
         bird.checked = true;
         bird.dispatchEvent(new Event("change"));
       }
+      // « Bords gardés » cochée d'office (par la même voie que la case : Dessus relit son état au « change ») : sans elle, la vue
+      // du dessus est coupée à 8 m de part et d'autre de l'axe de la route, et les accotements, plus loin, resteraient hors vue. Elle
+      // reste cochée à la fermeture (l'utilisateur garde la main). Sans vue du dessus pour cette photo, rien à garder.
+      const edges = $("#dessus-bords");
+      if (!bird.disabled && edges && !edges.checked) {
+        edges.checked = true;
+        edges.dispatchEvent(new Event("change"));
+      }
       showBordHandles();  // fenêtre ouverte : curseurs des bords sur la carte (le dessin les a précédés, fenêtre encore fermée)
       requestAnimationFrame(freeCursors);  // sous la fenêtre (carte en grand), ils seraient inatteignables : la carte est glissée
       // Route, PR et commune de la photo, comme l'étiquette du lieu (déjà lus : sans requête)
@@ -357,7 +382,7 @@ const Reglages = {
       const recalculating = waiting !== null && profileDialog.open;
       $("#bords-largeur").disabled = waiting !== null && !profileDialog.open;
       document.body.classList.toggle("profil-recalcul", recalculating);
-      autoButton.disabled = recalculating || !etat.edgeProfile?.profile?.manuel?.length;
+      autoButton.disabled = recalculating || !recaled(etat.edgeProfile?.profile);
     }
     /** Appelé à chaque rafraîchissement : fall, chute et bords de la photo (null en lecture) ; grisé comme l'ancien bouton « Profils »
      * (lecture, pont, rien à calculer ni à montrer) ; fenêtre ouverte quand le calcul attendu est rendu, attente abandonnée s'il échoue

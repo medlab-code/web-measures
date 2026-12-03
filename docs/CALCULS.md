@@ -490,6 +490,13 @@ reste une hypothèse : « largeur type » sur le graphique. Dès que 3 travers a
 dont le bord est à plus de **3 m** d'elle, y est ramené. Ce bord est dit « d'après les travers
 voisins » (graphique, infobulle) : il n'a pas été trouvé dans le relief de ce travers.
 
+**Accotement (repère, sans effet sur les mesures).** Le profil garde deux bords par côté pour tout calcul. L'accotement est un
+repère de plus, posé à une largeur depuis le bord de chaussée du même côté, vers l'extérieur : `SHOULDER_DEFAULT` = 3,00 m par défaut,
+`SHOULDER_MIN` = 0,10 m au moins quand il est recalé à la main (`App.use_manual_shoulders`). On garde la largeur, pas la position :
+`profile["accotements"]` = `{côté: {"largeur", "manuel"}}`, et sa position vaut le bord (calculé ou recalé) plus ou moins la largeur ;
+un bord déplacé l'entraîne. Le recalcul passe par le même chemin que celui des bords (`_redo_edges`, sans relire le terrain) ;
+`use_manual_edges("{}")` (« Bords automatiques ») le remet à 3 m. Ni plateforme, ni chute, ni dévers n'en dépendent.
+
 ### 8.3 Chaussées séparées et séparateur
 
 L'autre chaussée est reconnue à son tronçon BD TOPO : même nom, au sol, parallèle (à 30° près), son axe

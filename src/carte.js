@@ -1413,13 +1413,25 @@ const Carte = (() => {
   // Curseurs des bords recalés à la main (profil en travers, toujours présents fenêtre ouverte) : un petit trait perpendiculaire à la droite de coupe
   // par bord, glissé le long d'elle seulement (projection du pointeur sur la droite, sans aimant) ; zone de prise invisible plus
   // large que le trait (voir .bord-curseur dans style.css)
-  const bordCurseurs = [];
+  // Curseurs des accotements (verts, plus fins) : même mécanisme, leur propre liste
+  const bordCurseurs = [], accotementCurseurs = [];
 
   /** Curseurs des bords du travers du profil sur la carte, ou aucun si spec est null. spec : { repere : [origine, point à 1 m à
    * droite] ([lon, lat]), x : { côté : position (m, < 0 à gauche) }, couleur, limite(côté, x) : position permise la plus proche,
    * texte(côté, x) : repère affiché pendant le glissement, deplace(côté, x) : au lâcher ou 300 ms après la dernière molette }. */
   function showBords(map, spec) {
-    for (const marker of bordCurseurs.splice(0)) marker.remove();
+    curseursTravers(map, spec, bordCurseurs, "bord", "Bord");
+  }
+
+  /** Curseurs des accotements du travers (mêmes réglages que showBords, même spec ; trait vert plus fin, classe « accotement-curseur »). */
+  function showAccotements(map, spec) {
+    curseursTravers(map, spec, accotementCurseurs, "accotement-curseur", "Accotement");
+  }
+
+  /** Curseurs glissés le long de la droite de coupe : liste (celle des curseurs posés, vidée d'abord), classe CSS ajoutée à
+   * « bord-curseur », nom pour l'accessibilité et l'infobulle. */
+  function curseursTravers(map, spec, list, extraClass, nom) {
+    for (const marker of list.splice(0)) marker.remove();
     if (!spec) return;
     const [o, p] = spec.repere, k = 111320, c = Math.cos(o[1] * Math.PI / 180);
     const [ux, uy] = [(p[0] - o[0]) * c * k, (p[1] - o[1]) * k], norm2 = ux * ux + uy * uy;
@@ -1428,12 +1440,12 @@ const Carte = (() => {
     const bearing = Math.atan2(ux, uy) * 180 / Math.PI;  // cap de la droite de coupe (degrés, depuis le nord, vers l'est)
     for (const side of Object.keys(spec.x)) {
       const element = document.createElement("div");
-      element.className = "bord-curseur";
+      element.className = `bord-curseur ${extraClass}`;
       element.style.setProperty("--curseur", spec.couleur);
       element.dataset.cote = side;
       element.setAttribute("role", "slider");
-      element.setAttribute("aria-label", `Bord ${side}`);
-      element.title = `Glisser le bord ${side} le long de la droite de coupe`;
+      element.setAttribute("aria-label", `${nom} ${side}`);
+      element.title = `Glisser ${nom === "Bord" ? "le bord" : "l'accotement"} ${side} le long de la droite de coupe`;
       const marker = new maplibregl.Marker({ element, rotation: bearing + 90, rotationAlignment: "map", pitchAlignment: "map" })
         .setLngLat(at(spec.x[side])).addTo(map);
       let drag = null, readout = null;
@@ -1501,7 +1513,7 @@ const Carte = (() => {
           if (done.x !== spec.x[side] && element.isConnected) spec.deplace(side, done.x);
         }, 300);
       }, { passive: false });
-      bordCurseurs.push(marker);
+      list.push(marker);
     }
   }
 
@@ -1981,7 +1993,7 @@ const Carte = (() => {
   return {
     PANORAMAX_API: META_API, GEOPF, OFM_STYLE: VECTOR_BASES.ofm.style,
     createMap, setBackground, setNetworkVisible, showAdmin, setExpressYear, instances, setInstance, setFilter,
-    showMeasures, showPrevious, showNez, showTravers, showBords, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
+    showMeasures, showPrevious, showNez, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
     onAim: (fn) => { aimListener = fn; }, aimedParcel: aimedParcelNow, apiUrl: () => apiUrl,
     capture, nearestPhoto, photosNear, photoById, randomPhoto, metresBetween,
   };
