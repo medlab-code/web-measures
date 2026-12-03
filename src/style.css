@@ -300,6 +300,7 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
 .maplibregl-ctrl-top-left button[aria-pressed="true"], .maplibregl-ctrl button.detacher-carte.actif {
   background: rgba(255, 214, 0, 0.3); color: #ffd600; }
 .maplibregl-ctrl-top-left button[hidden], .maplibregl-ctrl-top-left select[hidden] { display: none; }
+.maplibregl-ctrl-top-left button.localiser-carte { display: none; }
 /* Zoom et boussole de MapLibre : images blanches à la place des siennes (le « moins » grisé garde l'opacité du bouton) */
 .maplibregl-ctrl-group button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 5v14M5 12h14'/></svg>"); }
 .maplibregl-ctrl-group button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12h14'/></svg>"); }
@@ -1359,7 +1360,23 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   #replier-colonne { width: 3rem; height: 18px; }
   #carte { height: 40vh; }
   #poignee-carte { height: 18px; }  /* plus facile à saisir au doigt */
+  /* Barres d'étiquette (visionneuse et carte en grand) : compactes et repliables pour tenir dans la largeur d'écran */
+  #reglage-image { gap: 0.4rem; padding: 0 calc(0.5rem + var(--pastille-marge)) 0 calc(0.3rem + var(--pastille-marge)); }
+  #reglage-image.deux-lignes { column-gap: 0.35rem; }
+  #reglage-image.deux-lignes .reglettes { gap: 0.4rem; }
+  #reglage-image > div.outils { gap: 0.2rem; }
+  #reglage-image .separateur { margin: 0 0.15rem; }
+  .maplibregl-ctrl-top-left .etiquette-mesure { max-width: 100%; box-sizing: border-box; }
+  .maplibregl-ctrl-top-left .etiquette-mesure > div { flex-wrap: wrap; max-width: 100%; }
+  .maplibregl-ctrl-top-left .etiquette-mesure .separateur { margin: 0 0.15rem; }
+  .maplibregl-ctrl-top-left button.mesurer-carte { padding: 0.15rem calc(0.45rem + var(--pastille-marge)) 0.15rem calc(0.3rem + var(--pastille-marge)); gap: 0.25rem; }
+  .maplibregl-ctrl-top-left select.outil-carte { padding: 0 calc(0.35rem + var(--pastille-marge)); }
 }
+@media (max-width: 900px), (pointer: coarse) {
+  .maplibregl-ctrl-top-left button.localiser-carte { display: flex; }
+  .maplibregl-ctrl-top-left button.localiser-carte.attente svg { animation: mobile-localisation 1s infinite; }
+}
+@keyframes mobile-localisation { 50% { opacity: 0.35; } }
 
 /* Téléphone en portrait (ticket #53) : visionneuse en haut, carte en bas, moitié-moitié ; le panneau à onglets monte par-dessus la
    carte (bouton « Onglets » dans la barre sous la carte, refermable). Ni colonne réglable ni repli de la colonne ou de la carte :
@@ -1391,7 +1408,7 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   html { --echelle-ui: 1 !important; }
   /* Haut de la visionneuse (portrait) : plus de grille, positions propres comme avant */
   .haut-vue { display: contents; }
-  #reglage-image { position: absolute; left: 0.8rem; top: 0.6rem; z-index: 5; }
+  #reglage-image { position: absolute; left: 0.8rem; top: 0.6rem; max-width: calc(100% - 1.6rem); box-sizing: border-box; z-index: 5; }
   #haut-droite-vue { position: absolute; right: 0.8rem; top: 5.6rem; z-index: 5; }
   .haut-centre { position: absolute; top: 6.5rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 56%; z-index: 5; }
   /* Mention de version retirée (voulu par l'auteur, exception à « au moins une fois à l'écran ») et captures retirées : seul reste le plein écran */

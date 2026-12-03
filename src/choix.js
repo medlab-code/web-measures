@@ -534,6 +534,51 @@ const Choix = {
       $("#rattacher-carte").addEventListener("click", toggleMapWindow);
     }
 
+    // Bouton « Ici » (mode mobile, style.css) : centre la carte et la visionneuse sur la position du mobile
+    const locateButton = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "localiser-carte",
+      ariaLabel: "Ici",
+      title: "Ici : centrer la carte et la visionneuse sur ma position",
+      innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+    });
+    locateButton.addEventListener("click", () => {
+      if (!("geolocation" in navigator)) return notice("Géolocalisation non disponible sur cet appareil.");
+      locateButton.classList.add("attente");
+      locateButton.disabled = true;
+      locateButton.setAttribute("aria-busy", "true");
+      const done = () => {
+        locateButton.classList.remove("attente");
+        locateButton.disabled = false;
+        locateButton.removeAttribute("aria-busy");
+      };
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { longitude: lng, latitude: lat } = pos.coords;
+          map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 17), duration: 400 });
+          try { await openNearest(lng, lat); } finally { done(); }
+        },
+        (err) => {
+          done();
+          const messages = {
+            1: "Localisation refusée : autorisez l'accès à la position dans le navigateur.",
+            2: "Position introuvable.",
+            3: "Localisation trop longue : réessayez.",
+          };
+          notice(messages[err.code] || `Localisation impossible (${err.message}).`);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+      );
+    });
+    map.addControl({
+      onAdd: () => {
+        (map.getContainer().querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group") || Object.assign(document.createElement("div"),
+          { className: "maplibregl-ctrl maplibregl-ctrl-group" })).append(locateButton);
+        return Object.assign(document.createElement("div"), { hidden: true });
+      },
+      onRemove: () => {},
+    }, "top-left");
+
     function openPhoto(feature) {
       setPhoto(feature, false);
       $("#invite").hidden = true;

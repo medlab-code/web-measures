@@ -43,14 +43,14 @@ const Disposition = {
       applique();
     }
 
+    const portrait = window.matchMedia("(orientation: portrait) and (max-width: 900px)");
     // Filigrane de version toujours sous les pastilles de capture, aligné à droite (CSS : #haut-droite-vue en colonne, troisième colonne de la
     // grille .haut-vue) : il ne chevauche ni la barre d'outils ni les pastilles. Ici, seulement la barre, qui se resserre quand elle toucherait cette colonne. Le calcul n'utilise que
     // des largeurs mesurées (pas la position courante) : pas d'oscillation.
     {
       const haut = $("#haut-droite-vue"), barre = $("#reglage-image"), fil = $("#filigrane-vue"), pastilles = $("#captures-visionneuse");
       const place = () => {
-        const h = haut.getBoundingClientRect();
-        if (!h.width || !barre.getBoundingClientRect().width) return;  // photo masquée ou carte en grand : rien à placer
+        if (!barre.getBoundingClientRect().width) return;  // photo masquée ou carte en grand : rien à placer
         const ecart = 8, largeur = (e) => e.getBoundingClientRect().width;
         // Tout est recalculé à partir des largeurs naturelles (classes retirées, puis remises dans l'ordre) : le résultat ne dépend pas de
         // l'état précédent, donc pas d'oscillation. Trois niveaux quand la barre toucherait les pastilles de capture (fenêtre étroite,
@@ -58,9 +58,10 @@ const Disposition = {
         // sur une seconde ligne, sous les outils, dans la même étiquette
         barre.classList.remove("serree", "deux-lignes");
         // place à gauche des pastilles (la version, qui passe à la ligne, ne compte pas) : calculée depuis le bord de la vue, car la position réelle de la colonne
-        // se décale si la barre déborde (pas d'oscillation)
+        // se décale si la barre déborde (pas d'oscillation). En portrait, #haut-droite-vue passe dessous : toute la largeur est disponible.
         const bordDroit = $("#vue").getBoundingClientRect().right - parseFloat(getComputedStyle($(".haut-vue")).paddingRight);
-        const libre = bordDroit - largeur(pastilles) - ecart - barre.getBoundingClientRect().left;
+        const droite = portrait.matches ? 0 : (largeur(pastilles) || largeur(haut));
+        const libre = bordDroit - (droite ? droite + ecart : 0) - barre.getBoundingClientRect().left;
         if (largeur(barre) > libre) {
           barre.classList.add("serree");
           if (largeur(barre) > libre) barre.classList.replace("serree", "deux-lignes");
@@ -112,7 +113,6 @@ const Disposition = {
     });
     // Téléphone en portrait (ticket #53) : moitié-moitié, hauteur de la carte non réglable ; la poignée porte le bouton « Onglets »,
     // qui fait monter le panneau par-dessus la carte (mêmes conditions que le bloc « portrait » de style.css)
-    const portrait = window.matchMedia("(orientation: portrait) and (max-width: 900px)");
     const tabsButton = $("#bouton-onglets");
     function setTabsOpen(open) {
       document.body.classList.toggle("onglets-ouverts", open);
