@@ -102,7 +102,7 @@ async function open(id, enough = () => false) {
     await expect(`${name} : inclinaison connue`, Boolean(pose.up));
     await expect(`${name} : roulis et forçage du tangage grisés sauf inclinaison par la route`, w.document.querySelector("#dessus-tangage-force").disabled === !pose.groundTilt
       && w.document.querySelector("#dessus-devers").disabled === !pose.groundTilt, pose.groundTilt ? "route" : "verticales");
-    if (pose.groundTilt && / lu (sur|de)/.test(state)) await expect(`${name} : tangage lu, curseur grisé (réglage à la main en dernier)`, w.document.querySelector("#dessus-tangage").disabled);
+    if (pose.groundTilt && / lu (sur|de)/.test(state)) await expect(`${name} : tangage lu, curseur actif (le toucher passe à la main)`, !w.document.querySelector("#dessus-tangage").disabled);
     // Calage par les verticales coché d'office en zone d'habitation seulement (ville : Pouilly-en-Auxois ; village ; A38 : rase campagne)
     const town = name === "ville" || name === "village", box = w.document.querySelector("#dessus-verticales");
     await expect(`${name} : ${town ? "en ville, calage par les verticales" : "hors agglomération, inclinaison par la route"}`, box.checked === town && !pose.groundTilt === town);

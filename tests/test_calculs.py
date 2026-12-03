@@ -96,6 +96,37 @@ class SurfaceCarte(unittest.TestCase):
         self.assertEqual(a.map_lengths, [])
 
 
+class LargeurVisionneuse(unittest.TestCase):
+    """« Valider la mesure » de la largeur dans la visionneuse (App.add_nose_width) : gardée avec les longueurs, hors du mode carte."""
+
+    def test_garder(self):
+        a = App(lambda *args: None)
+        a.add_nose_width(5.0, 47.0, 5.0001, 47.0, 7.4, 0.1, "photo-1", "vue du dessus")
+        self.assertEqual([r["text"] for r in json.loads(a.results()) if r["kind"] == "longueur"], ["↔ 7,40 m ± 0,10 m (visionneuse)"])
+        (ends, attrs), = a._records()
+        self.assertEqual((attrs["type"], attrs["valeur_m"], attrs["photo_ref"], attrs["inclinaison_source"], len(ends)),
+                         ("largeur dans la visionneuse", 7.4, "photo-1", "vue du dessus", 2))
+        self.assertTrue(a.has_results())
+        a.clear_all()
+        self.assertEqual((a.map_lengths, a.has_results()), ([], False))
+
+    def test_annuler_retablir(self):
+        a = App(lambda *args: None)
+        a.add_map_length(5.0, 47.0, 5.001, 47.0, 70.0, 0.5, "photo-0") if hasattr(a, "add_map_length") else a.map_lengths.append(
+            {"ends": [[5.0, 47.0], [5.001, 47.0]], "valeur_m": 70.0, "incert_m": 0.5, "photos": "photo-0", "commentaire": ""})
+        a.add_nose_width(5.0, 47.0, 5.0001, 47.0, 7.4, 0.1, "photo-1")
+        texts = lambda: [r["text"] for r in json.loads(a.results()) if r["kind"] == "longueur" and "visionneuse" in r["text"]]
+        a.set_nose_tool(False)
+        self.assertEqual(len(a.map_lengths), 2)
+        a.set_nose_tool(True)
+        self.assertTrue(json.loads(a.state())["can_undo"])
+        a.undo()
+        self.assertEqual((texts(), len(a.map_lengths), a.nose_widths()), ([], 1, 0))
+        self.assertFalse(json.loads(a.state())["can_undo"])
+        a.redo()
+        self.assertEqual((len(texts()), len(a.map_lengths), a.nose_widths()), (1, 2, 1))
+
+
 class VueDessus(unittest.TestCase):
     """Pose de la photo pour la vue du dessus (App.birdeye_pose)."""
 
@@ -1476,11 +1507,73 @@ class Parcours(unittest.TestCase):
         status = self.aim("p2", self.A, pitch=0.3)  # sommet
         self.assertTrue(status.startswith("Hauteur :"), status)
         self.assertAlmostEqual(self.metres(status), d * (math.tan(0.3) + math.tan(0.35)), delta=0.02)
+        self.assertEqual([r for r in json.loads(a.results()) if r["kind"] == "mesure"], [])  # hauteur en attente : pas dans Mesures tant qu'elle n'est pas validée
+        a.validate_height()
         self.show("p1")
         self.aim("p1", self.A, pitch=0.2)  # hauteur faite : autre clic refusé
         self.assertEqual(sum(r["text"].startswith("↕") for r in json.loads(a.results())), 1)
         a.new_measure()  # « Nouvelle mesure depuis A »
         self.assertTrue(self.aim("p1", self.A, pitch=0.2).startswith("Hauteur :"))
+
+    def height_p2(self):
+        """Hauteur du point A faite depuis p2 (pied -0,35 rad, sommet 0,3 rad), laissée en attente."""
+        a = self.app
+        a.set_mode("height")
+        self.sighted(self.A, pitch=-0.35)
+        self.show("p2")
+        self.assertTrue(self.aim("p2", self.A, pitch=0.3).startswith("Hauteur :"))
+        return a
+
+    def test_hauteur_valider_la_mesure(self):
+        """Hauteur terminée = résultat en attente : hors de Mesures, du compteur et des exports ; seule « Valider la mesure »
+        (App.validate_height) l'y envoie, une seule fois ; recalée avant la validation, elle est mise à jour."""
+        a = self.height_p2()
+        hauteurs = lambda: [r for r in json.loads(a.results()) if r["kind"] == "mesure"]
+        card = json.loads(a.state())["height"]
+        self.assertEqual((card["validee"], card["nom"]), (False, "B"))
+        self.assertEqual((hauteurs(), [t["type"] for _, t in a._records()]), ([], ["point triangulé"]))  # A est gardé, pas la hauteur
+        self.assertEqual([f["properties"]["type"] for f in json.loads(a.export_geojson())["features"]], ["point triangulé"])
+        self.assertTrue(a.map_geojson())  # toujours dessinée
+        # recalage du sommet avant validation : la valeur en attente change
+        before = self.metres(card["texte"])
+        a.tool.selected = (a.tool.done[-1], 1)
+        self.aim("p2", self.A, pitch=0.4)
+        after = json.loads(a.state())["height"]
+        self.assertGreater(self.metres(after["texte"]), before)
+        self.assertEqual(hauteurs(), [])
+        self.assertEqual(a.validate_height(), "Hauteur gardée : {} m.".format(after["texte"].split(" m")[0]))
+        self.assertEqual(len(hauteurs()), 1)
+        self.assertTrue(json.loads(a.state())["height"]["validee"])
+        self.assertEqual([t["type"] for _, t in a._records() if t["type"] == "hauteur"], ["hauteur"])
+        a.validate_height()  # déjà validée : pas de doublon
+        self.assertEqual(len(hauteurs()), 1)
+        self.assertEqual(len([1 for _, t in a._records() if t["type"] == "hauteur"]), 1)
+
+    def test_hauteur_sans_validation_abandonnee(self):
+        """Nouvelle mesure, autre photo, autre outil, mesure arrêtée : la hauteur non validée est abandonnée, sans fenêtre."""
+        for leave in (lambda a: a.new_measure(), lambda a: a.new_reference(), lambda a: self.show("p1"),
+                      lambda a: a.set_mode("releve"), lambda a: a.set_active(False)):
+            self.setUp()
+            a = self.height_p2()
+            self.assertEqual(len(a.tool.measures()), 1)
+            leave(a)
+            self.assertEqual((a.tool.measures(), [r for r in json.loads(a.results()) if r["kind"] == "mesure"]), ([], []))
+        # une hauteur validée, elle, reste (nouvelle mesure puis abandon de la seconde seulement)
+        self.setUp()
+        a = self.height_p2()
+        a.validate_height()
+        a.new_measure()
+        self.assertTrue(self.aim("p2", self.A, pitch=0.2).startswith("Hauteur :"))
+        self.assertEqual(len(a.tool.measures()), 2)
+        a.set_mode("tri")
+        self.assertEqual(len(a.tool.measures()), 1)
+        self.assertEqual(sum(r["kind"] == "mesure" for r in json.loads(a.results())), 1)
+
+    def test_hauteur_effacer_retire_la_hauteur_en_attente(self):
+        a = self.height_p2()
+        a.undo()
+        self.assertEqual(a.tool.measures(), [])
+        self.assertIsNone(json.loads(a.state())["height"])
 
     def test_hauteur_arret_vide_point_reference(self):
         """Arrêter le mode Hauteur libère le point de référence dès qu'une mesure y est prise (ticket #91),
@@ -1494,6 +1587,7 @@ class Parcours(unittest.TestCase):
         # Sommet visé depuis p2 : la hauteur est mesurée
         self.show("p2")
         self.assertTrue(self.aim("p2", self.A, pitch=0.3).startswith("Hauteur :"))
+        a.validate_height()
         self.assertEqual(sum(r["text"].startswith("↕") for r in json.loads(a.results())), 1)
         # Désactiver le mode Hauteur libère le point de référence sans effacer la mesure faite
         a.set_active(False)
@@ -1519,6 +1613,7 @@ class Parcours(unittest.TestCase):
         a.set_mode("height")
         self.sighted(self.A, pitch=-0.35)
         self.aim("p2", self.A, pitch=0.3)
+        a.validate_height()
         a.calibration.auto["p2"] = {"sequence": "s1", "heading": 0.0, "lidar": None, "verticals": {
             "up": calibration.up_from_components(1.0, 0.5, 0.0), "count": 4, "sigma": 0.3}}
         a._calibration_changed({"p2"})

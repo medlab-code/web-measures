@@ -114,7 +114,7 @@ function pitchDeltaFromDrag(deltaS, aHandle, sFar, height) {
 }
 
 /** Borne un angle dans [-limit, limit] et l'arrondit au centième de degré. */
-function clampAngle(value, limit = 2.5) {
+function clampAngle(value, limit = 3) {
   const clamped = Math.max(-limit, Math.min(limit, value));
   return Math.round(clamped * 100) / 100 || 0;
 }

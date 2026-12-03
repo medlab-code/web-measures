@@ -384,11 +384,11 @@ import { Visionneuse } from "./visionneuse.js";
       : size === null ? "Cache indisponible (page ouverte en fichier local)"
       : `Vider le cache (${(size / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo)`;
   }
-  // Panneau : une section affichée à la fois, choisie par les onglets (Mesures, Photo, Favoris,
-  // Couche) ou les outils du pied (Mesure, Filtre, Réglages, Services) ; la dernière est rouverte à la visite suivante
+  // Panneau : une section affichée à la fois, choisie par les onglets (Informations, Mesures, Photo,
+  // Couche) ou les outils du pied (Favoris, Filtre, Réglages, Services) ; la dernière est rouverte à la visite suivante
   const paneButtons = [...document.querySelectorAll("#panneau [data-panneau]")];
   function showPane(id) {
-    if (!paneButtons.some((b) => b.dataset.panneau === id)) id = "resultats";
+    if (!paneButtons.some((b) => b.dataset.panneau === id)) id = "informations";
     for (const button of paneButtons) {
       const on = button.dataset.panneau === id;
       button.setAttribute(button.getAttribute("role") === "tab" ? "aria-selected" : "aria-pressed", String(on));
@@ -401,7 +401,7 @@ import { Visionneuse } from "./visionneuse.js";
     if (id === "reglages" && etat.app) showFolderExport();
   }
   for (const button of paneButtons) button.addEventListener("click", () => showPane(button.dataset.panneau));
-  showPane(store.get("panneau", "resultats"));
+  showPane(store.get("panneau", "informations"));
   $("#vider-cache").addEventListener("click", async () => {
     await pruneGeoCache(0);
     showGeoCache();
@@ -448,7 +448,8 @@ import { Visionneuse } from "./visionneuse.js";
     const steps = [
       ["#carte", "Cliquez sur le filaire orange de la carte (ou cherchez un lieu) pour ouvrir la photo la plus proche."],
       ["#reglage-image", "Choisissez un outil de mesure (largeur, hauteur, relevé, calage…), puis cliquez dans la photo : "
-        + "la carte d'étape, en bas à gauche de la visionneuse, guide chaque étape. Pour mesurer sur la carte : « Mesurer sur la carte »."],
+        + "l'onglet Informations s'ouvre alors et guide chaque étape. Pour mesurer sur la carte : « Mesurer sur la carte »."],
+      ["#informations", "L'action en cours (consigne, étapes, boutons), les réglages de Bird Eye et les informations de la photo (pont, inclinaison, lieu, producteur) sont ici."],
       ["#resultats", "Les mesures s'affichent ici avec leur incertitude ; exportez-les en CSV ou GeoJSON "
         + "avant de fermer la page."],
     ];
@@ -524,7 +525,7 @@ import { Visionneuse } from "./visionneuse.js";
   });
 
   // « Largeur dans la visionneuse » (expérimental) : droite au sol devant le véhicule, poignées à glisser : src/nez.js
-  const nez = Nez.init({ etat, map, get notice() { return notice; } });
+  const nez = Nez.init({ etat, map, get notice() { return notice; }, get refresh() { return refresh; }, get setStatus() { return setStatus; } });
 
   /** Producteur de la photo (fiche STAC), ou "". */
   function photoProducer(feature) {
@@ -550,6 +551,15 @@ import { Visionneuse } from "./visionneuse.js";
   function placeMarkup(text, parts) {
     const strong = [parts?.voieAffichee || parts?.voie, parts?.commune].filter(Boolean);
     return text.split(" – ").map((part) => (strong.includes(part) ? `<b>${escapeHtml(part)}</b>` : escapeHtml(part))).join(" – ");
+  }
+  // Même lieu dans la fiche « Cette photo » de l'onglet Informations : recopié de #lieu (texte et présence) à chaque changement
+  {
+    const lieu = $("#lieu"), fiche = $("#fiche-lieu"), texte = $("#info-lieu");
+    const copy = () => {
+      texte.innerHTML = lieu.innerHTML;
+      fiche.hidden = lieu.hidden || !lieu.textContent;
+    };
+    new MutationObserver(copy).observe(lieu, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
   }
   async function showPlace(feature, attempt = 0) {
     const [lon, lat] = feature.geometry.coordinates;
@@ -643,55 +653,9 @@ import { Visionneuse } from "./visionneuse.js";
     scale.addEventListener("change", () => {
       store.set("echelle-ui", scale.value);
       document.documentElement.style.setProperty("--echelle-ui", scale.value);
+      etat.mapWindow?.document.documentElement.style.setProperty("--echelle-ui", scale.value);  // carte détachée : même échelle
       map.resize();
     });
-  }
-
-  // Carte d'étape de mesure juste au-dessus de la localisation (#lieu), quelle que soit sa hauteur (une ou deux lignes) et la taille des
-  // étiquettes : place prise par #lieu depuis le bas de la visionneuse, en pixels écran (--bas-reserve, lue par style.css)
-  {
-    const vue = $("#vue"), lieu = $("#lieu");
-    const measure = () => {
-      const scale = Number(getComputedStyle(document.documentElement).getPropertyValue("--echelle-ui")) || 1;
-      const box = vue.getBoundingClientRect(), top = lieu.hidden ? box.bottom - 13 * scale : lieu.getBoundingClientRect().top;
-      vue.style.setProperty("--bas-reserve", `${Math.max(0, box.bottom - top).toFixed(1)}px`);
-    };
-    const watch = new ResizeObserver(measure);
-    watch.observe(vue);
-    watch.observe(lieu);
-    new MutationObserver(measure).observe(lieu, { attributes: true, attributeFilter: ["hidden"] });
-  }
-
-  // Étiquettes du haut de la visionneuse posées d'après la place réellement prise par les barres, quelle que soit la taille des étiquettes :
-  // l'étiquette du pont (#chute) sous la barre de gauche (#reglage-image), les voyants sous les pastilles de droite (#haut-droite-vue), les
-  // messages du centre (.haut-centre) sous la barre et à droite de l'étiquette du pont. Variables en pixels écran lues par style.css :
-  // --haut-reserve et --barre-gauche (barre de gauche), --haut-droite-reserve (pastilles de droite), --chute-droite (bord droit du pont)
-  {
-    const vue = $("#vue"), barre = $("#reglage-image"), droite = $("#haut-droite-vue"), chute = $("#chute"), centre = $(".haut-centre");
-    const measure = () => {
-      const cadre = vue.getBoundingClientRect(), box = barre.getBoundingClientRect(), pastilles = droite.getBoundingClientRect();
-      const set = (name, value) => vue.style.setProperty(name, `${value.toFixed(1)}px`);
-      if (box.bottom > cadre.top) {
-        set("--haut-reserve", box.bottom - cadre.top);
-        set("--barre-gauche", box.left - cadre.left);  // même bord gauche que la barre
-      }
-      if (pastilles.bottom > cadre.top) set("--haut-droite-reserve", pastilles.bottom - cadre.top);
-      const bord = chute.getBoundingClientRect();
-      set("--chute-droite", chute.hidden || !bord.width ? 0 : bord.right - cadre.left);
-      // Messages du centre : centrés, ils n'ont de place que de part et d'autre de l'étiquette du pont ; si cette place est inférieure à
-      // une largeur lisible (22 caractères, mesurés par la sonde), ils passent sous l'étiquette, sur toute la largeur utile
-      const probe = centre.querySelector(".sonde-largeur") || centre.appendChild(Object.assign(document.createElement("span"),
-        { className: "sonde-largeur", ariaHidden: "true" }));
-      const place = cadre.width - 2 * (chute.hidden || !bord.width ? 0 : bord.right - cadre.left) - 16;
-      const dessous = !chute.hidden && bord.width > 0 && place < probe.getBoundingClientRect().width;
-      vue.classList.toggle("centre-sous-chute", dessous);
-      // sous l'étiquette du pont, et sous les voyants s'ils sont là (colonne de droite, que la largeur pleine recouvrirait)
-      const voyants = $("#voyants");
-      if (dessous) set("--chute-bas", Math.max(bord.bottom, voyants.hidden ? 0 : voyants.getBoundingClientRect().bottom) - cadre.top);
-    };
-    const watch = new ResizeObserver(measure);
-    for (const e of [vue, barre, droite, chute, centre, $("#voyants")]) watch.observe(e);
-    new MutationObserver(measure).observe(chute, { attributes: true, attributeFilter: ["hidden"] });
   }
 
   /** « Exporter le calage » grisé tant qu'aucune photo ni séquence n'est calée (rien à exporter). */
@@ -732,7 +696,7 @@ import { Visionneuse } from "./visionneuse.js";
     setStatus(`Calcul indisponible : ${error.message}`, "echec");
   }).finally(checkServices);
 
-  /** Services sans réponse sous les voyants, et message d'inclinaison de la carte d'étape. Les voyants RTK, sol (LiDAR HD ou RGE ALTI)
+  /** Services sans réponse (fiche « Cette photo »), et message d'inclinaison de la fiche d'inclinaison. Les voyants RTK, sol (LiDAR HD ou RGE ALTI)
    * et inclinaison ne sont plus affichés (retirés les 20 et 21/11/2026) : l'état RTK et sol reste dans la liste « Position » du
    * panneau (showPosition, #qualite) ; le calcul produit toujours tous les voyants (state.lights), dont celui de l'inclinaison, que
    * lit le message de #calcul-inclinaison. */
@@ -741,9 +705,9 @@ import { Visionneuse } from "./visionneuse.js";
     const list = $("#voyants");
     list.hidden = !silent.size;
     list.replaceChildren();
-    if (silent.size) {  // services sans réponse, en petit sous les voyants
+    if (silent.size) {  // services sans réponse
       list.append(Object.assign(document.createElement("li"), {
-        className: "muet", textContent: `⚠ Sans réponse : ${[...silent].join(", ")}`,
+        className: "muet", textContent: `Sans réponse : ${[...silent].join(", ")}`,
         title: "Ces services ne répondent pas : ce qui en dépend (commune, route et PR, altitudes, fonds de carte…) "
           + "peut manquer ou arriver en retard. Signalé jusqu'à leur prochaine réponse.",
       }));
@@ -751,7 +715,7 @@ import { Visionneuse } from "./visionneuse.js";
     // Inclinaison : calcul en cours, ou calcul automatique sans résultat (calage à la main
     // conseillé, sauf pendant ce calage)
     const tilt = (lights.find(([name]) => name === "Inclinaison") || [])[1];
-    const message = $("#calcul-inclinaison");
+    const message = $("#inclinaison-message"), fiche = $("#calcul-inclinaison");
     // En calage de l'inclinaison, rappel du mode : les clics calent la photo, ils ne mesurent pas
     const calibrating = $("#mode").value === "tilt";
     const manual = tilt === "non" && !calibrating;
@@ -760,8 +724,8 @@ import { Visionneuse } from "./visionneuse.js";
     const shown = etat.measuring && $("#mode").value !== "carte" && (calibrating || tilt === "attente" || manual || before);
     // Calcul automatique en cours (hors calage) : pas de message, l'animation d'attente au centre de la visionneuse suffit
     message.hidden = !shown || (tilt === "attente" && !calibrating);
-    message.classList.toggle("manuel", manual);
-    message.classList.toggle("calage", calibrating);
+    fiche.classList.toggle("manuel", manual);
+    fiche.classList.toggle("calage", calibrating);
     // Calcul en cours : animation d'attente au centre de la visionneuse (Attente) ; coche s'il aboutit, croix s'il ne donne rien
     const waitingTilt = shown && tilt === "attente";
     if (waitingTilt && !etat.tiltAnimation) {
@@ -946,6 +910,7 @@ import { Visionneuse } from "./visionneuse.js";
     etat.singleM = state.single_m;
     etat.tiltReady = state.tilt_ready;
     etat.pointSelected = state.point_sel;
+    etat.height = state.height;  // hauteur terminée à valider (fiche d'action, src/mesure.js)
     if (etat.aiming !== state.aiming || etat.newMeasure !== state.new_measure) {
       etat.aiming = state.aiming;  // point validé ou à trianguler, hauteur faite
       etat.newMeasure = state.new_measure;
@@ -1077,7 +1042,7 @@ import { Visionneuse } from "./visionneuse.js";
   } = Mesure.init({
     etat, showMapMeasureButton, viewer, stopPlayer, syncMapMeasure, updatePlayer, refresh, overlayAt, overlayHiddenTest,
     movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store,
-    escapeHtml,
+    escapeHtml, showPane,
     editReleve: (k, fresh) => editReleve(k, fresh),  // relevé : déclaré plus bas (Releve.init)
   });
   Calage.init({ etat, refresh, showOverViewer, drawViewerMarks });  // voyant et panneau du calage manuel, « Purger tout »

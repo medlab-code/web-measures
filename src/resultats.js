@@ -142,12 +142,12 @@ const Resultats = {
       const on = shown && $("#dessus").checked;
       const silent = Boolean(shown && !on && calageFor);  // calage seul : les calculs de la vue, sans elle sur la carte
       if (etat.photo) Carte.showView(map, etat.photo.geometry.coordinates, host.coneHeading(), host.viewFov());  // cône retiré ou remis
-      const inMap = (selector) => mapBox.querySelector(selector);  // réglages sur la carte, peut-être détachée
+      const inMap = (selector) => document.querySelector(selector);  // réglages de Bird Eye : onglet Informations de la page (la carte peut être détachée)
       for (const id of ["#dessus-fine", "#dessus-voisines", "#dessus-bords", "#dessus-zone", "#dessus-sans-cache"])
         inMap(id).disabled = !on;
       inMap("#dessus-plat").disabled = !on || Boolean(pose?.flat);  // près d'un pont : sol plat imposé, case grisée (src/dessus.js)
       if (!on) {  // allumée : selon la vue (Dessus)
-        for (const id of ["#dessus-verticales", "#dessus-caler-ortho", "#dessus-devers", "#dessus-tangage", "#dessus-tangage-force"]) inMap(id).disabled = true;
+        for (const id of ["#dessus-verticales", "#dessus-caler-ortho", "#dessus-devers", "#dessus-tangage", "#dessus-tangage-force", "#dessus-raz"]) inMap(id).disabled = true;
       }
       inMap("#dessus-reglages").hidden = !on;  // vue du dessus allumée seulement
       showMapMeasureButton();
@@ -294,6 +294,7 @@ const Resultats = {
       if (!etat.measuring) $("#mesure").click();
     });
     // Faucon : Bird Eye de la photo affichée, d'un clic (le même que l'interrupteur caché « #dessus ») ; une autre photo l'éteint (updateBirdeye)
+    for (const icon of document.querySelectorAll(".icone-dessus")) icon.innerHTML = Attente.icones.faucon;  // fiches « Vue du dessus » (onglet Informations) : le dessin du bouton de la carte, partagé
     const birdeyeButton = Object.assign(document.createElement("button"), { type: "button", className: "birdeye-carte", hidden: true,
       ariaLabel: "Bird Eye" });
     birdeyeButton.innerHTML = Attente.icones.faucon;  // même dessin que l'attente de la vue du dessus (Attente)
@@ -345,7 +346,8 @@ const Resultats = {
           return;
         }
         const url = URL.createObjectURL(file.blob);
-        Object.assign(document.createElement("a"), { href: url, download: file.name }).click();
+        const name = await photoFileName("Dessus", "tif", { photo: file.photo });  // mêmes règles que les autres exports photo
+        Object.assign(document.createElement("a"), { href: url, download: name }).click();
         setTimeout(() => URL.revokeObjectURL(url), 5000);
         attente.ok();
       } catch (error) {
@@ -414,19 +416,6 @@ const Resultats = {
         placeBar.style.top = `${(bottom + 4 * scale - placeBar.getBoundingClientRect().top) / scale}px`;
       }
       placeBar.style.maxWidth = `${Math.max(width, 0) / scale}px`;
-      placeReglages(container, request, mark, under);
-    }
-    /** Panneau des réglages Bird Eye : sous le requêteur, sous le filigrane s'il y est descendu et sous la barre de mesure quand elle est
-     * en dessous ; hauteurs mesurées (pixels écran, ramenés à la carte), sans valeur en dur. La place restante borne sa hauteur (le CSS
-     * lit --haut : défilement dans le panneau). */
-    function placeReglages(container, request, mark, under) {
-      const panel = container.querySelector("#dessus-reglages");
-      if (!panel) return;
-      const frame = container.getBoundingClientRect(), k = frame.width / (container.offsetWidth || 1) || 1;
-      let bottom = request.getBoundingClientRect().bottom;
-      if (mark && container.classList.contains("filigrane-dessous")) bottom = Math.max(bottom, mark.getBoundingClientRect().bottom);
-      if (under) bottom = Math.max(bottom, placeBar.getBoundingClientRect().bottom);
-      panel.style.setProperty("--haut", `${(bottom - frame.top + 8 * k) / k}px`);
     }
     new ResizeObserver(placeMesure).observe(map.getContainer());
     new ResizeObserver(placeMesure).observe(measureLabel);
@@ -487,7 +476,7 @@ const Resultats = {
       birdeyeFor = event.target.checked && etat.photo ? etat.photo.id : null;
       updateBirdeye();
     });
-    mapBox.querySelector("#dessus-voisines").addEventListener("change", updateBirdeye);  // voisines à lire
+    document.querySelector("#dessus-voisines").addEventListener("change", updateBirdeye);  // voisines à lire
 
     showMapMeasureButton();  // faucon à sa place de départ
     return {

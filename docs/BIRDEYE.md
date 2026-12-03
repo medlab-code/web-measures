@@ -70,7 +70,7 @@ talus) s'étale vers l'extérieur : seule sa base est juste.
 4. L'image affichée est **découpée à ±8 m de l'axe de la route**, bords droits, parallèles à la route : rien de plus loin de la route. Interrupteur
    **« Bords gardés »** (éteint par défaut, 13/11/2026) : vue entière sur ±15 m, sans cette découpe.
    Case **« Sol plat »** (éteinte par défaut, 26/11/2026) : la vue et ses mesures se projettent sur le sol plat, sans relief LiDAR HD ni RGE ALTI, comme près d'un pont (imposée à moins de 15 m d'un pont : cochée et grisée).
-   Case **« Limiter à la zone mesurable »** (éteinte par défaut, 28/11/2026) : pour caler la vue à la main sur l'orthophoto, il faut voir
+   Case **« Zone mesurable »** (« Limiter à la zone mesurable » en infobulle) (éteinte par défaut, 28/11/2026) : pour caler la vue à la main sur l'orthophoto, il faut voir
    nettement la jonction aux extrémités, que le fondu de l'étape 5 rend floue. Avec la case, la vue est coupée net à **un seul
    rectangle centré sur la caméra de la photo principale**, quelle que soit la photo (principale ou voisine) qui fournit le pixel : le
    long de l'axe de la route (`roadAxis`), de −D à +D, D = `width_depth` + `MARGE_ZONE` (0,5 m), où `width_depth` est la butée
@@ -152,7 +152,7 @@ fixation peut être un peu de travers.
    analysée lors d'une séance précédente (calage gardé) est réanalysée une fois pour cela.
 2. **Sinon, la route** : le véhicule est supposé posé sur le plan ajusté au MNT sous lui (`groundUp`). Le tangage suit
    la pente entière ; le roulis ne suit qu'une part du dévers, fixée à 70 % (environ 40 %
-   sur la RD 1074, 75 à 100 % sur l'A38), à quoi s'ajoute un roulis réglable à la main (« Roulis », en degrés, de −2,5 à +2,5°, au pas de 0,05° (molette : un cran, un pas ; le tangage de même),
+   sur la RD 1074, 75 à 100 % sur l'A38), à quoi s'ajoute un roulis réglable à la main (« Roulis », en degrés, de −3 à +3°, au pas de 0,05° (molette : un cran, un pas ; le tangage de même),
    0° par défaut, comme le tangage ; positif : penché à droite, côté droit plus bas, convention du véhicule dans tout `src/dessus.js` et `py/web_pose.py`, voir `docs/CALCULS.md` § 1.3). La ligne « Part du dévers » au-dessus de la réglette
    donne le roulis dû au dévers sous la caméra, `−arctan(0,7 × dévers)`, en degrés signés (« +0,84° » ; positif : penché à droite), « — » sans LiDAR HD. Le tangage ajoute le défaut de fixation de la caméra (−0,4 à +0,6° selon
    les séquences) ; depuis le 27/11/2026, ce défaut est celui du profil de campagne (`pitch`, `pitch_sigma`, pose `pitch_default`), valeur de départ de la réglette « Tangage » tant que
@@ -216,15 +216,17 @@ fixation peut être un peu de travers.
    petite RD +0,5 ± 0,37°, raccords +0,5°) ; sur sol plat au-delà de 15 m, décalé de +0,3 à +0,4° (pente lointaine). Sur
    25 m, jusqu'à 20 pistes discordantes écartées (4 sur 10 m). D33 (route de vallée sinueuse, 33 à 55 pistes) : rien de lu
    sur 25 m. Lecture d'une photo seule admise si elle est faite sur 25 m (A38 sans raccords : −0,3°, comme les raccords).
-5. Interrupteur « Calage par les verticales » (depuis le 10/11/2026, coché d'office pour une photo en zone d'habitation de la
+5. Interrupteur « Verticales » (« Calage par les verticales » en infobulle ; depuis le 10/11/2026, coché d'office pour une photo en zone d'habitation de la
    BD TOPO, décoché ailleurs : sur 3 essais de l'auteur hors agglomération, la vue était meilleure inclinée par la route, cause à
    chercher ; en ville, à Pouilly-en-Auxois, raccords recalés avec les verticales seulement ; modifiable pour la photo affichée ;
    grisé sans verticales lues ou sans terrain LiDAR HD) : décoché, la photo
    est inclinée par la route, comme sans verticales, roulis et tangage réglables à la main ; coché, par ses verticales.
-6. Le curseur « Tangage », réglé à la main, ne sert **qu'en dernier**, faute de tangage lu (curseur grisé tant qu'un tangage
-   lu prime, demande de l'auteur, 13/11/2026), sauf « Forcer le réglage à la main » cochée ; avec le roulis et le forçage, il
-   est **retenu par séquence** dans le navigateur. Le calage du tangage sur l'orthophoto (lignes de peinture,
-   20 cm) a été retiré : trop peu précis (0,1° trouvé là où l'œil voyait 0,5° sur la D33).
+6. Les réglettes « Tangage » et « Roulis » montrent la valeur en usage (lue, ou celle du profil) et ne sont jamais grisées
+   (tant que l'inclinaison vient de la route) : les toucher les passe à la main (nom en orange et en gras), le tangage
+   réglé à la main primant alors sur le tangage lu ; double-clic sur une réglette : retour de celle-là au calcul ; « RAZ »
+   remet tout (tangage, roulis, calage sur l'orthophoto compris). Le réglage est **retenu par séquence** dans le navigateur.
+   Le calage du tangage sur l'orthophoto (lignes de peinture, 20 cm) a été retiré : trop peu précis (0,1° trouvé là où
+   l'œil voyait 0,5° sur la D33).
 
 **Limites :** le roulis ne se cale pas sur l'orthophoto (trop peu précise : 10 à 30 cm d'écart sur la position des
 lignes, essai du 13/11/2026) ; son défaut par campagne se mesure sur les passages piétons. Par la route, le roulis
@@ -492,7 +494,7 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 | `ROUTE_ROLL_SIGMA` (`web_pose.py`, `Pose`) | 1,0 | degré | Incertitude du roulis de ce même rang 6 (70 % du dévers + défaut de roulis du profil) ; donne aussi l'incertitude d'ensemble de l'inclinaison ; **provisoire** | mires du 27/11/2026 (passages piétons : roulis à ±1°) | Plus petit : mesures sur route seule plus sûres d'elles-mêmes (moins d'erreur annoncée) |
 | `RACCORD_PITCH_SIGMA` (`web_pose.py`, `Pose`) | 0,2 | degré | Incertitude du tangage lu sur les raccords, rang 3 bis des mesures (`_seam_tilt`) ; **provisoire** | mires du 27/11/2026 (flèches de rabattement : tangage lu sur les raccords juste à 0,1 à 0,2°) | Plus petit : mesures plus sûres d'elles-mêmes (l'incertitude d'ensemble reste celle du roulis tant que `ROUTE_ROLL_SIGMA` est plus grande) |
 | `RELIEF_MIN_VALID`, `RELIEF_MAX_RMS`, `RELIEF_MAX_SLOPE`, `RELIEF_MAX_BREAK`, `RELIEF_ALONG`, `RELIEF_ACROSS` (`py/core/relief.py`, mêmes valeurs que `dessus.js:420` à `:424`, vérifiées par `tests/coeur/test_relief.py`) | 0,9 ; 0,10 ; 8 ; 2 ; 12 ; 3 | part, m, %, degré, m, m | Diagnostic du relief (#67) : au-delà, le rang 6 « route » des mesures ne s'applique pas (il revient au roulis de campagne) | provisoires, à caler (comme dans la vue du dessus) | Plus petits : route écartée plus souvent ; plus grands : route admise sur un relief douteux |
-| `ROLL_PITCH_LIMIT` (`dessus.js:1683`) | 2,5 | degré | Bornes d'un réglage de roulis ou de tangage retenu d'une session précédente | non documentée | Plus petit : anciens réglages rognés |
+| `ROLL_PITCH_LIMIT` (`dessus.js:2127`) | 3 | degré | Bornes d'un réglage de roulis, de tangage retenu d'une session précédente | non documentée | Plus petit : anciens réglages rognés |
 | `PITCH_MAX` (`dessus.js:1708`) | 2 | degré | Tangage lu (raccords, lignes) au-delà duquel la lecture est écartée | réglage empirique (lectures aberrantes) | Plus petit : lectures valides écartées |
 | `PITCH_STEP` (`dessus.js:1707`) | 0,1 | degré | Écart de tangage en deçà duquel la vue n'est pas refaite | non documentée (à titre indicatif, 0,1° font 9 cm à 10 m, § 3) | Plus petit : vues refaites plus souvent |
 | `PITCH_PASSES` (`dessus.js:1708`) | 3 | passes | Nombre maximal de vues refaites par photo après relecture du tangage | choix technique | Plus grand : plus de recalculs, convergence plus fine |

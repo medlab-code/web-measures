@@ -190,6 +190,7 @@ class App(Pose, Chutes, Nez, session.Session):
         # Longueurs et surfaces de la carte : {"ends": [[lon, lat], …] (2 points ; une surface : son contour ouvert),
         # "valeur_m" (une surface : son périmètre), "incert_m", "photos", "commentaire", "surface_m2" (surfaces seules)}
         self.map_lengths = []
+        self.nose_tool = False  # largeur de la visionneuse active (src/nez.js) : « Annuler » en retire la dernière largeur validée
         self.map_mode = False
         self.redo_stack, self.redo_key = [], None  # états d'avant chaque « Effacer » (Ctrl+Y, voir redo)
         self.overlay = []  # couche importée : (n° de l'objet, "point" ou "ligne", [(lon, lat, z)]), voir set_overlay
@@ -230,7 +231,10 @@ class App(Pose, Chutes, Nez, session.Session):
     def set_picture(self, item_json):
         """Photo affichée dans la visionneuse : sa fiche STAC (texte JSON)."""
         self.aim_frame = True
-        return super().set_picture(json.loads(item_json))
+        item = json.loads(item_json)
+        if item.get("id") != (self.item or {}).get("id"):
+            self._drop_pending()  # autre photo : la hauteur non validée est abandonnée
+        return super().set_picture(item)
 
     def set_active(self, on):
         """Bouton « Mesure » : l'inclinaison automatique de la photo est calculée dès l'activation,
@@ -240,6 +244,8 @@ class App(Pose, Chutes, Nez, session.Session):
         la mesure libère ce point : en rallumant la hauteur sur une autre photo plus loin, son
         guide vertical ne réapparaît pas (ticket #91) ; sans mesure encore prise, il reste gardé
         pour aller viser le sommet depuis une autre photo."""
+        if not on:
+            self._drop_pending()  # mesure arrêtée : la hauteur non validée est abandonnée
         super().set_active(on and not self.map_mode)  # mesure sur la carte : clics dans la photo sans effet
         if not self.active and self.mode == "height" and self.ref_point and any(
                 (m.reference or {}).get("name") == self.ref_point["name"] for m in self._heights()):
@@ -252,6 +258,7 @@ class App(Pose, Chutes, Nez, session.Session):
     def state(self):
         out = dict(super().state(), tilt_ready=self._tilt_pending() and len(self.tilt_clicks) == 2)
         out["tilt_reason"] = self._tilt_reason()
+        out["height"] = self._height_card()
         # Effacer, Refaire, Tout effacer : grisés quand ils n'auraient pas d'effet
         single = self.releve_single()  # relevé : objet sur cette seule photo, à proposer avec sa précision
         out["single_m"] = round(single[2], 2) if single else None
@@ -457,13 +464,72 @@ class App(Pose, Chutes, Nez, session.Session):
     def handles(self):
         return json.dumps(super().handles())
 
+    # Hauteur : « Valider la mesure » ------------------------------------------------------------
+    # Une hauteur terminée (sommet posé) est d'abord en attente : dessinée dans la visionneuse et sur la carte, affichée en grand dans
+    # la fiche d'action, mais ni dans la liste « Mesures », ni dans le compteur, ni dans les exports (results, has_results, _records,
+    # _fiche_measures). Seul validate_height (bouton « Valider la mesure ») la garde (m.validated). Recalée avant la validation, elle
+    # est recalculée comme avant ; recalée après, la même entrée de la liste se met à jour (pas de doublon). Abandonnée sans validation
+    # (_drop_pending) : nouvelle mesure depuis A, nouveau point de référence, autre outil, autre photo, mesure arrêtée.
+    @staticmethod
+    def _kept(m):
+        return getattr(m, "validated", False)
+
+    def _kept_id(self, ident):
+        return any(id(m) == ident and self._kept(m) for m in self.tool.measures())
+
+    def _pending(self):
+        """Dernière hauteur terminée et non validée, ou None."""
+        return next((m for m in reversed(self.tool.measures()) if m.result and not self._kept(m)), None)
+
+    def _drop_pending(self):
+        """Abandonne les hauteurs terminées non validées (sans message ni confirmation)."""
+        dropped = False
+        for m in [m for m in self.tool.measures() if m.result and not self._kept(m)]:
+            session.Session.delete_result(self, "mesure", id(m))
+            dropped = True
+        if dropped:
+            self.message = ""
+            if not any(m.result for m in self.tool.measures()):
+                self.measure_done = False
+
+    def _height_card(self):
+        """Hauteur à montrer en grand dans la fiche d'action (voir validate_height) : {"texte", "nom", "validee"} pour la dernière hauteur faite depuis le point de référence tant que « Nouvelle mesure
+        depuis A » n'est pas lancée, sinon None."""
+        ref = self.ref_point
+        if self.mode != "height" or not self.measure_done or ref is None:
+            return None
+        m = next((m for m in reversed(self.tool.measures()) if m.result and (m.reference or {}).get("name") == ref["name"]), None)
+        if m is None:
+            return None
+        end = self._end_name(m)
+        return {"texte": "{} m ± {} m".format(measures._num(m.result["value"], 2), measures._num(m.result["uncertainty"], 2)),
+                "nom": end["name"] if end else "", "validee": self._kept(m)}
+
+    def validate_height(self):
+        """« Valider la mesure » (hauteur) : envoie la hauteur en attente dans la liste Mesures et les exports. Sans hauteur en
+        attente (rien de terminé, ou déjà validée), sans effet."""
+        m = self._pending()
+        if m is None:
+            return self.status()
+        m.validated = True
+        self.message = "Hauteur gardée : {} m.".format(measures._num(m.result["value"], 2))
+        return self.status()
+
+    def new_measure(self):
+        self._drop_pending()  # « Nouvelle mesure depuis A » : la hauteur non validée est abandonnée
+        return super().new_measure()
+
+    def new_reference(self):
+        self._drop_pending()
+        return super().new_reference()
+
     def results(self):
         """Liste des résultats (ticket #30) : une entrée par point de référence, ses hauteurs
         dessous (« sous »), nommées par leur point d'arrivée : « ↕ B 3,77 m ± 0,12 m ».
         Les autres points gardés et les distances n'y figurent pas (ils restent exportés)."""
-        rows = super().results()
+        rows = [r for r in super().results() if r["kind"] != "mesure" or self._kept_id(r["id"])]  # hauteurs validées seulement
         self._stamp_confidence(set())  # mesures faites depuis la dernière lecture : leur état de confiance, au moment où elles sont faites
-        measures_by_id = {id(m): m for m in self.tool.measures()}
+        measures_by_id = {id(m): m for m in self.tool.measures() if self._kept(m)}
         for r in rows:
             m = measures_by_id.get(r["id"]) if r["kind"] == "mesure" else None
             if m is not None and getattr(m, "confiance", None):
@@ -498,14 +564,15 @@ class App(Pose, Chutes, Nez, session.Session):
             orphans += [dict(r, sous=False) for r in subs]
         lengths = [{"id": k, "kind": "longueur",
                     "text": ("▱ {} (carte)".format(_area_text(v["surface_m2"])) if "surface_m2" in v
-                             else "↔ {} (carte)".format(_length_text(v["valeur_m"], v["incert_m"]))),
+                             else "↔ {} ({})".format(_length_text(v["valeur_m"], v["incert_m"]),
+                                                     "visionneuse" if v.get("origine") == "visionneuse" else "carte")),
                     "comment": v["commentaire"]} for k, v in enumerate(self.map_lengths)]
         return json.dumps(out + orphans + lengths)
 
     # Fiche PDF d'un point de référence (src/fiche.js, makeFiche) ------------------------------------
     def _fiche_measures(self, name):
         """Hauteurs faites depuis le point de référence nommé name."""
-        return [m for m in self.tool.measures() if m.result and (m.reference or {}).get("name") == name]
+        return [m for m in self.tool.measures() if m.result and self._kept(m) and (m.reference or {}).get("name") == name]
 
     def fiche(self, k):
         """JSON de la fiche du point gardé n° k et de ses mesures : nom, position, lignes du tableau
@@ -700,7 +767,7 @@ class App(Pose, Chutes, Nez, session.Session):
     def has_results(self):
         """Mesures et points triangulés à exporter (les objets relevés à part : has_releve)."""
         return bool(self.map_lengths) or any("releve" not in v for _, _, v in self.points) or any(
-            m.result for m in self.tool.measures())
+            m.result and self._kept(m) for m in self.tool.measures())
 
     def has_releve(self):
         return any("releve" in v for _, _, v in self.points)
@@ -1180,6 +1247,8 @@ class App(Pose, Chutes, Nez, session.Session):
         """« Effacer » aurait-il un effet ? (mêmes cas que _undo et Session.clear)"""
         if self.map_mode:  # mesure sur la carte : la dernière longueur
             return bool(self.map_lengths)
+        if self.nose_tool and self._last_nose_width() is not None:  # largeur de la visionneuse validée
+            return True
         if self.mode == "tilt":  # objet vertical en cours, ou inclinaison calée à la main de la photo
             pic = (self.item or {}).get("id")
             return bool(self._tilt_pending() or self.calibrator.clicks or (pic and pic in self.calibration.verticals))
@@ -1201,6 +1270,10 @@ class App(Pose, Chutes, Nez, session.Session):
             if self.map_lengths:
                 self.map_lengths.pop()
                 self.message = "Dernière mesure sur la carte effacée."
+            return self.status()
+        if self.nose_tool and self._last_nose_width() is not None:  # largeur de la visionneuse : la dernière validée
+            del self.map_lengths[self._last_nose_width()]
+            self.message = "Dernière largeur validée annulée."
             return self.status()
         if self._tilt_pending() and self.tilt_clicks:
             self.tilt_clicks.pop()
@@ -1227,6 +1300,7 @@ class App(Pose, Chutes, Nez, session.Session):
 
 
     def set_mode(self, mode):
+        self._drop_pending()  # autre outil : la hauteur non validée est abandonnée
         self.tilt_clicks, self.tilt_sel = [], None
         self.releve = mode == "releve"
         self.map_mode = mode == "carte"  # mesure sur la carte : le cœur reste en mode « tri », inactif
@@ -1241,6 +1315,33 @@ class App(Pose, Chutes, Nez, session.Session):
                                  "photos": photos, "commentaire": "",
                                  "date_mesure": datetime.now().isoformat(timespec="seconds")})
         self.message = "Longueur sur la carte : {}.".format(_length_text(value, sigma))
+        return self.status()
+
+    def set_nose_tool(self, on):
+        """Largeur de la visionneuse activée ou non (src/nez.js) : « Annuler » en retire alors la dernière largeur validée."""
+        self.nose_tool = bool(on)
+        return self.status()
+
+    def nose_widths(self):
+        """Nombre de largeurs de la visionneuse gardées (src/nez.js : « Valider la mesure » redevient actif si elle est retirée)."""
+        return sum(1 for v in self.map_lengths if v.get("origine") == "visionneuse")
+
+    def _last_nose_width(self):
+        """Indice de la dernière largeur de la visionneuse dans map_lengths (None si aucune) : les longueurs de la carte restent."""
+        for k in range(len(self.map_lengths) - 1, -1, -1):
+            if self.map_lengths[k].get("origine") == "visionneuse":
+                return k
+        return None
+
+    def add_nose_width(self, lon1, lat1, lon2, lat2, value, sigma, photo, tilt_source=""):
+        """« Valider la mesure » de la largeur dans la visionneuse (src/nez.js) : les deux points au sol de la droite (bords gauche
+        puis droit), largeur et incertitude (m) lues par la page, photo affichée, source de l'inclinaison. Gardée avec les longueurs de
+        la carte (mêmes liste, export, effacement), marquée origine « visionneuse »."""
+        self.map_lengths.append({"ends": [[float(lon1), float(lat1)], [float(lon2), float(lat2)]], "valeur_m": float(value),
+                                 "incert_m": float(sigma), "photos": photo, "commentaire": "", "origine": "visionneuse",
+                                 "inclinaison_source": tilt_source or None,
+                                 "date_mesure": datetime.now().isoformat(timespec="seconds")})
+        self.message = "Largeur gardée : {}.".format(_length_text(value, float(sigma)))
         return self.status()
 
     def add_map_area(self, ring):
@@ -1443,7 +1544,7 @@ class App(Pose, Chutes, Nez, session.Session):
         self._stamp_confidence(set())
         for m in self.tool.measures():
             r = m.result
-            if not r:
+            if not r or not self._kept(m):  # hauteur non validée : pas exportée
                 continue
             d = r["decomposition"]
             ends = r["points"] if len(r["points"]) >= 2 else r["picks"]
@@ -1491,12 +1592,16 @@ class App(Pose, Chutes, Nez, session.Session):
                     "type": "surface sur la carte", "surface_m2": round(v["surface_m2"], 2), "valeur_m": round(v["valeur_m"], 3),
                     "date_mesure": date, "commentaire": v["commentaire"]}))
                 continue
-            out.append(([tuple(p) for p in v["ends"]], {
-                "type": "longueur sur la carte ({})".format("vue du dessus" if v["incert_m"] is not None else "hors vue du dessus"),
+            attrs = {
+                "type": ("largeur dans la visionneuse" if v.get("origine") == "visionneuse" else
+                         "longueur sur la carte ({})".format("vue du dessus" if v["incert_m"] is not None else "hors vue du dessus")),
                 "valeur_m": round(v["valeur_m"], 3), "incert_m": None if v["incert_m"] is None else round(v["incert_m"], 3),
                 "horiz_m": round(v["valeur_m"], 3), "photos": v["photos"],
                 "photo_ref": v["photos"].split(",")[0] or None, "date_mesure": date,
-                "commentaire": v["commentaire"]}))
+                "commentaire": v["commentaire"]}
+            if v.get("origine") == "visionneuse":
+                attrs["inclinaison_source"] = v.get("inclinaison_source")
+            out.append(([tuple(p) for p in v["ends"]], attrs))
         return out
 
     def export_geojson(self, releve=False):

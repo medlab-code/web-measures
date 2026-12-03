@@ -95,6 +95,8 @@ const Nez = {
     const $ = (selector) => document.querySelector(selector);
     const { etat, map } = host;
     const button = $("#nez-bords");
+    let keptAt = null;  // { key, n } : clé de la dernière validation et nombre de largeurs gardées alors (retirée par « Annuler », remise par « Rétablir »)
+    let kept = null;  // clé (photo, poignées, droite) de la dernière largeur validée : pas de doublon avant un déplacement
 
     const GREEN = "#39ff14", UNCALIBRATED = "#ff1f3d", RED = "#ff1f3d";
     // droite verte (photo calée) ou rouge franc (calage impossible : mesure sans calage, donc moins sûre), sans liseré ; poignées latérales rouges
@@ -406,20 +408,40 @@ const Nez = {
       return `inclinaison : ${shown}${line.inclinaison_sigma ? ` ±${line.inclinaison_sigma.toFixed(1).replace(".", ",")}°` : ""}${sure}`;
     }
 
+    const keptKey = () => `${photoId}|${handles.gauche}|${handles.droit}|${depth}|${rotation}`;
+
+    /** « Valider la mesure » : envoie la largeur entre les poignées dans l'onglet Mesures (App.add_nose_width : liste, exports). */
+    function keepWidth() {
+      if (!usable() || kept === keptKey() || !etat.app) return;
+      const [a, b] = [lonlatAt(handles.gauche), lonlatAt(handles.droit)];
+      const width = handles.droit - handles.gauche, sigma = roundUp05(widthSigma(handles.gauche, handles.droit));
+      kept = keptKey();
+      keptAt = { key: kept, n: etat.app.nose_widths() + 1 };
+      host.refresh(etat.app.add_nose_width(a[0], a[1], b[0], b[1], width, sigma, photoId, line.inclinaison_source || ""));
+      host.setStatus(`Largeur gardée : ${metres(width)}`, "");
+      showReadout();
+    }
+
     function showReadout() {
       if (!readout) {
         readout = document.createElement("div");
         readout.id = "nez-lecture";
-        readout.innerHTML = `<small>Largeur dans la visionneuse · expérimental</small><span></span><small class="aide">${HELP}</small>`
+        readout.innerHTML = `<small>Largeur dans la visionneuse · expérimental</small><div class="valeur-ligne"><strong class="valeur-forte"></strong><button type="button" id="nez-valider" disabled title="Envoie cette largeur dans l'onglet Mesures (liste et exports)">Valider la mesure</button></div><span></span><small class="aide">${HELP}</small>`
           + "<button type=\"button\" id=\"nez-remise\" title=\"Remettre la droite perpendiculaire au trajet (rotation de 0°) ; double clic sur la droite : idem\">"
           + "Remettre perpendiculaire au trajet</button>";
-        const reset = readout.querySelector("button");
-        for (const type of ["pointerdown", "mousedown", "touchstart", "click"]) reset.addEventListener(type, (e) => e.stopPropagation());
+        const reset = readout.querySelector("#nez-remise"), validate = readout.querySelector("#nez-valider");
+        for (const type of ["pointerdown", "mousedown", "touchstart", "click"]) {
+          reset.addEventListener(type, (e) => e.stopPropagation());
+          validate.addEventListener(type, (e) => e.stopPropagation());
+        }
         reset.addEventListener("click", resetRotation);
-        $("#vue").append(readout);
+        validate.addEventListener("click", keepWidth);
+        $("#nez-emplacement").append(readout);  // fiche « Action en cours » de l'onglet Informations
       }
-      readout.querySelector("button").disabled = rotation === 0 || !usable();
-      const text = readout.querySelector("span");
+      readout.querySelector("#nez-remise").disabled = rotation === 0 || !usable();
+      readout.querySelector("#nez-valider").disabled = !usable() || kept === keptKey();
+      const text = readout.querySelector("span"), value = readout.querySelector("strong");
+      value.textContent = "";
       if (!line || line.error) {
         text.textContent = line?.error || "Droite indisponible.";
         return;
@@ -437,8 +459,8 @@ const Nez = {
       }
       const width = handles.droit - handles.gauche;
       const uncertainty = roundUp05(widthSigma(handles.gauche, handles.droit));
-      text.textContent = `Bord gauche ${offsetText(handles.gauche)} · Bord droit ${offsetText(handles.droit)} · Largeur ${metres(width)}`
-        + ` · ±${metres(uncertainty)} · droite ${depthText()} devant la caméra`;
+      value.textContent = `${metres(width)} ±${metres(uncertainty)}`;  // largeur, en grand
+      text.textContent = `Bord gauche ${offsetText(handles.gauche)} · Bord droit ${offsetText(handles.droit)} · droite ${depthText()} devant la caméra`;
       const tilt = tiltText();
       if (tilt) text.textContent += ` · ${tilt}`;
       text.textContent += ` · ${groundText()}`;
@@ -449,7 +471,7 @@ const Nez = {
       if (line.voisines === false) text.textContent += " · axe de la photo seule (voisines non arrivées)";
       readout.title = `Distance latérale de chaque bord à la caméra, lue sur la droite au sol à ${metres(line.d, 1)} devant elle (butées : ${metres(line.d_min, 1)} à ${metres(line.d_max, 1)}) `
         + `(${line.sol_dz ? `relief du MNT ${line.sol}` : "sol plat"}). Hauteur de la caméra ${metres(line.hauteur)}${line.hauteur_source ? ` (${line.hauteur_source})` : ""}`
-        + `${line.inclinaison_source === "roulis de campagne" ? `, ${line.roulis_libelle} : ${line.roulis_campagne}°` : ""}. Expérimental : rien n'est retenu.`;
+        + `${line.inclinaison_source === "roulis de campagne" ? `, ${line.roulis_libelle} : ${line.roulis_campagne}°` : ""}. Expérimental : « Valider la mesure » l'envoie dans l'onglet Mesures.`;
     }
 
     /** Position d'un bord par rapport à la caméra, avec son côté (« 1,20 m à droite »). */
@@ -909,7 +931,7 @@ const Nez = {
     function loupeObstacles(box, other) {
       const rel = (r) => ({ left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top });
       const list = [];
-      for (const element of document.querySelectorAll("#nez-lecture, #reglage-image, #haut-droite-vue, .bas-vue")) {
+      for (const element of document.querySelectorAll("#reglage-image, #haut-droite-vue, .bas-vue")) {
         const r = element.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) list.push(rel(r));
       }
@@ -1239,6 +1261,7 @@ const Nez = {
       }
       document.dispatchEvent(new CustomEvent("outil-visionneuse", { detail: "largeur" }));  // une seule fonction à la fois (hauteur, profil, largeur)
       active = true;
+      host.refresh(etat.app.set_nose_tool(true));  // « Annuler » retire la dernière largeur validée
       moved = { gauche: false, droit: false };
       anchors = { gauche: null, droit: null };
       resetCalage();
@@ -1276,6 +1299,7 @@ const Nez = {
 
     function deactivate() {
       active = false;
+      if (etat.app) host.refresh(etat.app.set_nose_tool(false));
       syncWaiting();  // attente en cours : disparition sans coche
       cancelAnimationFrame(frame);
       frame = null;
@@ -1336,6 +1360,10 @@ const Nez = {
 
     /** Calcul Python modifié (inclinaison, hauteur de caméra arrivées) : droite refaite si elle a changé, au plus toutes les 0,3 s. */
     function changed() {
+      if (keptAt && etat.app) {  // largeur validée retirée (Annuler) ou remise (Rétablir) : « Valider la mesure » suit
+        kept = etat.app.nose_widths() >= keptAt.n ? keptAt.key : null;
+        if (readout) readout.querySelector("#nez-valider").disabled = !usable() || kept === keptKey();
+      }
       if (!active || retry) return;
       retry = setTimeout(() => {
         retry = null;

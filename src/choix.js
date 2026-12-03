@@ -476,6 +476,8 @@ const Choix = {
       }
       win.document.title = "Carte · Mesures Panoramax";
       win.document.body.classList.add("fenetre-carte");
+      // --echelle-ui est posée en ligne sur le <html> de la page : à recopier, sinon le « zoom » des étiquettes y retombe à 1
+      win.document.documentElement.style.setProperty("--echelle-ui", document.documentElement.style.getPropertyValue("--echelle-ui"));
       win.document.body.append(mapBox);
       win.document.addEventListener("keydown", onNudgeKey, true);
       win.document.addEventListener("keydown", onNavKey, true);
@@ -503,6 +505,7 @@ const Choix = {
 
     function showDetached(detached) {
       $("#carte-detachee").hidden = !detached;
+      document.body.classList.toggle("carte-detachee", detached);  // panneau Informations à toute la hauteur (style.css)
       grip.hidden = detached;
       swapButton.disabled = detached;  // carte déjà à part : rien à échanger
       // détachée : comme en grand
@@ -671,9 +674,10 @@ const Choix = {
       store.set("photo", feature.id);  // rouverte à la prochaine visite (voir reopenPhoto)
       store.set("photo-lieu", JSON.stringify(feature.geometry.coordinates.slice(0, 2)));  // carte ouverte là (app.js)
       showFavorites();  // étoile de la nouvelle photo
-      // En bas à droite de la visionneuse : « 2025 – producteur » (année de la prise de vue)
+      // Fiche « Cette photo » (onglet Informations) : « 07/07/2025 – producteur » (date de la prise de vue)
       const producer = photoProducer(feature);
-      const taken = (feature.properties?.datetime || "").slice(0, 4);
+      const date = new Date(feature.properties?.datetime || "");
+      const taken = Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("fr-FR");
       $("#producteur-photo").textContent = [taken, producer].filter(Boolean).join(" – ");
       $("#producteur-photo").hidden = !producer && !taken;
       const moving = host.playing();

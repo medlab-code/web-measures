@@ -441,6 +441,9 @@ async function feature(id) {
   await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 15000, "hauteur");
   log("résultat : " + doc.querySelector("#statut").textContent);
   near("hauteur (Dijon)", metresIn(doc.querySelector("#statut").textContent), d * (Math.tan(0.25) + Math.tan(0.3)), 0.02);
+  expect("hauteur en attente : pas encore dans Mesures", !JSON.parse(app.results()).some((r) => r.kind === "mesure"));
+  doc.querySelector("#hauteur-valider").click();  // « Valider la mesure » : la hauteur entre dans Mesures (sinon abandonnée au changement d'outil)
+  expect("hauteur validée : dans Mesures", JSON.parse(app.results()).some((r) => r.kind === "mesure"));
   expect("flèches masquées après la hauteur", [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));
   log("attendu sans inclinaison : " + (d * (Math.tan(0.25) + Math.tan(0.3))).toFixed(2) + " m · ensuite : " + app.status().slice(0, 60)
     + " · flèches masquées : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));

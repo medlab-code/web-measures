@@ -2124,7 +2124,7 @@ const Dessus = (() => {
   // ROLL_SHARE_DEFAULT : part du dévers prise en roulis (70 %, donnée par la pose : roll_share, py/web_pose.py ROLL_SHARE, qui s'en sert aussi pour le roulis par défaut des mesures ; fixe depuis le 26/11/2026 : le réglage est un roulis ajouté, en degrés,
   // comme le tangage ; 0° donne exactement l'ancien réglage par défaut). Réglage de la séquence : clé « rollDeg » (l'ancienne
   // clé « roll », en part du dévers, est ignorée).
-  const ROLL_SHARE_DEFAULT = 0.7, ROLL_PITCH_LIMIT = 2.5, DEFAULT_ROLL = 0, DEFAULT_PITCH = 0, SETTINGS_KEY = "web-measures/dessus-reglages";
+  const ROLL_SHARE_DEFAULT = 0.7, ROLL_PITCH_LIMIT = 3, DEFAULT_ROLL = 0, DEFAULT_PITCH = 0, SETTINGS_KEY = "web-measures/dessus-reglages";
   const rollShareOf = (pose) => pose?.roll_share ?? ROLL_SHARE_DEFAULT;
   /** Tangage par défaut de la caméra (degrés, positif : relevée vers l'avant, relatif à la route) : celui du profil de campagne de la
    * photo (pose.pitch_default, py/web_profils.py), 0 sans profil. Valeur de départ de la réglette quand aucun tangage n'est lu : un
@@ -2204,7 +2204,15 @@ const Dessus = (() => {
   const showRoll = () => {
     $("#dessus-devers").value = rollOffset;
     $("#dessus-devers-valeur").textContent = rollShown(rollOffset);
+    showHand();
   };
+  /** « À la main » : tangage forcé (pitchForced : réglette touchée, ou calage sur l'orthophoto) ou roulis ajouté (rollOffset non nul).
+   * Marque les réglettes concernées et grise « RAZ » quand il n'y a rien à remettre (état recalculé à chaque changement). */
+  function showHand() {
+    $("#dessus-tangage").closest("label").classList.toggle("main", pitchForced);
+    $("#dessus-devers").closest("label").classList.toggle("main", rollOffset !== DEFAULT_ROLL);
+    $("#dessus-raz").disabled = $("#dessus-reglages").hidden || !(pitchForced || rollOffset !== DEFAULT_ROLL);
+  }
   /** Part du dévers retenue en roulis (ROLL_SHARE du dévers mesuré sous la caméra), en degrés signés, affichée au-dessus de la réglette ;
    * « — » sans terrain LiDAR HD (pas de dévers) ou terrain pas encore arrivé. layer : couche de la photo affichée. */
   function showShare(layer) {
@@ -2216,6 +2224,7 @@ const Dessus = (() => {
     $("#dessus-tangage-force").checked = pitchForced;
     $("#dessus-tangage").value = pitchOffset;
     $("#dessus-tangage-valeur").textContent = `${pitchOffset > 0 ? "+" : ""}${number(pitchOffset, 2)}°`;
+    showHand();
   };
 
   // Tangage lu sur les raccords : une erreur de tangage de la photo affichée y paraît comme une échelle de signe opposé devant
@@ -2324,14 +2333,28 @@ const Dessus = (() => {
     return true;
   }
   let swapViews = () => {};  // échange de la carte et de la visionneuse (app.js)
-  // Dans la carte d'abord : détachée, elle est dans le document d'une autre fenêtre
+  // Dans la carte d'abord (ses éléments propres : détachée, elle est dans le document d'une autre fenêtre), sinon dans la page : les réglages de
+  // Bird Eye et son état sont dans l'onglet Informations de la page, carte attachée ou détachée
   const $ = (selector) => map?.getContainer().querySelector(selector) || document.querySelector(selector);
   const number = (v, digits) => v.toFixed(digits).replace(".", ",");
-  let etat = "";
-  const say = (text) => {
-    const label = $("#dessus-etat");
+  let etat = "", etatResult = null;
+  /** Résumé de la fiche (#dessus-resume) : véhicule du profil de campagne (pose.profile.vehicle) et hauteur de caméra appliquée
+   * (shown.heightInfo[0]), lus aux variables du calcul, pas dans le texte. Tangage et dévers sont dans « Cette photo ». */
+  function summaryText() {
+    const height = shown.heightInfo?.[0], vehicle = shown.pose.profile?.vehicle;
+    return [vehicle, height != null ? `caméra ${number(height, 2)} m` : "caméra —"].filter(Boolean).join(" · ");
+  }
+  const say = (text, result = null) => {
+    const label = $("#dessus-etat"), resume = $("#dessus-resume");
     etat = text;
+    etatResult = result;
     label.textContent = text;
+    resume.textContent = "";
+    resume.title = text;  // diagnostic complet en infobulle (et dans #dessus-etat, caché, lu par les essais)
+    const add = (line) => {
+      const span = Object.assign(document.createElement("span"), { className: line.alert ? "relief-doute" : "relief-info", textContent: line.text });
+      return span;
+    };
     const profil = text && shown ? profileLine(shown.pose.profile) : null;  // profil de campagne appliqué (#70)
     if (profil) {
       const span = Object.assign(document.createElement("span"), { className: "relief-info", textContent: profil.text, title: profil.title });
@@ -2343,11 +2366,18 @@ const Dessus = (() => {
         textContent: hauteurs.text, title: hauteurs.title }));
     }
     const line = text && shown && !flatGround(shown.pose) ? reliefLine(shown.relief) : null;  // diagnostic du relief (#67)
-    if (!line) return;
-    const span = document.createElement("span");
-    span.className = line.alert ? "relief-doute" : "relief-info";
-    span.textContent = line.text;
-    label.append(span);
+    if (line) label.append(Object.assign(document.createElement("span"), { className: line.alert ? "relief-doute" : "relief-info", textContent: line.text }));
+    // Résumé visible : les trois valeurs une fois la vue calculée, sinon le message d'attente ou d'échec tel quel ; en dessous,
+    // seulement ce qui doit rester vu (en cours, relief ou hauteurs douteux)
+    if (!text) return;
+    if (!result || !shown) {
+      resume.textContent = text;
+      return;
+    }
+    resume.append(summaryText());
+    if (result.progress) resume.append(add({ text: result.progress, alert: false }));
+    if (line?.alert) resume.append(add(line));
+    if (hauteurs?.alert) resume.append(add(hauteurs));
   };
   // Attente au centre de la carte (Attente, ticket #56), en plus de la barre d'état (bilan, inchangé) : une par vue, du premier calcul (ou du
   // calcul relancé par un réglage : view.waitMessage) jusqu'à ce qu'il ne reste rien en cours (showImage) ; croix si la lecture échoue.
@@ -2492,8 +2522,11 @@ const Dessus = (() => {
     });
     const pitch = $("#dessus-tangage"), degrees = (v) => `${v > 0 ? "+" : ""}${number(Number(v), 2)}°`;
     pitch.addEventListener("input", () => { $("#dessus-tangage-valeur").textContent = degrees(pitch.value); });
-    pitch.addEventListener("change", () => {  // grisé tant qu'un tangage lu prime (voir showImage)
+    // Toucher la réglette (glissement, molette, clavier) passe le tangage à la main : même effet que l'ancien « Forcer le tangage à la main »,
+    // dont l'interrupteur (#dessus-tangage-force) reste, caché, porteur de l'état pour les essais
+    pitch.addEventListener("change", () => {
       manualPitch = Number(pitch.value);
+      pitchForced = true;
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
       redo("Tangage…");
@@ -2504,6 +2537,21 @@ const Dessus = (() => {
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
       redo("Tangage…");
+    });
+    pitch.addEventListener("dblclick", () => {  // retour de cette réglette au calcul (lu, sinon profil)
+      pitchForced = false;
+      manualPitch = undefined;
+      keepSettings();
+      if (shown) applySettings(shown.sequence, shown.pic);
+      redo("Tangage…");
+    });
+    $("#dessus-raz").addEventListener("click", () => {  // tout recaler comme par défaut : tangage et roulis calculés, calage sur l'orthophoto annulé (il ne tient qu'en ces deux réglages)
+      pitchForced = false;
+      manualPitch = undefined;
+      rollOffset = DEFAULT_ROLL;
+      keepSettings();
+      if (shown) applySettings(shown.sequence, shown.pic);
+      redo("Remise à zéro…");
     });
     const share = $("#dessus-devers");
     // Molette sur une réglette : un cran = un pas (step), vers le haut = plus ; la vue se refait comme au lâcher d'un glissement
@@ -2566,23 +2614,16 @@ const Dessus = (() => {
         rereadTerrain(shown);
       }
     });
-    // Messages repliés ou non (interrupteur « Afficher les informations » des réglages), retenu dans le navigateur
-    const STATE_FOLDED_KEY = "web-measures/etat-replie", stateSwitch = $("#dessus-infos");
+    // État de Bird Eye (sous-titre de sa fiche, onglet Informations) : toujours déplié ; l'interrupteur « Afficher les informations » n'est plus
+    // proposé (élément gardé, caché et coché) mais, décoché, il replierait encore l'état
+    const stateSwitch = $("#dessus-infos");
     const foldState = (folded) => {
       $("#dessus-etat").classList.toggle("replie", folded);
+      $("#dessus-resume").classList.toggle("replie", folded);
       stateSwitch.checked = !folded;
     };
-    // Appareil tactile (pointeur grossier, aucun pointeur fin) : replié par défaut, l'étiquette gênant la vue ; un choix mémorisé prime
-    const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
-    try {
-      const saved = localStorage.getItem(STATE_FOLDED_KEY);
-      foldState(saved === null ? touchOnly : saved === "1");
-    } catch { foldState(touchOnly); /* sans stockage : replié au tactile, déplié sinon */ }
-    stateSwitch.addEventListener("change", () => {
-      const folded = !stateSwitch.checked;
-      foldState(folded);
-      try { localStorage.setItem(STATE_FOLDED_KEY, folded ? "1" : "0"); } catch { /* pour cette page seulement */ }
-    });
+    foldState(false);
+    stateSwitch.addEventListener("change", () => foldState(!stateSwitch.checked));
     $("#dessus-replier").addEventListener("click", (event) => {
       const folded = $("#dessus-reglages").classList.toggle("replie");
       event.currentTarget.setAttribute("aria-expanded", String(!folded));
@@ -2912,7 +2953,8 @@ const Dessus = (() => {
     // roulis et tangage : seulement pour l'inclinaison tirée de la route (pas de verticales lues, terrain LiDAR)
     $("#dessus-devers").disabled = $("#dessus-tangage-force").disabled = !layers[0].pose.groundTilt;
     // tangage lu : il prime
-    $("#dessus-tangage").disabled = !layers[0].pose.groundTilt || (!pitchForced && Boolean(autoPitch(shown.sequence, shown.pic)));
+    $("#dessus-tangage").disabled = !layers[0].pose.groundTilt;  // jamais grisée sinon : elle montre la valeur en usage, la toucher passe à la main
+    showHand();
     $("#dessus-verticales").disabled = !(pose.up && shown.terrain);  // verticales lues, route pour les remplacer
     // découpée à ±8 m de l'axe de la route (BEST.wide, sauf « Bords gardés »), bords parallèles à la route ; fondue
     // aux raccords avec les voisines (« Véhicule masqué »)
@@ -2940,7 +2982,7 @@ const Dessus = (() => {
     if (shown.relief === undefined && !flatGround(pose)) {  // diagnostic du relief, lu une fois par photo (grille déjà en mémoire)
       const mine = shown;
       mine.relief = null;
-      readRelief(pose).catch(() => null).then((relief) => { if (shown === mine && relief) { mine.relief = relief; say(etat); } });
+      readRelief(pose).catch(() => null).then((relief) => { if (shown === mine && relief) { mine.relief = relief; say(etat, etatResult); } });
     }
     const flat = pose.flat ? `pont à moins de ${number(pose.flat_radius, 0)} m` : flatOption ? "option" : shown.terrainFailed ? "service d'altitude injoignable"
       : "pas de LiDAR HD ici";
@@ -2965,7 +3007,10 @@ const Dessus = (() => {
       + `, caméra à ${number(layers[0].pose.height, 2)} m`;
     shown.heightInfo = heightInfoOf(layers[0].pose.height, parallax);  // détail et comparaison : ligne « Hauteur » de l'étiquette (say)
     const joins = withNeighbours() && shown.joinText && shown.joins?.key === shown.joinKeyNow ? shown.joinText : "";
-    if (!shown.silent) say([head, joins, locatedText(), progress].filter(Boolean).join(" ; "));
+    if (!shown.silent) {
+      say([head, joins, locatedText(), progress].filter(Boolean).join(" ; "),
+        { progress });
+    }
     // étape de l'attente : ce qui est encore en cours, dans les mots de la barre d'état (sans « en cours »)
     if (progress) shown.attente?.etape(progress.replace(/ en (cours|calcul)…$/, ""));
     else if (pose.pending) shown.attente?.etape("inclinaison");
@@ -3206,7 +3251,7 @@ const Dessus = (() => {
     const date = view.photo.properties?.datetime?.slice(0, 10) || "";
     const blob = await geotiff(pixels, view.corners,
       `Bird Eye, photo Panoramax ${view.pic}${date ? ` du ${date}` : ""}, ${2 * REACH} m de cote`);
-    return { blob, name: `bird-eye-${view.pic.slice(0, 8)}.tif` };
+    return { blob, name: `bird-eye-${view.pic.slice(0, 8)}.tif`, photo: view.photo };  // nom d'enregistrement : photoFileName (resultats.js)
   }
 
   // Lecture à l'avance (activation de « Largeur dans la visionneuse ») : terrain (readGrid, gardé) et panorama de la photo,

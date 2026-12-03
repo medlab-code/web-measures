@@ -74,7 +74,7 @@ const Mesure = {
     // La largeur dans la visionneuse change le bouton sans passer par applyMeasureUi : on suit son attribut
     const bords = $("#nez-bords");
     // et le lecteur de séquence (◀◀ ▶ ▶▶) est grisé tant que la largeur est active : la photo ne change plus
-    if (bords) new MutationObserver(() => { syncArrows(); syncFrame(); updatePlayer(); }).observe(bords, { attributes: true, attributeFilter: ["aria-pressed"] });
+    if (bords) new MutationObserver(() => { syncArrows(); syncFrame(); updatePlayer(); showAction(); }).observe(bords, { attributes: true, attributeFilter: ["aria-pressed"] });
 
     // Boutons « mode + mesure » de la visionneuse : hauteur (↕), relevé d'objets et calage de l'inclinaison. Chacun met le mode voulu dans
     // la liste (cachée) Mode, puis lance la mesure (comme le bouton caché « Mesure ») ; déjà en mesure dans un autre mode, il change
@@ -137,6 +137,52 @@ const Mesure = {
       return { sighting, taking, calibrating };
     }
 
+    const ACTION_ICONS = {
+      height: '<path d="M12 3v14M8 7l4-4 4 4M8 13l4 4 4-4M5 21h14"/>',
+      releve: '<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><path d="M12 7v6M9 10h6"/>',
+      tilt: '<path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/>',
+      width: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
+    };
+
+    /** Fiche « Action en cours » de l'onglet Informations (carte d'étape : nom, étapes, consigne, boutons) et consigne courte posée sur la
+     * visionneuse. Une action : hauteur, relevé, calage (applyMeasureUi) ou largeur dans la visionneuse (nez.js) ; longueur ou surface sur la
+     * carte : rien ici (l'aide est sur la carte). Ouvre l'onglet Informations au lancement d'une action, sans le refermer ensuite. */
+    let actionShown = false;
+    function showAction() {
+      const mode = $("#mode").value;
+      const width = $("#nez-bords")?.getAttribute("aria-pressed") === "true";
+      const measure = etat.measuring && mode !== "carte";
+      const on = measure || width;
+      const fiche = $("#fiche-action");
+      fiche.hidden = !on;
+      $("#info-repos").hidden = on;
+      if (width && !measure) {  // largeur : mêmes éléments de la carte d'étape, remplis ici (la droite et sa valeur : #nez-lecture)
+        $("#nom-mesure").textContent = "Largeur";
+        $("#etapes").replaceChildren(Object.assign(document.createElement("li"), { textContent: "Glisser les extrémités", className: "courante" }));
+        const state = $("#etat-mesure");
+        state.hidden = false;
+        state.className = "prise";
+        state.textContent = "Mesure en cours";
+        $("#mode-mesure").hidden = false;
+        $("#mode-mesure").textContent = "Glissez les extrémités de la droite verte jusqu'aux bords de la route.";
+      }
+      const key = measure ? mode : width ? "width" : "";
+      $("#icone-action").innerHTML = key ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ACTION_ICONS[key]}</svg>` : "";
+      // consigne courte : nom de la mesure et première proposition de la consigne (avant « ( », « ; », « , » ou « puis « »)
+      const hint = $("#consigne-vue");
+      hint.hidden = !on;
+      if (on) {
+        const clause = $("#mode").value === "tilt" ? "visez le pied puis le sommet d'un objet vertical"  // consigne générale du calage : trop longue pour la pastille
+          : $("#mode-mesure").textContent.split(/\s*(?:\(|;|,|\s:\s|puis «)/)[0];
+        const texte = document.createElement("span");  // une ligne, coupée par « … » si trop longue (infobulle : texte entier)
+        texte.append(Object.assign(document.createElement("b"), { textContent: $("#nom-mesure").textContent }), ` ${clause.charAt(0).toLowerCase()}${clause.slice(1)}`);
+        hint.replaceChildren(texte);
+        hint.title = `${texte.textContent} · détails dans Informations`;
+      }
+      if (on && !actionShown) host.showPane?.("informations");
+      actionShown = on;
+    }
+
     /** Navigation, flèches, curseur au sol et pointeur de la visionneuse selon le bouton « Mesure ». */
     function applyMeasureUi() {
       $("#mesure").setAttribute("aria-pressed", String(etat.measuring));
@@ -145,7 +191,6 @@ const Mesure = {
       const mode = $("#mode").value;
       // Longueur sur la carte : tout se fait sur la carte, pas d'aide dans la visionneuse
       $("#mode-mesure").hidden = !etat.measuring || mode === "carte";
-      $("#entete-etape").hidden = mode === "carte";
       const { sighting, taking, calibrating } = syncFrame();
       // Largeur, hauteur, relevé : trait vertical au centre de la vue, le cap tracé sur la
       // carte ; la vue tournée vers le point à viser (take_aim_frame), il le désigne (ticket #26)
@@ -161,7 +206,7 @@ const Mesure = {
         : ["Calage de l'inclinaison", ["Deux objets verticaux"], 0];
       $("#nom-mesure").textContent = title;
       $("#etapes").replaceChildren(...steps.map((step, k) => Object.assign(document.createElement("li"), {
-        textContent: step, className: k < current ? "faite" : k === current ? "courante" : "" })));
+        textContent: steps.length > 1 ? `${k + 1} · ${step}` : step, className: k < current ? "faite" : k === current ? "courante" : "" })));
       const state = $("#etat-mesure");
       state.hidden = !sighting && !taking;
       state.className = sighting ? "visee" : taking ? "prise" : "";
@@ -171,13 +216,13 @@ const Mesure = {
         : mode === "height" && etat.aiming
           ? "Hauteur, étape 1 : visez le pied depuis plusieurs photos (lecteur, carte), puis « Valider le point triangulé »"
         : mode === "height" && etat.newMeasure
-          ? `Hauteur faite : cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`
+          ? `Hauteur faite : « Valider la mesure » l'envoie dans Mesures (sans validation, elle est abandonnée) ; cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`
         : mode === "height" ? "Hauteur, étape 2 : cliquez le sommet (le pied est le point visé) ; autre photo : par la carte"
         : mode === "carte" && Dessus.tool() === "surface"
           ? "Surface sur la carte : cliquez les sommets, puis le dernier (ou le premier) pour fermer ; Échap : tout retirer, Effacer : le dernier"
         : mode === "carte" ? `Longueur sur la carte : cliquez ${Dessus.hasStart() ? "l'arrivée" : "le départ"}, `
           + "de préférence sur la vue Bird Eye (allumée : avec incertitude), en face de la caméra ; Échap : retirer le départ"
-        : mode === "tilt" ? "Calage de l'inclinaison : pied puis sommet de deux objets verticaux, à 90° l'un de l'autre"
+        : mode === "tilt" ? "Choisissez des objets verticaux pour effectuer un calage de l'image. Visez d'abord le pied puis le sommet de l'objet vertical pour le valider. Essayez de caler au moins deux objets à 90° l'un de l'autre. La précision augmente avec le nombre d'objets calés."
         : "Navigation désactivée dans la visionneuse pendant une mesure";
       // Nom de la mesure et étape déjà dans l'en-tête de la carte d'étape (« Hauteur, étape 1 : »…) : retirés
       const MODE_NAMES = /^(?:Hauteur|Largeur|Relevé d'objets|Longueur sur la carte|Surface sur la carte|Calage de l'inclinaison)[^:]*: /;
@@ -185,6 +230,7 @@ const Mesure = {
       $("#mode-mesure").textContent = tip[0].toUpperCase() + tip.slice(1);
       showModeOptions();
       showModeButtons();
+      showAction();
       const box = etat.psv?.container;
       if (!box) return;
       syncArrows();  // flèches au sol : masquées en mesure et en largeur dans la visionneuse
@@ -553,6 +599,15 @@ const Mesure = {
       $("#placer-carte").hidden = !etat.measuring || mode !== "releve" || viewer.hidden;
       if (etat.placing && $("#placer-carte").hidden) setPlacing(false);  // mesure arrêtée, autre mode
       $("#nouvelle-mesure").textContent = `↺ Nouvelle mesure depuis ${etat.newMeasure || "A"}`;
+      // Hauteur terminée : valeur en grand, « Valider la mesure » (grisé une fois validée : pas de doublon)
+      const height = etat.height;
+      const card = $("#hauteur-lecture");
+      card.hidden = !etat.measuring || mode !== "height" || !height || viewer.hidden;
+      if (height) {
+        card.querySelector("strong").textContent = height.texte;
+        card.querySelector("span").textContent = `Hauteur${height.nom ? ` jusqu'au point ${height.nom}` : ""}${height.validee ? " · gardée dans Mesures" : " · en attente de validation"}`;
+        $("#hauteur-valider").disabled = height.validee;
+      }
     }
 
     $("#mode").addEventListener("change", (event) => {
@@ -585,6 +640,7 @@ const Mesure = {
       refresh(etat.app.keep_single());
       editReleve(null, true);
     });
+    $("#hauteur-valider").addEventListener("click", () => refresh(etat.app.validate_height()));
     $("#nouvelle-mesure").addEventListener("click", () => refresh(etat.app.new_measure()));
     $("#nouvelle-reference").addEventListener("click", () => refresh(etat.app.new_reference()));
     $("#effacer").addEventListener("click", () => {  // comme Ctrl+Z : le dernier geste (onUndoKey)

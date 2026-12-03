@@ -154,6 +154,13 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       + " · croix " + crossesIn() + " · sur la carte : "
       + JSON.parse(app.map_geojson()).features.map((f) => f.properties.kind).join(","));
     log("attendu sans inclinaison : " + (d * (Math.tan(0.3) + Math.tan(0.35))).toFixed(3) + " m");
+    // Hauteur terminée = en attente (fiche d'action) : ni dans Mesures ni dans le compteur tant qu'elle n'est pas validée
+    expect("hauteur en attente : valeur en grand et « Valider la mesure » actif, rien dans Mesures",
+      !doc.querySelector("#hauteur-lecture").hidden && !doc.querySelector("#hauteur-valider").disabled
+      && !JSON.parse(app.results()).some((r) => r.kind === "mesure"));
+    doc.querySelector("#hauteur-valider").click();
+    expect("« Valider la mesure » : hauteur dans Mesures, bouton grisé",
+      JSON.parse(app.results()).some((r) => r.kind === "mesure") && doc.querySelector("#hauteur-valider").disabled);
     near("hauteur depuis la photo 2", metresIn(JSON.parse(app.results()).find((r) => r.kind === "mesure").text), d * (Math.tan(0.3) + Math.tan(0.35)), 0.02);
     // Même point de référence, depuis l'autre photo de la triangulation
     expect("flèches masquées en étape 2", [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));
@@ -178,6 +185,7 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     log("2e hauteur : " + doc.querySelector("#statut").textContent.slice(0, 110));
     log("attendu sans inclinaison : " + (d0 * (Math.tan(0.2) + Math.tan(0.35))).toFixed(3) + " m");
     near("hauteur depuis la photo 1", metresIn(doc.querySelector("#statut").textContent), d0 * (Math.tan(0.2) + Math.tan(0.35)), 0.02);
+    doc.querySelector("#hauteur-valider").click();  // changer de photo sans valider l'abandonnerait
     log("étiquettes : " + labelsIn().map((e) => e.textContent).join(" | "));
     if (location.hash === "#image") {  // vue avec sa surcouche WebGL (photo, puis traits, croix et étiquettes) en PNG
       const psv = w.mesures.psv;

@@ -43,8 +43,8 @@ const Disposition = {
       applique();
     }
 
-    // Filigrane de version toujours sous les pastilles de capture, aligné à droite (CSS : #haut-droite-vue en colonne) : il ne chevauche ni
-    // la barre d'outils ni les pastilles. Ici, seulement la barre, qui se resserre quand elle toucherait les pastilles. Le calcul n'utilise que
+    // Filigrane de version toujours sous les pastilles de capture, aligné à droite (CSS : #haut-droite-vue en colonne, troisième colonne de la
+    // grille .haut-vue) : il ne chevauche ni la barre d'outils ni les pastilles. Ici, seulement la barre, qui se resserre quand elle toucherait cette colonne. Le calcul n'utilise que
     // des largeurs mesurées (pas la position courante) : pas d'oscillation.
     {
       const haut = $("#haut-droite-vue"), barre = $("#reglage-image"), fil = $("#filigrane-vue"), pastilles = $("#captures-visionneuse");
@@ -56,16 +56,15 @@ const Disposition = {
         // l'état précédent, donc pas d'oscillation. Trois niveaux quand la barre toucherait les pastilles de capture (fenêtre étroite,
         // grandes étiquettes) : 1) en ligne ; 2) « serree » : curseurs raccourcis ; 3) « deux-lignes » : luminosité et contraste passent
         // sur une seconde ligne, sous les outils, dans la même étiquette
-        haut.classList.remove("filigrane-masque");
         barre.classList.remove("serree", "deux-lignes");
-        const libre = h.right - largeur(pastilles) - ecart - barre.getBoundingClientRect().left;
+        // place à gauche des pastilles (la version, qui passe à la ligne, ne compte pas) : calculée depuis le bord de la vue, car la position réelle de la colonne
+        // se décale si la barre déborde (pas d'oscillation)
+        const bordDroit = $("#vue").getBoundingClientRect().right - parseFloat(getComputedStyle($(".haut-vue")).paddingRight);
+        const libre = bordDroit - largeur(pastilles) - ecart - barre.getBoundingClientRect().left;
         if (largeur(barre) > libre) {
           barre.classList.add("serree");
           if (largeur(barre) > libre) barre.classList.replace("serree", "deux-lignes");
         }
-        // Barre sur deux lignes, plus basse que les pastilles : elle peut encore toucher le filigrane placé dessous, qui est alors masqué
-        const f = largeur(fil), droiteBarre = barre.getBoundingClientRect().right;
-        haut.classList.toggle("filigrane-masque", f > 0 && barre.classList.contains("deux-lignes") && droiteBarre + 8 > h.right - f);
       };
       if (window.ResizeObserver) {
         const obs = new ResizeObserver(place);

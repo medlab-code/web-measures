@@ -44,13 +44,15 @@ const Calage = {
       const vue = $("#vue").getBoundingClientRect(), bar = $("#reglage-image").getBoundingClientRect();
       const anchor = bouton.getBoundingClientRect();
       const width = panneau.getBoundingClientRect().width;
-      const left = Math.max(8, Math.min(anchor.left - vue.left, vue.width - width - 8));
+      const top = bar.bottom;  // sous la barre
+      // à gauche des captures et de la version (colonne de droite du haut) tant que le panneau est à leur hauteur
+      const hd = $("#haut-droite-vue").getBoundingClientRect();
+      const droite = hd.width && top + 6 < hd.bottom ? hd.left - vue.left - 8 : vue.width - 8;
+      const left = Math.max(8, Math.min(anchor.left - vue.left, droite - width));
       panneau.style.left = `${left}px`;
-      // sous la barre, et sous l'étiquette du pont (#chute) quand elle est là, à gauche comme lui
-      const chute = $("#chute"), cb = chute.hidden ? null : chute.getBoundingClientRect();
-      const top = Math.max(bar.bottom, cb && cb.width ? cb.bottom : 0);
       panneau.style.top = `${top - vue.top + 6}px`;
-      panneau.style.maxHeight = `${Math.max(120, vue.bottom - top - 24)}px`;
+      const bas = $(".bas-vue").getBoundingClientRect();  // le panneau s'arrête au-dessus de la consigne, de la localisation et du lecteur
+      panneau.style.maxHeight = `${Math.max(120, (bas.height ? bas.top : vue.bottom) - top - 14)}px`;
     }
 
     const auto = () => info?.auto ?? { available: false, off: false, count: null, loose: false };
@@ -213,6 +215,7 @@ const Calage = {
       panneau.hidden = !on;
       byMode = on && reason === "mode";
       byHover = on && reason === "hover";
+      $("#calcul-inclinaison").classList.toggle("ouverte", on);
       panneau.classList.toggle("survol", on && !calibrating());
       if (!on) { selected = hover = null; }
       showButton();
@@ -221,6 +224,18 @@ const Calage = {
       redraw();
     }
 
+    /** Fiche d'inclinaison de l'onglet Informations : angles et source de l'inclinaison retenue pour la photo (vide sans inclinaison). */
+    function showSummary() {
+      const got = info?.retained;
+      $("#inclinaison-valeur").textContent = got ? `Roulis ${signe(got.roll)}° · tangage ${signe(got.pitch)}°` : "";
+      $("#inclinaison-source").textContent = got ? `Inclinaison · ${nom(got.source)}` : "";
+    }
+    // Un clic sur la fiche ouvre le panneau du calage (comme le survol du bouton, mais sans se fermer au retrait du pointeur) ; un second le ferme
+    const fiche = $("#calcul-inclinaison");
+    const toggle = () => { if (isOpen() && !calibrating()) open(false); else if (!isOpen()) open(true, "clic"); };
+    fiche.addEventListener("click", toggle);
+    fiche.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); } });
+
     // Recalcul à chaque rafraîchissement de la page, mais seulement si la photo ou le calage a changé
     document.addEventListener("calage-maj", () => {
       if (!etat.app) return;
@@ -228,6 +243,7 @@ const Calage = {
       if (text === key) return;
       key = text;
       info = JSON.parse(json);
+      showSummary();
       data = info.manual;
       selected = hover = null;
       showButton();
@@ -251,7 +267,8 @@ const Calage = {
     }).observe(bouton, { attributes: true, attributeFilter: ["aria-pressed"] });
     $("#calage-fermer").addEventListener("click", () => { open(false); bouton.focus(); });
     panneau.addEventListener("keydown", (event) => { if (event.key === "Escape") { open(false); bouton.focus(); } });
-    new ResizeObserver(place).observe($("#vue"));
+    const suivi = new ResizeObserver(place);  // la vue, et les étiquettes du haut dont dépend la place du panneau (barre, captures et version)
+    for (const e of [$("#vue"), $("#reglage-image"), $("#haut-droite-vue"), $(".bas-vue")]) suivi.observe(e);
 
     // Une ligne : survol = surbrillance de la verticale sur la photo ; clic = choisie ; 🗑 = retirée
     const rowOf = (event) => event.target.closest?.("tbody tr");

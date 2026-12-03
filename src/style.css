@@ -93,56 +93,8 @@ body { display: flex; flex-direction: column; }
 
 input.interrupteur:disabled { opacity: 0.45; cursor: default; }
 .espace { flex: 1; }
-/* Réglages d'essai de la vue du dessus : panneau sur la carte, sous la recherche et le requêteur, seulement carte en
-   grand ou détachée (comme l'étiquette d'état) ; repliable sur son titre */
-#dessus-reglages { --haut: calc((14px + 2 * var(--etiquette-ligne)) * var(--echelle-ui, 1) + 8px);  /* sous le requêteur (zoomé comme lui), 8 px d'écart */
-  position: absolute; top: var(--haut); right: 10px; z-index: 1; width: min(16rem, calc(100% - 70px)); box-sizing: border-box;
-  max-height: calc(100% - var(--haut) - 80px * var(--echelle-ui, 1)); overflow-y: auto;  /* carte basse : défilement dans le panneau, sans toucher le « i » ni le bouton des informations */
-  padding: 0.4rem 0.6rem; border-radius: var(--etiquette-rayon); background: rgba(24, 25, 28, 0.82); color: #fff; font-size: 13px; }
-#dessus-reglages[hidden], body:not(.carte-en-grand):not(.fenetre-carte) #dessus-reglages { display: none; }
-#dessus-reglages .titre { display: flex; justify-content: space-between; align-items: center; gap: 0.5em; font-weight: 700; }
-#dessus-reglages .corps { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; margin-top: 0.45rem; }
-#dessus-reglages.replie .corps { display: none; }
-#dessus-reglages label { display: flex; align-items: center; gap: 0.45em; }
-/* réglettes Roulis et Tangage : grille commune (libellé, réglette, valeur), début et fin alignés quelle que soit la valeur ;
-   « (penché à droite) » passe sous le degré dans sa colonne */
-#dessus-reglages .devers:not(.part-devers) { display: grid; grid-template-columns: 4.2em minmax(0, 1fr) 6.2em; align-self: stretch; }
-#dessus-reglages .devers input { width: 100%; min-width: 0; }
-#dessus-reglages .devers output { font-variant-numeric: tabular-nums; white-space: pre-line; }
-#dessus-reglages button { border: 0; border-radius: 6px; background: none; color: #fff; font: inherit; padding: 0.15em 0.55em; transition: background 0.2s; }
-#dessus-reglages button:not(:disabled) { cursor: pointer; }
-#dessus-reglages button:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
-#dessus-reglages button:disabled { opacity: 0.6; }
-#dessus-reglages input[type="checkbox"]:not(.interrupteur) { accent-color: #ffd600; }
-#dessus-reglages input.interrupteur { background: rgba(255, 255, 255, 0.3); }
-#dessus-reglages input.interrupteur:checked { background: #ffd600; }
-#dessus-reglages input.interrupteur:focus-visible, #dessus-reglages input[type="range"]:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
-#dessus-reglages input[type="range"] { height: 1.2rem; margin: 0; accent-color: #c8c8c8; -webkit-appearance: none; appearance: none; background: none; }
-#dessus-reglages input[type="range"]::-webkit-slider-runnable-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
-#dessus-reglages input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 0.7rem; height: 0.7rem; margin-top: -0.275rem; border: 0; border-radius: 50%; background: #fff; }
-#dessus-reglages input[type="range"]::-moz-range-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
-#dessus-reglages input[type="range"]::-moz-range-thumb { width: 0.7rem; height: 0.7rem; border: 0; border-radius: 50%; background: #fff; }
-#dessus-reglages input.interrupteur { width: 2.1em; height: 1.2em; }  /* comme ceux de la barre */
-#dessus-reglages input.interrupteur::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
-#dessus-reglages input.interrupteur:checked::before { transform: translateX(0.9em); }
-/* même format que les étiquettes incrustées dans la photo (--etiquette-vue, plus bas) */
-#dessus-etat { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 2; max-width: calc(100% - 28px); padding: 0.3rem 0.8rem; border-radius: 5px;
-  background: var(--etiquette-vue); color: #fff; font-size: 15px; font-weight: 600; line-height: 1.3; text-align: center; text-shadow: var(--detoure-vue); pointer-events: none; }
-#dessus-etat .relief-info, #dessus-etat .relief-doute { display: block; font-size: 13px; }
-#dessus-etat .relief-doute { color: #ffb74d; }  /* relief douteux (#67), comme « fragile » du panneau de calage */
-#dessus-etat:empty { display: none; }
-/* carte à sa place, en petit : l'étiquette cacherait la vue ; seulement carte en grand ou détachée */
-body:not(.carte-en-grand):not(.fenetre-carte) #dessus-etat { display: none; }
-/* informations Bird Eye : l'interrupteur « Afficher les informations » est dans les réglages (#dessus-reglages) */
-#dessus-etat.replie { display: none; }
 .dessus-etiquette { padding: 0 0.35em; border-radius: 4px; background: #fff; color: #111; font: 600 12px sans-serif; white-space: nowrap; }
-#dessus-reglages button.dessus-action { align-self: stretch; display: inline-flex; align-items: center; justify-content: center; gap: 0.45em;
-  padding: 0.3em 0.75em; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; font-weight: 500;
-  transition: background 0.2s, color 0.2s; }
-#dessus-reglages button.dessus-action svg { width: 1.15em; height: 1.15em; flex: none; }
-#dessus-reglages button.dessus-action:not(:disabled):hover { background: rgba(255, 214, 0, 0.3); color: #ffd600; }
-#dessus-reglages button.dessus-action:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
-/* Barre et poignées du calage visuel sur l'orthophoto (src/calage-ortho.js) : même gabarit d'étiquette que la carte (.etiquette-mesure, #dessus-reglages) */
+/* Barre et poignées du calage visuel sur l'orthophoto (src/calage-ortho.js) : même gabarit d'étiquette que la carte (.etiquette-mesure) */
 #calage-ortho-barre { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 3;
   display: flex; flex-direction: column; gap: 0.35rem; max-width: calc(100% - 24px); padding: 0.45rem 0.7rem;
   border-radius: var(--etiquette-rayon); background: var(--etiquette-fond); color: #fff; font-size: 13px;
@@ -187,7 +139,7 @@ h1 { font-size: 1rem; margin: 0; white-space: nowrap; }
    et requêteur de la carte en grand) ; seul son survol (infobulle POC) lui donne un effet */
 .filigrane { position: absolute; z-index: 2; display: flex; align-items: center; white-space: nowrap; font-size: 16px; font-weight: 700; color: #ffd600; opacity: 0.85;
   -webkit-text-stroke: 2px #000; paint-order: stroke fill;  /* liseré noir net autour des lettres */ cursor: default; user-select: none; }
-#filigrane-vue { position: static; height: 2rem; }  /* dans #haut-droite-vue, sous les pastilles (captures, plein écran) : dans le flux, sans largeur recopiée */
+#filigrane-vue { position: static; min-height: 2rem; white-space: normal; justify-content: flex-end; text-align: right; }  /* passe à la ligne quand la colonne de droite est étroite, au lieu de déborder */  /* dans #haut-droite-vue, sous les pastilles (captures, plein écran) : dans le flux, sans largeur recopiée */
 /* Filigrane de la carte : déplacé par recherche.js dans .recherche (zoomée par --echelle-ui), collé à sa gauche, sans largeur recopiée ;
    taille de texte et marge divisées par le zoom pour rester celles du filigrane de la visionneuse */
 #filigrane-carte { right: 100%; top: 0; bottom: 0; margin-right: calc(6px / var(--echelle-ui, 1)); font-size: calc(16px / var(--echelle-ui, 1)); }
@@ -231,19 +183,14 @@ button.mesure-en-cours { animation: halo-mesure 1.6s ease-in-out infinite; }
 /* Message qui accompagne le liseré de la visionneuse (hors carte, où la navigation reste active) : en haut au centre, sans prendre
    les clics ; sans fond, comme la mention « Version expérimentale » (.filigrane : gras, contour noir net autour des lettres), mais plus gros et en vert */
 .nav-desactivee {
-  position: absolute;
-  top: calc(var(--haut-reserve, 2.9rem) + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 5;
-  margin: 0;
+  margin: 0;  /* dans .haut-centre (grille .haut-vue) : plus de position propre ni de réserve calculée */
   font-size: 20px;
   font-weight: 700;
   color: #39ff14;  /* vert de la droite de largeur (nez.js, GREEN) */
   opacity: 0.75;  /* transparent à 25 % */
   -webkit-text-stroke: 2px #000;
   paint-order: stroke fill;
-  white-space: nowrap;
+  text-align: center;  /* passe à la ligne quand la place manque */
   pointer-events: none;
 }
 .nav-desactivee[hidden] { display: none; }
@@ -329,18 +276,18 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   --etiquette-rayon: 0.8rem; --etiquette-marge: 4px; --etiquette-element: 23px;
   --etiquette-ligne: 23px; /* épaisseur d'une étiquette en ligne (requêteurs, pastilles du bas), égale à la largeur de la colonne de boutons */
   --etiquette-icone: 16px; /* icône des étiquettes en ligne (recherche, route) */ }
-/* Carte en grand (vues échangées) ou détachée dans sa fenêtre : étiquettes de la carte de 26 px au lieu de 23 (colonne de boutons, rangée de mesure, recherche,
-   requêteur, bouton « i »). Variable propre à ce site ; la visionneuse (#lieu, lecteur…) et la carte à droite gardent 23 px. */
-:root { --etiquette-carte-grande: 26px; --etiquette-icone-carte-grande: 18px; }
-/* Étiquettes de la carte (en grand ou détachée, même portée #carte) : fond plus opaque au repos (0,82), un cran de plus au survol (0,92) ;
-   la visionneuse garde 0,55 / 0,82 (variables de :root) */
-#carte { --etiquette-fond: rgba(24, 25, 28, 0.82); --etiquette-fond-survol: rgba(24, 25, 28, 0.92); }
+/* Carte en grand (vues échangées) ou détachée dans sa fenêtre : étiquettes de la carte 1,3 fois plus grandes que sur la mini-carte (30 px au lieu de 23 de haut,
+   icônes 21 au lieu de 16, texte 1,3 fois, via --etiquette-texte) : colonne de boutons, rangée de mesure, recherche, requêteur, échelle, bouton « i ».
+   Une seule règle pour les deux cas. La visionneuse (#lieu, lecteur…) et la carte à droite gardent 23 px. Dans la fenêtre détachée, --echelle-ui est
+   recopiée sur son <html> (choix.js, app.js) : sans cela, le « zoom » des étiquettes y retombait à 1 au lieu de 1,25 (« Normale »). */
+:root { --etiquette-carte-grande: 30px; --etiquette-icone-carte-grande: 21px; --etiquette-texte: 1; }
+/* Étiquettes de la carte : même transparence que celles de la visionneuse (0,55 au repos, 0,82 au survol, variables de :root) */
 :is(.carte-en-grand, .fenetre-carte) #carte { --etiquette-element: var(--etiquette-carte-grande); --etiquette-ligne: var(--etiquette-carte-grande);
-  --etiquette-icone: var(--etiquette-icone-carte-grande); }
+  --etiquette-icone: var(--etiquette-icone-carte-grande); --etiquette-texte: 1.3; }
 .etiquette-carte, .maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur {
   background: var(--etiquette-fond); border-radius: var(--etiquette-rayon); box-shadow: none; transition: background 0.2s; }
 /* Échelle de la carte au style unifié (maplibre la fait blanche) */
-.maplibregl-ctrl-scale { background: var(--etiquette-fond); color: #fff; border: 1px solid #fff; border-top: 0; border-radius: 0 0 4px 4px; font-size: 11px; line-height: 1.5; transition: background 0.2s; }
+.maplibregl-ctrl-scale { background: var(--etiquette-fond); color: #fff; border: 1px solid #fff; border-top: 0; border-radius: 0 0 4px 4px; font-size: calc(11px * var(--etiquette-texte)); line-height: 1.5; transition: background 0.2s; }
 .maplibregl-ctrl-scale:hover { background: var(--etiquette-fond-survol); }
 .maplibregl-ctrl-top-left .maplibregl-ctrl-group { overflow: hidden; padding: var(--etiquette-marge) 0; }
 :is(.etiquette-carte, .maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur):hover { background: var(--etiquette-fond-survol); }
@@ -361,12 +308,12 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
 .maplibregl-ctrl-group button.maplibregl-ctrl-compass .maplibregl-ctrl-icon { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3l-4 9h8zM12 21l4-9H8z'/></svg>"); }
 /* Bouton de mesure sur la carte : icône et libellé, en pastille ; liste d'outil de même hauteur */
 .maplibregl-ctrl-top-left button.mesurer-carte { width: auto; padding: 0.15rem calc(0.7rem + var(--pastille-marge)) 0.15rem calc(0.45rem + var(--pastille-marge)); gap: 0.35rem; border-radius: 999px;
-  background: none; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; }
+  background: none; font: inherit; font-size: calc(13px * var(--etiquette-texte)); font-weight: 500; white-space: nowrap; }
 .maplibregl-ctrl-top-left button.mesurer-carte[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); }
-.maplibregl-ctrl-top-left button.mesurer-carte svg { width: 1.3rem; height: 1.3rem; flex: none; }
+.maplibregl-ctrl-top-left button.mesurer-carte svg { width: calc(1.3rem * var(--etiquette-texte)); height: calc(1.3rem * var(--etiquette-texte)); flex: none; }
 .maplibregl-canvas-container.mesure-carte-active .maplibregl-canvas { cursor: crosshair; }  /* mesure sur la carte : croix partout (carte en grand ou détachée) ; le style en ligne de la droite ↔ (ns-resize) garde la priorité */
 .maplibregl-ctrl-top-left select.outil-carte { width: auto; padding: 0 calc(0.6rem + var(--pastille-marge)); border-radius: 999px; background: none;
-  font: inherit; font-size: 13px; font-weight: 500; }
+  font: inherit; font-size: calc(13px * var(--etiquette-texte)); font-weight: 500; }
 .maplibregl-ctrl-top-left select.outil-carte:hover { background: rgba(255, 255, 255, 0.2); }
 .maplibregl-ctrl-top-left select.outil-carte option { color: #222; background: #fff; }
 /* Étiquette de la mesure sur la carte en grand ou détachée : « Mesurer / Arrêter », outil (longueur, surface), séparateur fin, puis annuler,
@@ -376,7 +323,7 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   transition: background 0.2s; }
 .maplibregl-ctrl-top-left .etiquette-mesure:hover { background: var(--etiquette-fond-survol); }
 .maplibregl-ctrl-top-left .etiquette-mesure div { display: flex; align-items: center; }
-.maplibregl-ctrl-top-left .etiquette-mesure .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: 1.2rem; margin: 0 0.3rem; background: rgba(255, 255, 255, 0.35); }
+.maplibregl-ctrl-top-left .etiquette-mesure .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: calc(1.2rem * var(--etiquette-texte)); margin: 0 0.3rem; background: rgba(255, 255, 255, 0.35); }
 .maplibregl-ctrl-top-left .etiquette-mesure.deux-lignes { flex-direction: column; align-items: flex-start; }
 .maplibregl-ctrl-top-left .etiquette-mesure.deux-lignes .outil-carte[hidden] + .separateur { display: none; }
 body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquette-mesure { display: none; }
@@ -398,7 +345,7 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
    (masque SVG, trait blanc de 2, bouts arrondis comme les autres icônes) à la place de l'image de fond de MapLibre ; ouverte, le texte reste lisible */
 .maplibregl-ctrl-attrib.maplibregl-compact, .maplibregl-ctrl-attrib.maplibregl-compact-show {
   box-sizing: border-box; min-height: var(--etiquette-element); padding: 0 var(--etiquette-element) 0 0; border-radius: calc(var(--etiquette-element) / 2); background: var(--etiquette-fond);
-  color: #fff; font: 12px/15px Inter, system-ui, sans-serif; zoom: var(--echelle-ui, 1); transition: background 0.2s; }
+  color: #fff; font: calc(12px * var(--etiquette-texte))/calc(15px * var(--etiquette-texte)) Inter, system-ui, sans-serif; zoom: var(--echelle-ui, 1); transition: background 0.2s; }
 .maplibregl-ctrl-attrib.maplibregl-compact:hover { background: var(--etiquette-fond-survol); }
 .maplibregl-ctrl-attrib.maplibregl-compact-show { padding: 4px calc(var(--etiquette-element) + 2px) 4px 10px; }
 .maplibregl-ctrl-attrib a { color: #fff; }
@@ -432,7 +379,7 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
   padding: var(--etiquette-marge) var(--etiquette-bout);
   height: var(--etiquette-ligne);
   zoom: var(--echelle-ui, 1);
-  font: 13px Inter, system-ui, sans-serif;  /* et non la police de MapLibre, propre à la carte */
+  font: calc(13px * var(--etiquette-texte)) Inter, system-ui, sans-serif;  /* et non la police de MapLibre, propre à la carte */
   line-height: calc(var(--etiquette-ligne) - 2 * var(--etiquette-marge));
   color: #fff;
 }
@@ -450,20 +397,20 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 .requeteur .champ { overflow: hidden; display: flex; align-items: center; flex: 1 1 0; min-width: 0; position: static; }
 .requeteur .route { flex-grow: 1.4; }  /* numéros longs : D974BIS, N274A… */
 .recherche .icone, .requeteur .route .icone { flex: none; width: var(--etiquette-icone); height: var(--etiquette-icone); color: #fff; opacity: 0.8; pointer-events: none; margin-left: 2px; }
-.requeteur .prefixe { flex: none; line-height: inherit; opacity: 0.7; pointer-events: none; margin-left: 2px; }
+.requeteur .prefixe { flex: none; line-height: inherit; opacity: 0.85; pointer-events: none; margin-left: 2px; }
 .requeteur .route .icone + input, .recherche .icone + input { padding-left: 0.3rem; }
 .requeteur .prefixe + input { padding-left: 0.25rem; }
 /* Champs de la carte : sans fond ni bordure, focus par un léger fond, le curseur jaune et l'étiquette plus opaque (pas de soulignement) */
 :is(.recherche, .requeteur) input {
   width: 100%; min-width: 0; box-sizing: border-box; height: calc(var(--etiquette-ligne) - 2 * var(--etiquette-marge)); padding-block: 0; padding-inline: 0.3rem;
-  border: 0; border-radius: 0.4rem; background: transparent; color: #fff; font: inherit; font-size: 13px; line-height: calc(var(--etiquette-ligne) - 2 * var(--etiquette-marge));
+  border: 0; border-radius: 0.4rem; background: transparent; color: #fff; font: inherit; font-size: calc(13px * var(--etiquette-texte)); line-height: calc(var(--etiquette-ligne) - 2 * var(--etiquette-marge));
   appearance: none; -webkit-appearance: none;
 }
 :is(.recherche, .requeteur) input:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
 :is(.recherche, .requeteur) input:focus-visible { outline: none; background: rgba(255, 255, 255, 0.14); caret-color: #ffd600; }  /* focus : léger fond et curseur jaune, sans trait blanc */
 :is(.recherche, .requeteur):focus-within { background: var(--etiquette-fond-survol); }  /* l'étiquette entière passe à l'opacité du survol */
 :is(.recherche, .requeteur) input:disabled { opacity: 0.6; }
-:is(.recherche, .requeteur) input::placeholder { color: inherit; opacity: 0.6; }
+:is(.recherche, .requeteur) input::placeholder { color: inherit; opacity: 0.85; }
 .requeteur input.inconnu { box-shadow: inset 0 -2px 0 #ff5a5a; }  /* numéro absent */
 .requeteur label { flex: none; display: flex; align-items: center; gap: 2px; white-space: nowrap; }  /* « + 1234 m » */
 .requeteur label .distance { width: calc(5ch + 0.8rem); padding: 0 0.2rem; }
@@ -677,32 +624,6 @@ button.principal { font-weight: 600; }
   pointer-events: none; }
 body:not(.carte-en-grand) #avis-carte { display: none; }
 
-/* « Valider le point » sous les messages du haut de la visionneuse : bleu des visées */
-#garder, #valider-objet {
-  pointer-events: auto;  /* le bloc du haut laisse passer les clics, pas le bouton */
-  margin-top: 0.1rem;
-  padding: 0.4rem 1rem;
-  border: 2px solid #00bce6;
-  border-radius: 5px;
-  background: #00bce6;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
-  text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-  animation: halo 1.6s ease-in-out infinite;  /* léger halo bleu qui respire : attire l'œil */
-}
-#garder:hover, #valider-objet:hover { background: #0098bb; border-color: #0098bb; }
-@keyframes halo {
-  0%, 100% { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(0, 188, 230, 0.55); }
-  50% { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 10px 5px rgba(0, 188, 230, 0.55); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #garder, #valider-objet { animation: none; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 8px 3px rgba(0, 188, 230, 0.5); }
-}
-#garder[hidden], #valider-objet[hidden] { display: none; }
-
 /* Trait vertical au centre de la vue (largeur, hauteur, mesure libre) : le cap tracé sur la mini-carte,
    même bleu, plein et un peu transparent ; les clics passent au travers */
 #axe-vue {
@@ -724,295 +645,203 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8)); }
 #croix-cadastre[hidden] { display: none; }
 
-/* Relevé, une seule visée : garder l'objet sur cette photo (bleu des visées) */
-#garder-seul {
-  pointer-events: auto;
-  margin-top: 0.3rem;
-  padding: 0.3rem 0.9rem;
-  border: 2px solid #00bce6;
-  border-radius: 5px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  text-shadow: var(--detoure-vue);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-#garder-seul:hover { background: rgba(0, 152, 187, 0.85); }
-#garder-seul[hidden] { display: none; }
-
-/* Photos à viser ensuite (hauteur, largeur) : bleu clair des visées, sous la validation */
-#guide-photos {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.4rem;
-  margin-top: 0.3rem;
-}
-#guide-photos[hidden] { display: none; }
-#guide-photos button {
-  pointer-events: auto;
-  padding: 0.3rem 0.8rem;
-  border: 2px solid #00bce6;
-  border-radius: 5px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  text-shadow: var(--detoure-vue);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-#guide-photos button:hover { background: rgba(0, 152, 187, 0.85); }
-
-/* Point de référence validé : « Nouvelle mesure depuis A » (jaune de la mesure) et « Nouveau point
-   de référence » (bordeaux des points triangulés), côte à côte, au style des photos à viser :
-   liseré qui se remplit au survol */
-#suite-mesure {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.4rem;
-  margin-top: 0.1rem;
-}
-#suite-mesure:not(:has(> :not([hidden]))) { display: none; }
-#suite-mesure button {
-  pointer-events: auto;
-  white-space: nowrap;
-  padding: 0.3rem 0.8rem;
-  border: 2px solid #ffeb00;
-  border-radius: 5px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  text-shadow: var(--detoure-vue);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-#suite-mesure button[hidden] { display: none; }
-#nouvelle-mesure:hover { background: #ffeb00; color: #202124; text-shadow: none; }
-#suite-mesure #nouvelle-reference { border-color: rgb(142, 27, 27); }
-#suite-mesure #placer-carte { border-color: #0078ff; }  /* bleu de la droite de mesure */
-#placer-carte:hover { background: rgba(0, 120, 255, 0.92); }
-#nouvelle-reference:hover { background: rgba(142, 27, 27, 0.92); }
-
 /* Étiquettes incrustées dans la photo : fond sombre un peu transparent, texte détouré */
 :root {
   --etiquette-vue: rgba(32, 33, 36, 0.55);
   --detoure-vue: 0 0 2px rgba(0, 0, 0, 0.9), 1px 1px 1px rgba(0, 0, 0, 0.6);
 }
 
-/* Visionneuse : rappel du mode mesure, en haut au centre, étiquette incrustée dans la photo */
-/* Haut de la visionneuse : rappel du mode et messages ponctuels au centre, état animé à
-   gauche, voyants à droite ; le centre laisse la place des deux côtés */
+/* Visionneuse : avis passagers (bulles) en haut au centre, sous la barre d'outils ; pendant une mesure, sous « Navigation désactivée… » */
 .haut-centre {
-  position: absolute;
-  top: 0.6rem;
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: min(56%, 46rem);
+  grid-column: 1 / 3; grid-row: 2; justify-self: center; min-width: 0;  /* sous la barre, à gauche des captures et de la version */
+  margin-top: 6px;
+  max-width: min(100%, 46rem);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.3rem;
   pointer-events: none;
-  z-index: 5;
 }
-/* Messages du centre hors mesure (avis, rappel du mode, calcul de l'inclinaison) : sous la barre du haut, qui occupe sinon le centre, et
-   à droite de l'étiquette du pont s'il y en a une (largeur réduite, le texte passe à la ligne) */
-#vue:not(.en-mesure) .haut-centre {
-  top: calc(var(--haut-reserve, 2.9rem) + 6px);
-  max-width: min(56%, 46rem, calc(100% - 2 * var(--chute-droite, 0px) - 16px));
-}
-/* Place insuffisante à côté de l'étiquette du pont (classe posée par app.js d'après la largeur mesurée) : messages sous l'étiquette, sur toute
-   la largeur utile ; .sonde-largeur (22 caractères, invisible) en donne la largeur minimale lisible */
-.sonde-largeur { position: absolute; visibility: hidden; width: 22ch; height: 0; pointer-events: none; }
-#vue.centre-sous-chute:not(.en-mesure) .haut-centre {
-  top: calc(var(--chute-bas, 0px) + 6px);
-  max-width: min(46rem, calc(100% - 1.6rem));
-}
-.haut-gauche {
-  position: absolute;
-  /* sous la barre du haut (#reglage-image) : sa place depuis le haut (--haut-reserve, pixels écran, posée par app.js) + 6 px, sans
-     valeur en dur : la barre grandit avec la taille des étiquettes */
-  top: calc(var(--haut-reserve, 2.9rem) + 6px);
-  left: var(--barre-gauche, 0.8rem);
+/* Haut de la visionneuse : grille barre d'outils | (vide) | captures + version ; message et avis sous la barre, jamais sous la version */
+.haut-vue {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; column-gap: 0.5rem;
+  padding: calc(0.6rem * var(--echelle-ui, 1)) calc(0.8rem * var(--echelle-ui, 1)) 0;
   pointer-events: none;
-  z-index: 5;
 }
-/* En mesure : le bloc devient une carte d'étape en bas à gauche, au-dessus de la localisation : le
-   haut de la photo (sommets, bords lointains) et les flèches de navigation, au centre, restent libres ;
-   mesure et étapes, consigne, boutons, messages */
-#entete-etape { display: none; }
-#vue.en-mesure .haut-centre {
-  top: auto;
-  /* juste au-dessus de #lieu : sa place depuis le bas (--bas-reserve, pixels écran, posée par app.js) + 7 px */
-  bottom: calc(var(--bas-reserve, 2.6rem) + 7px);
-  left: 0.8rem;
-  transform: none;
-  width: min(30rem, calc(50% - 4rem));
-  min-width: min(20rem, calc(100% - 1.6rem));
-  max-width: none;
-  align-items: stretch;
-  gap: 0.5rem;
-  padding: 0.75rem 0.9rem;
-  border: 1px solid var(--bord);
-  border-radius: 14px;
-  background: var(--fond);
-  color: var(--texte);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
-  pointer-events: auto;
-}
-#vue.en-mesure #entete-etape { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
-#vue.en-mesure #entete-etape[hidden] { display: none; }  /* longueur sur la carte : aide sur la carte seulement */
-/* tout masqué (#suite-mesure : par ses boutons) : ni fond ni ombre */
-#vue.en-mesure .haut-centre:not(:has(> :not([hidden]):not(#suite-mesure):not(.sonde-largeur), #suite-mesure > :not([hidden]))) { display: none; }
-#nom-mesure { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--panoramax); }
-#etapes { display: flex; flex: 1; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
-#etapes li { display: flex; align-items: center; gap: 0.35rem; color: var(--discret); font-size: 13px; font-weight: 600;
-  white-space: nowrap; }
-#etapes li + li::before { content: ""; width: 1.2rem; height: 2px; margin-right: 0.1rem; background: var(--bord); }
-#etapes li.courante { color: var(--texte); }
-#etapes li.faite { color: var(--ok); }
-#vue.en-mesure #etat-mesure { margin-left: auto; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--encart);
-  font-size: 12px; text-shadow: none; }
-#vue.en-mesure #etat-mesure.visee { color: var(--visee); }
-#vue.en-mesure #etat-mesure.prise { color: var(--attente); }
-#vue.en-mesure #mode-mesure { padding: 0; background: none; color: var(--texte); font-size: 15px; font-weight: 500;
-  text-align: left; text-shadow: none; }
-#vue.en-mesure #calcul-inclinaison, #vue.en-mesure #avis { align-self: stretch; margin: 0; padding: 0.35rem 0.6rem;
-  border-radius: 8px; background: var(--encart); color: var(--attente); font-size: 13px; font-weight: 500;
-  text-align: left; text-shadow: none; animation: none; }
-#vue.en-mesure #avis { color: var(--texte); }
-#vue.en-mesure #calcul-inclinaison { opacity: 1; }  /* le message secondaire du style de base (0,8) l'assombrissait sur le fond sombre */
-#vue.en-mesure #calcul-inclinaison.manuel { color: #ff8a80; background: rgba(255, 138, 128, 0.16); }  /* rouge clair, lisible sur fond sombre */
-#vue.en-mesure #garder, #vue.en-mesure #valider-objet, #vue.en-mesure #garder-seul,
-#vue.en-mesure #guide-photos button, #vue.en-mesure #suite-mesure button {
-  margin: 0; padding: 0.45rem 0.9rem; border-radius: 8px; font-size: 14px; text-shadow: none; box-shadow: none; }
-#vue.en-mesure #guide-photos, #vue.en-mesure #suite-mesure { justify-content: center; margin: 0; }
-#vue.en-mesure #guide-photos button, #vue.en-mesure #suite-mesure button, #vue.en-mesure #garder-seul {
-  background: var(--encart); color: var(--texte); }
-#vue.en-mesure #garder, #vue.en-mesure #valider-objet, #vue.en-mesure #garder-seul { align-self: center; }  /* boutons centrés */
-/* Messages variables (zoom, inclinaison) sous les boutons : ils ne les déplacent pas */
-.haut-centre > #avis, .haut-centre > #calcul-inclinaison { order: 1; }
-#mode-mesure {
-  margin: 0;
-  padding: 0.35rem 0.9rem;
-  border-radius: 14px;
-  background: var(--etiquette-fond);
-  color: #fff;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.3;
-  text-align: center;
-  text-shadow: var(--detoure-vue);
-}
-#mode-mesure[hidden] { display: none; }
+.haut-vue > :is(#reglage-image, #haut-droite-vue) { pointer-events: auto; }
+/* Panneau du calage ouvert : il occupe l'espace sous la barre, le message et les avis lui cèdent la place (masqués, pas déplacés) */
+#vue:has(#calage-panneau:not([hidden])) .haut-centre { visibility: hidden; }
 
-/* État de la mesure sous le rappel du mode, comme les voyants : bleu pendant les visées de
-   triangulation, jaune pendant la prise de mesure (couleurs des croix et du liseré), pastille
-   qui pulse */
-#etat-mesure {
-  display: flex;
-  align-items: center;
-  margin: 0;
-  padding: 0.15rem 0.5rem;
-  border-radius: 4px;
-  background: var(--etiquette-vue);
-  font-size: 14px;
-  font-weight: 500;
-  text-shadow: var(--detoure-vue);
-}
-#etat-mesure[hidden] { display: none; }
-/* Photo sur un pont : son nom puis la hauteur de chute (deux lignes), sous l'état de la mesure ;
-   survol : infobulle de son explication (le coin laisse sinon passer les clics) */
-#chute {
-  margin: 0;
-  padding: 0.3rem calc(0.8rem + var(--pastille-marge, 0px));
-  border-radius: 14px;
-  background: var(--etiquette-fond);  /* style unifié des étiquettes de la visionneuse (#lieu, #reglage-image) */
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  text-shadow: var(--detoure-vue);
-  white-space: pre;  /* chaque ligne (pont, au-dessus de…, hauteur de chute) entière, sans retour */
-  pointer-events: auto;
-  cursor: help;
-}
-#chute[hidden] { display: none; }
-#chute .pont { color: #2ecc40; }  /* vert des voyants RTK et LiDAR HD */
-#chute .dessus { color: #00bce6; }  /* ce que le pont franchit : bleu des visées */
-#chute .chute-reglage { margin-top: 0.3rem; font: inherit; font-size: 13px; text-shadow: none; cursor: pointer; }  /* hauteur de caméra du réglage */
-#etat-mesure::before {
-  content: "";
-  flex: none;
-  width: 11px;
-  height: 11px;
-  margin-right: 0.4rem;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pulse 1.2s ease-in-out infinite;
-}
-#etat-mesure.visee { color: #00bce6; }
-#etat-mesure.prise { color: #ffeb00; }
+/* Onglet Informations (#informations) : l'action en cours (carte d'étape de la mesure), Bird Eye, puis les informations de la photo, en fiches
+   (.fiche-couche, comme les onglets Photo et Couche) aux couleurs du thème. Ces éléments étaient autrefois superposés à la visionneuse
+   et à la carte. Carte détachée (body.carte-detachee, posée par choix.js) : le panneau a toute la hauteur, l'action en cours est plus grande. */
+#informations { --rythme: 0.55rem; --pont: #1e8e3e; --dessus: #0b6fb6; }  /* teintes plus foncées sur fond clair */
+:root[data-theme="dark"] #informations { --pont: #2ecc40; --dessus: #00bce6; }  /* vert des voyants, bleu des visées */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #informations { --pont: #2ecc40; --dessus: #00bce6; } }
+#contenu-panneau > section#informations > * + * { margin-top: var(--rythme); }
+#informations p { margin: 0; }
+#informations [hidden] { display: none !important; }
+#informations h3.intertitre { margin: 0.9rem 0 0; font-size: 0.9rem; }
+#informations .secondaire { color: var(--discret); font-size: 0.9em; font-weight: 400; }
+#informations .fiche-couche { flex-wrap: wrap; padding: 0.35rem 0.4rem; transition: border-color 0.15s; }
+#informations .fiche-couche .nom-couche p:first-child, #informations .fiche-couche .titre-fiche { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#informations .fiche-couche .nom-couche p + p { color: var(--discret); font-size: 0.85em; }
+#informations .fiche-couche .icone-fiche svg { width: 20px; height: 20px; }
+#informations .eteinte { border-style: dashed; }
+#informations .eteinte .titre-fiche { color: var(--discret); font-weight: 500; }
+#dessus-reglages:not([hidden]) + #dessus-eteint { display: none; }
+.corps-fiche { flex: 1 1 100%; padding: 0.1rem 0.4rem 0.4rem; }
+.corps-fiche > * + * { margin-top: 0.5rem; }
+
+/* Action en cours : liseré orange uni (même épaisseur sur les quatre côtés), titre, étapes dans l'en-tête, consigne en grand, boutons pleine largeur */
+#informations .fiche-couche.active { display: block; border: 2px solid var(--panoramax); border-radius: 12px; padding: 0.5rem; }
+#entete-etape { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; }
+#entete-etape .icone-fiche { color: var(--panoramax); }
+#entete-etape .nom-couche { flex: 1 0 auto; }  /* les étapes ne se coupent jamais : c'est la pastille d'état qui passe à la ligne */
+#nom-mesure { display: block; font-size: 1.12rem; font-weight: 600; }
+#etapes { display: flex; flex-wrap: nowrap; margin: 0.2rem 0 0; padding: 0; list-style: none; }
+#etapes li { position: relative; padding: 0.05rem 0.5rem; border-radius: 999px; color: var(--discret); font-size: 13px; font-weight: 600; white-space: nowrap; }
+#etapes li + li { margin-left: 1.5rem; }
+#etapes li + li::before { content: ""; position: absolute; left: -1.25rem; top: 50%; width: 1.1rem; height: 2px; background: var(--bord); }
+#etapes li.faite { color: var(--ok); }
+#etapes li.courante { background: var(--panoramax); color: #fff; }
+#etat-mesure { margin: 0; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--encart); color: var(--attente); font-size: 12px; font-weight: 500; white-space: nowrap; }
+#etat-mesure:not([hidden]) { display: inline-flex; align-items: center; gap: 0.35rem; }
+#etat-mesure::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.2s ease-in-out infinite; }
+#etat-mesure.visee { color: var(--visee); }
+#fiche-action .corps-fiche { padding: 0.45rem 0.35rem 0.2rem; }
+#fiche-action .corps-fiche > * + * { margin-top: 0.6rem; }
+#mode-mesure { font-size: 18.5px; font-weight: 600; line-height: 1.35; }
+#fiche-action button:not([hidden]) { display: block; width: 100%; padding: 0.32rem 0.6rem; font-size: 14px; }
+#garder, #valider-objet { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
+#garder:hover, #valider-objet:hover { filter: brightness(0.92); }
+#suite-mesure { display: flex; flex-direction: column; gap: 0.5rem; }
+#suite-mesure:not(:has(> :not([hidden]))) { display: none; }
+#suite-mesure button:not([hidden]) { white-space: normal; }
+#guide-photos { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+#guide-photos::before { content: "Photo à viser ensuite :"; flex: 1 0 100%; color: var(--discret); font-size: 15px; }
+#fiche-action #guide-photos button:not([hidden]) { flex: 1 1 auto; width: auto; }
+/* Largeur dans la visionneuse (src/nez.js) : la valeur en grand, le détail dessous */
+#nez-lecture, #hauteur-lecture { display: flex; flex-direction: column; gap: 0.25rem; }
+#nez-lecture small, #hauteur-lecture small { color: var(--discret); font-size: 12px; font-weight: 400; }
+#nez-lecture small.aide, #hauteur-lecture small.aide { display: block; }
+#nez-lecture span, #hauteur-lecture span { font-size: 0.9em; }
+#nez-lecture .valeur-forte, #hauteur-lecture .valeur-forte { font-size: 1.9rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+#nez-lecture .valeur-forte:empty, #hauteur-lecture .valeur-forte:empty { display: none; }
+#nez-lecture button, #hauteur-lecture button { margin-top: 0.3rem; }
+#nez-lecture .valeur-ligne, #hauteur-lecture .valeur-ligne { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+#nez-lecture .valeur-ligne button, #hauteur-lecture .valeur-ligne button { margin-top: 0; }
+#nez-valider, #hauteur-valider { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
+#nez-valider:hover:not(:disabled), #hauteur-valider:hover:not(:disabled) { filter: brightness(0.92); }
+#nez-emplacement:empty, #hauteur-lecture[hidden] { display: none; }
+
+/* Bird Eye : fiche dépliée quand la vue est allumée, état en sous-titre, réglages courants, les rares derrière « Plus de réglages » */
+#informations .bird { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+#dessus-resume { color: var(--discret); font-size: 0.85em; }
+#dessus-resume:empty, #dessus-resume.replie { display: none; }
+#dessus-resume .relief-info, #dessus-resume .relief-doute { display: block; }
+#dessus-resume .relief-doute { color: var(--attente); }  /* relief ou hauteurs douteux (#67) */
+#dessus-etat { display: none; }  /* texte complet gardé pour les essais et l'infobulle du résumé */
+#dessus-reglages.replie .corps { display: none; }
+#dessus-reglages .corps { font-size: 13px; }
+#dessus-reglages .corps > * + * { margin-top: 0.4rem; }
+#dessus-reglages .corps > .boutons { margin-bottom: 0.3rem; }
+.bascules { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
+#dessus-reglages .bascules { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 1rem; justify-items: start; }
+.bascule { display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; }
+input.interrupteur.compact { width: 2.1em; height: 1.2em; }
+input.interrupteur.compact::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
+input.interrupteur.compact:checked::before { transform: translateX(0.9em); }
+label.reglette { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 3.6rem; align-items: center; gap: 0.6rem; }
+label.reglette > span { color: var(--discret); }
+label.reglette input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--panoramax); }
+label.reglette output { font-variant-numeric: tabular-nums; text-align: right; }
+.part-devers { display: block; margin-top: 0.4rem; color: var(--discret); }
+#dessus-reglages .boutons { margin-top: 0.4rem; }
+/* « Caler sur l'orthophoto » en grand, pleine largeur (bouton normal agrandi, sans fond plein) ; « RAZ » à sa droite, plus petit */
+#dessus-reglages .action-principale { display: flex; gap: 0.5rem; align-items: stretch; }
+#dessus-reglages .action-principale button.dessus-action { flex: 1 1 auto; justify-content: center; padding: 0.32rem 0.6rem; font-size: 14px; min-height: 2.1rem; }
+#dessus-reglages .action-principale button.dessus-raz { flex: none; padding: 0.32rem 0.7rem; font-size: 12px; }
+label.reglette.main > span { color: var(--panoramax); font-weight: 600; }  /* réglage à la main (tangage forcé, roulis ajouté) */
+#dessus-reglages button.dessus-action { display: inline-flex; align-items: center; gap: 0.45em; font-size: 13px; }
+#dessus-reglages button.dessus-action svg { width: 1.15em; height: 1.15em; flex: none; }
+details.plus { margin-top: 0.4rem; }
+details.plus > summary { list-style: none; display: inline-flex; align-items: center; gap: 0.3rem; color: var(--panoramax); font-weight: 500; cursor: pointer; }
+details.plus > summary::-webkit-details-marker { display: none; }
+details.plus > summary::after { content: "▾"; font-size: 0.8em; }
+details.plus[open] > summary::after { content: "▴"; }
+details.plus > .bascules, details.plus > label.reglette { margin-top: 0.5rem; }
+
+/* Cette photo : fiches en deux colonnes (pont et inclinaison pleine largeur) */
+#informations .grille-fiches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; margin-top: 0.4rem; }
+#informations .grille-fiches .large, #voyants { grid-column: span 2; }
+#informations .grille-fiches .fiche-couche { padding: 0.15rem 0.3rem; gap: 0.1rem; }
+#informations .grille-fiches .icone-fiche { width: 1.7rem; height: 1.7rem; }
+#fiche-chute:has(#chute[hidden]) { display: none; }
+#chute { white-space: pre-line; font-weight: 500; cursor: help; }
+#informations #fiche-chute #chute { overflow: visible; text-overflow: clip; white-space: pre-line; font-weight: 500; }  /* chaque ligne du texte entière */
+#chute .pont { color: var(--pont); font-weight: 600; }  /* nom du pont en vert */
+#chute .dessus { color: var(--dessus); }  /* ce que le pont franchit en bleu */
+#chute .chute-reglage { margin-top: 0.3rem; font: inherit; font-size: 13px; cursor: pointer; }  /* hauteur de caméra du réglage */
+#fiche-chute .icone-fiche { color: var(--pont); }
+#calcul-inclinaison { cursor: pointer; }
+#calcul-inclinaison:hover { border-color: var(--discret); }
+#calcul-inclinaison.ouverte { border-color: var(--panoramax); }
+#calcul-inclinaison:not(:has(#inclinaison-valeur:not(:empty), #inclinaison-message:not([hidden]))) { display: none; }
+#inclinaison-valeur:empty, #inclinaison-source:empty { display: none; }
+#informations #inclinaison-message { color: var(--attente); font-size: 0.9em; }
+#calcul-inclinaison.manuel #inclinaison-message { color: var(--echec); }  /* calcul automatique sans résultat */
+#calcul-inclinaison.calage #inclinaison-message { color: var(--visee); }  /* calage de l'inclinaison : pas une mesure */
+#informations #fiche-lieu .nom-couche p, #informations #fiche-producteur #producteur-photo { white-space: normal; }
+#fiche-producteur.fiche-couche:has(#producteur-photo[hidden]) { display: none; }
+#voyants { margin: 0; padding: 0; list-style: none; }
+#voyants li.muet { padding: 0.3rem 0.5rem; border: 1px solid var(--attente); border-radius: 10px; color: var(--attente); cursor: help; }
+body.carte-detachee #informations .grille-fiches .fiche-couche { padding: 0.3rem 0.4rem; }
+body.carte-detachee #informations .fiche-couche.active { padding: 0.7rem; border-radius: 14px; }
+body.carte-detachee #nom-mesure { font-size: 1.3rem; }
+body.carte-detachee #etapes li { font-size: 15px; }
+body.carte-detachee #etat-mesure { display: none; }  /* le liseré orange dit déjà l'action en cours */
+body.carte-detachee #mode-mesure { font-size: 20px; line-height: 1.3; }
+body.carte-detachee #fiche-action .corps-fiche > * + * { margin-top: 0.75rem; }
+body.carte-detachee #fiche-action button:not([hidden]) { padding: 0.45rem 0.85rem; font-size: 15px; }
+body.carte-detachee #nez-lecture .valeur-forte, body.carte-detachee #hauteur-lecture .valeur-forte { font-size: 2.3rem; }
+body.carte-detachee #informations .bird .corps { font-size: 14px; }
+body.carte-detachee #informations .bird .grille-bascules .bascule { white-space: normal; }
+
+/* Consigne courte pendant une mesure, au-dessus du lecteur (le détail est dans l'onglet Informations) */
+#consigne-vue { grid-row: 1; grid-column: 1 / -1; justify-self: center; min-width: 0; max-width: 100%; box-sizing: border-box;  /* dans la grille de .bas-vue : toujours au-dessus de la rangée du bas */
+  display: flex; align-items: center; gap: 0.45rem; margin: 0; padding: 0.3rem 0.9rem; border-radius: 999px; background: var(--etiquette-fond); color: #fff;
+  font-size: 15px; font-weight: 500; text-shadow: var(--detoure-vue); white-space: nowrap; overflow: hidden; pointer-events: auto; }
+#consigne-vue > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#consigne-vue[hidden] { display: none; }
+#consigne-vue::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #ffeb00; animation: pulse 1.2s ease-in-out infinite; }
+#consigne-vue b { font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: #ffeb00; }
+#consigne-vue::after { flex: none; content: "· détails dans Informations"; color: #c8ccd0; font-size: 12px; font-weight: 400; }
 @keyframes pulse {
   0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 currentColor; }
   50% { opacity: 0.45; transform: scale(0.7); box-shadow: 0 0 6px 2px currentColor; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #etat-mesure::before { animation-duration: 3s; }
+  #etat-mesure::before, #consigne-vue::before { animation-duration: 3s; }
 }
-
-/* Visionneuse : voyants en haut à droite (vert : oui, rouge : non, jaune : inconnu ou en cours) */
-#voyants {
-  position: absolute;
-  top: calc(var(--haut-droite-reserve, 2.9rem) + 6px);  /* sous les pastilles de droite (#haut-droite-vue), d'après leur hauteur mesurée */
-  right: 0.8rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.25rem;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  text-shadow: var(--detoure-vue);
-  pointer-events: none;
-  z-index: 5;
-}
-#voyants li {  /* une étiquette par voyant, au style unifié */
-  display: flex;
-  align-items: center;
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-  background: var(--etiquette-fond);  /* style unifié, plus opaque au survol */
-}
-#voyants[hidden] { display: none; }
 
 /* Plein écran (app.js) : seule la visionneuse, et ses boutons (plein écran, captures, réglages de l'image) ; boutons presque transparents, tout s'efface souris immobile pour une capture d'écran propre.
-   La carte d'étape et les messages restent. */
+   La consigne courte et les messages restent. */
 #plein-ecran .sortir, #plein-ecran[aria-pressed="true"] .entrer { display: none; }
 #plein-ecran[aria-pressed="true"] .sortir { display: inline; }
 html:fullscreen aside, html:fullscreen #poignee-colonne { display: none; }
 html:fullscreen :is(#captures-visionneuse) { opacity: 0.35; }
 html:fullscreen :is(#captures-visionneuse):hover { opacity: 1; }
-html:fullscreen :is(#captures-visionneuse, #voyants, .bas-vue) { transition: opacity 0.2s; }
-html.souris-immobile:fullscreen :is(#captures-visionneuse, #voyants, .bas-vue):not(:hover) { opacity: 0; }
+html:fullscreen :is(#captures-visionneuse, .bas-vue) { transition: opacity 0.2s; }
+html.souris-immobile:fullscreen :is(#captures-visionneuse, .bas-vue):not(:hover) { opacity: 0; }
 
 /* Luminosité et contraste de la photo : curseurs horizontaux en haut à gauche, filtre sur la toile de la photo seule
    (repères, traits et boutons intacts) ; variables posées par disposition.js */
 #vue { --luminosite: 1; --contraste: 1; }
 #vue .psv-canvas-container canvas:not(.traits) { filter: brightness(var(--luminosite)) contrast(var(--contraste)); }  /* la photo, pas les traits de mesure */
 #reglage-image {
-  position: absolute;
-  left: 0.8rem;
-  top: 0.6rem;
-  z-index: 5;
+  grid-column: 1; grid-row: 1; justify-self: start;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -1081,48 +910,22 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, #voyants, .bas-vue):n
 /* Captures : bouton grisé pendant l'export (non relançable) ; l'attente est l'animation au centre de la visionneuse (Attente) */
 #captures-visionneuse button[data-etat="en-cours"]:disabled { cursor: progress; }
 #captures-visionneuse #plein-ecran[aria-pressed="true"], #reglage-image button[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); color: #ffd600; }  /* outil de mesure de la visionneuse actif */
-/* Haut à droite de la visionneuse (#voyants est dessous) : les captures et le plein écran, puis le filigrane de version dessous, dans un même flux */
-#haut-droite-vue { position: absolute; right: calc(0.8rem * var(--echelle-ui, 1)); top: calc(0.6rem * var(--echelle-ui, 1)); z-index: 5; display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem; }
+/* Haut à droite de la visionneuse (rien dessous) : les captures et le plein écran, puis le filigrane de version dessous, dans un même flux */
+#haut-droite-vue { grid-column: 3; grid-row: 1 / span 2; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem; }
 /* Le filigrane est toujours sous les pastilles, aligné à droite : il ne chevauche plus la barre d'outils */
 #haut-droite-vue #filigrane-vue { order: 2; }
-/* Barre sur deux lignes qui toucherait encore le filigrane placé sous les pastilles : le filigrane (décoratif) est masqué */
-#haut-droite-vue.filigrane-masque #filigrane-vue { visibility: hidden; }
 /* Captures et plein écran de la visionneuse : même fond que les réglages de l'image */
 #captures-visionneuse {
   display: flex; align-items: center; gap: 0.3rem;
   padding: 0.2rem calc(0.3rem + var(--pastille-marge)); border-radius: 999px; background: var(--etiquette-fond); color: #fff; transition: background 0.2s;
 }
 #captures-visionneuse:hover { background: var(--etiquette-fond-survol); }
-pnx-photo-viewer[hidden] ~ #reglage-image, pnx-photo-viewer[hidden] ~ #haut-droite-vue { display: none; }
+pnx-photo-viewer[hidden] ~ .haut-vue > :is(#reglage-image, #haut-droite-vue) { display: none; }
 html:fullscreen #reglage-image { transition: opacity 0.2s; }
 html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
 
-/* Largeur dans la visionneuse (src/nez.js) : lecture en direct au bas de la vue, curseur sur les poignées de la droite */
-#nez-lecture {
-  position: absolute;
-  left: 50%;
-  bottom: 3.4rem;
-  transform: translateX(-50%);
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  max-width: 92%;
-  padding: 0.25rem 0.8rem;
-  border-radius: 14px;
-  background: rgba(24, 25, 28, 0.82);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  text-align: center;
-  pointer-events: none;
-}
-#nez-lecture button { pointer-events: auto; margin-top: 0.15rem; font-size: 12px; }
-#nez-lecture small { color: #ffd600; font-size: 11px; font-weight: 400; }
-#nez-lecture small.aide { display: block; color: inherit; opacity: 0.75; }
-/* Appareil tactile (pointeur grossier, aucun pointeur fin : même condition que l'étiquette de Bird Eye, dessus.js) : ni l'encart d'information de la
-   largeur, ni l'étiquette de capture et de plein écran (la valeur posée au-dessus de la droite reste affichée) */
-@media (pointer: coarse) and (not (any-pointer: fine)) { #nez-lecture, #captures-visionneuse { display: none; } }
+/* Largeur dans la visionneuse (src/nez.js) : la lecture est dans l'onglet Informations (#nez-lecture) ; curseur sur les poignées de la droite */
+@media (pointer: coarse) and (not (any-pointer: fine)) { #captures-visionneuse { display: none; } }
 #vue .nez-poignee, #vue .nez-poignee * { cursor: ew-resize !important; }  /* poignée des bords : glisser ou molette (réglage fin) */
 #vue .nez-droite, #vue .nez-droite * { cursor: ns-resize !important; }  /* droite survolée : glisser = profondeur, clic droit glissé = rotation */
 #vue .nez-glisse, #vue .nez-glisse * { cursor: grabbing !important; }
@@ -1142,7 +945,7 @@ html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
 }
 
 /* Visionneuse : route et commune de la photo, en bas à gauche */
-/* Bandeau du bas de la visionneuse : localisation à gauche, producteur de la photo à droite,
+/* Bandeau du bas de la visionneuse : localisation à gauche, lecteur au centre,
    même étiquette ; place partagée selon leur longueur, l'un au-dessus de l'autre si besoin */
 .bas-vue {
   position: absolute;
@@ -1153,13 +956,13 @@ html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: end;
   gap: 0.8rem;
+  row-gap: 10px;
   pointer-events: none;
   z-index: 5;
 }
 #lecteur { grid-column: 2; }
-#producteur-photo { grid-column: 3; justify-self: end; }
 #lieu { grid-column: 1; justify-self: start; min-width: 0; }
-#lieu, #producteur-photo {
+#lieu {
   margin: 0;
   padding: 2px calc(0.8rem + var(--pastille-marge));  /* marge de plus aux bouts arrondis : le texte ne colle pas à l'arrondi */
   line-height: calc(var(--etiquette-ligne) - 4px);  /* --etiquette-ligne de haut (23 px), comme le lecteur */
@@ -1172,13 +975,12 @@ html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
   pointer-events: none;
   z-index: 5;
 }
-#producteur-photo { text-align: right; }
-#lieu[hidden], #producteur-photo[hidden] { display: none; }
+#lieu[hidden] { display: none; }
 /* Survol : plus opaque, comme la barre du haut (#reglage-image) ; ces étiquettes reçoivent donc le pointeur (la photo reste glissable ailleurs) */
-#lieu, #producteur-photo, #lecteur, #voyants li, #chute { transition: background 0.2s; }
-#lieu, #producteur-photo, #voyants li { pointer-events: auto; }
-#lieu:hover, #producteur-photo:hover, #lecteur:hover, #voyants li:hover, #chute:hover { background: var(--etiquette-fond-survol); }
-/* Visionneuse à la petite place (lecteur et producteur masqués) : la localisation prend toute la largeur du bandeau, mêmes marges des deux côtés */
+#lieu, #lecteur { transition: background 0.2s; }
+#lieu { pointer-events: auto; }
+#lieu:hover, #lecteur:hover { background: var(--etiquette-fond-survol); }
+/* Visionneuse à la petite place (lecteur masqué) : la localisation prend toute la largeur du bandeau, mêmes marges des deux côtés */
 .carte-en-grand #lieu { grid-column: 1 / -1; justify-self: stretch; }
 /* Bulles d'un objet de la couche sous le pointeur (src/choix.js, objectTip) : repère de taille nulle au
    pointeur, clic gauche à sa gauche, clic droit à sa droite, au style de #lieu */
@@ -1251,27 +1053,6 @@ html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
 #lecteur .vitesse[hidden] { display: none; }
 #lecture-pause .pause, #lecture-pause.en-lecture .lire { display: none; }
 #lecture-pause.en-lecture .pause { display: inline; }
-
-/* Visionneuse : conseil ou rappel du calage de l'inclinaison, dans le bloc du haut, sous le rappel du mode ; le calcul en cours
-   est montré seulement par l'animation d'attente au centre de la visionneuse (Attente, ticket #56) : aucun message texte */
-#calcul-inclinaison {
-  margin: 0;
-  padding: 0.15rem 0.7rem;
-  border-radius: 14px;
-  background: var(--etiquette-fond);
-  color: #ffeb00;
-  opacity: 0.8;  /* un peu transparent : message secondaire */
-  font-size: 13px;
-  font-weight: 500;
-  text-align: center;
-  text-shadow: var(--detoure-vue);
-}
-#calcul-inclinaison[hidden] { display: none; }
-#calcul-inclinaison.manuel { color: #ff5f52; }  /* calcul automatique sans résultat */
-#calcul-inclinaison.calage { color: #8ee8ff; }  /* calage de l'inclinaison : pas une mesure */
-/* Services sans réponse : discret ; survol : son explication */
-#voyants li.muet { max-width: 19rem; color: #ffd0c8; font-size: 12px; font-weight: 400; text-align: right;
-  pointer-events: auto; cursor: help; }
 
 dialog {
   max-width: 34rem;
@@ -1606,16 +1387,20 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   /* Taille normale imposée (le réglage « Taille des boutons » est ignoré) : écran étroit, étiquettes et boutons compacts ; les zones
      tactiles de 44 px sont élargies sans changer le dessin */
   html { --echelle-ui: 1 !important; }
-  #haut-droite-vue { top: 5.6rem; }
+  /* Haut de la visionneuse (portrait) : plus de grille, positions propres comme avant */
+  .haut-vue { display: contents; }
+  #reglage-image { position: absolute; left: 0.8rem; top: 0.6rem; z-index: 5; }
+  #haut-droite-vue { position: absolute; right: 0.8rem; top: 5.6rem; z-index: 5; }
+  .haut-centre { position: absolute; top: 6.5rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 56%; z-index: 5; }
   /* Mention de version retirée (voulu par l'auteur, exception à « au moins une fois à l'écran ») et captures retirées : seul reste le plein écran */
   .filigrane, #capture-hd, #vignette { display: none !important; }
   /* Visionneuse : la flèche de navigation arrière de la photo occupe le bas au centre ; le lecteur passe en bas à gauche et la
      localisation (une seule ligne coupée par « … », infobulle : texte entier) en haut à gauche, sous la barre d'outils et à gauche des
      captures ; producteur masqué (place comptée) ; texte de 13 px, rien ne se recouvre */
   .bas-vue { display: contents; }
+  #consigne-vue { position: absolute; left: 0.8rem; bottom: calc(0.8rem + 23px + 10px); max-width: calc(100% - 1.6rem); z-index: 5; }
   #lecteur { position: absolute; left: 0.8rem; bottom: 0.8rem; z-index: 5; }
   #lieu { position: absolute; left: 0.8rem; top: 4.6rem; max-width: calc(100% - 6rem); box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
-  #producteur-photo { display: none; }
   /* Carte : recherche et requêteur de route sur une seule ligne (la colonne de boutons reste à gauche), liste de suggestions plus large */
   body:not(.carte-en-grand):not(.fenetre-carte) .requeteur { top: 10px; right: 10px; width: calc(56% - 10px); }
   body:not(.carte-en-grand):not(.fenetre-carte) .recherche { right: calc(56% + 4px); width: calc(44% - 56px); }
@@ -1845,10 +1630,9 @@ button.lien:disabled { color: var(--discret); opacity: 0.6; cursor: default; }
 /* Étiquettes d'information au style unifié (migration du bandeau) : pastille sombre translucide, texte blanc, coins arrondis, sans bordure
    colorée, comme #reglage-image, #lieu et .recherche ; boutons transparents (survol clair), l'action principale en jaune #ffd600.
    Concernées : questions et alertes (dialog.avertissement : « Première utilisation », bulles de la visite guidée, RTK, mesures loin,
-   suppressions…) et carte d'étape de mesure (.haut-centre : #entete-etape, #mode-mesure, #avis, #calcul-inclinaison, #guide-photos,
-   #suite-mesure, boutons de validation). Boutons : réponse principale (.oui) en jaune, les autres neutres, action qui efface
+   suppressions…). Boutons : réponse principale (.oui) en jaune, les autres neutres, action qui efface
    (.destructif) en rouge clair. Ces boîtes sont centrées sur la vue en grand, sous ses étiquettes du haut (showOverViewer, app.js). */
-#vue.en-mesure .haut-centre, dialog.avertissement {
+dialog.avertissement {
   --texte: #fff; --discret: #c8ccd0; --bord: rgba(255, 255, 255, 0.25); --encart: rgba(255, 255, 255, 0.12);
   --ok: #81c995; --echec: #f28b82; --attente: #ffd600; --visee: #7cc4f5; --panoramax: #ffd600;
 }
@@ -1869,19 +1653,6 @@ dialog.avertissement form button.oui:hover { background: rgba(255, 214, 0, 0.5);
 dialog.avertissement form button.destructif { color: #ff8a80; }
 dialog.avertissement form button.destructif:hover { background: rgba(255, 138, 128, 0.25); }
 dialog.avertissement form button:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
-#vue.en-mesure .haut-centre {
-  border: 0; border-radius: 14px; background: var(--etiquette-fond); color: #fff; box-shadow: none;
-  transition: background 0.2s;
-}
-#vue.en-mesure .haut-centre:hover { background: var(--etiquette-fond-survol); }
-#vue.en-mesure #etapes li + li::before { background: rgba(255, 255, 255, 0.35); }
-#vue.en-mesure .haut-centre button {
-  border: 0; background: none; color: #fff; font-weight: 500; text-shadow: none; box-shadow: none; animation: none;
-}
-#vue.en-mesure .haut-centre button:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
-#vue.en-mesure #garder, #vue.en-mesure #valider-objet { background: rgba(255, 214, 0, 0.3); color: #ffd600; font-weight: 600; }
-#vue.en-mesure #garder:not(:disabled):hover, #vue.en-mesure #valider-objet:not(:disabled):hover { background: rgba(255, 214, 0, 0.5); color: #ffd600; }
-
 /* Calage des verticales dans la visionneuse (src/calage.js) : fond du bouton (vert = automatique, jaune = manuel)
    et panneau sous lui, au style unifié (fond --etiquette-fond-survol, texte blanc) */
 #reglage-image #calage-visionneuse.calage-auto { background: #2e9d4a; color: #fff; }
@@ -1898,7 +1669,7 @@ dialog.avertissement form button:focus-visible { outline: 2px solid #ffd600; out
 #calage-panneau[hidden] { display: none; }
 /* Le panneau ne gêne pas la pose des verticales : les clics le traversent, sauf sur ses boutons, ses lignes et son en-tête ;
    ouvert au survol du bouton (.survol), le panneau entier garde le pointeur pour y cliquer librement */
-#calage-panneau { pointer-events: none; max-width: min(26rem, calc(100% - 1.6rem)); }
+#calage-panneau { pointer-events: none; max-width: min(26rem, calc(100% - 1.6rem)); overflow-y: auto; }  /* hauteur limitée par calage.js (au-dessus du bas de la vue) */
 #calage-panneau.survol, #calage-panneau :is(.entete, button, tbody tr) { pointer-events: auto; }
 #calage-panneau .entete { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
 #calage-panneau p { margin: 0.2rem 0; }
