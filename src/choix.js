@@ -25,6 +25,7 @@ const Choix = {
     // Choix de la photo sur la carte ---------------------------------------------------------
 
     map.on("click", (event) => {
+      if (Dessus.calageOrtho.active()) return;  // calage sur l'orthophoto : un clic à côté d'une poignée ne change pas de photo
       if (etat.measuring && $("#mode").value === "carte") {  // mesure sur la carte : jamais d'autre photo ouverte d'un clic
         const done = Dessus.addPoint(event.lngLat);
         if (done?.kind === "surface") refresh(etat.app.add_map_area(JSON.stringify(done.ring)));
@@ -408,6 +409,7 @@ const Choix = {
 
     function onNavKey(event) {
       if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      if (Dessus.calageOrtho.active()) return;  // calage en cours : les flèches ne changent pas de photo
       if (event.ctrlKey || event.altKey || event.metaKey || !etat.photo || viewer.hidden) return;
       const target = event.target;
       if (target?.closest?.("input, select, textarea") || target?.isContentEditable) return;

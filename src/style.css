@@ -136,6 +136,52 @@ body:not(.carte-en-grand):not(.fenetre-carte) #dessus-etat { display: none; }
 /* informations Bird Eye : l'interrupteur « Afficher les informations » est dans les réglages (#dessus-reglages) */
 #dessus-etat.replie { display: none; }
 .dessus-etiquette { padding: 0 0.35em; border-radius: 4px; background: #fff; color: #111; font: 600 12px sans-serif; white-space: nowrap; }
+#dessus-reglages button.dessus-action { align-self: stretch; display: inline-flex; align-items: center; justify-content: center; gap: 0.45em;
+  padding: 0.3em 0.75em; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; font-weight: 500;
+  transition: background 0.2s, color 0.2s; }
+#dessus-reglages button.dessus-action svg { width: 1.15em; height: 1.15em; flex: none; }
+#dessus-reglages button.dessus-action:not(:disabled):hover { background: rgba(255, 214, 0, 0.3); color: #ffd600; }
+#dessus-reglages button.dessus-action:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+/* Barre et poignées du calage visuel sur l'orthophoto (src/calage-ortho.js) : même gabarit d'étiquette que la carte (.etiquette-mesure, #dessus-reglages) */
+#calage-ortho-barre { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 3;
+  display: flex; flex-direction: column; gap: 0.35rem; max-width: calc(100% - 24px); padding: 0.45rem 0.7rem;
+  border-radius: var(--etiquette-rayon); background: var(--etiquette-fond); color: #fff; font-size: 13px;
+  box-shadow: none; transition: background 0.2s; }
+#calage-ortho-barre:hover { background: var(--etiquette-fond-survol); }
+#calage-ortho-barre[hidden] { display: none; }
+#calage-ortho-barre .calage-ortho-entete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 0.8rem; }
+#calage-ortho-barre .calage-ortho-etape { font-weight: 600; }
+#calage-ortho-barre .calage-ortho-infos { font-variant-numeric: tabular-nums; color: #ffd600; font-weight: 500; }
+#calage-ortho-barre .calage-ortho-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.8rem; font-size: 12px; }
+#calage-ortho-barre .calage-ortho-note { color: #ffb74d; }
+#calage-ortho-barre .calage-ortho-auto { display: inline-flex; align-items: center; gap: 0.45em; cursor: pointer; }
+#calage-ortho-barre input.interrupteur { width: 2.1em; height: 1.2em; background: rgba(255, 255, 255, 0.3); }
+#calage-ortho-barre input.interrupteur::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
+#calage-ortho-barre input.interrupteur:checked { background: #ffd600; }
+#calage-ortho-barre input.interrupteur:checked::before { transform: translateX(0.9em); }
+#calage-ortho-barre input.interrupteur:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+#calage-ortho-barre .calage-ortho-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+#calage-ortho-barre .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: 1.15rem; margin: 0 0.2rem;
+  background: rgba(255, 255, 255, 0.35); }
+#calage-ortho-barre button { border: 0; border-radius: 999px; background: none; color: #fff; font: inherit; font-weight: 500;
+  padding: 0.25em 0.7rem; cursor: pointer; transition: background 0.2s, color 0.2s; white-space: nowrap; }
+#calage-ortho-barre button:hover { background: rgba(255, 255, 255, 0.2); }
+#calage-ortho-barre button:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+#calage-ortho-barre button.principal { background: rgba(255, 214, 0, 0.3); color: #ffd600; font-weight: 600; }
+#calage-ortho-barre button.principal:hover { background: rgba(255, 214, 0, 0.45); }
+#calage-ortho-barre button.calage-ortho-cligner.actif { background: rgba(255, 214, 0, 0.3); color: #ffd600; }
+.calage-poignee { width: 28px; height: 28px; padding: 0.25rem; border-radius: 50%; border: 2px solid #fff;
+  background: var(--etiquette-fond); color: #fff; display: flex; align-items: center; justify-content: center;
+  cursor: ew-resize; touch-action: none; user-select: none; transition: background 0.2s; }
+.calage-poignee svg { width: 100%; height: 100%; pointer-events: none; transition: transform 0.15s; }
+.calage-poignee:not(.desactivee):hover { background: var(--etiquette-fond-survol); }
+.calage-poignee:not(.desactivee):hover svg { transform: scale(1.12); }
+.calage-poignee:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+.calage-poignee-courbe { border-color: #ef6c00; color: #ffb74d; }
+.calage-poignee-cap { border-color: #2979ff; color: #82b1ff; cursor: grab; }
+.calage-poignee-roulis { border-color: #ffd600; color: #ffd600; }
+.calage-poignee-tangage { border-color: #e53935; color: #ff8a80; }
+.calage-poignee.desactivee { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.7); }
 h1 { font-size: 1rem; margin: 0; white-space: nowrap; }
 /* Filigrane de version : discret, à gauche de l'étiquette du haut à droite de la vue principale (pastilles de la visionneuse, ou recherche
    et requêteur de la carte en grand) ; seul son survol (infobulle POC) lui donne un effet */

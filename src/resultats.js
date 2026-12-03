@@ -143,11 +143,11 @@ const Resultats = {
       const silent = Boolean(shown && !on && calageFor);  // calage seul : les calculs de la vue, sans elle sur la carte
       if (etat.photo) Carte.showView(map, etat.photo.geometry.coordinates, host.coneHeading(), host.viewFov());  // cône retiré ou remis
       const inMap = (selector) => mapBox.querySelector(selector);  // réglages sur la carte, peut-être détachée
-      for (const id of ["#dessus-fine", "#dessus-voisines", "#dessus-position", "#dessus-bords", "#dessus-zone", "#dessus-sans-cache"])
+      for (const id of ["#dessus-fine", "#dessus-voisines", "#dessus-bords", "#dessus-zone", "#dessus-sans-cache"])
         inMap(id).disabled = !on;
       inMap("#dessus-plat").disabled = !on || Boolean(pose?.flat);  // près d'un pont : sol plat imposé, case grisée (src/dessus.js)
       if (!on) {  // allumée : selon la vue (Dessus)
-        for (const id of ["#dessus-verticales", "#dessus-devers", "#dessus-tangage", "#dessus-tangage-force"]) inMap(id).disabled = true;
+        for (const id of ["#dessus-verticales", "#dessus-caler-ortho", "#dessus-devers", "#dessus-tangage", "#dessus-tangage-force"]) inMap(id).disabled = true;
       }
       inMap("#dessus-reglages").hidden = !on;  // vue du dessus allumée seulement
       showMapMeasureButton();
@@ -479,7 +479,11 @@ const Resultats = {
       Dessus.setMeasuring(etat.measuring && $("#mode").value === "carte");
     }
     $("#dessus").addEventListener("change", (event) => {
-      if (event.target.checked && etat.photo) map.jumpTo({ center: etat.photo.geometry.coordinates });  // le zoom ne bouge pas
+      if (event.target.checked && etat.photo) {
+        const pose = etat.app ? JSON.parse(etat.app.birdeye_pose()) : null;
+        if (pose && pose.pic === etat.photo.id) Dessus.frameCalage(pose);
+        else map.jumpTo({ center: etat.photo.geometry.coordinates });
+      }
       birdeyeFor = event.target.checked && etat.photo ? etat.photo.id : null;
       updateBirdeye();
     });

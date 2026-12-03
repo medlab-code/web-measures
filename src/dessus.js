@@ -8,6 +8,7 @@
 // sont à leur place : poteaux et autres objets s'étalent.
 
 import { Attente } from "./attente.js";
+import { CalageOrtho, RAIL_HALF_LEN } from "./calage-ortho.js";
 import { Lieu } from "./lieu.js";
 import { Nuage } from "./nuage.js";
 import { Services } from "./services.js";
@@ -2090,7 +2091,7 @@ const Dessus = (() => {
   // Image décalée en travers pour se poser sur l'orthophoto (option d'essai, décochée par défaut, voir locate) : le GPS est à suspecter avant elle
   // (D33 : séquence du 04/07/2025 décalée de 0,75 m, celle du 20/06/2025 sur l'orthophoto à 2 cm près)
   const withPosition = () => positionOn && !shown?.silent;
-  let positionOn = false;  // désactivé par défaut (décision de l'auteur, 20/11/2026) ; case « Position calée sur l'orthophoto »
+  const positionOn = false;  // désactivé (case « Position calée sur l'orthophoto » retirée)
   const CLOSE_PX = 10;  // px : clic à cette distance d'un sommet de la surface en cours = surface refermée
   const SHIFT_MIN = 0.3;  // m : écart en deçà duquel la position GPS est gardée (lignes repérées à quelques cm, orthophoto à 20 cm)
   // Photos voisines (interrupteur « Véhicule masqué », éteint par défaut) : lues, analysées, dessinées sous le véhicule et
@@ -2413,6 +2414,7 @@ const Dessus = (() => {
 
   /** Mode « Mesure sur la carte » (app.js) : curseur, carte et visionneuse échangées, sans toucher au zoom. */
   function setMeasuring(on) {
+    if (on && CalageOrtho.active()) CalageOrtho.close(false);
     if (on === measuringOn) return;
     measuringOn = on;
     trace = [];
@@ -2564,11 +2566,6 @@ const Dessus = (() => {
         rereadTerrain(shown);
       }
     });
-    $("#dessus-position").addEventListener("change", (event) => {
-      positionOn = event.target.checked;
-      cancelStart();  // le départ a été pris dans l'autre position
-      redo("Position…");
-    });
     // Messages repliés ou non (interrupteur « Afficher les informations » des réglages), retenu dans le navigateur
     const STATE_FOLDED_KEY = "web-measures/etat-replie", stateSwitch = $("#dessus-infos");
     const foldState = (folded) => {
@@ -2619,6 +2616,53 @@ const Dessus = (() => {
       fine = event.target.checked;
       redo("Haute résolution…");
     });
+    CalageOrtho.setup($("#calage-ortho-barre"), {
+      getContext: () => {
+        if (!shown?.corners || shown.silent) return null;
+        const layers = readyLayers();
+        if (!layers[0]?.pose?.groundTilt) return null;
+        return {
+          map,
+          pose: shown.pose,
+          layers,
+          axis: roadAxis(layers),
+          shift: shiftOf(),
+          height: layers[0].pose.height,
+          rollOffset,
+          pitchOffset,
+          manualPitch,
+          pitchForced,
+          autoPitch: autoPitch(shown.sequence, shown.pic),
+          toLocal,
+          toLonLat,
+          limit: ROLL_PITCH_LIMIT,
+        };
+      },
+      onPreview: (params) => previewTilt(params),
+      onApply: ({ rollOffset: r, manualPitch: mp, pitchForced: pf }) => {
+        if (map.getLayer(IMAGE_ID)) map.setPaintProperty(IMAGE_ID, "raster-opacity", 1);
+        rollOffset = r;
+        manualPitch = mp;
+        pitchForced = pf;
+        keepSettings();
+        if (shown) {
+          applySettings(shown.sequence, shown.pic);
+          redo("Calage orthophoto…");
+        }
+      },
+      onCancel: (saved) => {
+        if (map.getLayer(IMAGE_ID)) map.setPaintProperty(IMAGE_ID, "raster-opacity", 1);
+        if (saved) {
+          rollOffset = saved.rollOffset;
+          manualPitch = saved.manualPitch;
+          pitchForced = saved.pitchForced;
+          keepSettings();
+          if (shown) applySettings(shown.sequence, shown.pic);
+        }
+        if (!closingPhoto && shown?.panos.has(shown.pic) && !shown.silent) showImage();
+      },
+    });
+    $("#dessus-caler-ortho").addEventListener("click", () => CalageOrtho.open());
   }
 
   /** Outil de la mesure sur la carte : « longueur » (deux clics) ou « surface » (contour, refermé en recliquant le dernier
@@ -2633,6 +2677,7 @@ const Dessus = (() => {
    * hors de la vue), photos }. Surface : sommets, rend { kind, ring } au clic sur le dernier ou le premier sommet (≥ 3 posés).
    * Sinon null (point posé, ou refusé : arrivée sur le départ, sommet sur le précédent). */
   function addPoint(lngLat) {
+    if (CalageOrtho.active()) return null;
     const point = [lngLat.lng, lngLat.lat], here = map.project(point);
     const near = (q) => Math.hypot(here.x - map.project(q).x, here.y - map.project(q).y) < CLOSE_PX;
     if (tool === "surface") {
@@ -2668,8 +2713,18 @@ const Dessus = (() => {
     return true;
   }
 
+  let closingPhoto = false;
+  function closeCalageForChange() {
+    if (!CalageOrtho.active()) return;
+    closingPhoto = true;
+    try { CalageOrtho.close(false); } finally { closingPhoto = false; }
+  }
+
   /** Image retirée de la carte ; la vue (photos, calculs) reste. */
   function removeImage() {
+    closeCalageForChange();
+    const orthoBtn = $("#dessus-caler-ortho");
+    if (orthoBtn) orthoBtn.disabled = true;
     if (map.getLayer(IMAGE_ID)) map.removeLayer(IMAGE_ID);
     if (map.getSource(IMAGE_ID)) map.removeSource(IMAGE_ID);
   }
@@ -2808,12 +2863,50 @@ const Dessus = (() => {
   let calageListener = null;  // (pic, ok, final) : photo affichée calée (Dessus.onCalibrated) ; final faux : première lecture, raffinement en cours
   const displayed = document.createElement("canvas");  // image montrée sur la carte (source « canvas »), réutilisée à chaque affichage
   let drawn = 0;  // nombre d'affichages de l'image (essais : image refaite ou non)
+  function drawDisplayed(layers, size) {
+    const axis = roadAxis(layers);
+    const zone = zoneOn ? zoneRect(layers) : null;  // rectangle net de la zone mesurable : image affichée seulement, sans la bande de ±8 m
+    const band = edgesOn || zone ? null : [...axis, 1e6, BEST.wide];
+    const canvas = withNeighbours() ? renderBlended(layers, shown.terrain, layers[0].pose, band, size, zone)
+      : render(layers, shown.terrain, layers[0].pose, band, size, 0, null, REACH, zone);
+    // Image copiée dans le canevas d'affichage (un seul, réutilisé), source « canvas » de la carte : aucun encodage PNG
+    if (displayed.width !== canvas.width || displayed.height !== canvas.height) [displayed.width, displayed.height] = [canvas.width, canvas.height];
+    const g = displayed.getContext("2d", { willReadFrequently: true });
+    g.clearRect(0, 0, displayed.width, displayed.height);
+    g.drawImage(canvas, 0, 0);
+  }
+
+  /** Aperçu direct du roulis et du tangage pendant le calage sur l'orthophoto (sans relancer raccords, position ni attente). */
+  function previewTilt({ rollOffset: r, pitchOffset: p, manualPitch: mp, pitchForced: pf, opacity, fast }) {
+    if (!shown || shown.silent) return;
+    rollOffset = r;
+    manualPitch = mp;
+    pitchForced = pf;
+    const auto = autoPitch(shown.sequence, shown.pic);
+    pitchManual = manualPitch !== undefined && (pitchForced || !auto);
+    pitchOffset = p !== undefined ? p : (pitchManual ? manualPitch : auto ? auto.pitch : pitchDefaultOf(shown.pose));
+    showRoll();
+    showPitch();
+    const layers = readyLayers();
+    if (!layers.length) return;
+    drawDisplayed(layers, fast ? 512 : SIZE);
+    const source = map.getSource(IMAGE_ID);
+    if (source) {
+      source.play();
+      source.pause();
+      map.triggerRepaint();
+    }
+    if (opacity !== undefined && map.getLayer(IMAGE_ID)) {
+      map.setPaintProperty(IMAGE_ID, "raster-opacity", opacity);
+    }
+  }
+
   async function showImage() {
     wait(shown, shown.waitMessage);  // calcul relancé par un réglage : attente à son nom ; en cours : la même
     delete shown.waitMessage;
     placeFor(shown);
     shown.joinKeyNow = joinKey();  // recalage des raccords valable pour ces réglages seulement
-    const layers = readyLayers(), pose = shown.pose, axis = roadAxis(layers);
+    const layers = readyLayers(), pose = shown.pose;
     announceTilt(layers[0]);
     showShare(layers[0]);
     // roulis et tangage : seulement pour l'inclinaison tirée de la route (pas de verticales lues, terrain LiDAR)
@@ -2824,16 +2917,7 @@ const Dessus = (() => {
     // découpée à ±8 m de l'axe de la route (BEST.wide, sauf « Bords gardés »), bords parallèles à la route ; fondue
     // aux raccords avec les voisines (« Véhicule masqué »)
     if (!shown.silent) {
-      const zone = zoneOn ? zoneRect(layers) : null;  // rectangle net de la zone mesurable : image affichée seulement, sans la bande de ±8 m
-      const band = edgesOn || zone ? null : [...axis, 1e6, BEST.wide];
-      const size = fine ? FINE_SIZE : SHOWN_SIZE;
-      const canvas = withNeighbours() ? renderBlended(layers, shown.terrain, layers[0].pose, band, size, zone)
-        : render(layers, shown.terrain, layers[0].pose, band, size, 0, null, REACH, zone);
-      // Image copiée dans le canevas d'affichage (un seul, réutilisé), source « canvas » de la carte : aucun encodage PNG
-      if (displayed.width !== canvas.width || displayed.height !== canvas.height) [displayed.width, displayed.height] = [canvas.width, canvas.height];
-      const g = displayed.getContext("2d", { willReadFrequently: true });
-      g.clearRect(0, 0, displayed.width, displayed.height);
-      g.drawImage(canvas, 0, 0);
+      drawDisplayed(layers, fine ? FINE_SIZE : SHOWN_SIZE);
       // Sous les mesures de la page (source « mesures », src/carte.js) et le tracé en cours ; le reste de la carte reste dessous
       const below = map.getStyle().layers.find((l) => l.source === "mesures" || l.id === LINE_ID)?.id;
       const [de, dn] = shiftOf(), placed = (e, n) => toLonLat(e + de, n + dn, pose);
@@ -2851,6 +2935,8 @@ const Dessus = (() => {
         map.addLayer({ id: IMAGE_ID, type: "raster", source: IMAGE_ID, paint: { "raster-fade-duration": 0 } }, below);
       }
     }
+    if (!layers[0]?.pose?.groundTilt && CalageOrtho.active()) closeCalageForChange();
+    $("#dessus-caler-ortho").disabled = !(shown?.corners && !shown.silent && layers[0]?.pose?.groundTilt);
     if (shown.relief === undefined && !flatGround(pose)) {  // diagnostic du relief, lu une fois par photo (grille déjà en mémoire)
       const mine = shown;
       mine.relief = null;
@@ -3172,7 +3258,7 @@ const Dessus = (() => {
       const unveiled = shown.silent && !silent;  // Bird Eye allumée sur une photo déjà calée sans affichage : image à poser
       const deckChanged = onLidar(shown) && JSON.stringify(pose.deck || []) !== JSON.stringify(shown.pose.deck || []);
       Object.assign(shown, { key, pose, features, silent });
-      if (silent) stopWait(shown);  // calage seul : plus de vue sur la carte
+      if (silent) { closeCalageForChange(); stopWait(shown); }  // calage seul : plus de vue sur la carte
       if (deckChanged) rereadTerrain(shown);  // emprise d'un pont arrivée après le terrain : terrain relu, vue refaite dessus
       if (unveiled && withNeighbours()) shown.calage = undefined;  // voisines à lire : le calage d'affichage n'est plus fait
       showFlatBox(pose);
@@ -3257,14 +3343,37 @@ const Dessus = (() => {
     }
   }
 
+  /** Cadre la carte sur la photo et les droites de calage (±RAIL_HALF_LEN m le long de la route, ±8 m en travers) avec marge. */
+  function frameCalage(pose) {
+    if (!pose || !map) return;
+    const h = (pose.heading || 0) * toRad, ax = [Math.sin(h), Math.cos(h)], rt = [ax[1], -ax[0]];
+    const bounds = new maplibregl.LngLatBounds();
+    for (const a of [-RAIL_HALF_LEN, RAIL_HALF_LEN]) {
+      for (const s of [-BEST.wide, BEST.wide]) {
+        bounds.extend(toLonLat(a * ax[0] + s * rt[0], a * ax[1] + s * rt[1], pose));
+      }
+    }
+    const { width, height } = map.getContainer().getBoundingClientRect();
+    const padX = Math.min(60, Math.round(width * 0.14));
+    const padTop = Math.min(85, Math.round(height * 0.18));
+    const padBottom = Math.min(75, Math.round(height * 0.16));
+    map.fitBounds(bounds, {
+      padding: { top: padTop, bottom: padBottom, left: padX, right: padX },
+      bearing: map.getBearing(),
+      duration: 0,
+      maxZoom: 21,
+    });
+  }
+
   return {
     setup, update, prefetch, exportView, shownView: () => (shown?.corners ? { canvas: displayed, corners: shown.corners, drawn } : null), onTilt: (listener) => { tiltListener = listener; }, calibrated,
-    onCalibrated: (listener) => { calageListener = listener; }, geotiff, addPoint, cancelStart, setMeasuring,
+    onCalibrated: (listener) => { calageListener = listener; }, geotiff, addPoint, cancelStart, setMeasuring, frameCalage,
     hasStart: () => trace.length > 0, measuring: () => measuringOn, setTool, tool: () => tool,
     layersNow: () => shown && { layers: readyLayers(), terrain: shown.terrain, height: shown.height, joins: shown.joins,
       outline: outlines.get(shown.sequence), locatedWith: shown.locatedWith },
     view, hidden, uncertainty, zoneRect, measureError, shownError, groundUp, pitchDefaultOf, roadAxis, sourceOf, toLocal, toLonLat, estimateHeight,
     diagnoseRelief, profileLine, heightLine, HEIGHT_ALERT, render, renderBlended, panoTexture, loadPano, readOrtho, readView, roadHeading, orthoShift, linesPitch, REACH, SIZE,
+    calageOrtho: CalageOrtho,
   };
 })();
 
