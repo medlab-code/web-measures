@@ -89,7 +89,7 @@ const Fiche = (() => {
     }
     const params = JSON.parse(text), place = placeText();  // localisation lue maintenant : la visionneuse peut être fermée ensuite
     run($("#capture-hd"), "Image seule", async (commencer) => {
-      const save = await host.saveAs(`${params.name}.jpg`, "image/jpeg");  // au clic, avant la capture (longue)
+      const save = await host.saveAs(await host.photoFileName("Capture", "jpg"), "image/jpeg");  // au clic, avant la capture (longue)
       if (!save) return null;
       commencer();
       const response = await fetch(params.href);
@@ -114,12 +114,10 @@ const Fiche = (() => {
 
   $("#vignette").addEventListener("click", () => {
     if (!host.psv) return;
-    const date = (host.photo?.properties?.datetime || "").replace(/[^0-9]/g, "").slice(0, 8) || "sansdate";
-    const name = `panoramax_vignette_${date}_${(host.photo?.id || "").slice(0, 8)}.png`;
     run($("#vignette"), "Avec annotations", async (commencer) => {
       await fontReady();
       const canvas = thumbnail();  // la vue au clic, avant la boîte « Enregistrer sous » : fermer la visionneuse ensuite est sans effet
-      const save = await host.saveAs(name, "image/png");
+      const save = await host.saveAs(await host.photoFileName("Capture", "png"), "image/png");
       if (!save) return null;
       commencer();
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));

@@ -52,12 +52,15 @@ const ID = location.hash.startsWith("#photo=") ? location.hash.slice(7).split("#
     const pages = page.document.querySelectorAll(".page").length;
     const fits = sheet.scrollHeight <= sheet.clientHeight + 1 && pages === 2;
     log(`pages : ${pages} · lieu : ${page.document.querySelector(".lieu")?.textContent || "(aucun)"}`);
+    log(`titre : ${page.document.title}`);
     log(`feuille : ${sheet.scrollHeight} / ${sheet.clientHeight} px, réglages ${page.document.documentElement.getAttribute("style") || "aucun"}`);
     const html = "<!doctype html>" + page.document.documentElement.outerHTML;
     await log("PAGE " + btoa(unescape(encodeURIComponent(html))));
     await log(`terrain à l'impression : remplissage ${styled}`);
     expect("styles appliqués au moment d'imprimer", styled === "none");
     expect("feuille tenant sur une page, et 2e page", fits);
+    expect("nom du PDF proposé : Profil_<commune>_<route>_<PR>_<JJ-MM-AAAA>",
+      /^Profil_.*(?:Pommard|D1074).*_\d{2}-\d{2}-\d{4}$/.test(page.document.title), page.document.title);
     await fin();
   } catch (e) { log("ERREUR " + (e.stack || e)); }
 })();

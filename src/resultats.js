@@ -15,7 +15,7 @@ const Resultats = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, fold, columnFold, notice, nez,
+      etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, fold, columnFold, notice, nez, saveAs, photoFileName,
     } = host;
 
     // Résultats ------------------------------------------------------------------------------
@@ -311,18 +311,18 @@ const Resultats = {
     // croix et message visible en cas d'échec
     captureButton.addEventListener("click", async () => {
       captureButton.disabled = true;
-      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.appareil, message: "Capture de la carte…" });
+      let attente = null;
       try {
-        const blob = await Carte.capture(map, { nue: true }), url = URL.createObjectURL(blob);
-        const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
-        Object.assign(document.createElement("a"),
-          { href: url, download: `carte-${etat.photo?.id || "sans-photo"}-${stamp}.png` }).click();
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        const save = await saveAs(await photoFileName("Carte", "png"), "image/png");  // au clic
+        if (!save) return;
+        attente = Attente.start(map.getContainer(), { icone: Attente.icones.appareil, message: "Capture de la carte…" });
+        const blob = await Carte.capture(map, { nue: true });
+        await save(blob);
         attente.ok();
       } catch (error) {
         console.warn("Capture de la carte :", error);
         notice(`Capture de la carte impossible : ${error.message}`);
-        attente.echec("Capture impossible");
+        attente?.echec("Capture impossible");
       } finally {
         captureButton.disabled = false;
         showMapMeasureButton();

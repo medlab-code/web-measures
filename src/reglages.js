@@ -17,7 +17,7 @@ const Reglages = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      store, map, etat, refresh, showOverViewer, mainZone, saveAs, setStatus, FICHE_FONTS, placeMarkup, escapeHtml,
+      store, map, etat, refresh, showOverViewer, mainZone, saveAs, photoFileName, setStatus, FICHE_FONTS, placeMarkup, escapeHtml,
     } = host;
 
     // Choix du fond de carte : dans le panneau du « i » (attributions), au-dessus du texte des attributions ; visible quand il est ouvert
@@ -509,8 +509,8 @@ const Reglages = {
     });
     $("#profil-png").addEventListener("click", async () => {
       const dialog = $("#fenetre-profil"), title = dialog.querySelector("h2").textContent;
-      const id = etat.psv?.getPictureMetadata?.()?.id || "photo";
-      const save = await saveAs(`profil-${etat.edgeProfile?.road || "route"}-${id.slice(0, 8)}.png`, "image/png");  // au clic
+      const name = await photoFileName("Profil", "png", { road: etat.edgeProfile?.road });
+      const save = await saveAs(name, "image/png");  // au clic
       if (!save) return;
       await save(await Profil.png(dialog.querySelector("svg"), title, dialog.querySelector(".legende"),
         dialog.querySelector("svg.profil-long")));
@@ -528,22 +528,30 @@ const Reglages = {
       win.document.write('<p style="font: 15px sans-serif; margin: 2rem">Préparation du PDF…</p>');
       win.document.close();
       // Lieu de la photo comme l'encart de la visionneuse (route, PR, commune ; d'ordinaire déjà lu : sans requête)
-      const { text, parts } = await Lieu.describe(...feature.geometry.coordinates.slice(0, 2), feature).catch(() => ({ text: "" }));
+      const coords = feature?.geometry?.coordinates;
+      const { text, parts } = coords
+        ? await Lieu.describe(...coords.slice(0, 2), feature).catch(() => ({ text: "", parts: {} }))
+        : { text: "", parts: {} };
       const long = $("#profil-pdf-long").checked ? dialog.querySelector("svg.profil-long") : null;
+      const title = await photoFileName("Profil", null, { parts, road: etat.edgeProfile?.road, photo: feature });
       win.document.open();
       win.document.write(Profil.pdfPage(dialog.querySelector("svg"), dialog.querySelector(".legende"), long, {
         stylesheet: new URL("src/style.css", location.href).href, fonts: FICHE_FONTS, photo: meta?.id || "",
         place: text ? placeMarkup(text, parts) : escapeHtml(etat.edgeProfile?.road || ""),
-        edited: `Édité le ${new Date().toLocaleDateString("fr-FR")}`,
+        edited: `Édité le ${new Date().toLocaleDateString("fr-FR")}`, title,
       }));
       win.document.close();
       await new Promise((resolve) => (win.document.readyState === "complete" ? resolve() : win.addEventListener("load", resolve)));
-      // Styles du site chargés avant d'imprimer : « complete » ne les attend pas sur un document réécrit
-      await Promise.all([...win.document.querySelectorAll('link[rel="stylesheet"]')].map((link) => link.sheet || new Promise((resolve) => {
-        link.addEventListener("load", resolve);
-        link.addEventListener("error", resolve);
-      })));
-      await win.document.fonts.ready;
+      // Styles du site chargés avant d'imprimer : « complete » ne les attend pas sur un document réécrit (délai de garde si CDN injoignable)
+      const waitLinks = Promise.race([
+        Promise.all([...win.document.querySelectorAll('link[rel="stylesheet"]')].map((link) => link.sheet || new Promise((resolve) => {
+          link.addEventListener("load", resolve);
+          link.addEventListener("error", resolve);
+        }))),
+        new Promise((resolve) => setTimeout(resolve, 4000)),
+      ]);
+      const waitFonts = Promise.race([win.document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 4000))]);
+      await Promise.all([waitLinks, waitFonts]);
       Profil.fit(win.document);
       win.focus();
       win.print();

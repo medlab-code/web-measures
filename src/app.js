@@ -412,7 +412,7 @@ import { Visionneuse } from "./visionneuse.js";
 
   // Réglages de l'affichage (filaire, inclinaison, bords, PR, cadastre…) et fenêtre du profil : src/reglages.js
   const reglages = Reglages.init({
-    store, map, etat, refresh, showOverViewer, mainZone, saveAs, setStatus, FICHE_FONTS, placeMarkup, escapeHtml,
+    store, map, etat, refresh, showOverViewer, mainZone, saveAs, photoFileName, setStatus, FICHE_FONTS, placeMarkup, escapeHtml,
     get applyMeasureUi() { return applyMeasureUi; },
     get showParcelMark() { return showParcelMark; },
   });
@@ -993,7 +993,7 @@ import { Visionneuse } from "./visionneuse.js";
     setSwapped, wantSwap, updateBirdeye, showResults, swapButton, measureButton, birdeyeButton,
     captureButton, exportButton, showMapMeasureButton, syncMapMeasure, showResultsInfo,
   } = Resultats.init({
-    etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, fold, columnFold, notice, nez,
+    etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, fold, columnFold, notice, nez, saveAs, photoFileName,
     get coneHeading() { return coneHeading; }, get editReleve() { return editReleve; },
     get saveResults() { return saveResults; }, get viewFov() { return viewFov; }, get applyMeasureUi() { return applyMeasureUi; },
   });
@@ -1259,6 +1259,22 @@ import { Visionneuse } from "./visionneuse.js";
     const date = new Date().toLocaleDateString("sv-SE");  // AAAA-MM-JJ, à l'heure locale
     return `${[kind, parts?.voie, parts?.pr, date].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]/g, "-")}.${ext}`;
   }
+  /** Nom de fichier par défaut d'un profil ou d'une capture d'après la photo affichée :
+   * « <Préfixe>_<commune>_<route>_<PR>_<JJ-MM-AAAA>.<ext> » (parties connues, ext facultative pour un titre PDF). */
+  async function photoFileName(prefix, ext = null, { parts = null, road = "", photo = etat.photo } = {}) {
+    let info = parts;
+    if (!info && photo?.geometry?.coordinates) {
+      const timeout = new Promise((resolve) => setTimeout(resolve, 500));  // le geste qui autorise l'enregistrement dure 5 s
+      info = (await Promise.race([Lieu.describe(...photo.geometry.coordinates.slice(0, 2), photo), timeout])
+        .catch(() => null))?.parts;
+    }
+    const clean = (s) => String(s || "").trim().replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ");
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(photo?.properties?.datetime || "");
+    const date = m ? `${m[3]}-${m[2]}-${m[1]}` : "";
+    const base = [prefix, clean(info?.commune), clean(info?.voie || road), clean(info?.pr).replace(/\s+/g, ""), date]
+      .filter(Boolean).join("_");
+    return ext ? `${base}.${ext}` : base;
+  }
   /** Contenu enregistré dans le fichier name (saveAs) ; faux si l'utilisateur a renoncé. */
   async function download(content, name, type) {
     const save = await saveAs(name, type);
@@ -1274,7 +1290,7 @@ import { Visionneuse } from "./visionneuse.js";
   Fiche.init({
     get app() { return etat.app; }, get photo() { return etat.photo; }, get psv() { return etat.psv; },
     get overlay() { return etat.overlay; },
-    map, mapBox, setStatus, notice, noticeInFullscreen, escapeHtml, placeMarkup, saveAs, viewFov, viewHeading, frameView,
+    map, mapBox, setStatus, notice, noticeInFullscreen, escapeHtml, placeMarkup, saveAs, photoFileName, viewFov, viewHeading, frameView,
     showOverViewer, openPhotoReady, loadRanks, overlayObjectName, overlayFicheData, overlayHiddenTest, overlayEnds,
     overlayPoints, saveOverlay,
   });

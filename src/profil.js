@@ -1427,8 +1427,8 @@ const Profil = (() => {
   /** Page HTML A4 paysage (impression en PDF) : 1re page, graphique svg en vectoriel et légende legend en petits
    * caractères sur deux colonnes ; 2e page, profil en long (long, ou null : pas de 2e page). En-tête : place (HTML du
    * lieu, comme l'encart de la visionneuse : route, PR, commune) ; pied : sources, photo, date d'édition. Styles de la
-   * page repris (stylesheet : adresse de src/style.css), en thème clair ; fit(doc) resserre la 1re page sur une page. */
-  function pdfPage(svg, legend, long, { stylesheet, fonts = "", photo = "", place = "", edited = "" }) {
+   * page repris (stylesheet : adresse de src/style.css), en thème clair ; title : titre de la fenêtre (nom du PDF proposé). */
+  function pdfPage(svg, legend, long, { stylesheet, fonts = "", photo = "", place = "", edited = "", title = "Profil en travers" }) {
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
     const head = (name) => `<header><div><h1>${name}</h1>${place ? `<div class="lieu">${place}</div>` : ""}</div>
 <div class="date">${esc(edited)}</div></header>`;
@@ -1438,7 +1438,7 @@ const Profil = (() => {
     first.querySelectorAll(".survol").forEach((el) => el.classList.remove("survol"));  // pas d'encart de survol imprimé
     const foot = `<footer><span>Mesures Panoramax — terrain IGN (MNT LiDAR HD ou RGE ALTI), tronçons BD TOPO</span><span>${
       photo ? `Photo Panoramax ${esc(photo)}` : ""}</span></footer>`;
-    return `<!doctype html><html lang="fr" data-theme="light"><head><meta charset="utf-8"><title>Profil en travers</title>
+    return `<!doctype html><html lang="fr" data-theme="light"><head><meta charset="utf-8"><title>${esc(title)}</title>
 ${fonts}<link rel="stylesheet" href="${esc(stylesheet)}"><style>
 @page { size: A4 landscape; margin: 0; }
 html, body { background: #fff; height: auto; overflow: visible; }
