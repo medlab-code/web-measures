@@ -20,6 +20,7 @@ const Favoris = {
 
     function showPhotoInfo(feature, message) {
       const section = $("#fiche");
+      resetCopy($("#photo-copier"));
       $("#photo-copier").disabled = !feature;
       if (!feature) {
         $("#photo-titre").textContent = "Aucune photo";
@@ -210,9 +211,27 @@ const Favoris = {
     }
     showFavorites();
 
+    const copyState = new WeakMap();
+
+    /** Annule le retour d'état en cours et rétablit immédiatement l'icône d'origine du bouton. */
+    function resetCopy(button) {
+      const state = copyState.get(button);
+      if (!state) return;
+      clearTimeout(state.timer);
+      state.timer = null;
+      state.seq++;
+      button.innerHTML = state.html;
+    }
+
     /** Copie text dans le presse-papiers ; le bouton affiche « ✔ Copié » un instant. Repli sur
      * une sélection copiée quand le navigateur refuse l'accès au presse-papiers (page hors contexte sécurisé, par exemple en http:// hors localhost). */
     async function copyText(text, button) {
+      let state = copyState.get(button);
+      if (!state) {
+        state = { html: button.innerHTML, icon: Boolean(button.querySelector("svg")), timer: null, seq: 0 };
+        copyState.set(button, state);
+      }
+      const seq = ++state.seq;
       let done = false;
       try {
         await navigator.clipboard.writeText(text);
@@ -226,9 +245,10 @@ const Favoris = {
         try { done = document.execCommand("copy"); } catch { done = false; }
         area.remove();
       }
-      const label = button.innerHTML, icon = Boolean(button.querySelector("svg"));  // bouton à icône : ✔ ou ✖ seul
-      button.textContent = done ? (icon ? "✔" : "✔ Copié") : (icon ? "✖" : "Copie refusée");
-      setTimeout(() => { button.innerHTML = label; }, 1500);
+      if (state.seq !== seq) return;
+      clearTimeout(state.timer);
+      button.textContent = done ? (state.icon ? "✔" : "✔ Copié") : (state.icon ? "✖" : "Copie refusée");  // bouton à icône : ✔ ou ✖ seul
+      state.timer = setTimeout(() => resetCopy(button), 1500);
     }
 
     return {
