@@ -999,6 +999,11 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, #voyants, .bas-vue):n
 #reglage-image button:not(:disabled), #captures-visionneuse button:not(:disabled) { cursor: pointer; }
 #reglage-image button:not(:disabled):hover, #captures-visionneuse button:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
 #reglage-image button:disabled, #captures-visionneuse button:disabled { opacity: 0.6; }
+/* Luminosité et contraste : le groupe icône + curseur s'éclaircit au survol comme un bouton de mesure (même fond rgba(255, 255, 255, 0.2)), y compris
+   quand l'icône est grisée (valeur à 100 %) : le curseur, lui, reste utilisable. Le bouton de remise à 100 % ne s'éclaircit pas en plus (double fond). */
+#reglage-image .reglettes > div { padding-right: 0.4rem; border-radius: 999px; transition: background 0.2s; }
+#reglage-image .reglettes > div:hover { background: rgba(255, 255, 255, 0.2); }
+#reglage-image .reglettes > div button:not(:disabled):hover { background: none; }
 /* Captures : bouton grisé pendant l'export (non relançable) ; l'attente est l'animation au centre de la visionneuse (Attente) */
 #captures-visionneuse button[data-etat="en-cours"]:disabled { cursor: progress; }
 #captures-visionneuse #plein-ecran[aria-pressed="true"], #reglage-image button[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); color: #ffd600; }  /* outil de mesure de la visionneuse actif */
