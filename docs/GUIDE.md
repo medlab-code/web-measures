@@ -863,7 +863,7 @@ pas utilisé (talus et murs pris pour la route).
 - captures, deux boutons en forme d'appareil photo en haut à droite de la visionneuse, à gauche du plein écran (« Image seule » : appareil photo ;
   « Avec annotations » : appareil photo marqué d'une mesure) : vue recalculée en Full HD depuis la photo originale, ou visionneuse avec ses
   annotations (« Avec annotations » : mesures, largeur dans la visionneuse (droite, repères et valeur), étiquette de la parcelle visée, objets de la couche ;
-  PNG, copiée dans le presse-papiers), active dès qu'une annotation est affichée. « Image seule » est active dès qu'une photo est ouverte et que le calcul
+  PNG, copiée dans le presse-papiers), active dès qu'une annotation est affichée. Les deux captures reprennent les réglages de luminosité et de contraste de la photo (sur la photo seule : traits, étiquettes et cartouches gardent leurs couleurs ; la fiche PDF aussi). « Image seule » est active dès qu'une photo est ouverte et que le calcul
   en arrière-plan est prêt (un moment après le chargement de la page). Pendant l'export, le bouton est grisé (infobulle « Capture en cours… ») et ne peut pas
   être relancé, et une animation « Capture… » (icône du bouton, ondes jaunes) s'affiche au centre de la visionneuse ; à la fin, une coche verte la remplace un
   instant et la ligne d'état donne le fichier écrit ; en cas d'échec, croix rouge, message sur la

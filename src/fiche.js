@@ -102,7 +102,9 @@ const Fiche = (() => {
       await image.decode();
       const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
       const ctx = canvas.getContext("2d");
+      ctx.filter = filtrePhoto();  // luminosité et contraste de l'écran, sur la photo seule (pas sur les cartouches)
       ctx.drawImage(image, 0, 0);
+      ctx.filter = "none";
       await fontReady();
       drawCartouches(ctx, canvas, Math.max(14, Math.round(canvas.height / 54)), params.caption, place);
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
@@ -785,6 +787,14 @@ ${qrSvg ? `<div class="qr" title="Photo dans Panoramax">${qrSvg}</div>` : ""}</f
     }
   }
 
+  /** Filtre canvas (même formule et même ordre que le filtre CSS de #vue, style.css) des curseurs de luminosité et de contraste ;
+   * « none » aux valeurs neutres. */
+  function filtrePhoto() {
+    const css = getComputedStyle($("#vue"));
+    const [luminosite, contraste] = ["--luminosite", "--contraste"].map((nom) => Number.parseFloat(css.getPropertyValue(nom)) || 1);
+    return luminosite === 1 && contraste === 1 ? "none" : `brightness(${luminosite}) contrast(${contraste})`;
+  }
+
   /** La visionneuse telle qu'affichée, avec ses annotations (mesures, couche, parcelle visée) et l'attribution. */
   function thumbnail() {
     const r = host.psv.renderer;
@@ -794,7 +804,9 @@ ${qrSvg ? `<div class="qr" title="Photo dans Panoramax">${qrSvg}</div>` : ""}</f
     canvas.width = gl.width;
     canvas.height = gl.height;
     const ctx = canvas.getContext("2d");
+    ctx.filter = filtrePhoto();  // luminosité et contraste de l'écran (filtre CSS, pas dans les pixels WebGL) : la photo seule
     ctx.drawImage(gl, 0, 0);
+    ctx.filter = "none";  // traits, étiquettes et cartouches gardent leurs couleurs
     const scale = gl.width / gl.clientWidth;
     const view = host.psv.getPosition();
     const screen = ([yaw, pitch]) => {
