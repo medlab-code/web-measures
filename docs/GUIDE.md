@@ -20,7 +20,7 @@ double-clic sur `index.html` : elle est servie par un serveur web, par exemple e
 python3 -m http.server 8765    # puis http://127.0.0.1:8765/
 ```
 
-**Téléphone (écran vertical)** : la visionneuse occupe la moitié haute, la carte la moitié basse ; le bouton « ▴ Onglets » sous la carte fait monter le panneau (mesures, résultats, réglages…) par-dessus, « ▾ Fermer les onglets » le referme ; le bouton ⇄ de la carte l'agrandit au détriment de la visionneuse. En écran horizontal ou large, la disposition habituelle s'applique, sans rechargement quand on tourne l'appareil. En écran vertical, la mention jaune « Version expérimentale » et les boutons de capture de la visionneuse (appareil photo) sont retirés pour laisser la place (le plein écran reste) ; la colonne de boutons de la carte est fine (boutons de 30 px, zone tactile de 44 px).
+**Téléphone (écran vertical)** : la visionneuse occupe la moitié haute, la carte la moitié basse ; le bouton « ▴ Onglets » sous la carte fait monter le panneau (mesures, réglages…) par-dessus, « ▾ Fermer les onglets » le referme ; le bouton ⇄ de la carte l'agrandit au détriment de la visionneuse. En écran horizontal ou large, la disposition habituelle s'applique, sans rechargement quand on tourne l'appareil. En écran vertical, la mention jaune « Version expérimentale » et les boutons de capture de la visionneuse (appareil photo) sont retirés pour laisser la place (le plein écran reste) ; la colonne de boutons de la carte est fine (boutons de 30 px, zone tactile de 44 px).
 
 **Première utilisation** : l'instance Panoramax de l'IGN et les photos du conseil
 départemental de la Côte-d'Or sont choisies par défaut, car elles remplissent les prérequis
@@ -28,8 +28,8 @@ des mesures (précision RTK, modèle de terrain IGN : LiDAR HD, ou RGE ALTI là 
 réglages dans « Filtre » (instance comprise), et les choix sont ensuite gardés. Une
 première photo s'ouvre (Clos de Vougeot, D974), tournée vers l'ouest.
 
-**Le panneau** (sous la mini-carte) : une ligne d'état (calcul, chargement, échecs ; le texte entier
-d'un clic), puis les onglets **Résultats** (en tête, le nombre de points et de mesures, exportés ou non, et les exports CSV et
+**Le panneau** (sous la mini-carte) : les messages (calcul, chargement, échecs, exports) s'affichent en bulle passagère sur la visionneuse (4 s, 7 s
+pour un échec ou un avertissement ; sur la grande vue quand la carte est en grand ; les consignes de clic restent jusqu'au message suivant), puis les onglets **Mesures** (en tête, le nombre de points et de mesures, exportés ou non, et les exports CSV et
 GeoJSON ; chaque point de référence avec ses mesures dessous, fiche PDF, commentaire par ✎), **Photo** (en tête, date,
 producteur et caméra, bouton « Ajouter » aux favoris, identifiant à copier ; position : précision GPS, sol, inclinaison
 et calage, chacun avec son voyant ; détails ; « Photo aléatoire » (photo tirée au hasard de l'instance choisie parmi celles qui passent le filtre : producteur, date, type, précision GPS ; une séquence au hasard, puis une photo au hasard dans sa durée) ; « Aller à une photo » par son identifiant ou un lien ; export et
@@ -140,7 +140,7 @@ jusqu'au PR 75 + 645 : 3 séquences, aucune photo à rebours ; `tests/essai-bouc
 PR 76 + 900 : une séquence, sans les boucles sur la RD 33). Sans réponse du service d'itinéraire, ou sans photo le long,
 recherche de proche en proche (même choix de séquences que la lecture ; plusieurs séquences au départ : celle qui fait
 le moins de changements). Il prévient
-aussi, dans la ligne d'état en orange et sous les listes, si le
+aussi, en bulle orange et sous les listes, si le
 parcours passe d'une séquence à l'autre (dates des séquences ; les photos peuvent différer) ; « 🎬 Enregistrer la
 vidéo » demande le fichier puis la calcule (deux clics : le navigateur n'ouvre la boîte d'enregistrement que juste
 après un clic). Changer le départ ou l'arrivée oblige à la préparer de nouveau. La vidéo est calculée image par
@@ -278,7 +278,7 @@ fondu, la ligne des collines aussi un peu (photos qui ne penchent pas pareil). �
 tous les lecteurs, pas d'encodeur logiciel). Si l'encodeur refuse finalement le format choisi, le premier autre format qui encode est pris, dit à la fin du calcul. Toute la grille est grisée en brouillon. Le VP8 n'est pas proposé : il n'entre pas dans un fichier MP4. « Brouillon (rapide) » (décochée) : image SD
 de chaque photo au lieu de ses tuiles HD, vidéo en 960 × 540, à 7,5 Mbit/s, pour vérifier un parcours et ses effets avant le calcul final ;
 image floue (panneaux et marquage lointain illisibles) ; seuls restent le titre, le compteur de vitesse et les variations de vitesse automatiques (allure, ralentissements, rampe), le reste est grisé et ignoré.
-« Stabilisation » (cochée, sauf en brouillon ; une étape avant la première image, avec son avancement dans la barre d'état) : les photos ne donnent ni tangage ni roulis ; le décalage entre deux photos voisines est mesuré sur leur image SD et les petits
+« Stabilisation » (cochée, sauf en brouillon ; une étape avant la première image, avec son avancement dans la bulle de message) : les photos ne donnent ni tangage ni roulis ; le décalage entre deux photos voisines est mesuré sur leur image SD et les petits
 sauts sont retirés du tangage et du roulis (au plus 2° par photo, variations sur plus de 40 m gardées) ; cap non corrigé par les images (le décor proche fausse la mesure), mais, avec ou sans l'option, l'arrondi au degré du cap des photos est lissé sur ± 60 m dans chaque séquence ; le cap de la vue suit la direction de l'axe de la route sur la plus longue portion, jusqu'à ± 150 m, qui s'écarte de moins de 1 m de sa corde : fixe en ligne droite malgré les petits coudes du tracé BD TOPO, il revient à ± 15 m dans les virages (± 30 m à 450 m de rayon, ± 60 m à 1 800 m) ; une image SD de plus à télécharger par photo. Chaque photo est vue de sa propre caméra et passe à la suivante par un fondu enchaîné
 (l'avancée simulée dans une maquette, retirée le 01/11/2026, faisait sauter le ciel et les côtés). Le calcul prend environ
 deux fois la durée de la vidéo si les tuiles sont déjà en cache (« ■ Arrêter » l'interrompt) ; sous Chrome et Edge, la
@@ -797,7 +797,7 @@ traits et points gris sur la carte. Ils ne redeviennent pas des mesures modifiab
 oubliés à la fermeture de cette session-là s'ils n'y ont pas été exportés.
 
 **Revoir une mesure exportée** : le fichier de mesures GeoJSON importé (bouton d'import, flèche vers le haut, de l'onglet
-**Résultats**, ou import de l'onglet **Couche**, où il s'affiche) s'ouvre sur la photo d'où la première hauteur a été prise, cadrée sur elle,
+**Mesures**, ou import de l'onglet **Couche**, où il s'affiche) s'ouvre sur la photo d'où la première hauteur a été prise, cadrée sur elle,
 la mesure dessinée telle qu'elle était à l'écran (colonnes `photo_ref` et `vue_ref`), avec sa valeur
 en étiquette (colonne `etiquette`). Un clic sur une autre mesure de la mini-carte la montre de même.
 En lecture seule ; les fichiers exportés avant la version 0.6.6 n'ont pas ces colonnes.
@@ -861,7 +861,7 @@ calées hors zone d'habitation) et l'inclinaison reste à ±2°. Cochée, quand 
 3. en tire le décalage de la fixation de la caméra (inclinaison des références moins leur
    terrain), et l'ajoute au terrain sous la photo.
 
-La ligne d'état dit l'étape (« calcul par le terrain en cours (photos de référence : 2 calées sur
+Le message dit l'étape (« calcul par le terrain en cours (photos de référence : 2 calées sur
 6 analysées) »), puis « inclinaison calée par le terrain, expérimental (±0,6°) », ou la cause d'un
 échec (pas de LiDAR HD sous la photo, trop peu de photos de village calées). L'incertitude des
 mesures en tient compte. Le roulis du véhicule en virage n'est pas corrigé ; le RGE ALTI n'est
@@ -895,8 +895,8 @@ pas utilisé (talus et murs pris pour la route).
   PNG, copiée dans le presse-papiers), active dès qu'une annotation est affichée. Les deux captures reprennent les réglages de luminosité et de contraste de la photo (sur la photo seule : traits, étiquettes et cartouches gardent leurs couleurs ; la fiche PDF aussi). « Image seule » est active dès qu'une photo est ouverte et que le calcul
   en arrière-plan est prêt (un moment après le chargement de la page). Pendant l'export, le bouton est grisé (infobulle « Capture en cours… ») et ne peut pas
   être relancé, et une animation « Capture… » (icône du bouton, ondes jaunes) s'affiche au centre de la visionneuse ; à la fin, une coche verte la remplace un
-  instant et la ligne d'état donne le fichier écrit ; en cas d'échec, croix rouge, message sur la
-  visionneuse et dans la ligne d'état. L'export garde ses propres copies (photo, vue, localisation relues au clic) : fermer la visionneuse ou changer
+  instant et une bulle sur la visionneuse donne le fichier écrit ; en cas d'échec, croix rouge et message en bulle sur la
+  visionneuse. L'export garde ses propres copies (photo, vue, localisation relues au clic) : fermer la visionneuse ou changer
   de photo ne le gêne pas ; fermer l'onglet pendant l'export demande confirmation ;
 - liste des résultats avec commentaire et effacement de chacun ; **export CSV**
   (point-virgule, virgule décimale) et **GeoJSON** : valeur, incertitude, composantes,
@@ -924,7 +924,7 @@ ses champs, calage, parcours gardés, favoris, modèles de champs et photo ouver
 fenêtre liste ses parties, chacune avec une case et ce qu'elle fera : la couche et le relevé remplacent les vôtres
 (décochés par défaut si vous en avez déjà), le calage complète le vôtre, parcours, favoris et modèles s'ajoutent, la
 photo se rouvre. Les mesures n'y sont pas : elles ne pourraient revenir qu'en lecture seule, sans intérêt (le second
-bord d'une largeur s'affichait seul) ; elles s'exportent à part (Résultats), et viendront dans le dossier quand elles
+bord d'une largeur s'affichait seul) ; elles s'exportent à part (Mesures), et viendront dans le dossier quand elles
 pourront être reprises modifiables. Les réglages personnels (thème, fond de carte…) ne sont pas repris.
 
 Les calculs (cœur Python repris du plugin Visionneuse Panoramax) sont exécutés dans le navigateur par Pyodide (environ 10 Mo au
@@ -961,7 +961,7 @@ le départ. Sans façade pour caler l'inclinaison, le tangage de fixation de la 
 voisines (« Véhicule masqué » allumé ; celui de la photo, qui suit une bosse ou un creux), sinon, en cas d'échec des raccords ou sans eux, sur les lignes et les bords de la route jusqu'à 25 m, qui s'écartent devant et se resserrent derrière quand le tangage est faux (terrain LiDAR HD lu sur 25 m ; médiane des photos vues de la séquence dès 3, sinon la photo seule), sinon médiane des raccords de la séquence ; le curseur « Tangage » ne sert qu'en dernier, faute de tangage lu (grisé sinon), ou avec « Forcer le réglage à la main » ; au-dessus du curseur « Roulis », la ligne « Part du dévers » donne le roulis tiré du dévers de la route sous la caméra (70 % du dévers), en degrés signés (« +0,84° » ; positif : côté droit plus bas, vu dans le sens de la marche ; « — » sans LiDAR HD) ; les curseurs « Roulis » (ajouté à ce roulis) et « Tangage » (de −2,5 à +2,5°, au pas de 0,05° ; à la molette, un cran de 0,05° vers le haut pour augmenter, sans faire défiler la page ; double-clic sur « Roulis » : retour à 0°) recalent la vue à la main (« Calage par les verticales » : coché d'office en zone d'habitation, la photo calée sur ses verticales quand elle en a ; ailleurs, inclinaison par la route),
 réglage retenu pour toute la séquence, dans ce navigateur. Le bouton appareil photo (carte en grand ou détachée seulement, à droite du faucon ; absent de la carte à sa place, trop petite pour cela) télécharge une image PNG (`carte-<identifiant de la photo>-<date>.png`) de la carte entière telle qu'affichée : fond, filaire, tracés et étiquettes des mesures, vue Bird Eye si elle est allumée ; sans les contrôles (boutons, recherche, requêteur, filigrane, échelle, attribution « i », pastilles et messages de Bird Eye), sauf la mention des sources, en petit et translucide en bas à droite de l'image. Le bouton carte pliée, à sa droite (grisé de même), télécharge la vue Bird Eye seule, géoréférencée pour un SIG (QGIS…) : GeoTIFF en Lambert 93 (EPSG:2154), 30 m de côté, transparent hors de la vue, sans fond de carte ni mesures, posé exactement comme sur la carte (position calée sur l'orthophoto comprise si l'option est cochée) ; il s'ouvre en le glissant dans QGIS. Les messages de Bird Eye, en bas de la carte en grand ou détachée, se masquent par le bouton à icône d'oiseau « Informations Bird Eye », à leur droite, au-dessus du « i » des sources (jaune quand elles sont affichées ; choix retenu dans le navigateur) : ils cachent le bas de la vue. « Bords gardés » (éteint par défaut) garde toute la vue sur 15 m autour de la caméra au lieu de la couper à 8 m de part et d'autre de l'axe de la route (bas-côtés, trottoirs et façades, déformés et grisés au-delà de 10 m). « Limiter à la zone mesurable » (éteint par défaut, retenu dans le navigateur) coupe nettement la vue, sans fondu (ni grisé ni transparence), à un rectangle centré sur la photo affichée : la zone que l'outil « Largeur dans la visionneuse » permet de mesurer sur cette photo (butée de sa droite en long, devant comme derrière, et sa portée en travers), plus 0,5 m ; il sert à voir nettement les raccords avec l'orthophoto au bord de la vue et à caler à la main. Les bords de la vue ne sont plus limités à 8 m de l'axe, comme avec « Bords gardés ». L'export GeoTIFF suit l'image coupée, et un point hors du rectangle est « hors vue » pour les mesures. « Sol plat » (éteint par défaut, retenu dans le navigateur) projette la vue et ses mesures sur un sol plat, plan horizontal à la hauteur de caméra, sans le relief du LiDAR HD ni du RGE ALTI ; l'étiquette d'informations dit « Sol supposé plat (option) ». À moins de 15 m d'un pont, le sol plat est imposé : la case apparaît cochée et grisée (« Pont à moins de 15 m : sol plat imposé »), puis reprend le choix retenu hors de la zone ; décocher la case relit le relief sans recharger la photo. « Véhicule masqué » (éteint par défaut) recompose la vue avec les photos précédente et suivante pour cacher le véhicule : masque au plus près de son contour (lu une fois sur 12 photos de la séquence pour le CD21, environ 5 Mo ; cône de la vue retiré de la carte), photo affichée intacte hors du masque, voisines seulement dessous ; il recale chaque
 photo voisine sur la photo affichée, par corrélation du sol commun (marquages, passages piétons, grain), pour effacer
-les marches aux raccords, et accorde leur luminosité à celle de la photo affichée (plus de taches claires ou sombres autour des raccords) ; la barre d'état indique l'écart avant et après. « Sans cache (essais) » oublie ce que Bird Eye a retenu et recalcule tout à chaque photo, même déjà vue. « Position calée sur l'orthophoto » (essai, décoché par défaut depuis le 20/11/2026 : à cocher pour l'activer) pose la vue sur l'orthophoto
+les marches aux raccords, et accorde leur luminosité à celle de la photo affichée (plus de taches claires ou sombres autour des raccords) ; un message en bulle indique l'écart avant et après. « Sans cache (essais) » oublie ce que Bird Eye a retenu et recalcule tout à chaque photo, même déjà vue. « Position calée sur l'orthophoto » (essai, décoché par défaut depuis le 20/11/2026 : à cocher pour l'activer) pose la vue sur l'orthophoto
 quand ses lignes s'en écartent de plus de 30 cm en travers : le GPS est alors suspecté avant l'orthophoto. La vue montre aussi la chaussée cachée par les arbres sur l'orthophoto. Construction de
 la vue et recalages : `docs/BIRDEYE.md` ; chiffres des essais : `docs/CALCULS.md`.
 
@@ -984,7 +984,7 @@ photos, tronçon k / n, PR des photos, croisements ; le calcul de la vidéo gard
 
 ## Précision
 
-**Inclinaison « fragile »** : le panneau de calage (voyant « A ») et la ligne d'état disent « fragile » quand l'inclinaison
+**Inclinaison « fragile »** : le panneau de calage (voyant « A ») et le message disent « fragile » quand l'inclinaison
 calculée par les verticales de la photo repose sur de mauvaises bases, même si elle est acceptée : arêtes toutes du même côté
 (plus grand secteur sans verticale au-delà de 150°), moins de 8 arêtes distinctes, ou incertitude au-delà de 0,15° sur le
 tangage ou le roulis (calculée par axe : des arêtes seulement devant et derrière précisent le roulis mais pas le tangage). Le
@@ -1022,7 +1022,7 @@ verticales ; terrain : LiDAR HD de la séquence, route de la vue du dessus ; mé
   non vérifiable » (gris : sur un pont le LiDAR décrit le sol sous l'ouvrage). Sans verticale ni calcul automatique, la pastille du
   bouton de calage montre « i » (grise, orange en désaccord) pour ouvrir le panneau ; sinon la pastille garde son sens (verticales),
   sans couleur de confiance ;
-- **onglet Résultats** : sous chaque mesure, « inclinaison confirmée / non vérifiable / en désaccord / pont : inclinaison non
+- **onglet Mesures** : sous chaque mesure, « inclinaison confirmée / non vérifiable / en désaccord / pont : inclinaison non
   vérifiable », telle qu'au moment de la mesure (mise à jour si l'inclinaison de sa photo change) ;
 - **exports CSV et GeoJSON** : colonnes `confiance_inclinaison` (`confirmee`, `desaccord`, `non_verifiable`, `pont`), `ecart_tangage`
   et `ecart_roulis` (degrés, témoin moins retenue ; vides sans témoin) ; rien pour les mesures sur la carte ;
@@ -1031,7 +1031,7 @@ verticales ; terrain : LiDAR HD de la séquence, route de la vue du dessus ; mé
 
 **Inclinaison utilisée** : un seul ordre pour les mesures et la largeur dans la visionneuse (20/11/2026) : réglage de la
 vue du dessus pour la photo, calage à la main, verticales de la photo, tangage lu sur les raccords par la vue du dessus (depuis le 27/11/2026 : relatif à la route, ±0,2° en tangage), LiDAR sous le véhicule, verticales à seuil élargi, route seule (depuis le 27/11/2026, « route (LiDAR HD) + profil » : pente du LiDAR HD sous la caméra et tangage du profil, 70 % du dévers et défaut de roulis du profil, la même inclinaison que la vue du dessus par la route ; ±0,5° en tangage, ±1° en roulis, valeurs provisoires ; seulement avec un sol LiDAR HD, sans pont à 15 m ni relief douteux ; sinon le roulis de la campagne seul : tangage inconnu, ou celui du profil de campagne : +0,7° sur la monture basse du CD21, +0,2° sur la haute ; ±2°), rien (±2°). Le tangage du profil n'est jamais ajouté à un tangage lu ; la vue du dessus le prend aussi comme valeur de départ de la réglette « Tangage » faute de tangage lu. Le roulis par défaut (rang « campagne ») ajoute au défaut de la campagne 70 % du dévers du LiDAR HD sous la photo (route qui monte à droite : véhicule penché à gauche), sauf sur un pont ou quand le sol vient du RGE ALTI ; il s'applique aussi en ville et hors CD21, et ne remplace jamais un roulis mesuré (verticales, clics, LiDAR du rang 4, vue du dessus). Elle est calculée à l'entrée en mesure pour la photo affichée,
-puis au premier clic sur une autre photo, seulement en calage vertical : en hauteur et en relevé d'objets, le calcul n'est plus lancé d'elle-même (la hauteur et le relevé prennent l'inclinaison déjà calculée de la photo, sinon la vue du dessus, le tangage des raccords, le seuil élargi, la route et le profil de campagne, sinon aucune : ±2°) ; la ligne d'état le dit (« calcul automatique non lancé en hauteur et en relevé ») (pendant le calcul, une animation « Calcul de l'inclinaison… » s'affiche au centre de la visionneuse : icône de niveau à bulle, ondes jaunes, coche verte à l'arrivée du résultat, croix rouge si le calcul n'en donne pas ; aucun message texte n'accompagne l'attente) ; la ligne d'état en donne la source et l'incertitude (par exemple « inclinaison calée
+puis au premier clic sur une autre photo, seulement en calage vertical : en hauteur et en relevé d'objets, le calcul n'est plus lancé d'elle-même (la hauteur et le relevé prennent l'inclinaison déjà calculée de la photo, sinon la vue du dessus, le tangage des raccords, le seuil élargi, la route et le profil de campagne, sinon aucune : ±2°) ; un message le dit (« calcul automatique non lancé en hauteur et en relevé ») (pendant le calcul, une animation « Calcul de l'inclinaison… » s'affiche au centre de la visionneuse : icône de niveau à bulle, ondes jaunes, coche verte à l'arrivée du résultat, croix rouge si le calcul n'en donne pas ; aucun message texte n'accompagne l'attente) ; le message en donne la source et l'incertitude (par exemple « inclinaison calée
 dans la vue du dessus (±0,8°) », « inclinaison non calée : route (LiDAR HD) + profil, tangage +3,2°, roulis -0,4° (±1,0°) », ou, sans route lisible, « inclinaison non calée : roulis par défaut (70 % du dévers + campagne 2025), tangage inconnu (±2,0°) » (ou « roulis par défaut de la campagne 2025 seul (dévers écarté : photo sur un pont) »), affichée seulement quand le calcul a été fait sans résultat ; avant, « inclinaison calculée à l'activation de la mesure ; roulis par défaut (70 % du dévers + campagne 2025) en attendant »). Voir
 `docs/CALCULS.md` § 1.3. Les mesures déjà faites sur une photo se recalculent quand son inclinaison change (arrivée des
 verticales, du tangage lu sur les raccords, réglage de la vue du dessus).

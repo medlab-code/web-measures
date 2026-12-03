@@ -526,10 +526,6 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
   font-size: 0.8em; font-weight: 500; }
 .compte:empty { display: none; }
 #contenu-panneau { flex: 1; min-height: 0; overflow-y: auto; padding: 0.75rem 1rem; }
-/* Ligne d'état : une ligne, le texte entier au clic */
-#panneau > .statut { flex: none; padding: 0.45rem 1rem; border-bottom: 1px solid var(--bord); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-#panneau > .statut.deplie { white-space: pre-line; }
 #contenu-panneau h3:first-child, #contenu-panneau h2 + h3 { margin-top: 0; }
 #precedents { padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--encart); color: var(--discret); }
 #precedents summary { font-weight: 500; }
@@ -544,17 +540,6 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #outils #services-alerte { position: absolute; top: 0.3rem; left: calc(50% + 0.5rem); font-size: 0.75rem; line-height: 1;
   color: var(--echec); }
 #outils #filtre-actif { position: absolute; top: 0.3rem; left: calc(50% + 0.5rem); font-size: 0.75rem; line-height: 1; }
-
-.statut {
-  margin: 0;
-  padding: 0.5rem 0.65rem;
-  border-left: 3px solid var(--panoramax);
-  background: var(--encart);
-  white-space: pre-line;
-}
-.statut.echec { border-left-color: var(--echec); }
-.statut.avertissement { border-left-color: #ff6f00; }  /* à lire avant de continuer */
-.statut svg { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
 
 .ligne { margin: 0.4rem 0 0; color: var(--discret); font-size: 0.9em; }
 .ligne:empty { display: none; }
@@ -675,8 +660,8 @@ h3 { font-size: 0.9rem; margin: 0.9rem 0 0.3rem; }
 
 button.principal { font-weight: 600; }
 
-/* Avis passager (photo écartée) */
-#avis {
+/* Avis passager (photo écartée, messages de l'application) ; #avis-carte : le même sur la grande vue quand la carte est en grand */
+#avis, #avis-carte {
   margin: 0;
   padding: 0.3rem calc(0.8rem + var(--pastille-marge, 0px));
   border-radius: 14px;
@@ -684,7 +669,13 @@ button.principal { font-weight: 600; }
   color: #fff;
   text-align: center;
 }
-#avis[hidden] { display: none; }
+#avis[hidden], #avis-carte[hidden] { display: none; }
+#avis.echec, #avis-carte.echec { box-shadow: 0 0 0 2px var(--echec); }
+#avis.avertissement, #avis-carte.avertissement { box-shadow: 0 0 0 2px #ff6f00; }
+#avis svg, #avis-carte svg { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
+#avis-carte { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: calc(100% - 20px);
+  pointer-events: none; }
+body:not(.carte-en-grand) #avis-carte { display: none; }
 
 /* « Valider le point » sous les messages du haut de la visionneuse : bleu des visées */
 #garder, #valider-objet {

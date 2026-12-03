@@ -47,12 +47,14 @@ const Choix = {
     });
 
     // Relevé : « Placer sur la carte », puis un clic sur la carte pose l'objet là (sans visée) ; Échap annule
+    const PLACING_MSG = "Relevé : cliquez sur la mini-carte l'emplacement de l'objet (zoomez pour être précis) ; Échap pour annuler.";
     function setPlacing(on) {
       etat.placing = on;
       map.getCanvas().style.cursor = on ? "crosshair" : "";
       $("#placer-carte").textContent = on ? "Annuler (Échap)" : "📍 Placer sur la carte";
       $("#placer-carte").setAttribute("aria-pressed", String(on));
-      if (on) setStatus("Relevé : cliquez sur la mini-carte l'emplacement de l'objet (zoomez pour être précis) ; Échap pour annuler.");
+      if (on) setStatus(PLACING_MSG, "", { tenir: true });
+      else setStatus("", "", { fin: PLACING_MSG });
     }
     function placeOnMap(lngLat) {
       setPlacing(false);
@@ -247,8 +249,7 @@ const Choix = {
       etat.objectCurrent = id;  // ses attributs et son statut dans le parcours
       host.showObjectState();
       document.activeElement?.blur?.();  // un bouton cliqué avant (« Exporter »…) ne reçoit pas l'Entrée
-      setStatus("Objet de la couche : cliquez sa place dans la photo (le clic le pose et finit), ou molette pour l'ajuster "
-        + "puis Entrée ; Suppr le remet à sa place calculée. La carte n'est pas modifiée.");
+      setStatus(MOVING_MSG, "", { tenir: true });
       host.drawViewerMarks(etat.currentMarks);
     }
 
@@ -331,7 +332,7 @@ const Choix = {
     /** Recalage fini (Entrée, Échap, Suppr, ou clic qui pose l'objet) : objet désélectionné. */
     function endMoving() {
       etat.moving = null;
-      setStatus("");
+      setStatus("", "", { fin: MOVING_MSG });
       host.drawViewerMarks(etat.currentMarks);
     }
     document.addEventListener("keydown", onOverlayKey, true);
@@ -662,6 +663,10 @@ const Choix = {
     });
 
     function setPhoto(feature, recenter) {
+      if (etat.moving && etat.moving.photo !== feature.id) {  // recalage d'une autre photo : sans objet ici, terminé
+        etat.moving = null;
+        setStatus("", "", { fin: MOVING_MSG });
+      }
       etat.photo = feature;
       store.set("photo", feature.id);  // rouverte à la prochaine visite (voir reopenPhoto)
       store.set("photo-lieu", JSON.stringify(feature.geometry.coordinates.slice(0, 2)));  // carte ouverte là (app.js)
@@ -719,4 +724,8 @@ const Choix = {
   },
 };
 
-export { Choix };
+/** Consigne tenue du recalage d'un objet de la couche (effacée par setStatus("", "", { fin: MOVING_MSG })). */
+const MOVING_MSG = "Objet de la couche : cliquez sa place dans la photo (le clic le pose et finit), ou molette pour l'ajuster "
+  + "puis Entrée ; Suppr le remet à sa place calculée. La carte n'est pas modifiée.";
+
+export { Choix, MOVING_MSG };

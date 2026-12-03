@@ -119,7 +119,7 @@ const Disposition = {
       document.body.classList.toggle("onglets-ouverts", open);
       tabsButton.setAttribute("aria-expanded", String(open));
       tabsButton.textContent = open ? "▾ Fermer les onglets" : "▴ Onglets";
-      tabsButton.title = open ? "Refermer les onglets" : "Afficher les onglets (mesures, résultats, réglages…)";
+      tabsButton.title = open ? "Refermer les onglets" : "Afficher les onglets (mesures, réglages…)";
       if (!open) map.resize();
     }
     tabsButton.addEventListener("click", () => setTabsOpen(!document.body.classList.contains("onglets-ouverts")));

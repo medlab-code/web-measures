@@ -8,6 +8,7 @@
 
 import { Attente } from "./attente.js";
 import { Carte } from "./carte.js";
+import { MOVING_MSG } from "./choix.js";
 import { Couche } from "./couche.js";
 
 const Objets = {
@@ -312,17 +313,20 @@ const Objets = {
         + "qu'à l'enregistrement.") !== "supprimer" || etat.objectCurrent !== i) return;
       etat.overlay.features.splice(i, 1);
       etat.moving = null;
+      setStatus("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       objectEdited(true);
     });
 
     // Objet ajouté : un point posé d'un clic sur la mini-carte, attributs vides à saisir ; Échap annule
+    const ADDING_MSG = "Couche : cliquez sur la mini-carte la place du nouvel objet (zoomez pour être précis) ; Échap pour annuler.";
     function setAddingObject(on) {
       etat.addingObject = on;
       map.getCanvas().style.cursor = on ? "crosshair" : "";
       $("#objet-ajouter").textContent = on ? "Annuler (Échap)" : "＋ Ajouter un objet";
       $("#objet-ajouter").setAttribute("aria-pressed", String(on));
-      if (on) setStatus("Couche : cliquez sur la mini-carte la place du nouvel objet (zoomez pour être précis) ; Échap pour annuler.");
+      if (on) setStatus(ADDING_MSG, "", { tenir: true });
+      else setStatus("", "", { fin: ADDING_MSG });
     }
     function addObjectAt({ lng, lat }) {
       setAddingObject(false);
@@ -340,7 +344,7 @@ const Objets = {
       etat.overlay.features.push({ type: "Feature", id: etat.overlay.features.length,
         geometry: { type: "Point", coordinates: [lng, lat] }, properties });
       objectEdited(true);
-      setStatus("Objet ajouté à la couche : saisissez ses attributs sous le statut.");
+      setStatus("Objet ajouté à la couche : saisissez ses attributs dans « Parcours et modification des objets ».");
       goToObject(etat.overlay.features.length - 1);
     }
     $("#objet-ajouter").addEventListener("click", () => setAddingObject(!etat.addingObject));
@@ -396,6 +400,7 @@ const Objets = {
       // gardé (restoreOverlay)
       if (!etat.overlay.filtre?.colonne || !read.columns.includes(etat.overlay.filtre.colonne)) etat.overlay.filtre = null;
       etat.moving = null;  // couleurs choisies : { colonne: { clé de légende: couleur } }
+      setStatus("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       $("#couche-visible").checked = visible;
       const n = etat.app.set_overlay(JSON.stringify(read.features.map(({ id, geometry }) => ({ id, geometry }))));
@@ -745,6 +750,7 @@ const Objets = {
     $("#couche-retirer").addEventListener("click", () => {
       etat.overlay = null;
       etat.moving = null;
+      setStatus("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       objectOrder = [];
       setAddingObject(false);

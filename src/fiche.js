@@ -58,7 +58,6 @@ const Fiche = (() => {
       if (file) {
         const message = `Capture « ${label} » enregistrée : ${file}`;
         host.setStatus(message);
-        host.noticeInFullscreen(message);
         attente?.ok();
       } else {
         attente?.fin();  // renoncement : rien à signaler
@@ -67,7 +66,6 @@ const Fiche = (() => {
       console.warn(`Capture « ${label} » :`, error);
       const message = `Capture « ${label} » impossible : ${error.message}`;
       host.setStatus(message, "echec");
-      host.notice(message);  // visible sur la visionneuse même si la ligne d'état est repliée
       attente?.echec("Capture impossible");
     } finally {
       running--;
@@ -278,9 +276,10 @@ const Fiche = (() => {
         { pitch: host.psv.getPosition().pitch, zoom: host.psv.getZoomLevel(),
         chosen: host.psv.getPictureMetadata?.()?.id || host.photo?.id });
     });
-    host.setStatus(`Cadrage type sur l'objet ${host.overlayObjectName(ids[0])} : réglez le zoom et la hauteur de vue (molette, glisser), `
+    cadrageMsg = `Cadrage type sur l'objet ${host.overlayObjectName(ids[0])} : réglez le zoom et la hauteur de vue (molette, glisser), `
       + "changez de photo dans la séquence si besoin ; repris pour tous les objets, le cap tourné vers chacun. "
-      + "Puis « Valider le cadrage » (Échap pour annuler).");
+      + "Puis « Valider le cadrage » (Échap pour annuler).";
+    host.setStatus(cadrageMsg, "", { tenir: true });
   }
 
   /** Identifiant de la photo offset rangs plus loin que la photo id dans sa séquence (lue comme la lecture rapide,
@@ -297,6 +296,7 @@ const Fiche = (() => {
 
   /** « Vue actuelle » : fenêtre fermée, la vue se recadre dans la visionneuse (glisser, molette) sous le cadre
    * de la fiche, puis « Valider le cadrage » lance la fiche (go) ; « Annuler » ou Échap y renoncent. */
+  let cadrageMsg = null;  // consigne de cadrage tenue affichée (effacée à la fin du cadrage, si elle est encore là)
   function reframeFiche(frame, go) {
     const bar = Object.assign(document.createElement("div"), { className: "cadre-boutons" });
     const button = (text, cls, action) => {
@@ -310,6 +310,7 @@ const Fiche = (() => {
       end();
     };
     const end = () => {
+      host.setStatus("", "", { fin: cadrageMsg });  // fin du cadrage : valider, annuler ou Échap
       dropFrame(frame);
       document.removeEventListener("keydown", onKey, true);
     };
@@ -318,8 +319,9 @@ const Fiche = (() => {
     const below = frame.offsetHeight - (frame.firstChild.offsetTop + frame.firstChild.offsetHeight);
     if (below >= 56) Object.assign(bar.style, { bottom: "auto", top: `${frame.offsetHeight - below + 10}px` });  // sous le cadre
     document.addEventListener("keydown", onKey, true);
-    host.setStatus("Fiche : recadrez la vue dans la visionneuse et la mini-carte (glisser, molette) ; seul l'intérieur des cadres "
-      + "sera repris. Puis « Valider le cadrage » (Échap pour annuler).");
+    cadrageMsg = "Fiche : recadrez la vue dans la visionneuse et la mini-carte (glisser, molette) ; seul l'intérieur des cadres "
+      + "sera repris. Puis « Valider le cadrage » (Échap pour annuler).";
+    host.setStatus(cadrageMsg, "", { tenir: true });
   }
 
   /** Cadre de la photo que retiendrait « Vue actuelle » (cropCenter de la vue entière, au format de la

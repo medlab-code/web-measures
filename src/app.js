@@ -384,7 +384,7 @@ import { Visionneuse } from "./visionneuse.js";
       : size === null ? "Cache indisponible (page ouverte en fichier local)"
       : `Vider le cache (${(size / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Mo)`;
   }
-  // Panneau : une section affichée à la fois, choisie par les onglets (Résultats, Photo, Favoris,
+  // Panneau : une section affichée à la fois, choisie par les onglets (Mesures, Photo, Favoris,
   // Couche) ou les outils du pied (Mesure, Filtre, Réglages, Services) ; la dernière est rouverte à la visite suivante
   const paneButtons = [...document.querySelectorAll("#panneau [data-panneau]")];
   function showPane(id) {
@@ -605,18 +605,25 @@ import { Visionneuse } from "./visionneuse.js";
 
   // Équerre de la commande cachée « Mesure » à la place de l'émoji « 📐 » des textes du cœur (dessin selon l'OS)
   const EQUERRE = $("#mesure svg");
-  function setStatus(text, kind = "") {
+  /** Texte du cœur ou d'un message, l'équerre « 📐 » remplacée par son dessin. */
+  function fillWithSquare(element, text) {
+    element.replaceChildren(...text.split("📐").flatMap((part, i) => i ? [EQUERRE.cloneNode(true), part] : [part]));
+  }
+  /** Ligne d'état cachée (#statut, lue par les essais) : seul le rafraîchissement du calcul l'écrit sans bulle. */
+  function writeStatus(text, kind = "") {
     const status = $("#statut");
-    status.replaceChildren(...text.split("📐").flatMap((part, i) => i ? [EQUERRE.cloneNode(true), part] : [part]));
-    status.className = "statut " + kind;  // replie aussi la ligne
-    if (kind === "echec" || kind === "avertissement") noticeInFullscreen(text);
+    fillWithSquare(status, text);
+    status.className = "statut " + kind;
   }
-  /** En plein écran, le panneau et sa ligne d'état sont masqués : le message passe sur la visionneuse. */
-  function noticeInFullscreen(text) {
-    if (document.fullscreenElement) notice(text);
+  /** Message : ligne cachée et bulle passagère (4 s ; 7 s pour « echec » / « avertissement »). `tenir` : consigne qui attend
+   * une action, gardée jusqu'au message suivant ou à setStatus(""). Vide : plus de bulle ; `fin: texte` (avec un texte vide) :
+   * n'efface que si la consigne tenue affichée est encore celle-là (fin d'une action, sans effacer un autre message). */
+  function setStatus(text, kind = "", { tenir = false, fin = null } = {}) {
+    if (!text && fin !== null) return heldText === fin ? setStatus("") : undefined;
+    writeStatus(text, kind);
+    if (!text) return hideNotice();
+    notice(text, { kind, tenir, duree: kind === "echec" || kind === "avertissement" ? 7000 : 4000 });
   }
-  // Ligne d'état sur une ligne : le texte entier au clic
-  $("#statut").addEventListener("click", () => $("#statut").classList.toggle("deplie"));
 
   // Thème : comme le système (prefers-color-scheme), ou jour / nuit forcé (data-theme, posé dès le
   // <head> pour éviter un éclair)
@@ -872,7 +879,7 @@ import { Visionneuse } from "./visionneuse.js";
 
   function refresh(text) {
     if (!etat.app) return;
-    setStatus(text ?? etat.app.status());
+    writeStatus(text ?? etat.app.status());
     nez.changed();  // droite de la largeur dans la visionneuse, si l'inclinaison ou la hauteur de caméra ont changé
     updateBirdeye();
     const rtkAlert = etat.app.take_rtk_alert();  // séquence sans RTK : fenêtre, une fois par séquence
@@ -1119,14 +1126,23 @@ import { Visionneuse } from "./visionneuse.js";
     notice("Zoomez sur le point pour cliquer plus précisément : à ce zoom, un clic couvre plusieurs pixels de la photo.");
   }
 
-  /** Message passager en haut de la visionneuse. */
-  let noticeTimer = null;
-  function notice(text) {
-    const box = $("#avis");
-    box.textContent = text;
-    box.hidden = false;
+  /** Message passager : en haut de la visionneuse, ou de la grande vue (la carte) quand la carte est en grand.
+   * `duree` en ms (4 s) ; `tenir` : affiché jusqu'au message suivant ou hideNotice(). */
+  let noticeTimer = null, heldText = null;  // heldText : texte de la consigne tenue affichée
+  function noticeBox() { return $(document.body.classList.contains("carte-en-grand") ? "#avis-carte" : "#avis"); }
+  function hideNotice() {
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => { box.hidden = true; }, 4000);
+    heldText = null;
+    for (const box of [$("#avis"), $("#avis-carte")]) box.hidden = true;
+  }
+  function notice(text, { duree = 4000, kind = "", tenir = false } = {}) {
+    hideNotice();
+    const box = noticeBox();
+    fillWithSquare(box, text);
+    box.className = kind;
+    box.hidden = false;
+    heldText = tenir ? text : null;
+    if (!tenir) noticeTimer = setTimeout(hideNotice, duree);
   }
 
   function addProducer(producer) {
@@ -1316,7 +1332,7 @@ import { Visionneuse } from "./visionneuse.js";
   Fiche.init({
     get app() { return etat.app; }, get photo() { return etat.photo; }, get psv() { return etat.psv; },
     get overlay() { return etat.overlay; },
-    map, mapBox, setStatus, notice, noticeInFullscreen, escapeHtml, placeMarkup, saveAs, photoFileName, viewFov, viewHeading, frameView,
+    map, mapBox, setStatus, notice, escapeHtml, placeMarkup, saveAs, photoFileName, viewFov, viewHeading, frameView,
     showOverViewer, openPhotoReady, loadRanks, overlayObjectName, overlayFicheData, overlayHiddenTest, overlayEnds,
     overlayPoints, saveOverlay,
   });
