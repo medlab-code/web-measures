@@ -141,8 +141,9 @@ const Reglages = {
     // sur un curseur glisse aussitôt.
     const autoButton = $("#profil-bords-auto");
     const metres = (v) => v.toFixed(2).replace(".", ",");
-    // Bord ou accotement recalé à la main : « Bords automatiques » est actif
-    const recaled = (profile) => Boolean(profile?.manuel?.length || Object.values(profile?.accotements || {}).some((a) => a.manuel));
+    // Bord, accotement ou talus recalé à la main : « Bords automatiques » est actif
+    const recaled = (profile) => Boolean(profile?.manuel?.length || profile?.talus_manuels?.length
+      || Object.values(profile?.accotements || {}).some((a) => a.manuel));
     const showBordHandles = () => {
       const profile = etat.edgeProfile?.profile, rec = $("#fenetre-profil").open && profile ? Profil.recalage(profile) : null;
       autoButton.disabled = !recaled(profile);
@@ -218,6 +219,28 @@ const Reglages = {
     // Fond sous les ponts du profil en long (eau ou terrain, lu à part dans la BD TOPO : arrive après le profil) : le profil ouvert est redessiné à son arrivée
     const fondKey = () => (etat.edgeProfile?.profile?.en_long?.ouvrages || []).map((o) => o.fond ?? "").join();
     let fondDrawn = "";
+    // Talus recalé sur le graphique (poignées rouges du dévers, Profil.draw) : au lâcher, Python relit pente et hauteur entre le haut
+    // et le pied imposés (App.use_manual_talus, sans relire le terrain) ; la poignée gardait le focus du clavier, il lui est rendu
+    const talusHandles = {
+      deplace: (side, wanted, key) => {
+        const profile = etat.edgeProfile?.profile;
+        if (!profile || !etat.app) return;
+        let refused = null;
+        try {
+          etat.app.use_manual_talus(JSON.stringify(profile.repere), JSON.stringify({ [side]: wanted }));
+        } catch (error) {  // points hors du terrain lu : rien n'est gardé, le talus calculé revient et le dit
+          console.error("Talus recalé :", error);
+          refused = error.message.split("ValueError: ").pop();
+        }
+        refresh();
+        drawProfile(true);
+        if (refused) {
+          const notice = Object.assign(document.createElement("p"), { className: "erreur-talus", role: "alert", textContent: `Recalage du talus refusé : ${refused}` });
+          $("#fenetre-profil").querySelector(".legende").prepend(notice);
+        }
+        $("#fenetre-profil").querySelector(`[data-poignee="${key}"]`)?.focus();
+      },
+    };
     const drawProfile = (still = false) => {
       fondDrawn = fondKey();
       const dialog = $("#fenetre-profil"), box = dialog.querySelector(".legende");
@@ -230,7 +253,7 @@ const Reglages = {
       const key = nuageKey(etat.edgeProfile.profile), kept = still && frameKept?.key === key ? frameKept : null;
       const imposed = kept ? { x: kept.cadre.x, z: kept.trueScale === trueScale.checked ? kept.cadre.z : null } : null;
       const { svg, legend, long, cadre, exageration, presence } = Profil.draw(etat.edgeProfile.profile, trueScale.checked, found,
-        plants.checked, etat.cameraUsed?.height || Number($("#camera").value) || 1.9, imposed, showOptions());  // hauteur retenue pour la photo, le réglage en dernier recours
+        plants.checked, etat.cameraUsed?.height || Number($("#camera").value) || 1.9, imposed, { ...showOptions(), recalerTalus: talusHandles });  // hauteur retenue pour la photo, le réglage en dernier recours
       optionPresence(presence);
       frameKept = { key, cadre, trueScale: trueScale.checked };
       Carte.showTravers(map, Profil.mapTrace(etat.edgeProfile.profile, cadre.x));  // travers et bords sur la carte (G5)

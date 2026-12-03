@@ -551,6 +551,14 @@ Le profil dit d'où il vient : « (relief) », « (BD TOPO) » ou « (nuage LiDA
   nette : une seule pente, du bord au pied. D70, même photo : talus de 65 % (10,7 m) en deux parties, 42 % sur 3,1 m puis
   84 % sur 7,6 m.
 
+**Talus recalé à la main** (ticket #93, b ; `App.use_manual_talus`, poignées du graphique). Le haut et le pied du talus d'un côté
+sont imposés en m **depuis le bord** (`self.taluses[repère][côté] = (haut, pied)`, donc ils suivent le bord s'il est recalé) :
+0 ≤ haut, pied ≥ haut + `TALUS_MANUAL_MIN` (0,10 m), pied dans la zone lue, sinon `ValueError`. Le recalcul (`_redo_edges`, sans
+relire le terrain) remplace le talus calculé par celui du même travers (à défaut, celui de la chute) : altitudes du haut et du pied
+interpolées entre les points lus, pente = hauteur / distance (même définition que le talus calculé, § ci-dessus), une seule partie
+(pas de partage talus / paroi, `_manual_talus`), `devers[9]` vrai et `profile["talus_manuels"]`. Sans pente descendante entre les
+deux points, ou hors du terrain lu, le talus calculé est gardé. La chute n'en dépend pas. `use_manual_edges("{}")` les remet au calcul.
+
 ### 8.5 Eau
 
 Cours d'eau de la BD TOPO croisés par le travers de la photo, sur 45 m de part et d'autre : les

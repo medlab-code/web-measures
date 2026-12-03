@@ -455,7 +455,7 @@ class BordsMain(unittest.TestCase):
     def calc(self):
         lon, lat = 5.0, 47.0
         calc = App.__new__(App)
-        calc.edges, calc.edges_redo, calc.manual, calc.shoulders = {}, {}, {}, {}
+        calc.edges, calc.edges_redo, calc.manual, calc.shoulders, calc.taluses = {}, {}, {}, {}, {}
         calc.notify = lambda: None
         self.reads = []
 
@@ -510,6 +510,45 @@ class BordsMain(unittest.TestCase):
         back = calc.edges[key]["profile"]
         self.assertEqual(back["manuel"], [])
         self.assertEqual(back["accotements"], before["accotements"])
+
+    def test_talus_recale(self):
+        """Talus recalé : dévers entre le haut et le pied imposés (m depuis le bord), une seule pente, chute inchangée, suit le bord, remis à zéro avec les bords."""
+        calc, key = self.calc()
+        before = calc.edges[key]["profile"]
+        frame = json.dumps(before["repere"])
+        auto = before["resultats"]["droit"]["devers"]
+        self.assertEqual(before["talus_manuels"], [])
+        self.assertFalse(auto[9])
+        self.assertGreater(auto[4], 2.0)  # talus calculé : tout le versant
+        calc.use_manual_talus(frame, json.dumps({"droit": {"haut": 0.5, "pied": 2.5}}))
+        after = calc.edges[key]["profile"]
+        dev = after["resultats"]["droit"]["devers"]
+        self.assertEqual(after["talus_manuels"], ["droit"])
+        self.assertTrue(dev[9])
+        self.assertEqual((dev[1], dev[3], dev[6]), (0.5, 2.5, []))
+        self.assertAlmostEqual(dev[0], 0.5, places=2)  # 1 m de dénivelé sur 2 m
+        self.assertAlmostEqual(dev[4], 1.0, places=2)
+        self.assertEqual(dev[2], auto[2])  # même travers
+        self.assertAlmostEqual(dev[7] - dev[8], 1.0, places=2)
+        self.assertEqual(after["resultats"]["droit"]["chute"], before["resultats"]["droit"]["chute"])
+        self.assertEqual(after["resultats"]["gauche"], before["resultats"]["gauche"])  # l'autre côté reste calculé
+        self.assertEqual(len(self.reads), 1)  # sans relire le terrain
+        calc.use_manual_edges(frame, json.dumps({"droit": 8.0}))  # le bord bouge : haut et pied le suivent
+        moved = calc.edges[key]["profile"]["resultats"]["droit"]["devers"]
+        self.assertEqual((moved[1], moved[3], moved[9]), (0.5, 2.5, True))
+        self.assertLess(moved[7], dev[7])  # altitude du haut relue 2 m plus loin
+        for bad in ({"haut": -1, "pied": 2}, {"haut": 1, "pied": 1.05}, {"haut": 1, "pied": 99}):
+            with self.assertRaises(ValueError):
+                calc.use_manual_talus(frame, json.dumps({"gauche": bad}))
+        with self.assertRaises(ValueError):  # dans la portée mais hors du terrain lu : refusé, état et résultat inchangés
+            calc.use_manual_talus(frame, json.dumps({"gauche": {"haut": 1, "pied": 15}}))
+        self.assertNotIn("gauche", calc.taluses.get(tuple(tuple(p) for p in before["repere"]), {}))
+        self.assertEqual(calc.edges[key]["profile"]["resultats"]["droit"]["devers"], moved)
+        self.assertFalse(calc.edges[key]["profile"]["resultats"]["gauche"]["devers"][9])
+        calc.use_manual_edges(frame, "{}")  # bords automatiques : talus calculés
+        back = calc.edges[key]["profile"]
+        self.assertEqual(back["talus_manuels"], [])
+        self.assertEqual(back["resultats"], before["resultats"])
 
     def test_lecture_d_une_largeur_perimee_jetee(self):
         """Réglette changée pendant la lecture du terrain : la lecture arrivée après est jetée (pas de calcul inutile, rien de gardé)."""

@@ -1270,6 +1270,17 @@ dialog.profil .legende svg.symbole rect.mention-carrefour { fill: var(--carrefou
 .profil-svg .ecart-accotement { stroke: var(--accotement); stroke-width: 0.8; }  /* flèche double bord-accotement et son prolongement */
 .profil-svg .fleche-accotement { fill: var(--accotement); }
 .profil-svg .accotement-texte { fill: var(--accotement); }
+.profil-svg .poignee-talus { cursor: ew-resize; outline: none; }
+.profil-svg .poignee-talus .prise { fill: transparent; pointer-events: all; }  /* zone de prise invisible, plus large que le trait, sur toute sa hauteur */
+.profil-svg .poignee-talus .trait, .profil-svg .poignee-talus .trait-liseré { opacity: 0; pointer-events: none; }  /* trait vertical : au survol seulement */
+.profil-svg .poignee-talus .trait { stroke: var(--devers); stroke-width: 1.5; }
+.profil-svg .poignee-talus .trait-liseré { stroke: #fff; stroke-width: 3; }
+.profil-svg .poignee-talus:hover :is(.trait, .trait-liseré), .profil-svg .poignee-talus.visible :is(.trait, .trait-liseré),
+.profil-svg .poignee-talus:focus-visible :is(.trait, .trait-liseré), .profil-svg .poignee-talus.saisi :is(.trait, .trait-liseré) { opacity: 1; }
+.profil-svg .poignee-talus.saisi { cursor: grabbing; }
+.profil-svg line.devers.apercu { stroke-dasharray: 5 3; }  /* aperçu pendant le glissement */
+dialog.profil .erreur-talus { margin: 0 0 6px; color: var(--devers-texte); font-weight: 500; }
+body.profil-recalcul .profil-svg .poignee-talus { opacity: 0.4; pointer-events: none; }  /* recalcul en cours : poignées grisées */
 .profil-svg .eau { fill: var(--eau); stroke: var(--fond); stroke-width: 1; }  /* cours d'eau de la BD TOPO */
 .profil-svg .eau-texte { fill: var(--eau-texte); }
 .profil-svg .eau-surface { fill: none; stroke: var(--eau); stroke-width: 5; stroke-linejoin: round; opacity: 0.7; }  /* plan d'eau de la BD TOPO */

@@ -589,7 +589,7 @@ après.
   bord, sur tous les travers, sans relire le terrain : la bande grise de la plateforme commence et finit exactement aux bords. Le bord
   recalé est tracé comme un bord mesuré, sans mention particulière. Il reste pour cette photo et cette coupe, même fenêtre fermée puis
   rouverte ; il est perdu avec la coupe (autre photo, autre position). « Bords automatiques » (grisé tant qu'aucun bord n'est recalé)
-  remet les bords calculés **et** les accotements à 3 m.
+  remet les bords calculés, les accotements à 3 m **et** les talus calculés.
 
   **Accotements** : un repère de plus par côté, défini par sa **largeur depuis le bord de chaussée** du même côté, vers l'extérieur,
   3,00 m par défaut. Sur la carte, un curseur **vert et plus fin** que ceux des bords (même glissement le long de la droite, même
@@ -599,7 +599,18 @@ après.
   graphique, un trait vert fin à sa position, nommé « accotement » en haut du cadre (rangée au-dessus des noms des bords), et une
   flèche double verte entre le trait du bord et le sien, avec l'écart (« 3,00 m »). L'accotement est un **repère dessiné et
   mesuré** : il ne change ni la plateforme, ni les chutes, ni les dévers (le profil n'a toujours que deux bords par côté de
-  calcul). Les curseurs sont grisés pendant un recalcul ; « Bords automatiques » est actif dès qu'un bord ou un accotement est recalé.
+  calcul). Les curseurs sont grisés pendant un recalcul ; « Bords automatiques » est actif dès qu'un bord, un accotement ou un talus est recalé.
+
+  **Talus recalable** (ticket #93, b) : sur le graphique (pas sur la carte), la droite rouge du dévers d'un côté a **deux poignées**,
+  des disques rouges à contour blanc à son **haut** et à son **pied**, posés sur le terrain du travers où le talus a été mesuré. Elles
+  se glissent le long du terrain (le pointeur ne compte que dans le sens horizontal), ou se règlent à la molette ou aux flèches
+  gauche et droite du clavier (1 cm, Maj 10 cm ; Tab pour passer de l'une à l'autre). Pendant le glissement, la droite est redessinée
+  en pointillé avec la pente provisoire ; au lâcher (ou 300 ms après le dernier cran), le calcul relit **sans relire le terrain** la
+  pente (hauteur divisée par distance, comme le calcul automatique), la hauteur et les altitudes entre ces deux points, sur le travers
+  du talus. Le haut est entre le bord et le pied moins 0,10 m, le pied dans le terrain dessiné. Le talus recalé est **une seule
+  droite** (plus de partage talus / paroi), nommé « talus N % (recalé) », et dit « recalé à la main » dans la liste ; la chute ne
+  change pas. Haut et pied sont des distances **depuis le bord** : si le bord est recalé ensuite, ils le suivent. Les poignées sont
+  grisées pendant un recalcul et ne figurent ni dans le PNG ni dans le PDF.
 
   **« Analyse fine »** (fenêtre du profil) : lit le nuage de points LiDAR HD de l'IGN (dalles COPC, à la volée,
   1 requête par seconde au plus : une vingtaine de secondes, 1 à 2 Mo ; morceaux gardés dans le cache des informations

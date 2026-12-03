@@ -1231,7 +1231,7 @@ class Chutes:
                 for r in read:
                     if r[1] not in manual:
                         r[5], r[10] = None, False
-            found, borders, stops, drawn = self._edge_falls(read, sides, manual, zone)
+            found, borders, stops, drawn = self._edge_falls(read, sides, manual, zone, getattr(self, "taluses", {}).get(frame_key, {}))
             if deck:
                 found, stops = {name: [None, None] for name in found}, {name: [] for name in stops}
                 for entry in drawn:
@@ -1252,6 +1252,7 @@ class Chutes:
                             **({"tablier": deck} if deck else {}),
                             "manuel": sorted(manual),  # côtés dont le bord a été recalé à la main
                             "accotements": shoulders,  # largeur depuis le bord de chaussée (repère dessiné, sans effet sur les mesures)
+                            "talus_manuels": sorted(getattr(self, "taluses", {}).get(frame_key, {})),  # côtés dont le talus a été recalé (use_manual_talus)
                             "resultats": shown, "arrets": {name: sorted(v)[len(v) // 2] for name, v in stops.items() if v},
                             "en_long": grade, "carrefour": junction},
                 "text": (self._junction_text(junction) + "\n" if junction else "") + (self.DECK_TEXT if deck else "\n".join(lines) or "Aucun bord ne descend de {} m ou plus jusqu'à {} m du milieu de la chaussée".format(
@@ -1540,13 +1541,17 @@ class Chutes:
                     r[5] = min(range(len(r[3])), key=lambda k: abs(r[3][k] - manual[name]))
         return read, twins
 
-    def _edge_falls(self, read, sides, manual, zone):
+    def _edge_falls(self, read, sides, manual, zone, taluses=None):
         """Chute et dévers de chaque côté depuis les bords lus (_edge_reads), jusqu'à zone m du milieu de la chaussée (entre
         les deux bords du travers), soit zone moins la demi-largeur au-delà du bord, EDGE_ZONE_MIN m au moins. Rend (côté ->
         [(chute, à m du bord, bout du profil, travers), (dévers : pente moyenne du talus (médiane des travers), haut du talus
         à m du bord, travers, pied du talus à m du bord, hauteur du talus, ses deux parties s'il a une rupture nette de pente)], bords [(m depuis l'origine, relief, d'après les travers voisins)], côté -> distances au
         bord où le terrain remonte de EDGE_RISE, profils pour le graphique de la page (bouton « Graphiques »)). manual : côté ->
-        bord recalé à la main (m depuis l'origine), qui remplace celui du relief."""
+        bord recalé à la main (m depuis l'origine), qui remplace celui du relief. taluses : côté -> (haut, pied) du talus recalé à
+        la main (use_manual_talus), m depuis le bord : il remplace le talus calculé, lu sur le travers de ce dernier (à défaut,
+        celui de la chute) entre ces deux points ; sans effet sans talus calculé ni chute de ce côté."""
+        taluses = taluses or {}
+        ground = {}  # (côté, travers) -> (altitudes, distances au bord) jusqu'à la portée lue, avant l'arrêt du terrain qui remonte
         found = {name: [None, None] for name, _ in sides}
         candidates = {name: [] for name, _ in sides}  # talus de chaque travers
         borders = {name: [] for name, _ in sides}
@@ -1575,6 +1580,7 @@ class Chutes:
             zz, oo = [z[k] for k in kept], [offsets[k] - offsets[i] for k in kept]
             if zz[0] is None:
                 continue
+            ground[(name, along)] = (zz, oo)
             # Terrain qui remonte de EDGE_RISE au-dessus du bord : lecture arrêtée (on ne passe pas la butte)
             cut = next((k for k, v in enumerate(zz) if v is not None and v - zz[0] >= self.EDGE_RISE), None)
             end = oo[-1]  # bout du profil : le terrain y descend peut-être encore
@@ -1602,7 +1608,32 @@ class Chutes:
                 fall = found[name][0]
                 same = [c for c in cands if fall and c[2] == fall[3]]
                 found[name][1] = same[0] if same else sorted(cands, key=lambda c: c[0])[len(cands) // 2]
+            if name in taluses:
+                fall = found[name][0]
+                cross = found[name][1][2] if found[name][1] else fall[3] if fall else None
+                manual_talus = self._manual_talus(cross, *ground[(name, cross)], *taluses[name]) if (name, cross) in ground else None
+                if manual_talus:
+                    found[name][1] = manual_talus
         return found, borders, stops, drawn
+
+    def _manual_talus(self, cross, zz, oo, top, foot):
+        """Talus recalé à la main, du haut (top) au pied (foot), m depuis le bord, sur le travers (altitudes zz, distances oo) :
+        même forme qu'un candidat d'_edge_falls : (pente moyenne = hauteur / distance, comme le talus calculé, haut, travers cross,
+        pied, hauteur, [] (une seule pente), altitude du haut, altitude du pied, True). Altitudes lues par interpolation entre les points mesurés voisins. None si un des deux points sort du terrain lu
+        ou si le haut n'est pas plus haut que le pied."""
+        pts = [(o, v) for o, v in zip(oo, zz) if v is not None]
+
+        def at(d):
+            for (o0, v0), (o1, v1) in itertools.pairwise(pts):
+                if o0 - 1e-6 <= d <= o1 + 1e-6:
+                    return v0 + (v1 - v0) * (d - o0) / ((o1 - o0) or 1.0)
+            return None
+
+        z_top, z_foot = at(top), at(foot)
+        if z_top is None or z_foot is None or z_top - z_foot <= 0 or foot - top <= 0:
+            return None
+        height = z_top - z_foot
+        return (height / (foot - top), top, cross, foot, height, [], z_top, z_foot, True)
 
     def _edges_sides(self, sides, borders, found, stops, drawn, twins, sigma, origin):
         """Bords, chutes et dévers de chaque côté (voir _compute_edges) : (lignes du texte, bords trouvés pour l'infobulle,
@@ -1641,18 +1672,19 @@ class Chutes:
             elif wall:
                 text += ", paroi quasi verticale (mur, enrochement) sur {} m de haut".format(measures._num(slope_max[4], 1))
             elif slope_max and slope_max[0] > 0:
-                text += ", dévers du talus {} % ({}°) sur {} m de haut".format(
+                text += ", dévers du talus{} {} % ({}°) sur {} m de haut".format(
+                    " recalé" if len(slope_max) > 8 else "",
                     measures._num(100 * slope_max[0], 0), measures._num(math.degrees(math.atan(slope_max[0])), 0),
                     measures._num(slope_max[4], 1))
             lines.append(text)
-            # devers : [pente, haut, travers, pied, hauteur, paroi quasi verticale, parties, altitude du haut, altitude du pied] ;
+            # devers : [pente, haut, travers, pied, hauteur, paroi quasi verticale, parties, altitude du haut, altitude du pied, recalé à la main] ;
             # parties : [] ou deux fois [pente, haut, pied, hauteur, paroi quasi verticale, « paroi » (pente d'au moins
             # TALUS_PAROI), altitude du haut, altitude du pied]. Les altitudes sont celles des points lus : la page y trace la
             # droite sans relire le travers, dont le dessin peut ne pas couvrir le pied (bords recalés, cadre imposé)
             shown[name] = {"chute": [round(fall[0], 2), round(fall[1], 2), beyond, fall[3]],
                            "devers": [round(slope_max[0], 3), round(slope_max[1], 2), slope_max[2],
                                       round(slope_max[3], 2), round(slope_max[4], 2), wall, parts,
-                                      round(slope_max[6], 2), round(slope_max[7], 2)]
+                                      round(slope_max[6], 2), round(slope_max[7], 2), len(slope_max) > 8]
                            if slope_max and slope_max[0] > 0 else None}
         return lines, seen, shown
 
@@ -1892,6 +1924,7 @@ class Chutes:
         else:
             self.manual.pop(frame, None)
             getattr(self, "shoulders", {}).pop(frame, None)  # bords automatiques : accotements remis à SHOULDER_DEFAULT aussi
+            getattr(self, "taluses", {}).pop(frame, None)  # et talus recalés remis au calcul
         self._redo_edges(frame)
 
     SHOULDER_DEFAULT = 3.0  # m : largeur de l'accotement par défaut, depuis le bord de chaussée (vers l'extérieur)
@@ -1914,6 +1947,43 @@ class Chutes:
         else:
             self.shoulders.pop(frame, None)
         self._redo_edges(frame)
+
+    TALUS_MANUAL_MIN = 0.10  # m : distance minimale entre le haut et le pied d'un talus recalé à la main
+
+    def use_manual_talus(self, frame, taluses):
+        """Talus recalés à la main (poignées rouges de la carte) pour le profil de repère frame (JSON de profile.repere) :
+        taluses, en JSON, {côté : {"haut" : m, "pied" : m}} depuis le bord du même côté (comme le dévers rendu : il suit le bord
+        s'il bouge) ; un côté absent garde son talus calculé (ou déjà imposé), « {} » les remet tous au calcul. Le dévers est la
+        droite entre ces deux points sur le travers du talus calculé (hauteur / distance, altitudes interpolées entre les points
+        lus), en une seule pente ; la chute ne change pas. Sans relire le terrain. Points hors du terrain lu ou haut pas plus haut que le pied : ValueError, rien n'est gardé. Haut négatif, pied à moins de TALUS_MANUAL_MIN m
+        du haut ou au-delà de la portée lue : ValueError. Perdus avec le repère du profil et avec « Bords automatiques »."""
+        frame = tuple(tuple(p) for p in json.loads(frame))
+        wanted = {side: (float(v["haut"]), float(v["pied"])) for side, v in json.loads(taluses).items() if side in ("gauche", "droit")}
+        redo = self.edges_redo.get(frame)
+        zone = redo[0][1] if redo else None
+        for top, foot in wanted.values():
+            if top < 0 or foot < top + self.TALUS_MANUAL_MIN - 1e-9:
+                raise ValueError(f"talus de moins de {self.TALUS_MANUAL_MIN} m ou haut avant le bord")
+            if zone is not None and foot > zone + 1e-9:
+                raise ValueError("pied du talus au-delà de la portée lue")
+        if not hasattr(self, "taluses"):
+            self.taluses = {}
+        before = self.taluses.get(frame)
+        if wanted:
+            self.taluses[frame] = {**(before or {}), **wanted}
+        else:
+            self.taluses.pop(frame, None)
+        self._redo_edges(frame)
+        key = redo[0] if redo else None
+        profile = self.edges.get(key, {}).get("profile") if key else None
+        refused = [side for side in wanted if profile and not ((profile["resultats"].get(side) or {}).get("devers") or [0] * 10)[9]]
+        if refused:  # points hors du terrain lu, ou haut pas plus haut que le pied : rien n'est gardé, le talus calculé revient
+            if before is None:
+                self.taluses.pop(frame, None)
+            else:
+                self.taluses[frame] = before
+            self._redo_edges(frame)
+            raise ValueError("talus recalé impossible : points hors du terrain lu, ou haut pas plus haut que le pied")
 
     def _redo_edges(self, frame):
         """Calcul des bords du profil de repère frame refait depuis ses bords imposés à la main, sans relire le terrain s'il

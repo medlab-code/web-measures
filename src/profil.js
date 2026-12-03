@@ -631,6 +631,10 @@ const Profil = (() => {
           + "autres) ; bord supposé, placé à la médiane des travers voisins où elle a été trouvée."] : []),
       ...(show.chute || show.talus ? [`Chute et dévers lus du bord jusqu'à ce que le terrain remonte de ${num(profile.remontee, 0)} m au-dessus du bord `
         + "(talus, butte)\u00a0: derrière, ce n'est pas une chute."] : []),
+      ...(show.talus && ["gauche", "droit"].some((side) => profile.resultats?.[side]?.devers)
+        ? ["Droite rouge du dévers\u00a0: du haut au pied du talus. Les deux disques rouges à ses bouts se glissent le long du terrain "
+          + "(ou molette, flèches\u00a0: 1 cm, Maj 10 cm) pour recaler le talus\u00a0; « recalé »\u00a0: pente et hauteur relues entre les deux "
+          + "points, en une seule droite. La chute ne change pas."] : []),
       ...(show.talus && ["gauche", "droit"].some((side) => profile.resultats?.[side]?.devers?.[6]?.length > 1)
         ? ["Talus en deux droites\u00a0: deux pentes nettes se succèdent (la plus raide au moins deux fois l'autre, chacune sur 1 m de haut "
           + "et 2 m de long au moins, pas du bruit du relevé)\u00a0; « paroi » à partir de 100\u00a0% (45°). Le talus entier, du bord au pied, "
@@ -748,17 +752,17 @@ const Profil = (() => {
           const flat = Math.abs(Z(z0) - Z(z1)) < 60;
           svg.append(el("line", { x1: X(x0), y1: Z(z0), x2: X(x1), y2: Z(z1), class: "devers", "data-cote": side }),
             el("text", { x: X((x0 + x1) / 2) - (flat ? 0 : sign * 12), y: flat ? Math.max(Z(z0), Z(z1)) + 18 : Z((z0 + z1) / 2) + 4,
-              class: "etiquette-profil devers-texte place", "data-prio": 2, "data-couleur": "devers",
+              class: "etiquette-profil devers-texte place", "data-prio": 2, "data-couleur": "devers", "data-cote": side,
               "data-ancre": `${X((x0 + x1) / 2)},${Z((z0 + z1) / 2)}`, "text-anchor": flat ? "middle" : sign < 0 ? "start" : "end" },
-            wall ? "paroi" : `${name} ${num(100 * slope, 0)} %`));
+            (wall ? "paroi" : `${name} ${num(100 * slope, 0)} %`) + (r.devers[9] ? " (recalé)" : "")));
           // paroi quasi verticale (App.WALL_SLOPE) : sans pourcentage, le MNT adoucit les murs
           const link = n || show.chute ? " · " : "";
           if (wall) {
             item.append(link, symbol("devers"), html("span", "devers", "paroi quasi verticale"),
-              ` (mur, enrochement\u00a0: ${num(height)} m de haut${where2})`);
+              ` (mur, enrochement\u00a0: ${num(height)} m de haut${where2}${r.devers[9] ? ", recalé à la main" : ""})`);
           } else {
             item.append(link, symbol("devers"), html("span", "devers", `${split ? name : "dévers du talus"} ${num(100 * slope, 0)}\u00a0%`),
-              ` (pente moyenne\u00a0: ${num(height)} m de haut sur ${num(Math.abs(x1 - x0))} m${where2})`);
+              ` (pente moyenne\u00a0: ${num(height)} m de haut sur ${num(Math.abs(x1 - x0))} m${where2}${r.devers[9] ? ", recalé à la main" : ""})`);
           }
         });
       }
@@ -1080,6 +1084,7 @@ const Profil = (() => {
     survol(svg, f, main, profile, legend);
     const long = drawLong(profile.en_long, camera, show, profile);
     Object.assign(has, long?.presence);
+    drawTalusHandles(svg, profile, all, main, f, show, options.recalerTalus);  // posées après l'étiquetage : sans effet sur lui
     return { svg, legend, long: long?.svg ?? null, cadre: f.cadre, exageration: f.exageration, presence: has };
   }
 
@@ -1118,10 +1123,7 @@ const Profil = (() => {
     };
     svg.addEventListener("pointerleave", clear);
     svg.addEventListener("pointercancel", clear);
-    svg.addEventListener("pointermove", (event) => {
-      const matrix = svg.getScreenCTM();
-      if (!matrix) return;
-      const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    const show = (at) => {  // at : point du pointeur, en unités du viewBox
       clear();
       if (at.x < LEFT || at.x > LEFT + plotW || at.y < TOP || at.y > TOP + plotH) return;  // hors du cadre : rien
       const x = xmin + (at.x - LEFT) / sx, z = zAt(main.points, x);
@@ -1148,14 +1150,162 @@ const Profil = (() => {
         el("rect", { x: bx, y: by, width, height, rx: 3, class: "reticule-fond" }));
       lines.forEach((t, k) => group.append(el("text", { x: bx + 6, y: by + 16 + 14 * k, class: "reticule-texte" }, t)));
       svg.append(group);
+    };
+    svg.addEventListener("pointermove", (event) => {
+      const matrix = svg.getScreenCTM();
+      if (matrix) show(new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()));
     });
+    // Glissement d'une poignée du talus (drawTalusHandles) : le point de survol suit la poignée, à l'abscisse x (m) et à la hauteur y (unités du viewBox)
+    svg.survolEn = (x, y) => show({ x: X(x), y });
   }
+  const POIGNEE_PRISE = 11;  // px (unités du viewBox) : demi-largeur de la zone de prise verticale (invisible)
+  const TALUS_PAS = 0.01;  // m : un cran de molette ou une flèche du clavier (Maj : dix fois plus)
+
+  /** Poignées du talus recalable sur le graphique (groupe « poignees-talus », dernier du svg ; ni dans le PNG ni dans le PDF) :
+   * deux curseurs par côté qui a un dévers, au haut et au pied de sa droite, sur le terrain du travers où il a été mesuré : un
+   * trait vertical rouge, du haut du cadre à l'extrémité de la droite (zone de prise sur toute sa hauteur), invisible au repos, visible au survol de la droite ou de la poignée, pendant le glissement et
+   * au focus du clavier (style.css), avec une zone de prise invisible plus large. Glissées, ou réglées à la molette et aux flèches (1 cm, Maj 10 cm), seulement le long du travers ; la droite rouge est
+   * redessinée en direct (aperçu, pente provisoire), contrainte comme côté Python : 0 ≤ haut < pied − TALUS_ECART m depuis le bord,
+   * dans le terrain dessiné. talus : { deplace(côté, { haut, pied }, clé) } appelé au lâcher (ou 300 ms après le dernier cran). */
+  function drawTalusHandles(svg, profile, all, main, f, show, talus) {
+    if (!talus || !show.talus || profile.tablier) return;
+    const { X, Z, xmin, xmax, sx, top: TOP } = f, group = el("g", { class: "poignees-talus" });
+    for (const side of ["gauche", "droit"]) {
+      const d = profile.resultats?.[side]?.devers;
+      const td = d && (all.get(d[2]) || main), bd = td?.bords[side]?.x;
+      if (bd === undefined) continue;
+      const sign = side === "gauche" ? -1 : 1, state = { haut: d[1], pied: d[3] }, z = { haut: d[7], pied: d[8] };
+      const xs = td.points.map(([x]) => x), reach = Math.max(d[3], sign * ((sign < 0 ? Math.min(...xs) : Math.max(...xs)) - bd));
+      const xOf = (m) => bd + sign * m, mOf = (x) => sign * (x - bd);
+      const mInFrame = (m) => xOf(m) >= xmin && xOf(m) <= xmax;
+      const limit = (end, m) => {  // distance permise la plus proche, au centimètre
+        const lo = end === "haut" ? 0 : state.haut + TALUS_ECART;
+        const hi = Math.min(end === "haut" ? state.pied - TALUS_ECART : reach, Math.max(mOf(xmin), mOf(xmax), lo));  // dans le cadre aussi
+        return Math.round(Math.max(lo, Math.min(hi, m)) * 100) / 100;
+      };
+      let preview = null, label = null, hidden = [];
+      const draw = () => {  // aperçu : droite et pente provisoires, celles du calcul masquées
+        if (!preview) {
+          hidden = [...svg.querySelectorAll(`[data-cote="${side}"].devers, text.devers-texte[data-cote="${side}"], [data-couleur="devers"].connecteur, [data-couleur="devers"].connecteur-point`)];
+          hidden.forEach((n) => { n.style.display = "none"; });
+          preview = el("line", { class: "devers apercu" });
+          label = el("text", { class: "etiquette-profil devers-texte place" });
+          group.before(preview, label);
+        }
+        const [x0, x1] = [xOf(state.haut), xOf(state.pied)];
+        preview.setAttribute("x1", X(x0)); preview.setAttribute("x2", X(x1));
+        preview.setAttribute("y1", Z(z.haut)); preview.setAttribute("y2", Z(z.pied));
+        // étiquette du côté extérieur de la droite (loin de la chaussée), à hauteur de son milieu
+        label.setAttribute("x", X((x0 + x1) / 2) + sign * 12); label.setAttribute("y", Z((z.haut + z.pied) / 2) + 4);
+        label.setAttribute("text-anchor", sign < 0 ? "end" : "start");
+        label.textContent = `dévers ${num(100 * (z.haut - z.pied) / (state.pied - state.haut), 0)} %`;
+      };
+      const stop = () => { preview?.remove(); label?.remove(); preview = label = null; hidden.forEach((n) => { n.style.display = ""; }); hidden = []; };
+      for (const end of ["haut", "pied"]) {
+        if (!mInFrame(state[end])) continue;
+        const key = `${side} ${end}`, cx0 = () => X(xOf(state[end])), cy0 = () => Z(z[end]);
+        const knob = el("g", { class: "poignee-talus", role: "slider", tabindex: 0, "data-poignee": key, "aria-label": `${end} du talus ${side}`,
+          "aria-valuemin": 0, "aria-valuemax": reach });
+        const tip = el("title", {}, `Glisser le ${end} du talus ${side} le long du terrain (molette ou flèches : 1 cm, Maj 10 cm)`);
+        const hit = el("rect", { class: "prise", width: 2 * POIGNEE_PRISE });
+        const halo = el("line", { class: "trait-liseré" }), dash = el("line", { class: "trait" });  // trait vertical fin, visible au survol seulement
+        knob.append(tip, hit, halo, dash);
+        const place = () => {
+          // du haut du cadre à l'extrémité de la droite : saisi n'importe où sur sa hauteur, au-dessus du terrain aussi
+          hit.setAttribute("x", cx0() - POIGNEE_PRISE); hit.setAttribute("y", TOP);
+          hit.setAttribute("height", Math.max(0, cy0() + POIGNEE_PRISE - TOP));
+          for (const l of [halo, dash]) {
+            l.setAttribute("x1", cx0()); l.setAttribute("x2", cx0());
+            l.setAttribute("y1", TOP); l.setAttribute("y2", cy0());
+          }
+          knob.setAttribute("aria-valuenow", state[end]);
+          knob.setAttribute("aria-valuetext", `${num(state[end], 2)} m du bord`);
+        };
+        place();
+        const move = (m) => {  // pose la poignée à m du bord (contraint) ; altitude lue sur le travers
+          state[end] = limit(end, m);
+          z[end] = zAt(td.points, xOf(state[end])) ?? z[end];
+          for (const other of group.querySelectorAll(`[data-poignee^="${side} "]`)) other.update?.();
+          draw();
+        };
+        knob.update = place;
+        const commit = () => { stop(); talus.deplace(side, { haut: state.haut, pied: state.pied }, key); };
+        let drag = null;
+        const pointer = (event) => {
+          const at = svg.createSVGPoint();
+          [at.x, at.y] = [event.clientX, event.clientY];
+          return xmin + (at.matrixTransform(svg.getScreenCTM().inverse()).x - LEFT) / sx;
+        };
+        knob.addEventListener("pointerdown", (event) => {
+          if (event.button || document.body.classList.contains("profil-recalcul")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          try { knob.setPointerCapture(event.pointerId); } catch { /* pointeur synthétique (essais) : sans capture */ }
+          drag = { grab: pointer(event) - xOf(state[end]), moved: false };
+          knob.classList.add("saisi");
+        });
+        knob.addEventListener("pointermove", (event) => {
+          if (!drag) return;
+          event.stopPropagation();  // le survol du graphique ne lit pas le pointeur : il suit la poignée (ci-dessous)
+          drag.moved = true;
+          move(mOf(pointer(event) - drag.grab));
+          svg.survolEn?.(xOf(state[end]), cy0());
+        });
+        const release = () => {
+          if (!drag) return;
+          const done = drag;
+          drag = null;
+          knob.classList.remove("saisi");
+          if (done.moved) commit(); else stop();
+        };
+        knob.addEventListener("pointerup", release);
+        knob.addEventListener("pointercancel", release);
+        // Molette et flèches : pas de 1 cm (Maj 10 cm), un seul recalcul 300 ms après le dernier ; sens de l'écran (vers la droite
+        // du graphique : molette vers le bas, flèche droite)
+        let timer = null, accumulated = 0;
+        const nudge = (screen, big) => {
+          move(state[end] + sign * screen * (big ? 10 : 1) * TALUS_PAS);
+          clearTimeout(timer);
+          timer = setTimeout(() => { if (knob.isConnected) commit(); else stop(); }, 300);
+        };
+        knob.addEventListener("wheel", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (drag || document.body.classList.contains("profil-recalcul")) return;
+          const raw = event.deltaY || event.deltaX;
+          accumulated += event.deltaMode === 1 ? raw * 100 / 3 : event.deltaMode === 2 ? raw * 100 : raw;
+          const notches = Math.trunc(accumulated / 100);
+          accumulated -= notches * 100;
+          if (notches) nudge(notches, event.shiftKey);
+        }, { passive: false });
+        knob.addEventListener("keydown", (event) => {
+          if (!["ArrowLeft", "ArrowRight"].includes(event.key) || document.body.classList.contains("profil-recalcul")) return;
+          event.preventDefault();
+          nudge(event.key === "ArrowRight" ? 1 : -1, event.shiftKey);
+        });
+        for (const line of svg.querySelectorAll(`line.devers[data-cote="${side}"]`)) {  // la droite survolée montre les deux traits
+          line.addEventListener("pointerenter", () => knob.classList.add("visible"));
+          line.addEventListener("pointerleave", () => knob.classList.remove("visible"));
+        }
+        group.append(knob);
+      }
+    }
+    if (group.childNodes.length) svg.append(group);
+  }
+
   /** svg sans trace du survol (réticule, mise en évidence), rendu : pour le PNG et le PDF (avant la copie, pour que les styles
    * calculés ne gardent rien du survol). */
   const sansSurvol = (node) => {
     node.querySelector("g.reticule")?.remove();
     node.querySelectorAll(".survol").forEach((n) => n.classList.remove("survol"));
     return node;
+  };
+
+  /** Copie du svg sans les poignées de recalage du talus (PDF). */
+  const withoutHandles = (node) => {
+    const copy = node.cloneNode(true);
+    copy.querySelector("g.poignees-talus")?.remove();
+    return copy;
   };
 
   /** Image PNG (Blob) du graphique svg affiché, avec son titre et sa légende legend (élément rendu par draw, dans
@@ -1173,6 +1323,7 @@ const Profil = (() => {
         const style = w.getComputedStyle(node);
         copies[k].setAttribute("style", props.map((p) => `${p}:${style.getPropertyValue(p)}`).join(";"));
       });
+      copy.querySelector("g.poignees-talus")?.remove();  // poignées de recalage : pas dans l'image
       copy.setAttribute("width", vw * scale);
       copy.setAttribute("height", vh * scale);
       const image = new Image();
@@ -1609,7 +1760,7 @@ dialog.profil .legende p.aide { font-size: 1em; margin: 0 0 0.8mm; break-inside:
 footer { margin-top: auto; padding-top: 2mm; border-top: 1px solid #ddd; font-size: 8px; color: #666;
   display: flex; justify-content: space-between; }
 </style></head><body><div class="page">${head("Profil en travers")}
-<dialog class="profil" open><div class="graphique">${sansSurvol(svg).outerHTML}</div>
+<dialog class="profil" open><div class="graphique">${withoutHandles(sansSurvol(svg)).outerHTML}</div>
 <div class="legende">${first.innerHTML}</div></dialog>${foot}</div>${long ? `
 <div class="page">${head("Profil en long")}<dialog class="profil long" open><div class="en-long">${long.outerHTML}</div>
 <div class="legende">${longText}</div></dialog>${foot}</div>` : ""}</body></html>`;
@@ -1691,6 +1842,8 @@ footer { margin-top: auto; padding-top: 2mm; border-top: 1px solid #ddd; font-si
       accotementManuel: Object.keys(main.bords).filter((side) => profile.accotements?.[side]?.manuel),
       couleurAccotement: getComputedStyle(document.documentElement).getPropertyValue("--accotement").trim() || "#1e8e3e" };
   }
+
+  const TALUS_ECART = 0.10;  // m : écart minimal entre le haut et le pied d'un talus recalé (App.TALUS_MANUAL_MIN)
 
   /** Position (m, < 0 à gauche) de l'accotement de chaque côté de rec (Profil.recalage) : le bord, plus sa largeur vers l'extérieur. */
   function accotementsX(rec) {
