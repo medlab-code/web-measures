@@ -733,7 +733,7 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 #nez-lecture .valeur-forte:empty, #hauteur-lecture .valeur-forte:empty { display: none; }
 #nez-lecture button, #hauteur-lecture button { margin-top: 0.3rem; }
 #nez-lecture .valeur-ligne, #hauteur-lecture .valeur-ligne { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-#nez-lecture .valeur-ligne button, #hauteur-lecture .valeur-ligne button { margin-top: 0; }
+#nez-lecture .valeur-ligne button, #hauteur-lecture .valeur-ligne button { margin: 0 0 0 auto; flex: none; width: auto; padding: 0.4rem; white-space: nowrap; }
 #nez-valider, #hauteur-valider { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
 #nez-valider:hover:not(:disabled), #hauteur-valider:hover:not(:disabled) { filter: brightness(0.92); }
 #nez-emplacement:empty, #hauteur-lecture[hidden] { display: none; }
