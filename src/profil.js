@@ -1123,7 +1123,7 @@ const Profil = (() => {
     };
     svg.addEventListener("pointerleave", clear);
     svg.addEventListener("pointercancel", clear);
-    const show = (at) => {  // at : point du pointeur, en unités du viewBox
+    const show = (at, extra) => {  // at : point du pointeur, en unités du viewBox ; extra : ligne ajoutée à la bulle (pente provisoire d'un glissement)
       clear();
       if (at.x < LEFT || at.x > LEFT + plotW || at.y < TOP || at.y > TOP + plotH) return;  // hors du cadre : rien
       const x = xmin + (at.x - LEFT) / sx, z = zAt(main.points, x);
@@ -1138,7 +1138,7 @@ const Profil = (() => {
         legend.querySelector(`li[data-cote="${best.line.dataset.cote}"]`)?.classList.add("survol");
       }
       if (z === null) return;  // pas de terrain lu à cette distance : pas de point
-      const lines = survolTexte(x, z, ref, main, profile.origine);
+      const lines = [...survolTexte(x, z, ref, main, profile.origine), ...(extra ? [extra] : [])];
       const width = Math.max(...lines.map((t) => textWidth(t, 12))) + 12, height = 6 + 14 * lines.length;
       const [px, py] = [X(x), Z(z)];
       // étiquette à droite du point, à gauche si elle sortirait du cadre ; au-dessus du point, dessous si elle sortirait en haut
@@ -1148,7 +1148,7 @@ const Profil = (() => {
       group.append(el("line", { x1: px, x2: px, y1: TOP, y2: TOP + plotH, class: "reticule-trait" }),
         el("circle", { cx: px, cy: py, r: 4, class: "reticule-point" }),
         el("rect", { x: bx, y: by, width, height, rx: 3, class: "reticule-fond" }));
-      lines.forEach((t, k) => group.append(el("text", { x: bx + 6, y: by + 16 + 14 * k, class: "reticule-texte" }, t)));
+      lines.forEach((t, k) => group.append(el("text", { x: bx + 6, y: by + 16 + 14 * k, class: k === lines.length - 1 && extra ? "reticule-texte reticule-devers" : "reticule-texte" }, t)));
       svg.append(group);
     };
     svg.addEventListener("pointermove", (event) => {
@@ -1156,7 +1156,7 @@ const Profil = (() => {
       if (matrix) show(new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()));
     });
     // Glissement d'une poignée du talus (drawTalusHandles) : le point de survol suit la poignée, à l'abscisse x (m) et à la hauteur y (unités du viewBox)
-    svg.survolEn = (x, y) => show({ x: X(x), y });
+    svg.survolEn = (x, y, { extra } = {}) => show({ x: X(x), y }, extra);
   }
   const POIGNEE_PRISE = 11;  // px (unités du viewBox) : demi-largeur de la zone de prise verticale (invisible)
   const TALUS_PAS = 0.01;  // m : un cran de molette ou une flèche du clavier (Maj : dix fois plus)
@@ -1183,24 +1183,20 @@ const Profil = (() => {
         const hi = Math.min(end === "haut" ? state.pied - TALUS_ECART : reach, Math.max(mOf(xmin), mOf(xmax), lo));  // dans le cadre aussi
         return Math.round(Math.max(lo, Math.min(hi, m)) * 100) / 100;
       };
-      let preview = null, label = null, hidden = [];
+      let preview = null, hidden = [];
+      const slopeText = () => `dévers ${num(100 * (z.haut - z.pied) / (state.pied - state.haut), 0)} %`;
       const draw = () => {  // aperçu : droite et pente provisoires, celles du calcul masquées
         if (!preview) {
           hidden = [...svg.querySelectorAll(`[data-cote="${side}"].devers, text.devers-texte[data-cote="${side}"], [data-couleur="devers"].connecteur, [data-couleur="devers"].connecteur-point`)];
           hidden.forEach((n) => { n.style.display = "none"; });
           preview = el("line", { class: "devers apercu" });
-          label = el("text", { class: "etiquette-profil devers-texte place" });
-          group.before(preview, label);
+          group.before(preview);
         }
         const [x0, x1] = [xOf(state.haut), xOf(state.pied)];
         preview.setAttribute("x1", X(x0)); preview.setAttribute("x2", X(x1));
         preview.setAttribute("y1", Z(z.haut)); preview.setAttribute("y2", Z(z.pied));
-        // étiquette du côté extérieur de la droite (loin de la chaussée), à hauteur de son milieu
-        label.setAttribute("x", X((x0 + x1) / 2) + sign * 12); label.setAttribute("y", Z((z.haut + z.pied) / 2) + 4);
-        label.setAttribute("text-anchor", sign < 0 ? "end" : "start");
-        label.textContent = `dévers ${num(100 * (z.haut - z.pied) / (state.pied - state.haut), 0)} %`;
       };
-      const stop = () => { preview?.remove(); label?.remove(); preview = label = null; hidden.forEach((n) => { n.style.display = ""; }); hidden = []; };
+      const stop = () => { preview?.remove(); preview = null; hidden.forEach((n) => { n.style.display = ""; }); hidden = []; };
       for (const end of ["haut", "pied"]) {
         if (!mInFrame(state[end])) continue;
         const key = `${side} ${end}`, cx0 = () => X(xOf(state[end])), cy0 = () => Z(z[end]);
@@ -1249,7 +1245,7 @@ const Profil = (() => {
           event.stopPropagation();  // le survol du graphique ne lit pas le pointeur : il suit la poignée (ci-dessous)
           drag.moved = true;
           move(mOf(pointer(event) - drag.grab));
-          svg.survolEn?.(xOf(state[end]), cy0());
+          svg.survolEn?.(xOf(state[end]), cy0(), { extra: slopeText() });
         });
         const release = () => {
           if (!drag) return;
@@ -1265,6 +1261,7 @@ const Profil = (() => {
         let timer = null, accumulated = 0;
         const nudge = (screen, big) => {
           move(state[end] + sign * screen * (big ? 10 : 1) * TALUS_PAS);
+          svg.survolEn?.(xOf(state[end]), cy0(), { extra: slopeText() });
           clearTimeout(timer);
           timer = setTimeout(() => { if (knob.isConnected) commit(); else stop(); }, 300);
         };

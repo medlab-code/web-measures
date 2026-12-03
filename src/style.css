@@ -1350,6 +1350,7 @@ dialog.profil form.fermer-coin button:hover { border-color: var(--bord); color: 
 .profil-svg .reticule-point { fill: var(--fond); stroke: var(--texte); stroke-width: 2; }
 .profil-svg .reticule-fond { fill: var(--fond); stroke: var(--bord); stroke-width: 1; }
 .profil-svg text.reticule-texte { fill: var(--texte); }
+.profil-svg text.reticule-texte.reticule-devers { fill: var(--devers); }
 .profil-svg line.chute.survol { stroke-width: 4; }
 .profil-svg line.devers.survol { stroke-width: 8; }
 dialog.profil .legende li.survol { background: var(--encart); border-radius: 4px; outline: 4px solid var(--encart); }
