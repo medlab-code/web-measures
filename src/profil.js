@@ -10,7 +10,7 @@
 
 const Profil = (() => {
   const NS = "http://www.w3.org/2000/svg";
-  const W = 760, H0 = 380, LEFT = 52, RIGHT = 16, TOP0 = 56, BOTTOM = 44;  // H0, TOP0 : sans la bande des accotements (SHOULDER_BAND), qui agrandit le cadre vers le haut
+  const W = 760, H0 = 380, LEFT = 52, RIGHT = 16, TOP0 = 56, BOTTOM = 44;  // H0, TOP0 : sans la bande des accotements (SHOULDER_BAND) ; hauteur du graphique toujours H0 + SHOULDER_BAND (frame)
   const SHOULDER_BAND = 40;  // px ajoutés au-dessus des noms des bords quand un accotement n'a pas de place sous eux : son nom, sa largeur et sa flèche
   const GROUND_BELOW = 1, GROUND_MIN = 0.3;  // m de sol dessinés sous le point le plus bas du terrain (voir draw)
   // Ouvrage dessiné sous et sur un tablier relevé par le RTK (profile.tablier) : valeurs de dessin, non mesurées
@@ -469,7 +469,9 @@ const Profil = (() => {
     const shoulders = ["gauche", "droit"].filter((side) => main.bords[side]).map((side) => shoulderX(profile, main, side));
     let [xmin, xmax] = imposed?.x ?? [Math.min(...xs, ...shoulders.map((x) => x - 0.5)), Math.max(...xs, ...shoulders.map((x) => x + 0.5))];
     const extent = [xmin, xmax];
-    const plotW = W - LEFT - RIGHT, plotH = H0 - TOP0 - BOTTOM, reserve = bandReserve(), usable = plotH - reserve;  // reserve : bande des rangées d'étiquettes
+    // Hauteur totale du graphique toujours H0 + SHOULDER_BAND (la fenêtre ne bouge pas quand on actionne une case) : sans la
+    // bande des accotements (band faux), sa place va au cadre, plus haut ; avec elle, au-dessus des noms des bords
+    const plotW = W - LEFT - RIGHT, plotH = H0 - TOP0 - BOTTOM + (band ? 0 : SHOULDER_BAND), reserve = bandReserve(), usable = plotH - reserve;  // reserve : bande des rangées d'étiquettes
     const [lowest, terrainTop] = [Math.min(...zs, deck === undefined ? Infinity : -DECK_THICKNESS), Math.max(...zs, deck === undefined ? -Infinity : GUARDRAIL_HEIGHT)];  // dessous du tablier et haut des garde-corps dans le cadre
     let zmax = terrainTop + 0.3;
     if (trueScale && profile.origine === "caméra") zmax = Math.max(zmax, camera + 0.3);  // caméra à sa hauteur, dans le cadre
@@ -500,7 +502,7 @@ const Profil = (() => {
     zmax = zmin + plotH / (sx * factor);
     const X = (x) => LEFT + (x - xmin) * sx;
     // Bande des accotements (au-dessus des noms des bords) : seulement si un accotement n'a pas de place sous les noms (draw)
-    const TOP = TOP0 + (band ? SHOULDER_BAND : 0), H = H0 + (band ? SHOULDER_BAND : 0);
+    const TOP = TOP0 + (band ? SHOULDER_BAND : 0), H = H0 + SHOULDER_BAND;
     const Z = (z) => TOP + (zmax - (z - ref)) / (zmax - zmin) * plotH;
     const path = (points) => points.map(([x, z], k) => `${k ? "L" : "M"}${X(x).toFixed(1)},${Z(z).toFixed(1)}`).join("");
     const cadre = { x: extent, z: { zmin, sx, factor } };

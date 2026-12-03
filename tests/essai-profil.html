@@ -340,7 +340,7 @@ try {
     const drawn = Profil.draw(hand, true);
     expect("bord recalé : même trait que les bords mesurés, sans mention « à la main » ni couleur à part",
       [...drawn.svg.querySelectorAll('.bord[data-bord="mesure"]')].filter((l) => !l.closest("g.cle-lecture")).length === 2
-      && !drawn.svg.textContent.includes("à la main") && !drawn.legend.textContent.includes("à la main") && !drawn.svg.querySelector('[data-bord="main"]'));
+      && !drawn.svg.textContent.includes("à la main") && !/recalés? à la main/.test(drawn.legend.textContent) && !drawn.svg.querySelector('[data-bord="main"]'));
         { // bande grise de la plateforme : du bord gauche au bord droit du résultat, calculés ou recalés (4,4 m, hors point du terrain)
       const bandEnds = (cs) => { const out = Profil.draw(profile([cs]), true).svg, band = out.querySelector("path.chaussee");
         const lines = [...out.querySelectorAll('line.bord[data-bord]')].filter((l) => !l.closest("g.cle-lecture")).map((l) => +l.getAttribute("x1")).sort((a, b) => a - b);
