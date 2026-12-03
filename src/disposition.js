@@ -13,6 +13,15 @@ const Disposition = {
 
     // Luminosité et contraste de l'affichage de la photo : curseurs horizontaux (mémorisés), filtre CSS ----
 
+    const reglageImage = $("#reglage-image"), reglettesBascule = $("#reglettes-bascule");
+    const majBascule = () => {
+      const modifie = Number($("#luminosite").value) !== 100 || Number($("#contraste").value) !== 100;
+      reglettesBascule.classList.toggle("modifie", modifie);
+    };
+    reglettesBascule.addEventListener("click", () => {
+      const ouvert = reglageImage.classList.toggle("reglettes-ouvertes");
+      reglettesBascule.setAttribute("aria-expanded", String(ouvert));
+    });
     for (const [nom, variable] of [["luminosite", "--luminosite"], ["contraste", "--contraste"]]) {
       const curseur = $(`#${nom}`), raz = $(`#${nom}-raz`);
       const applique = () => {
@@ -20,6 +29,7 @@ const Disposition = {
         $("#vue").style.setProperty(variable, String(valeur / 100));
         raz.disabled = valeur === 100;  // grisé tant que rien n'est changé
         store.set(`photo-${nom}`, valeur === 100 ? "" : String(valeur));
+        majBascule();
       };
       const gardee = Number(store.get(`photo-${nom}`));
       if (gardee >= 50 && gardee <= 150) curseur.value = String(gardee);

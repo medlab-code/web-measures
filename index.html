@@ -103,7 +103,12 @@ enregistrée en PNG et copiée dans le presse-papiers">
       <!-- Luminosité et contraste de l'affichage de la photo seulement (filtre CSS : mesures inchangées ; les captures de la visionneuse reprennent ces réglages) ;
            un clic sur l'icône remet la valeur à 100 % (disposition.js) -->
       <div id="reglage-image" role="group" aria-label="Luminosité, contraste, outils de mesure, annuler et effacer dans la visionneuse">
-        <div class="reglettes">  <!-- luminosité et contraste (avec leur séparateur) : groupe qui passe sur une seconde ligne quand la place manque (disposition.js) -->
+        <button type="button" id="reglettes-bascule" aria-expanded="false" aria-controls="reglettes-panneau"
+                title="Luminosité et contraste">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
+        <span class="separateur reglettes-separateur" aria-hidden="true"></span>
+        <div id="reglettes-panneau" class="reglettes">  <!-- luminosité et contraste (avec leur séparateur) : groupe qui passe sur une seconde ligne quand la place manque (disposition.js) -->
           <div>
             <input type="range" id="luminosite" min="50" max="150" step="1" value="100"
                    aria-label="Luminosité" title="Luminosité de l'affichage de la photo (molette : ±1 % par cran ; double-clic : 100 %)">

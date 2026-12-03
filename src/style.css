@@ -856,6 +856,7 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, .bas-vue):not(:hover)
   transition: background 0.2s;
 }
 #reglage-image:hover { background: var(--etiquette-fond-survol); }
+#reglettes-bascule, #reglage-image .reglettes-separateur { display: none; }
 #reglage-image .reglettes { display: contents; }  /* sans effet en ligne ; boîte propre sur la seconde ligne (.deux-lignes) */
 #reglage-image .reglettes > div, #reglage-image > div { display: flex; flex-direction: row-reverse; align-items: center; gap: 0.2rem; }  /* icône, puis curseur */
 #reglage-image > div.outils { flex-direction: row; gap: 0.3rem; }  /* outils de mesure : côte à côte */
@@ -1361,8 +1362,15 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   #carte { height: 40vh; }
   #poignee-carte { height: 18px; }  /* plus facile à saisir au doigt */
   /* Barres d'étiquette (visionneuse et carte en grand) : compactes et repliables pour tenir dans la largeur d'écran */
-  #reglage-image { gap: 0.4rem; padding: 0 calc(0.5rem + var(--pastille-marge)) 0 calc(0.3rem + var(--pastille-marge)); }
-  #reglage-image.deux-lignes { column-gap: 0.35rem; }
+  #reglage-image { gap: 0.25rem; padding: 0 calc(0.5rem + var(--pastille-marge)) 0 calc(0.3rem + var(--pastille-marge)); }
+  #reglettes-bascule { display: flex; }
+  #reglage-image .reglettes-separateur { display: block; }
+  #reglage-image .reglettes { display: none; }
+  #reglage-image.reglettes-ouvertes { padding-block: calc((var(--etiquette-ligne) - var(--etiquette-element)) / 2 + 2px); display: grid; grid-template-columns: repeat(7, auto); justify-items: start; row-gap: 0.15rem; column-gap: 0.25rem; border-radius: 1rem; }
+  #reglage-image.reglettes-ouvertes .reglettes { display: flex; align-items: center; gap: 0.4rem; grid-row: 2; grid-column: 1 / -1; }
+  #reglage-image.reglettes-ouvertes .reglettes > .separateur { display: none; }
+  #reglettes-bascule[aria-expanded="true"], #reglettes-bascule.modifie { background: rgba(255, 214, 0, 0.3); color: #ffd600; }
+  #reglage-image.deux-lignes { column-gap: 0.25rem; }
   #reglage-image.deux-lignes .reglettes { gap: 0.4rem; }
   #reglage-image > div.outils { gap: 0.2rem; }
   #reglage-image .separateur { margin: 0 0.15rem; }
