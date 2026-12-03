@@ -1,19 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Cédric COCHART
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Calage manuel de l'inclinaison, côté page : voyant sur le bouton de calage de la visionneuse (nombre de verticales tracées à la main
-// sur la photo, vert si elles s'accordent, orange si l'une est douteuse ou aberrante), panneau sous lui (inclinaison retenue, verdict
-// de chaque verticale, retrait d'une verticale, « Écarter les aberrantes », « Purger la photo ») et « Purger tout » des réglages.
+// Calage de l'inclinaison, côté page : couleur de fond du bouton de calage (vert si automatique, jaune si manuel, neutre
+// sinon), panneau ouvert au survol ou pendant le mode calage (inclinaison retenue, verdict de chaque verticale, retrait
+// d'une verticale, « Écarter les aberrantes », « Purger la photo ») et « Purger tout » des réglages.
 // Le jugement des verticales est calculé par le cœur (py/core/calibration.py, vertical_report) ; ici, seulement l'affichage.
 // Sorti de la page (app.js) : Calage.init s'exécute à la même place ; la page lui rend la main à chaque rafraîchissement par
 // l'événement « calage-maj » (sur document).
 
 const Calage = {
-  /** Branche le voyant, le panneau et la purge sur la page ; host : etat (état partagé) et fonctions de la page. */
+  /** Branche le bouton de calage, son panneau et la purge sur la page ; host : etat (état partagé) et fonctions de la page. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const { etat, refresh, showOverViewer } = host;
-    const voyant = $("#calage-voyant"), panneau = $("#calage-panneau"), corps = panneau.querySelector("tbody");
+    const bouton = $("#calage-visionneuse"), panneau = $("#calage-panneau"), corps = panneau.querySelector("tbody");
     const nombre = (value, digits = 1) => value.toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
     const signe = (value, digits = 1) => (value > 0 ? "+" : "") + nombre(value, digits);
     const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
@@ -21,9 +21,18 @@ const Calage = {
 
     const isOpen = () => !panneau.hidden;
     // Mode calage actif (bouton équerre enfoncé) : le panneau s'ouvre de lui-même, reste ouvert même vide, et se ferme à la sortie du
-    // mode ; sauf s'il avait été ouvert par la pastille (ouvert par le mode : opened = false)
-    const calibrating = () => $("#calage-visionneuse").getAttribute("aria-pressed") === "true";
-    let byMode = false;
+    // mode ; au survol, le panneau reçoit les événements souris pour cliquer ses boutons puis se ferme au retrait du pointeur
+    const calibrating = () => bouton.getAttribute("aria-pressed") === "true";
+    let byMode = false, byHover = false, closeTimer = null;
+    const cancelClose = () => {
+      if (!closeTimer) return;
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    };
+    const scheduleClose = () => {
+      cancelClose();
+      if (byHover && !calibrating()) closeTimer = setTimeout(() => { if (byHover && !calibrating()) open(false); }, 250);
+    };
     const redraw = () => {  // verticales de la photo numérotées, surbrillance de la choisie ou de la survolée
       if (etat.app && etat.photo) host.drawViewerMarks(JSON.parse(etat.app.viewer_marks()));
     };
@@ -33,7 +42,7 @@ const Calage = {
     function place() {
       if (!isOpen()) return;
       const vue = $("#vue").getBoundingClientRect(), bar = $("#reglage-image").getBoundingClientRect();
-      const anchor = (voyant.hidden ? $("#calage-visionneuse") : voyant).getBoundingClientRect();
+      const anchor = bouton.getBoundingClientRect();
       const width = panneau.getBoundingClientRect().width;
       const left = Math.max(8, Math.min(anchor.left - vue.left, vue.width - width - 8));
       panneau.style.left = `${left}px`;
@@ -71,30 +80,24 @@ const Calage = {
       return { classe: c.state, texte: `non vérifiable : ${texte}`, titre: "Aucune source de l'autre famille (image ou terrain) pour confirmer l'inclinaison" };
     }
 
-    /** Pastille : verticales à la main (nombre, verte ou orange) ; sinon calcul automatique (« A », bleue, grisée s'il est écarté). */
-    function showVoyant() {
-      const bad = data && (data.outliers.length || data.doubtful.length);
-      voyant.hidden = !present();
-      voyant.classList.toggle("douteux", Boolean(bad));
-      voyant.classList.toggle("auto", !data && auto().available);
-      voyant.classList.toggle("info", !data && !auto().available);
-      voyant.classList.toggle("desaccord", !data && !auto().available && confidence()?.state === "desaccord");
-      voyant.classList.toggle("coupe", !data && auto().off);
-      if (!present()) return;
-      if (data) {
-        voyant.textContent = String(data.count);
-        voyant.title = `Calage manuel : ${plural(data.count, "verticale")}, `
-          + (data.outliers.length ? `dont ${plural(data.outliers.length, "aberrante")}` : data.doubtful.length ? "dont une douteuse" : "cohérentes")
-          + " (cliquer pour le détail)";
-      } else if (!auto().available) {
-        voyant.textContent = "i";
-        voyant.title = `Confiance de l'inclinaison : ${confidenceText().texte} (cliquer pour le détail)`;
-      } else {
-        voyant.textContent = "A";
-        voyant.title = auto().off ? "Calcul automatique des verticales ignoré pour cette photo (cliquer pour le rétablir)"
-          : `Inclinaison calculée automatiquement par les verticales de la photo${auto().count ? ` (${auto().edges != null ? `${plural(auto().edges, "arête")}, ${plural(auto().segments, "segment")}` : `${plural(auto().count, "verticale")} détectée${auto().count > 1 ? "s" : ""}`})` : ""} (cliquer pour le détail)`;
+    /** Bouton de calage : fond vert si calcul automatique actif, jaune si verticales à la main, neutre sinon ; résumé au survol. */
+    function showButton() {
+      const manual = Boolean(data);
+      const autoOn = !manual && auto().available && !auto().off;
+      bouton.classList.toggle("calage-auto", autoOn);
+      bouton.classList.toggle("calage-manuel", manual);
+      bouton.setAttribute("aria-expanded", String(isOpen()));
+      if (isOpen()) {
+        bouton.title = "";
+        return;
       }
-      voyant.setAttribute("aria-label", voyant.title);
+      if (manual) {
+        bouton.title = `Calage manuel : ${plural(data.count, "verticale")} (cliquer pour en ajouter, survoler pour le détail)`;
+      } else if (autoOn) {
+        bouton.title = "Inclinaison calculée automatiquement par les verticales de la photo (cliquer pour caler à la main, survoler pour le détail)";
+      } else {
+        bouton.title = "Calage de l'inclinaison sur des objets verticaux : cliquer pour poser des verticales ; survoler pour le détail";
+      }
     }
 
     /** Ligne sur l'inclinaison retenue quand elle ne vient pas des verticales à la main : calcul automatique (seulement leur nombre) ou
@@ -135,7 +138,7 @@ const Calage = {
     }
 
     function render() {
-      voyant.setAttribute("aria-expanded", String(isOpen()));
+      bouton.setAttribute("aria-expanded", String(isOpen()));
       if (!isOpen()) return;
       // Calcul automatique fait (et pas écarté) : son information en tête, sous le titre ; écarté, le bloc (« Rétablir ») passe en bas
       const bloc = $("#calage-auto-bloc"), head = autoText(), sure = confidenceText();
@@ -205,10 +208,14 @@ const Calage = {
       place();
     }
 
-    function open(on, auto = false) {
+    function open(on, reason = null) {
+      cancelClose();
       panneau.hidden = !on;
-      byMode = on && auto;
+      byMode = on && reason === "mode";
+      byHover = on && reason === "hover";
+      panneau.classList.toggle("survol", on && !calibrating());
       if (!on) { selected = hover = null; }
+      showButton();
       tell();
       render();
       redraw();
@@ -223,21 +230,27 @@ const Calage = {
       info = JSON.parse(json);
       data = info.manual;
       selected = hover = null;
-      showVoyant();
-      // plus rien à montrer hors mode calage : la pastille disparaît, le panneau se ferme (en mode calage, il reste ouvert, vide)
+      showButton();
+      // plus rien à montrer hors mode calage : le panneau se ferme (en mode calage, il reste ouvert, vide)
       if (!present() && isOpen() && !calibrating()) { open(false); return; }
       if (isOpen()) tell();
       render();
       if (isOpen()) redraw();
     });
 
-    voyant.addEventListener("click", () => open(!isOpen()));  // ouvert (ou fermé) à la main : ne suit plus le mode calage
+    bouton.addEventListener("mouseenter", () => {
+      cancelClose();
+      if (present() && !isOpen()) open(true, "hover");
+    });
+    bouton.addEventListener("mouseleave", scheduleClose);
+    panneau.addEventListener("mouseenter", cancelClose);
+    panneau.addEventListener("mouseleave", scheduleClose);
     new MutationObserver(() => {
-      if (calibrating()) { if (!isOpen()) open(true, true); }
+      if (calibrating()) open(true, "mode");
       else if (byMode) open(false);
-    }).observe($("#calage-visionneuse"), { attributes: true, attributeFilter: ["aria-pressed"] });
-    $("#calage-fermer").addEventListener("click", () => { open(false); voyant.focus(); });
-    panneau.addEventListener("keydown", (event) => { if (event.key === "Escape") { open(false); voyant.focus(); } });
+    }).observe(bouton, { attributes: true, attributeFilter: ["aria-pressed"] });
+    $("#calage-fermer").addEventListener("click", () => { open(false); bouton.focus(); });
+    panneau.addEventListener("keydown", (event) => { if (event.key === "Escape") { open(false); bouton.focus(); } });
     new ResizeObserver(place).observe($("#vue"));
 
     // Une ligne : survol = surbrillance de la verticale sur la photo ; clic = choisie ; 🗑 = retirée
