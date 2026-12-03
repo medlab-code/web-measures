@@ -24,6 +24,21 @@ const Disposition = {
       const gardee = Number(store.get(`photo-${nom}`));
       if (gardee >= 50 && gardee <= 150) curseur.value = String(gardee);
       curseur.addEventListener("input", applique);
+      curseur.addEventListener("dblclick", () => { curseur.value = "100"; applique(); });
+      // Molette sur la réglette (ou son icône) : réglage fin (±1 % par cran, pavés tactiles cumulés sur 100 px)
+      let sum = 0;
+      curseur.parentElement.addEventListener("wheel", (event) => {
+        if (event.ctrlKey) return;  // Ctrl + molette : zoom du navigateur
+        event.preventDefault();
+        event.stopPropagation();
+        sum += event.deltaY * (event.deltaMode === 1 ? 100 : event.deltaMode === 2 ? 800 : 1);
+        const clicks = Math.trunc(-sum / 100);
+        if (!clicks) return;
+        sum += clicks * 100;
+        const step = Number(curseur.step) || 1, min = Number(curseur.min), max = Number(curseur.max);
+        curseur.value = String(Math.max(min, Math.min(max, Number(curseur.value) + clicks * step)));
+        applique();
+      }, { passive: false });
       raz.addEventListener("click", () => { curseur.value = "100"; applique(); });
       applique();
     }
