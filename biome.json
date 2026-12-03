@@ -61,13 +61,17 @@
       "javascript": {
         "globals": [
           "Essai",
-          "PassagesPietons"
+          "PassagesPietons",
+          "MireCalage",
+          "Marquages"
         ]
       }
     },
     {
       "includes": [
-        "tests/passages-pietons.js"
+        "tests/passages-pietons.js",
+        "tests/mire-calage.js",
+        "tests/marquages.js"
       ],
       "linter": {
         "rules": {
