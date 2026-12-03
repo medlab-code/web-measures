@@ -118,10 +118,10 @@ input.interrupteur:disabled { opacity: 0.45; cursor: default; }
 #dessus-reglages input.interrupteur:checked { background: #ffd600; }
 #dessus-reglages input.interrupteur:focus-visible, #dessus-reglages input[type="range"]:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
 #dessus-reglages input[type="range"] { height: 1.2rem; margin: 0; accent-color: #c8c8c8; -webkit-appearance: none; appearance: none; background: none; }
-#dessus-reglages input[type="range"]::-webkit-slider-runnable-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.45); }
-#dessus-reglages input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 0.7rem; height: 0.7rem; margin-top: -0.275rem; border: 0; border-radius: 50%; background: #c8c8c8; }
-#dessus-reglages input[type="range"]::-moz-range-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.45); }
-#dessus-reglages input[type="range"]::-moz-range-thumb { width: 0.7rem; height: 0.7rem; border: 0; border-radius: 50%; background: #c8c8c8; }
+#dessus-reglages input[type="range"]::-webkit-slider-runnable-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
+#dessus-reglages input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 0.7rem; height: 0.7rem; margin-top: -0.275rem; border: 0; border-radius: 50%; background: #fff; }
+#dessus-reglages input[type="range"]::-moz-range-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
+#dessus-reglages input[type="range"]::-moz-range-thumb { width: 0.7rem; height: 0.7rem; border: 0; border-radius: 50%; background: #fff; }
 #dessus-reglages input.interrupteur { width: 2.1em; height: 1.2em; }  /* comme ceux de la barre */
 #dessus-reglages input.interrupteur::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
 #dessus-reglages input.interrupteur:checked::before { transform: translateX(0.9em); }
@@ -994,18 +994,18 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, #voyants, .bas-vue):n
   width: 3.6rem;  /* 5,5 rem avant les séparateurs : raccourcie pour que la barre ne soit pas plus longue ni ne touche #haut-droite-vue */
   height: 1.2rem;
   margin: 0;
-  accent-color: #c8c8c8;  /* gris clair, discret : pas la couleur Panoramax */
+  accent-color: #fff;  /* blanc comme les icônes des autres boutons (le gris clair les faisait paraître grisées) ; pas la couleur Panoramax */
   -webkit-appearance: none;
   appearance: none;
   background: none;
 }
-/* Réglettes fines : rail de 0,15 rem et curseur rond de 0,7 rem, gris clair (Chrome puis Firefox) */
+/* Réglettes fines : rail de 0,15 rem et curseur rond de 0,7 rem, blancs comme les autres boutons (Chrome puis Firefox) */
 #reglage-image.serree input[type="range"] { width: 1.6rem; }  /* place comptée : voir disposition.js */
 /* Place toujours insuffisante : luminosité et contraste (.reglettes) sur une seconde ligne, sous les outils, dans la même étiquette */
 #reglage-image.deux-lignes { display: grid; grid-template-columns: repeat(5, auto); justify-items: start; row-gap: 0.15rem; column-gap: 0.8rem; border-radius: 1rem; }
 #reglage-image.deux-lignes .reglettes { display: flex; align-items: center; gap: 0.8rem; grid-row: 2; grid-column: 1 / -1; }
 #reglage-image.deux-lignes .reglettes > .separateur { display: none; }
-#reglage-image input[type="range"]::-webkit-slider-runnable-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.45); }
+#reglage-image input[type="range"]::-webkit-slider-runnable-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
 #reglage-image input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 0.7rem;
@@ -1013,10 +1013,10 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, #voyants, .bas-vue):n
   margin-top: -0.275rem;  /* centré sur le rail : (0,15 - 0,7) / 2 */
   border: 0;
   border-radius: 50%;
-  background: #c8c8c8;
+  background: #fff;
 }
-#reglage-image input[type="range"]::-moz-range-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.45); }
-#reglage-image input[type="range"]::-moz-range-thumb { width: 0.7rem; height: 0.7rem; border: 0; border-radius: 50%; background: #c8c8c8; }
+#reglage-image input[type="range"]::-moz-range-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
+#reglage-image input[type="range"]::-moz-range-thumb { width: 0.7rem; height: 0.7rem; border: 0; border-radius: 50%; background: #fff; }
 #reglage-image input[type="range"]:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; border-radius: 999px; }
 /* Séparateur vertical fin entre les groupes : 60 % de la hauteur de la barre, sans toucher ses bords, blocs écartés de part et d'autre */
 #reglage-image .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: 1.2rem; margin: 0 0.4rem; background: rgba(255, 255, 255, 0.35); }
@@ -1033,6 +1033,9 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, #voyants, .bas-vue):n
 #reglage-image button:not(:disabled), #captures-visionneuse button:not(:disabled) { cursor: pointer; }
 #reglage-image button:not(:disabled):hover, #captures-visionneuse button:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
 #reglage-image button:disabled, #captures-visionneuse button:disabled { opacity: 0.6; }
+/* Icônes de la luminosité et du contraste : aussi l'étiquette de leur réglette, toujours en pleine couleur ; « remettre à 100 % » reste
+   désactivé à 100 % (sans pointeur main ni survol) */
+#reglage-image .reglettes > div button:disabled { opacity: 1; }
 /* Luminosité et contraste : le groupe icône + curseur s'éclaircit au survol comme un bouton de mesure (même fond rgba(255, 255, 255, 0.2)), y compris
    quand l'icône est grisée (valeur à 100 %) : le curseur, lui, reste utilisable. Le bouton de remise à 100 % ne s'éclaircit pas en plus (double fond). */
 #reglage-image .reglettes > div { padding-right: 0.4rem; border-radius: 999px; transition: background 0.2s; }
@@ -1086,6 +1089,7 @@ html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
 #vue .nez-poignee, #vue .nez-poignee * { cursor: ew-resize !important; }  /* poignée des bords : glisser ou molette (réglage fin) */
 #vue .nez-droite, #vue .nez-droite * { cursor: ns-resize !important; }  /* droite survolée : glisser = profondeur, clic droit glissé = rotation */
 #vue .nez-glisse, #vue .nez-glisse * { cursor: grabbing !important; }
+#vue .nez-glisse { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }  /* glissé au doigt : ni sélection ni loupe ou menu d'appui long */
 /* Loupe de réglage fin d'une poignée des bords (src/nez.js) : pastille ronde et légende dessous ; tailles données par nez.js (--loupe-w, --loupe-px : LOUPE_PX) */
 #nez-loupe { position: absolute; z-index: 7; width: var(--loupe-w); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 #nez-loupe[hidden] { display: none; }
