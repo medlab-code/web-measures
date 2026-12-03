@@ -1180,3 +1180,33 @@ affiché, la hauteur de caméra et celle lue sur le décalage entre photos, l'in
 recomposée dans `tests/captures/` (hors dépôt) pour comparer d'un changement à l'autre. Premier passage
 (07/11/2026) : 23 contrôles sur 23 ; hauteur et décalage d'accord à 1,4-2,2 % là où le décalage se mesure
 (pas sur l'A38 ni au village).
+
+### Écart d'échelle en long et en travers : essai sur marquages réels (03/12/2026)
+
+But : vérifier l'écart d'environ 8 % entre l'échelle en travers et l'échelle en long, que le banc synthétique
+attribuait à un tangage faux d'environ 1°.
+
+Méthode : flèches de rabattement (6,00 m, échelle en long) et bandes de passage piéton (0,50 m, échelle en travers),
+mesurées à la main dans la vue du dessus à 2 cm/px avec grille (page `tests/essai-calage-quadrillage.html`, photos
+listées dans `tests/mire-calage.js`), profil de campagne choisi par la date. Longueur de flèche : de la pointe au bord
+arrière de la queue, le long de la voie. La détection automatique des flèches (`tests/marquages.js`) s'est révélée peu
+fiable (flèches coupées ou fusionnées : faux −5 %) ; celle des bandes de passage piéton est fiable.
+
+| Véhicule | Flèches | Médiane | Échelle en long | Échelle en travers (bandes) |
+|---|---|---|---|---|
+| Clio 2025 | 10 | 6,07 m | ×1,011 | ×1,03 à ×1,05 |
+| Clio 2026 | 4 | 6,18 m | ×1,030 | ×1,00 à ×1,025 |
+| Captur bleu | 11 | 6,32 m | ×1,053 | ×1,03 à ×1,04 |
+| Captur bicolore | 4 | 6,09 m | ×1,015 | ×1,03 |
+| Ensemble | 29 | | ×1,028 (écart-type 3 %) | environ ×1,03 |
+
+Deux flèches écartées (enrobé surexposé ou tête anormale).
+
+Conclusions :
+- Pas d'écart de 8 % entre long et travers : les deux échelles sont environ 3 % trop grandes, dans le même sens.
+- Cause non établie : la hauteur de caméra des profils (1,93 / 2,07 m) est à moins de 1 % des montures mesurées
+  (1,94 / 2,055 m) et ne l'explique pas.
+- Une même flèche varie de 5 à 10 % d'une photo à l'autre, sans lien avec la distance à la caméra (tangage ou pente
+  locale propres à chaque photo).
+- Pas de mesure au terrain : la question est laissée là. Le réglage passe désormais par le calage visuel manuel sur
+  l'orthophoto (commit d9e27de, #73).
