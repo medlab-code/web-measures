@@ -172,7 +172,6 @@ main { flex: 1; display: flex; min-height: 0; }
   z-index: 6;
 }
 .maplibregl-map.mesure-carte-liseree::after { z-index: 1; }
-/* Message qui accompagne le liseré de la visionneuse (hors carte, où la navigation reste active) : en haut au centre, sans prendre les clics */
 /* Bouton qui a lancé la mesure en cours (hauteur, relevé, calage, largeur ↔, longueur ou surface sur la carte) : halo jaune
    qui respire, même rythme que le halo bleu de « Garder » ; posé et retiré avec son état enfoncé (aria-pressed) */
 button.mesure-en-cours { animation: halo-mesure 1.6s ease-in-out infinite; }
@@ -183,6 +182,8 @@ button.mesure-en-cours { animation: halo-mesure 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   button.mesure-en-cours { animation: none; box-shadow: 0 0 8px 3px rgba(255, 235, 0, 0.55); }
 }
+/* Message qui accompagne le liseré de la visionneuse (hors carte, où la navigation reste active) : en haut au centre, sans prendre
+   les clics ; sans fond, comme la mention « Version expérimentale » (.filigrane : gras, contour noir net autour des lettres), mais plus gros et en vert */
 .nav-desactivee {
   position: absolute;
   top: calc(var(--haut-reserve, 2.9rem) + 6px);
@@ -190,11 +191,12 @@ button.mesure-en-cours { animation: halo-mesure 1.6s ease-in-out infinite; }
   transform: translateX(-50%);
   z-index: 5;
   margin: 0;
-  padding: 0.15rem 0.7rem;
-  border-radius: 999px;
-  background: var(--encart);
-  color: var(--texte);
-  font-size: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  color: #39ff14;  /* vert de la droite de largeur (nez.js, GREEN) */
+  opacity: 0.75;  /* transparent à 25 % */
+  -webkit-text-stroke: 2px #000;
+  paint-order: stroke fill;
   white-space: nowrap;
   pointer-events: none;
 }
