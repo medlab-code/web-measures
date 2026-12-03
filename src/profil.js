@@ -12,6 +12,10 @@ const Profil = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const W = 760, H = 380, LEFT = 52, RIGHT = 16, TOP = 56, BOTTOM = 44;
   const GROUND_BELOW = 1, GROUND_MIN = 0.3;  // m de sol dessinés sous le point le plus bas du terrain (voir draw)
+  // Ouvrage dessiné sous et sur un tablier relevé par le RTK (profile.tablier) : valeurs de dessin, non mesurées
+  const DECK_THICKNESS = 0.8;  // m : épaisseur du bloc sous la chaussée
+  const DECK_OVERHANG = 0.3;  // m : débord du bloc de chaque côté des bords (corniches)
+  const GUARDRAIL_HEIGHT = 1.0;  // m : hauteur des garde-corps au-dessus de la chaussée
   const LINE = 14;  // px entre deux lignes d'une étiquette
   const ROAD_ROOM = 58;  // px sous la chaussée : ses deux étiquettes (largeur, dévers) et une marge au-dessus du bas du cadre
   /** Placement des étiquettes du graphique en travers et du profil en long (declutter), réglable. Mode par défaut « enveloppe »
@@ -444,17 +448,21 @@ const Profil = (() => {
    * imposed : cadre d'un dessin précédent ({ x: [min, max] des points, z: { zmin, sx, factor } ou null }) : il remplace
    * l'étendue des points (x) et le calcul de l'échelle et du fond (z) ; rendu : cadre = ce qui le fixe. */
   function frame(profile, all, main, trueScale, camera, imposed = null) {
-    const ref = zAt(main.points, 0) ?? main.points[0][1];  // 0 : plateforme sous l'origine
+    // 0 : plateforme sous l'origine ; sur un tablier relevé par le RTK (profile.tablier), son altitude, non le terrain sous le pont
+    const deck = profile.tablier?.z;
+    const ref = deck ?? zAt(main.points, 0) ?? main.points[0][1];
     const [bl, br] = [main.bords.gauche?.x ?? 0, main.bords.droit?.x ?? 0];
-    // Plateforme : du bord gauche au bord droit exactement (bords du résultat, recalés ou calculés), terrain interpolé aux bouts
+    // Plateforme : du bord gauche au bord droit exactement (bords du résultat, recalés ou calculés), terrain interpolé aux bouts ;
+    // sur un tablier, plate à son altitude
     const inside = main.points.filter(([x]) => x > bl && x < br), zl = zAt(main.points, bl), zr = zAt(main.points, br);
-    const road = br > bl ? [...(zl === null ? [] : [[bl, zl]]), ...inside, ...(zr === null ? [] : [[br, zr]])] : [];
+    const road = br <= bl ? [] : deck !== undefined ? [[bl, deck], [br, deck]]
+      : [...(zl === null ? [] : [[bl, zl]]), ...inside, ...(zr === null ? [] : [[br, zr]])];
     const xs = [...all.values()].flatMap((t) => t.points.map((p) => p[0]));
     const zs = [...all.values()].flatMap((t) => t.points.map((p) => p[1] - ref));
     let [xmin, xmax] = imposed?.x ?? [Math.min(...xs), Math.max(...xs)];
     const extent = [xmin, xmax];
     const plotW = W - LEFT - RIGHT, plotH = H - TOP - BOTTOM, reserve = bandReserve(), usable = plotH - reserve;  // reserve : bande des rangées d'étiquettes
-    const [lowest, terrainTop] = [Math.min(...zs), Math.max(...zs)];
+    const [lowest, terrainTop] = [Math.min(...zs, deck === undefined ? Infinity : -DECK_THICKNESS), Math.max(...zs, deck === undefined ? -Infinity : GUARDRAIL_HEIGHT)];  // dessous du tablier et haut des garde-corps dans le cadre
     let zmax = terrainTop + 0.3;
     if (trueScale && profile.origine === "caméra") zmax = Math.max(zmax, camera + 0.3);  // caméra à sa hauteur, dans le cadre
     // Échelle des distances : toute la largeur, réduite (largeur centrée) si les hauteurs ne tiennent pas à ×1 ;
@@ -472,7 +480,7 @@ const Profil = (() => {
     }
     // Place sous la chaussée, même sans dévers affiché : l'échelle ne change pas après l'analyse fine
     if (road.length > 1) {
-      const roadLow = Math.min(...road.map(([, z]) => z)) - ref;
+      const roadLow = Math.min(...road.map(([, z]) => z)) - ref - (deck === undefined ? 0 : DECK_THICKNESS);  // sur un tablier, sous le bloc
       for (let k = 0; k < 8 && (roadLow - zmin) * sx * factor < ROAD_ROOM; k++) {
         zmin = roadLow - ROAD_ROOM / (sx * factor);
         ({ sx, factor } = scale(zmin));
@@ -558,6 +566,10 @@ const Profil = (() => {
       [`Trait brun\u00a0: travers de la photo${near.length ? ` · pointillés\u00a0: travers à ${near.join(" et ")} m devant et derrière` : ""}`
         + `${show.chute || show.talus ? " · trait gris\u00a0: travers où la chute ou le dévers ont été mesurés" : ""}.`,
       [...(near.length ? ["voisin"] : []), ...(show.chute || show.talus ? ["mesure"] : [])]],
+      ...(profile.tablier ? [`Tablier\u00a0: la plateforme est à l'altitude du tablier sous la photo (${DECK_SOURCES[profile.tablier.source]}, `
+        + `pont de ${num(Math.abs(profile.tablier.de), 0)} m derrière à ${num(Math.abs(profile.tablier.a), 0)} m devant), plate\u00a0; le trait brun est le terrain sous le pont. `
+        + "Épaisseur du tablier et garde-corps dessinés (non mesurés). "
+        + "Bords supposés à la largeur type de la route (à recaler à la main)\u00a0; chutes et dévers non mesurés (lus sur le terrain sous le pont)."] : []),
       ...(show.camera && profile.origine === "caméra" && factor === 1
         ? [`Point bleu\u00a0: la caméra, à ${num(camera, 2)} m au-dessus de la plateforme.`] : []),
       ...(show.separateur && main.separateur ? ["Petite barre verticale\u00a0: milieu du séparateur de chaussée (terre-plein central), "
@@ -616,6 +628,8 @@ const Profil = (() => {
 
   // Avertissement d'un profil sur un pont ou à ses abords (option « Autoriser le profil sur les ponts »), dans le coin du graphique, le PNG et le PDF
   const BRIDGE_WARNING = "Pont\u00a0: relief LiDAR peut-être faux (dessous du pont ou abords)";
+  // Photo sur un tablier relevé par le RTK (profile.tablier) : plateforme au niveau du tablier, relief du fond dessiné dessous
+  const DECK_WARNING = "Sur le tablier\u00a0: plateforme à l'altitude du tablier, relief dessous";
 
   /** Chute et dévers de chaque côté, dessinés sur le travers où ils ont été mesurés (svg) ; rend leur liste pour la
    * légende (une puce par côté, et la plateforme). */
@@ -625,6 +639,15 @@ const Profil = (() => {
       const item = document.createElement("li");
       item.append(symbol("carrefour"), html("b", "carrefour", `\u26a0\u00a0${profile.carrefour.texte}`));
       results.append(item);
+    }
+    if (profile.tablier) {  // photo sur un tablier relevé par le RTK : le relief sous le pont n'est plus pris pour la plateforme
+      const item = document.createElement("li");
+      item.append(symbol("carrefour"), html("b", "carrefour", `\u26a0\u00a0${DECK_WARNING}`));
+      results.append(item);
+      const note = document.createElement("li");
+      note.append(html("b", "", "Sur le tablier\u00a0: "), "chutes et dévers non mesurés (voir la hauteur de chute du pont).");
+      results.append(note);
+      return results;
     }
     if (profile.pont && show.pontAutorise) {  // profil autorisé sur un pont ou ses abords : relief LiDAR douteux, en tête aussi
       const item = document.createElement("li");
@@ -783,6 +806,8 @@ const Profil = (() => {
     has.separateur = Boolean(main.separateur);
     const f = frame(profile, all, main, trueScale, camera, imposed);
     const { ref, bl, br, road, xmin, xmax, zmin, zmax, factor, plotW, plotH, X, Z, path } = f;
+    // Altitude de la plateforme à x : le terrain du travers ; sur un tablier (profile.tablier), le tablier, plat, au-dessus du terrain
+    const platformZ = (x) => (profile.tablier ? ref : zAt(main.points, x));
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "profil-svg", role: "img",
       "aria-label": "Coupe du terrain en travers de la route" });
 
@@ -809,15 +834,33 @@ const Profil = (() => {
     // Terrain : les autres travers en pointillés, celui de la photo plein, la terre sous lui
     for (const t of all.values()) if (t !== main) svg.append(el("path", { d: path(t.points), class: "autre-travers" }));
     const bottom = TOP + plotH;
+    // Sur un tablier : le vide franchi (de sous le tablier au terrain), plus clair, dessiné avant le terrain
+    const deckBox = profile.tablier && br > bl ? [bl - DECK_OVERHANG, br + DECK_OVERHANG] : null, deckBottom = ref - DECK_THICKNESS;
+    if (deckBox) {
+      const [a, b] = deckBox, zA = zAt(main.points, a), zB = zAt(main.points, b);
+      const edge = [...(zA === null ? [] : [[a, zA]]), ...main.points.filter(([x]) => x > a && x < b), ...(zB === null ? [] : [[b, zB]])];
+      if (edge.length > 1) {  // terrain sous le pont, ramené au dessous du tablier s'il le dépasse (aucun vide là)
+        const low = edge.map(([x, z]) => [x, Math.min(z, deckBottom)]);
+        svg.append(el("path", { d: `${path([[a, deckBottom], ...low])}L${X(b)},${Z(deckBottom)}Z`, class: "fond-pont sec vide-tablier" }));
+      }
+    }
     svg.append(el("path",
       { d: `${path(main.points)}L${X(main.points.at(-1)[0])},${bottom}L${X(main.points[0][0])},${bottom}Z`, class: "terre" }),
       el("path", { d: path(main.points), class: "sol" }));
+    // Sur un tablier : le bloc de béton sous la chaussée (épaisseur dessinée, non mesurée)
+    if (deckBox) {
+      svg.append(el("rect", { x: X(deckBox[0]), y: Z(ref), width: X(deckBox[1]) - X(deckBox[0]), height: Z(deckBottom) - Z(ref), class: "tablier-bloc" }));
+    }
 
     // Plateforme entre les deux bords du travers de la photo
     if (road.length > 1) {
-      const under = Math.max(...road.map(([, z]) => Z(z)));  // sous le point le plus bas : pas de texte sur une chaussée en dévers
-      const roadAt = `${X((bl + br) / 2)},${Z(zAt(main.points, (bl + br) / 2) ?? ref)}`;
+      // sous le point le plus bas (et sous le bloc d'un tablier) : pas de texte sur une chaussée en dévers
+      const under = Math.max(...road.map(([, z]) => Z(z))) + (deckBox ? Z(deckBottom) - Z(ref) : 0);
+      const roadAt = `${X((bl + br) / 2)},${Z(platformZ((bl + br) / 2) ?? ref)}`;
       if (show.plateforme) svg.append(el("path", { d: path(road), class: "chaussee" }));
+      if (deckBox) {  // garde-corps : un trait vertical à chaque bord du tablier
+        for (const x of deckBox) svg.append(el("line", { x1: X(x), x2: X(x), y1: Z(ref), y2: Z(ref + GUARDRAIL_HEIGHT), class: "garde-corps" }));
+      }
       if (show.largeurs) {
         svg.append(el("text", { x: X((bl + br) / 2), y: under + 26, class: "etiquette-profil place", "data-prio": 3, "data-cle": "plateforme", "data-chaussee": "",
           "data-ancre": roadAt, "text-anchor": "middle" },
@@ -844,7 +887,7 @@ const Profil = (() => {
       // Bord mesuré (rupture de pente de ce travers, ou recalé) : trait plein (style.css) ; bord supposé (largeur type, ou
       // médiane des travers voisins) : tirets longs et pâles, et l'étiquette le dit
       const measured = Boolean(b.relief || b.manuel);
-      svg.append(el("line", { x1: X(b.x), x2: X(b.x), y1: TOP - 4, y2: Z(zAt(main.points, b.x)), class: measured ? "bord" : "bord bord-suppose",
+      svg.append(el("line", { x1: X(b.x), x2: X(b.x), y1: TOP - 4, y2: Z(platformZ(b.x)), class: measured ? "bord" : "bord bord-suppose",
           "data-bord": measured ? "mesure" : "suppose" }),
         el("text", { x: X(b.x) + dx, y: TOP - 26, class: "etiquette-profil", "text-anchor": anchor }, measured ? "bord" : "bord supposé"),
         ...(sub ? [el("text", { x: X(b.x) + dx, y: TOP - 12, class: "graduation", "text-anchor": anchor }, sub)] : []));
@@ -853,7 +896,7 @@ const Profil = (() => {
     // Séparateur de chaussée (chaussées séparées, ticket #34) : petite barre verticale posée sur le terrain en son milieu
     // (d'après la BD TOPO), nommée au-dessus ; autrement que les bords, qui seuls limitent la plateforme
     if (show.separateur && main.separateur) {
-      const [s0, s1] = main.separateur, gx = X((s0 + s1) / 2), gy = Z(zAt(main.points, (s0 + s1) / 2));
+      const [s0, s1] = main.separateur, gx = X((s0 + s1) / 2), gy = Z(platformZ((s0 + s1) / 2));
       // d'où vient sa position : dans la légende
       const label = el("text", { x: gx, y: gy - 24, class: "graduation place", "data-haut": "", "data-ancre": `${gx},${gy - 10}`, "text-anchor": "middle" },
         "séparateur de chaussée");
@@ -887,7 +930,7 @@ const Profil = (() => {
       // sur la plateforme seulement (entre les bords, à 1 m près) : ailleurs, herbe ou cailloux clairs en bande étroite
       for (const x of show.peintures ? fine.lignes : []) {
         if (x < Math.max(xmin, g0, bl - 1) || x > Math.min(xmax, g1, br + 1)) continue;
-        svg.append(el("rect", { x: X(x) - 3, y: Z(zAt(main.points, x) ?? ref) - 3, width: 6, height: 6, class: "ligne-blanche" }));
+        svg.append(el("rect", { x: X(x) - 3, y: Z(platformZ(x) ?? ref) - 3, width: 6, height: 6, class: "ligne-blanche" }));
       }
     }
     // Caméra à sa hauteur au-dessus de la plateforme, hauteurs à l'échelle seulement (exagérées, sa place ne voudrait rien
@@ -919,7 +962,7 @@ const Profil = (() => {
     // s'il y en a un ; jamais masquée par les autres options
     const banners = [];
     let right = W - RIGHT - 2;
-    for (const text of [profile.carrefour ? "⚠ Carrefour\u00a0: bords peu sûrs" : "", profile.pont && show.pontAutorise ? `⚠ ${BRIDGE_WARNING}` : ""]) {
+    for (const text of [profile.carrefour ? "⚠ Carrefour\u00a0: bords peu sûrs" : "", profile.tablier ? `⚠ ${DECK_WARNING}` : profile.pont && show.pontAutorise ? `⚠ ${BRIDGE_WARNING}` : ""]) {
       if (!text) continue;
       const width = textWidth(text, 13, 500, 0.6) + 18;
       banners.push({ text, width, box: [right - width, TOP + 2, right, TOP + 24] });

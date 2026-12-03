@@ -550,6 +550,11 @@ après.
   franchie dessous), avec l'avertissement « ⚠ Pont : relief LiDAR peut-être faux (dessous du pont ou abords) » dans le coin du graphique, en tête de la
   légende, dans le PNG et le PDF (aucune autre option ne le masque). Décocher la case près d'un pont ramène au message. Hors pont, rien ne change ;
   la case n'est jamais grisée.
+  **Photo sur un tablier relevé par le RTK** (pont dont le tablier est calculé à partir de l'altitude RTK des photos de la séquence, vu au profil en long) : le
+  graphique dessine la plateforme **plate, à l'altitude du tablier** (le « 0 » des hauteurs), avec le terrain sous le pont dessous ; les bords sont posés
+  à la largeur type de la route, en « bord supposé » (à recaler à la main sur la carte) ; les **chutes et dévers ne sont pas mesurés** (le relief lu est
+  celui du fond, voir la hauteur de chute du pont) : la légende le dit, et l'avertissement devient « Sur le tablier : plateforme à l'altitude du tablier,
+  relief dessous ». Pour qu'il ne flotte pas, il est dessiné comme un ouvrage : bloc de béton gris sous la chaussée (0,8 m d'épaisseur, débordant de 0,3 m de chaque côté), garde-corps de 1 m à chaque bord, vide franchi en remplissage plus clair jusqu'au terrain ; **épaisseur et garde-corps sont dessinés, non mesurés**. Tablier déduit du terrain (droite, pente) ou abords du pont : rien ne change.
   Décocher une **coupe** la retire du graphique ET du calcul : bords, plateforme, dévers, chute et talus sont refaits avec les seules
   coupes retenues (même attente au centre de la fenêtre que la réglette, le dernier choix gagne ; la coupe de la photo est toujours gardée, et
   le dévers reste calculé même avec elle seule) ; les bords recalés à la main restent tels quels, seules les valeurs qui en dépendent sont refaites. Décocher

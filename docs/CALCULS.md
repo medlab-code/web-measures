@@ -428,6 +428,16 @@ tablier, profil en long, § 8.1) et calcule le profil comme ailleurs, sans méth
 (vrai dans la zone), d'où l'avertissement du graphique : le relief LiDAR y donne le dessous du pont (tablier retiré) ou le talus d'approche, pas
 la chaussée.
 
+**Photo sur un tablier relevé par le RTK** (ticket #93, point e). Quand le profil en long (`_long_profile`, § 8.1) donne un pont qui couvre
+d = 0 (`de` ≤ 0 ≤ `a`, la photo ou l'axe sous elle) et dont le tablier vient du RTK des photos (`tablier == "rtk"`, `App._deck_under`), le terrain
+lu en travers est le fond franchi, non la plateforme. `_compute_edges` pose alors `profile["tablier"]` = `{z, source, de, a}` (`z` : altitude du
+tablier à d = 0, lue sur les points du profil en long ; conservé au recalcul après un recalage des bords à la main) et change le résultat : bords
+posés à la demi-largeur type de la catégorie de la route (« supposés », sauf ceux recalés à la main, qui priment) ; chutes, dévers de talus et dévers de
+plateforme **non mesurés** (`resultats` vide, `plateforme` à `None`, texte « Sur le tablier : chutes et dévers non mesurés (voir la hauteur de chute du
+pont) »). Les ponts dont le tablier est déduit du terrain (« droite », « pente »), les abords (pont qui ne couvre pas d = 0, `profile["pont"]` seul) et
+l'absence de profil en long ne changent rien. Côté page, la plateforme est dessinée plate à l'altitude du tablier (origine des hauteurs : le tablier), le
+terrain sous le pont restant dessiné.
+
 **Coupes retenues** (« Options avancées » de la fenêtre du profil, `App.set_edge_along`) : les coupes à ±5 m et à ±10 m
 peuvent être écartées, ensemble par distance (celle de la photo, à 0 m, est toujours gardée). Une coupe écartée n'est
 ni lue, ni dessinée, et n'entre dans aucun résultat : bords (médiane des travers, § 8.2), séparateur, plateforme et son

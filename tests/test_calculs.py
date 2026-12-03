@@ -2347,5 +2347,51 @@ class ProfilSurPont(unittest.TestCase):
         self.assertFalse(calc.fall()["profile"]["pont"])
 
 
+class ProfilSurTablier(unittest.TestCase):
+    """Profil en travers d'une photo prise sur un tablier relevé par le RTK (App._deck_under, profile["tablier"]) : la plateforme est
+    à l'altitude du tablier, non sur le terrain sous le pont ; bords à la largeur type, chutes et dévers non mesurés."""
+
+    HALF, GAP = 72.0, 1.9
+
+    @staticmethod
+    def deck(y):
+        return 187.5 + 1.45 * (1 - (y / 72.0) ** 2)  # arc : 188,95 m à la clé, au droit de la photo
+
+    def scene(self, x, y):  # fond franchi à 181,7 m, avec un fossé d'un mètre au-delà de ±4,5 m ; hors du pont, le terrain à 187,5 m
+        if abs(y) >= self.HALF:
+            return 187.5
+        return 181.7 - (1.0 if abs(x) > 4.5 else 0.0)
+
+    def profil(self, works=None, rtk=True, **kw):
+        works = works if works is not None else [(1, (0.0, -self.HALF), (0.0, 0.0)), (1, (0.0, 0.0), (0.0, self.HALF))]
+        photos = [(0.0, float(y), self.deck(y) + self.GAP) for y in range(-70, 71, 5)] if rtk else []
+        quality = {"precise": True, "lidar": True, "height": self.GAP}
+        return edges_on(self.scene, ends=([], "D905", works), quality=quality, rtk=photos, **kw)
+
+    def test_tablier_rtk(self):
+        res = self.profil()
+        profile = res["profile"]
+        self.assertAlmostEqual(profile["tablier"]["z"], self.deck(0.0), delta=0.05)
+        self.assertEqual((profile["tablier"]["source"], profile["tablier"]["de"], profile["tablier"]["a"]), ("rtk", -72.0, 72.0))
+        for entry in profile["profils"]:  # bords à la demi-largeur type (4 m), supposés
+            self.assertAlmostEqual(abs(entry["bord"]), 4.0, delta=0.01)
+            self.assertFalse(entry["relief"] or entry["manuel"])
+        self.assertEqual(profile["resultats"], {})  # ni chute ni dévers lus sur le fond
+        self.assertIsNone(profile["plateforme"])
+        self.assertIn("Sur le tablier", res["text"])
+        self.assertNotIn("Côté", res["text"])  # aucune ligne de chute ni de dévers
+
+    def test_sans_tablier_comme_avant(self):
+        # tablier en « droite » (pas de photo RTK) : le dessin d'avant, chute lue sur le terrain sous le pont
+        profile = self.profil(rtk=False)["profile"]
+        self.assertNotIn("tablier", profile)
+        self.assertAlmostEqual(profile["resultats"]["droit"]["chute"][0], 1.0, delta=0.1)
+
+    def test_abords_pas_de_tablier(self):
+        profile = self.profil(works=[(1, (0.0, 12.0), (0.0, 80.0))])["profile"]  # pont qui commence à 12 m de la photo
+        self.assertNotIn("tablier", profile)
+
+
+
 if __name__ == "__main__":
     unittest.main()

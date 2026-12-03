@@ -1218,13 +1218,22 @@ class Chutes:
                 self.edges_redo.clear()
             self.edges_redo[frame_key] = (key, lambda: got_ground(ground, source, None))
             manual = getattr(self, "manual", {}).get(frame_key, {})  # bords recalés à la main (use_manual_edges) : priment
-            read, twins = self._edge_reads(profiles, ground, sides, manual)
-            found, borders, stops, drawn = self._edge_falls(read, sides, manual, zone)
             # Profil en long (derniers points lus) : pente moyenne, montée > 0 dans le sens de la photo, et la plus forte
             tail = len(ground) - len(reads)  # le terrain des bouts de ponts est lu après le profil en long
             pts = [(d, v) for d, v in zip(lengthwise, ground[tail - len(lengthwise):tail]) if v is not None] if lengthwise else []
             grade = self._long_profile(pts, ends, along_of, followed, {round(d, 2): v for d, v in zip(reads, ground[tail:]) if v is not None},
                                        on_road)
+            deck = self._deck_under(grade)  # photo sur un tablier relevé par le RTK : le terrain du travers est celui du fond franchi
+            read, twins = self._edge_reads(profiles, ground, sides, manual)
+            if deck:  # bords à la largeur type (hypothèse), sauf ceux recalés à la main ; chutes et dévers non mesurés (voir _deck_under)
+                for r in read:
+                    if r[1] not in manual:
+                        r[5], r[10] = None, False
+            found, borders, stops, drawn = self._edge_falls(read, sides, manual, zone)
+            if deck:
+                found, stops = {name: [None, None] for name in found}, {name: [] for name in stops}
+                for entry in drawn:
+                    entry["arret"] = None
             terrain = triangulation.RGE_ALTI_ERROR if source == "RGE ALTI" else triangulation.LIDAR_ERROR
             sigma = math.hypot(terrain, terrain)  # deux altitudes du même MNT
             origin = "la caméra" if camera else "l'axe BD TOPO"
@@ -1237,11 +1246,12 @@ class Chutes:
                             "avant": forward,  # le_long > 0 des travers : sens de la photo (True) ou sens contraire (G5, tracé sur la carte)
                             "axe": round(-shift * right, 2),  # axe de la chaussée de la photo, en m vers la droite
                             "zone": zone, "coupes": list(along), "fenetre": self.EDGE_WINDOW, "remontee": self.EDGE_RISE, "profils": drawn,
-                            "plateforme": platform_slope(drawn, min(PLATFORM_MIN_CROSSINGS, len(along))) if source == triangulation.LIDAR_NAME else None,  # RGE ALTI trop imprécis
+                            "plateforme": platform_slope(drawn, min(PLATFORM_MIN_CROSSINGS, len(along))) if source == triangulation.LIDAR_NAME and not deck else None,  # RGE ALTI trop imprécis ; sur un tablier, le terrain n'est pas la plateforme
+                            **({"tablier": deck} if deck else {}),
                             "manuel": sorted(manual),  # côtés dont le bord a été recalé à la main
                             "resultats": shown, "arrets": {name: sorted(v)[len(v) // 2] for name, v in stops.items() if v},
                             "en_long": grade, "carrefour": junction},
-                "text": (self._junction_text(junction) + "\n" if junction else "") + ("\n".join(lines) or "Aucun bord ne descend de {} m ou plus jusqu'à {} m du milieu de la chaussée".format(
+                "text": (self._junction_text(junction) + "\n" if junction else "") + (self.DECK_TEXT if deck else "\n".join(lines) or "Aucun bord ne descend de {} m ou plus jusqu'à {} m du milieu de la chaussée".format(
                     measures._num(self.FALL_MIN, 1), measures._num(zone, 0))) + ("\nPente en long : {} de {} % sur {} m{}".format(
                         "montée" if grade["pente"] >= 0 else "descente", measures._num(abs(grade["pente"]), 1),
                         measures._num(grade["points"][-1][0] - grade["points"][0][0], 0),
@@ -1251,6 +1261,27 @@ class Chutes:
             self.notify()
 
         self._terrain([triangulation._geographic(x, y, lon, lat) for x, y in samples], got_ground)
+
+    DECK_TEXT = "Sur le tablier : chutes et dévers non mesurés (voir la hauteur de chute du pont)"
+
+    @staticmethod
+    def _deck_under(grade):
+        """Tablier sur lequel est prise la photo, d'après le profil en long (grade, _long_profile) : {z, source, de, a}, ou None.
+        Un pont du profil en long qui couvre d = 0 (la photo, ou l'axe sous elle) et dont le tablier vient du RTK des photos
+        (source « rtk » : altitude mesurée, non déduite du terrain). Un tablier en « droite » ou « pente » (déduit du terrain
+        des abords), un pont qui ne couvre pas d = 0 (abords) ou l'absence de profil en long : None, le travers est dessiné comme
+        ailleurs. z : altitude du tablier sous la photo, lue sur les points du profil en long (le tablier y remplace le fond)."""
+        if not grade:
+            return None
+        bridge = next((o for o in grade["ouvrages"] if o["type"] == "pont" and o.get("tablier") == "rtk" and o["de"] <= 0 <= o["a"]), None)
+        pts = grade["points"]
+        if bridge is None or not pts or not pts[0][0] <= 0 <= pts[-1][0]:
+            return None
+        for (d0, z0), (d1, z1) in itertools.pairwise(pts):
+            if d0 <= 0 <= d1:
+                z = z0 + (z1 - z0) * (0 - d0) / ((d1 - d0) or 1.0)
+                return {"z": round(z, 2), "source": "rtk", "de": bridge["de"], "a": bridge["a"]}
+        return None
 
     @staticmethod
     def _line_frame(line, at):
