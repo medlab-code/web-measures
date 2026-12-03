@@ -424,13 +424,14 @@ async function feature(id) {
   }
   log("visées : " + app.status() + " · bouton Valider affiché : " + !doc.querySelector("#garder").hidden);
   doc.querySelector("#garder").click();
+  await until(() => app.item?.get("id") === photos[0].id && w.mesures.psv.getPictureMetadata?.()?.id === photos[0].id, 30000, "retour photo de référence");
   log("validé : " + doc.querySelector("#statut").textContent + " · flèches masquées (étape 2) : "
     + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden")
     + " · rappel : " + doc.querySelector("#mode-mesure").textContent);
   const ref = JSON.parse(app.map_geojson()).features.filter((f) => f.properties.kind === "triangule").pop().geometry.coordinates;
-  const d = Math.hypot(...metres(ref, p1));
-  log("point de référence à " + d.toFixed(2) + " m de la photo (cible à " + Math.hypot(...metres(target, p1)).toFixed(2) + " m)");
-  const yawRef = Math.atan2(...metres(ref, p1)) - photos[1].properties["view:azimuth"] * Math.PI / 180;
+  const d = Math.hypot(...metres(ref, p0));
+  log("point de référence à " + d.toFixed(2) + " m de la photo (cible à " + Math.hypot(...metres(target, p0)).toFixed(2) + " m)");
+  const yawRef = Math.atan2(...metres(ref, p0)) - photos[0].properties["view:azimuth"] * Math.PI / 180;
   psvClick(yawRef, 0.25);  // seul le sommet : le pied est la visée du point depuis cette photo (-0,3)
   await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 15000, "hauteur");
   log("résultat : " + doc.querySelector("#statut").textContent);

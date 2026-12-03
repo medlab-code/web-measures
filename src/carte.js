@@ -838,7 +838,12 @@ const Carte = (() => {
   function setInstance(map, base) {
     let site = (base || "").replace(/\/+$/, "");
     if (site.endsWith("/api")) site = site.slice(0, -4);
-    apiUrl = site ? `${site}/api` : META_API;
+    const nextUrl = site ? `${site}/api` : META_API;
+    if (nextUrl !== apiUrl) {
+      apiUrl = nextUrl;
+      photoCache.clear();
+      photoInFlight.clear();
+    }
     const url = tilesUrl();
     whenLoaded(map, () => map.getSource("panoramax").setTiles([url]));
     return apiUrl;
@@ -1753,11 +1758,13 @@ const Carte = (() => {
 
   function showHandles(map, list, moved) {
     onMoved = moved;
-    const key = JSON.stringify(list);
+    const raw = typeof list === "string" ? list : null;
+    const key = raw ?? JSON.stringify(list);
     if (dragging || key === handlesKey) return;
     handlesKey = key;
+    const points = raw ? JSON.parse(raw) : list;
     for (const marker of handles.splice(0)) marker.remove();
-    list.forEach(([lon, lat], index) => {
+    points.forEach(([lon, lat], index) => {
       const element = document.createElement("div");
       element.className = "poignee";
       element.title = "Glisser pour recaler ce point sur la carte";
@@ -1898,12 +1905,36 @@ const Carte = (() => {
   }
   const SEARCH_LIMIT = 50, SEARCH_LIMIT_FILTERED = 1000;
 
-  /** Fiche STAC d'une photo, par son identifiant. */
-  async function photoById(id) {
-    const response = await fetch(`${apiUrl}/search?ids=${encodeURIComponent(id)}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    return (data.features || [])[0] || null;
+  const PHOTO_CACHE_MAX = 200;
+  const photoCache = new Map();  // `${apiUrl}|${id}` -> fiche STAC (ordre LRU)
+  const photoInFlight = new Map();  // requêtes photoById en cours
+
+  /** Fiche STAC d'une photo, par son identifiant (cache LRU en mémoire et déduplication des requêtes). */
+  function photoById(id) {
+    const key = `${apiUrl}|${id}`;
+    if (photoCache.has(key)) {
+      const found = photoCache.get(key);
+      photoCache.delete(key);
+      photoCache.set(key, found);
+      return Promise.resolve(found);
+    }
+    const pending = photoInFlight.get(key);
+    if (pending) return pending;
+    const req = (async () => {
+      const response = await fetch(`${apiUrl}/search?ids=${encodeURIComponent(id)}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const feature = (data.features || [])[0] || null;
+      if (feature) {
+        if (photoCache.size >= PHOTO_CACHE_MAX) photoCache.delete(photoCache.keys().next().value);
+        photoCache.set(key, feature);
+      }
+      return feature;
+    })().finally(() => {
+      if (photoInFlight.get(key) === req) photoInFlight.delete(key);
+    });
+    photoInFlight.set(key, req);
+    return req;
   }
 
   /**

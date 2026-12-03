@@ -870,6 +870,8 @@ import { Visionneuse } from "./visionneuse.js";
     refresh(etat.app.use_bridge_lidar(ask.key, JSON.stringify(answer)));
   }
 
+  let lastChuteKey = null;
+
   function refresh(text) {
     if (!etat.app) return;
     setStatus(text ?? etat.app.status());
@@ -923,13 +925,17 @@ import { Visionneuse } from "./visionneuse.js";
     if (fall?.lidar) readBridgeFall(fall.lidar);
     reglages.updateProfile(fall, playing());  // bouton « Profil en travers » : grisé en lecture et sur un pont ; fenêtre du profil à l'arrivée du calcul
     // Nom du pont en vert, « Au-dessus de … » en bleu, puis la hauteur
-    const line = (text, className) => Object.assign(document.createElement("span"), { className, textContent: text });
-    $("#chute").replaceChildren(line(bridge, "pont"),
-      ...rest.flatMap((t) => ["\n", t.startsWith("Au-dessus") ? line(t, "dessus") : t]));
-    if (fall?.ask) {  // hauteur de caméra ni mesurée ni calée : le réglage, si l'utilisateur l'accepte (App.use_fall_setting)
-      const ask = Object.assign(document.createElement("button"), { type: "button", className: "chute-reglage", textContent: fall.ask });
-      ask.addEventListener("click", () => refresh(etat.app.use_fall_setting()));
-      $("#chute").append("\n", ask);
+    const chuteKey = JSON.stringify([bridge, rest, fall?.ask || ""]);
+    if (chuteKey !== lastChuteKey) {
+      lastChuteKey = chuteKey;
+      const line = (text, className) => Object.assign(document.createElement("span"), { className, textContent: text });
+      $("#chute").replaceChildren(line(bridge, "pont"),
+        ...rest.flatMap((t) => ["\n", t.startsWith("Au-dessus") ? line(t, "dessus") : t]));
+      if (fall?.ask) {  // hauteur de caméra ni mesurée ni calée : le réglage, si l'utilisateur l'accepte (App.use_fall_setting)
+        const ask = Object.assign(document.createElement("button"), { type: "button", className: "chute-reglage", textContent: fall.ask });
+        ask.addEventListener("click", () => refresh(etat.app.use_fall_setting()));
+        $("#chute").append("\n", ask);
+      }
     }
     etat.pointReady = state.point;
     etat.singleM = state.single_m;
@@ -956,7 +962,7 @@ import { Visionneuse } from "./visionneuse.js";
     etat.heightAxis = JSON.parse(etat.app.height_axis());
     if (!etat.heightAxis && etat.slideKind === "hauteur") slideOnGuide(null);
     Carte.showMeasures(map, etat.app.map_geojson());
-    Carte.showHandles(map, JSON.parse(etat.app.handles()), (index, lon, lat) => refresh(etat.app.move_handle(index, lon, lat)));
+    Carte.showHandles(map, etat.app.handles(), (index, lon, lat) => refresh(etat.app.move_handle(index, lon, lat)));
     frame(etat.app.focus());
     const resultsList = JSON.parse(etat.app.results());
     showResults(resultsList);

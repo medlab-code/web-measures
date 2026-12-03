@@ -47,11 +47,12 @@ const Traits = (() => {
 
   const BLACK = [0, 0, 0, 0.7], WHITE = [1, 1, 1, 0.85];
   const MAX_IMAGES = 300;
-  let psv = null, canvas = null, gl = null, flat = null, textured = null, lastRatio = 0;
+  let psv = null, canvas = null, gl = null, flat = null, textured = null, lastRatio = 0, labelCtx = null;
   let lines = [], crosses = [], labels = [], slide = null, rects = [];
   let extra = { lines: [], crosses: [], ticks: [], labels: [] };  // seconde couche (setExtra), indépendante des mesures
   const images = new Map();  // texte et style d'une étiquette -> { texture, w, h, pw, ph } (px)
   const enabledAttribs = new Set();
+  const quadBuf = new Float32Array(24);
 
   function clearImages() {
     for (const old of images.values()) gl.deleteTexture(old.texture);
@@ -201,7 +202,7 @@ const Traits = (() => {
       return found;
     }
     const ratio = window.devicePixelRatio || 1, font = `600 ${SIZE}px ${FONT}`;
-    const g = document.createElement("canvas").getContext("2d");
+    const g = (labelCtx ||= document.createElement("canvas").getContext("2d"));
     g.font = font;
     const textW = g.measureText(label.text).width, rawH = SIZE * 1.4 + 4.8;
     const chipW = label.chip ? Math.max(SIZE * 1.35, g.measureText(label.chip).width + 0.6 * SIZE) : 0;
@@ -439,10 +440,21 @@ const Traits = (() => {
       gl.drawArrays(gl.TRIANGLES, 0, out.length / FLOATS);
     }
     if (quads.length) {
+      let bound = false;
       for (const [, r, texture] of quads) {
         const { left: x0, top: y0, right: x1, bottom: y1 } = r;
-        use(textured, new Float32Array([x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x0, y1, 0, 1, x1, y0, 1, 0, x1, y1, 1, 1]),
-          width, height);
+        quadBuf[0] = x0; quadBuf[1] = y0; quadBuf[2] = 0; quadBuf[3] = 0;
+        quadBuf[4] = x1; quadBuf[5] = y0; quadBuf[6] = 1; quadBuf[7] = 0;
+        quadBuf[8] = x0; quadBuf[9] = y1; quadBuf[10] = 0; quadBuf[11] = 1;
+        quadBuf[12] = x0; quadBuf[13] = y1; quadBuf[14] = 0; quadBuf[15] = 1;
+        quadBuf[16] = x1; quadBuf[17] = y0; quadBuf[18] = 1; quadBuf[19] = 0;
+        quadBuf[20] = x1; quadBuf[21] = y1; quadBuf[22] = 1; quadBuf[23] = 1;
+        if (!bound) {
+          use(textured, quadBuf, width, height);
+          bound = true;
+        } else {
+          gl.bufferData(gl.ARRAY_BUFFER, quadBuf, gl.DYNAMIC_DRAW);
+        }
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }

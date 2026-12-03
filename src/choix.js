@@ -556,6 +556,10 @@ const Choix = {
         else viewer.setAttribute("picture", feature.id);
       }
       host.attachViewer();
+      if (!host.playing()) {  // préchargement discret pour ↑ / ↓ immédiats
+        neighbour("next");
+        neighbour("prev");
+      }
     }
 
     /**

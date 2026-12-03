@@ -107,7 +107,7 @@ const Resultats = {
       const points = measured.filter((r) => r.kind === "point").length, others = measured.length - points;
       const parts = [points && `${points} point${points > 1 ? "s" : ""}`, others && `${others} mesure${others > 1 ? "s" : ""}`]
         .filter(Boolean);
-      const done = Boolean(measured.length) && etat.exported === etat.app.export_geojson();
+      const done = Boolean(measured.length) && etat.exported !== null && etat.exported === etat.app.export_geojson();
       $("#resultats-infos").textContent = parts.length ? `${parts.join(" · ")} · ${done ? "exportés" : "non exportés"}` : "Aucune mesure";
       $("#resultats-infos").classList.toggle("a-exporter", Boolean(measured.length) && !done);
       $("#resultats-vide").hidden = Boolean(list.length);
