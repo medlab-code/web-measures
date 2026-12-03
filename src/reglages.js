@@ -93,8 +93,13 @@ const Reglages = {
       if (etat.app) { etat.app.set_edge_zone(Number(edgeZone.value)); refresh(); }
     });
     // « Profil en travers » : coupe du terrain du dernier calcul pour la photo affichée
-    // Case « Hauteurs à l'échelle » : cochée à chaque ouverture du profil (caméra à sa hauteur), grisée quand les hauteurs sont déjà à l'échelle (pas d'exagération possible)
-    const trueScale = $("#profil-echelle");
+    // Case « Accotements » (traits verts du graphique, curseurs verts de la carte), de même retenue ; cochée par défaut, grisée sans bord affiché
+    const shoulders = $("#profil-accotements");
+    shoulders.checked = store.get("profil-accotements") !== "0";
+    shoulders.addEventListener("change", () => {
+      store.set("profil-accotements", shoulders.checked ? "1" : "0");
+      if (etat.edgeProfile) drawProfile(true);  // redessin et curseurs de la carte (drawProfile)
+    });
     // Case « Végétation » (analyse fine : ligne verte, herbe), de même retenue ; cochée par défaut, grisée sans analyse fine
     const plants = $("#profil-vegetation");
     plants.checked = store.get("profil-vegetation") !== "0";
@@ -151,6 +156,7 @@ const Reglages = {
         Carte.showBords(map, null);
         return Carte.showAccotements(map, null);
       }
+      const shoulderCursors = shoulders.checked && !shoulders.disabled;
       const from = profile.origine === "caméra" ? "de la caméra" : "de l'axe";
       Carte.showBords(map, {
         repere: rec.repere, x: rec.x, couleur: rec.couleur,
@@ -169,7 +175,7 @@ const Reglages = {
       });
       // Accotements : un curseur vert plus fin par côté, à la largeur lue du calcul depuis le bord (3 m par défaut) ; la largeur
       // est gardée, pas la position : si le bord bouge, l'accotement le suit
-      Carte.showAccotements(map, {
+      Carte.showAccotements(map, !shoulderCursors ? null : {
         repere: rec.repere, x: Profil.accotementsX(rec), couleur: rec.couleurAccotement,
         limite: (side, x) => Profil.limiteAccotement(rec, side, x),
         texte: (side, x) => `accotement ${side} : ${metres(Profil.largeurAccotement(rec, side, x))} m depuis le bord de chaussée`,
@@ -211,11 +217,9 @@ const Reglages = {
       refresh();
       drawProfile(true);
     });
-    trueScale.checked = true;
-    // still : redessin par une case (échelle, végétation) : la légende, au-dessus des cases et boutons, ne raccourcit pas
+    // still : redessin par une case (accotements, végétation) : la légende, au-dessus des cases et boutons, ne raccourcit pas
     // (lignes de l'herbe et de la végétation retirées) pour qu'ils ne bougent pas ; un nouveau profil la remet à sa taille
-    const echelleLabel = trueScale.closest("label"), echelleTitre = echelleLabel.title;
-    let frameKept = null;  // cadre du dernier dessin : { key (repère du travers), cadre, trueScale }
+    let frameKept = null;  // cadre du dernier dessin : { key (repère du travers), cadre }
     // Fond sous les ponts du profil en long (eau ou terrain, lu à part dans la BD TOPO : arrive après le profil) : le profil ouvert est redessiné à son arrivée
     const fondKey = () => (etat.edgeProfile?.profile?.en_long?.ouvrages || []).map((o) => o.fond ?? "").join();
     let fondDrawn = "";
@@ -247,26 +251,23 @@ const Reglages = {
       box.style.minHeight = still && box.offsetHeight ? `${box.offsetHeight}px` : "";
       const found = nuage.get(nuageKey(etat.edgeProfile.profile));
       // Redessin par une case : cadre du dessin précédent du même travers gardé (bornes en distance, hauteurs et échelle),
-      // car changer les bords déplace le milieu de la chaussée, donc la zone lue, et le graphique glisserait ; « Hauteurs à
-      // l'échelle » change l'échelle des hauteurs : bornes en distance seulement. Un nouveau dessin (ouverture, analyse
-      // fine finie) recalcule le cadre
+      // car changer les bords déplace le milieu de la chaussée, donc la zone lue, et le graphique glisserait (la case
+      // « Accotements » ne le change pas non plus). Un nouveau dessin (ouverture, analyse fine finie) recalcule le cadre
       const key = nuageKey(etat.edgeProfile.profile), kept = still && frameKept?.key === key ? frameKept : null;
-      const imposed = kept ? { x: kept.cadre.x, z: kept.trueScale === trueScale.checked ? kept.cadre.z : null } : null;
-      const { svg, legend, long, cadre, exageration, presence } = Profil.draw(etat.edgeProfile.profile, trueScale.checked, found,
-        plants.checked, etat.cameraUsed?.height || Number($("#camera").value) || 1.9, imposed, { ...showOptions(), recalerTalus: talusHandles });  // hauteur retenue pour la photo, le réglage en dernier recours
+      const imposed = kept ? kept.cadre : null;
+      const options = showOptions();
+      const { svg, legend, long, cadre, presence } = Profil.draw(etat.edgeProfile.profile, found,
+        plants.checked, etat.cameraUsed?.height || Number($("#camera").value) || 1.9, imposed,
+        { ...options, accotements: shoulders.checked, recalerTalus: talusHandles });  // hauteur retenue pour la photo, le réglage en dernier recours
       optionPresence(presence);
-      frameKept = { key, cadre, trueScale: trueScale.checked };
+      frameKept = { key, cadre };
+      shoulders.disabled = !presence.bords || options.bords === false;  // aucun bord affiché : pas d'accotement possible
       Carte.showTravers(map, Profil.mapTrace(etat.edgeProfile.profile, cadre.x));  // travers et bords sur la carte (G5)
       showBordHandles();
-      trueScale.disabled = exageration <= 1;  // l'exagération vaudrait ×1 : la case n'aurait aucun effet
-      echelleLabel.title = trueScale.disabled ? `${echelleTitre} : hauteurs déjà à l'échelle sur ce travers, pas d'exagération possible` : echelleTitre;
       dialog.querySelector(".graphique").replaceChildren(svg, ...(long ? [long] : []));  // profil en long dessous
       $("#profil-pdf-long").disabled = !long;  // pas de 2e page sans profil en long
       dialog.querySelector(".legende").replaceChildren(legend);
     };
-    trueScale.addEventListener("change", () => {
-      if (etat.edgeProfile) drawProfile(true);
-    });
     // Loupe : graphique le plus grand possible (sans la légende) sans que la fenêtre dépasse de la grande zone principale
     // (que la visionneuse ou la carte y soit, comme la fenêtre elle-même) ; l'image PNG n'en dépend pas
     const fitProfile = () => {
@@ -343,7 +344,6 @@ const Reglages = {
       const dialog = $("#fenetre-profil");
       const title = dialog.querySelector("h2");
       title.textContent = "Profil en travers" + (etat.edgeProfile.road ? ` · ${etat.edgeProfile.road}` : "");
-      trueScale.checked = true;  // à l'échelle à chaque ouverture
       foldLegend(true);
       drawProfile();
       $("#profil-nuage-etat").textContent = "";

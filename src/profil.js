@@ -4,8 +4,7 @@
 // Profil en travers des bords de route (bouton « Graphiques », à côté de « Profils ») : la coupe du
 // terrain telle que le calcul de App._compute_edges l'a lue (py/web_app.py), en SVG. Plateforme entre
 // les deux bords trouvés, chute et dévers à l'endroit où ils ont été mesurés. Les hauteurs sont
-// exagérées (le facteur est écrit) : sur 30 m de large, un talus de 2 m serait illisible ; la case
-// « Hauteurs à l'échelle » de la fenêtre les remet à la même échelle que les distances.
+// à l'échelle des distances (pas d'exagération des hauteurs).
 
 
 const Profil = (() => {
@@ -48,7 +47,7 @@ const Profil = (() => {
   // Éléments du graphique que les « Options avancées » de la fenêtre peuvent masquer (toutes les clés vraies par défaut) : un élément
   // masqué n'est pas créé (ni dans le SVG, ni dans l'image PNG ou le PDF, ni dans la place réservée aux étiquettes par declutter)
   const SHOW = { chute: true, talus: true, devers: true, largeurs: true, plateforme: true, pentes: true, cassure: true, eau: true,
-    herbe: true, vegetation: true, canopee: true, ponts: true, fond: true, peintures: true, separateur: true, bords: true, camera: true, carrefours: true };
+    herbe: true, vegetation: true, canopee: true, ponts: true, fond: true, peintures: true, separateur: true, bords: true, camera: true, carrefours: true, accotements: true };
   // Distances (m, positives, croissantes) des coupes voisines lues dans le profil (profile.profils) : [5], [10] ou [5, 10]
   const neighbours = (profile) => [...new Set(profile.profils.map((p) => Math.abs(p.le_long)).filter((a) => a > 0))].sort((a, b) => a - b);
   const ACCOTEMENT_DEFAUT = 3.0, ACCOTEMENT_MIN = 0.10;  // m : largeur de l'accotement par défaut et minimale (App.SHOULDER_DEFAULT, SHOULDER_MIN)
@@ -450,10 +449,10 @@ const Profil = (() => {
   }
 
   /** Cadre du graphique : altitude de référence (plateforme sous l'origine), plateforme du travers de la photo, bornes
-   * en distance et en hauteur, échelle et exagération des hauteurs, et les fonctions de position X, Z et path.
-   * imposed : cadre d'un dessin précédent ({ x: [min, max] des points, z: { zmin, sx, factor } ou null }) : il remplace
+   * en distance et en hauteur, échelle des hauteurs et des distances, et les fonctions de position X, Z et path.
+   * imposed : cadre d'un dessin précédent ({ x: [min, max] des points, z: { zmin, sx } ou null }) : il remplace
    * l'étendue des points (x) et le calcul de l'échelle et du fond (z) ; rendu : cadre = ce qui le fixe. */
-  function frame(profile, all, main, trueScale, camera, imposed = null, band = false) {
+  function frame(profile, all, main, shoulders, camera, imposed = null, band = false) {
     // 0 : plateforme sous l'origine ; sur un tablier relevé par le RTK (profile.tablier), son altitude, non le terrain sous le pont
     const deck = profile.tablier?.z;
     const ref = deck ?? zAt(main.points, 0) ?? main.points[0][1];
@@ -465,51 +464,45 @@ const Profil = (() => {
       : [...(zl === null ? [] : [[bl, zl]]), ...inside, ...(zr === null ? [] : [[br, zr]])];
     const xs = [...all.values()].flatMap((t) => t.points.map((p) => p[0]));
     const zs = [...all.values()].flatMap((t) => t.points.map((p) => p[1] - ref));
-    // Accotements (bord ± largeur) dans l'étendue, avec une marge, sauf cadre imposé (alors hors cadre : signalé dans la légende)
-    const shoulders = ["gauche", "droit"].filter((side) => main.bords[side]).map((side) => shoulderX(profile, main, side));
-    let [xmin, xmax] = imposed?.x ?? [Math.min(...xs, ...shoulders.map((x) => x - 0.5)), Math.max(...xs, ...shoulders.map((x) => x + 0.5))];
+    // Accotements (bord ± largeur) dans l'étendue, avec une marge, s'ils sont affichés (case « Accotements ») et sauf cadre imposé (alors
+    // hors cadre : signalé dans la légende)
+    const reach = shoulders ? ["gauche", "droit"].filter((side) => main.bords[side]).map((side) => shoulderX(profile, main, side)) : [];
+    let [xmin, xmax] = imposed?.x ?? [Math.min(...xs, ...reach.map((x) => x - 0.5)), Math.max(...xs, ...reach.map((x) => x + 0.5))];
     const extent = [xmin, xmax];
     // Hauteur totale du graphique toujours H0 + SHOULDER_BAND (la fenêtre ne bouge pas quand on actionne une case) : sans la
     // bande des accotements (band faux), sa place va au cadre, plus haut ; avec elle, au-dessus des noms des bords
     const plotW = W - LEFT - RIGHT, plotH = H0 - TOP0 - BOTTOM + (band ? 0 : SHOULDER_BAND), reserve = bandReserve(), usable = plotH - reserve;  // reserve : bande des rangées d'étiquettes
     const [lowest, terrainTop] = [Math.min(...zs, deck === undefined ? Infinity : -DECK_THICKNESS), Math.max(...zs, deck === undefined ? -Infinity : GUARDRAIL_HEIGHT)];  // dessous du tablier et haut des garde-corps dans le cadre
     let zmax = terrainTop + 0.3;
-    if (trueScale && profile.origine === "caméra") zmax = Math.max(zmax, camera + 0.3);  // caméra à sa hauteur, dans le cadre
-    // Échelle des distances : toute la largeur, réduite (largeur centrée) si les hauteurs ne tiennent pas à ×1 ;
-    // exagération entière, la plus forte qui fait tenir les hauteurs (au moins ×1), ×1 à l'échelle
-    const scale = (bottom) => {
-      const sx = Math.min(plotW / (xmax - xmin), usable / (zmax - bottom));
-    return { sx, factor: trueScale ? 1 : Math.max(1, Math.floor(usable / (zmax - bottom) / sx)) };
-    };
+    if (profile.origine === "caméra") zmax = Math.max(zmax, camera + 0.3);  // caméra à sa hauteur, dans le cadre
+    // Échelle (la même pour les distances et les hauteurs) : toute la largeur, réduite (largeur centrée) si les hauteurs ne tiennent pas
+    const scale = (bottom) => Math.min(plotW / (xmax - xmin), usable / (zmax - bottom));
     // Fond : GROUND_BELOW sous le point le plus bas du terrain si son haut (ni caméra ni végétation) reste dans la
     // moitié basse du cadre, sinon GROUND_MIN ; la place libre va en haut, pour la végétation
-    let zmin = lowest - GROUND_BELOW, { sx, factor } = scale(zmin);
-    if (terrainTop - zmin > usable / (sx * factor) / 2) {
+    let zmin = lowest - GROUND_BELOW, sx = scale(zmin);
+    if (terrainTop - zmin > usable / sx / 2) {
       zmin = lowest - GROUND_MIN;
-      ({ sx, factor } = scale(zmin));
+      sx = scale(zmin);
     }
     // Place sous la chaussée, même sans dévers affiché : l'échelle ne change pas après l'analyse fine
     if (road.length > 1) {
       const roadLow = Math.min(...road.map(([, z]) => z)) - ref - (deck === undefined ? 0 : DECK_THICKNESS);  // sur un tablier, sous le bloc
-      for (let k = 0; k < 8 && (roadLow - zmin) * sx * factor < ROAD_ROOM; k++) {
-        zmin = roadLow - ROAD_ROOM / (sx * factor);
-        ({ sx, factor } = scale(zmin));
+      for (let k = 0; k < 8 && (roadLow - zmin) * sx < ROAD_ROOM; k++) {
+        zmin = roadLow - ROAD_ROOM / sx;
+        sx = scale(zmin);
       }
     }
-    if (imposed?.z) ({ zmin, sx, factor } = imposed.z);
+    if (imposed?.z) ({ zmin, sx } = imposed.z);
     const xmid = (xmin + xmax) / 2;
     [xmin, xmax] = [xmid - plotW / sx / 2, xmid + plotW / sx / 2];
-    zmax = zmin + plotH / (sx * factor);
+    zmax = zmin + plotH / sx;
     const X = (x) => LEFT + (x - xmin) * sx;
     // Bande des accotements (au-dessus des noms des bords) : seulement si un accotement n'a pas de place sous les noms (draw)
     const TOP = TOP0 + (band ? SHOULDER_BAND : 0), H = H0 + SHOULDER_BAND;
     const Z = (z) => TOP + (zmax - (z - ref)) / (zmax - zmin) * plotH;
     const path = (points) => points.map(([x, z], k) => `${k ? "L" : "M"}${X(x).toFixed(1)},${Z(z).toFixed(1)}`).join("");
-    const cadre = { x: extent, z: { zmin, sx, factor } };
-    // Exagération qu'auraient les hauteurs sans « à l'échelle » (cadre d'origine, pas un cadre figé) : 1 = la case n'a pas d'effet
-    const exageration = trueScale
-      ? frame(profile, all, main, false, camera, imposed && { x: imposed.x, z: null }, band).factor : factor;
-    return { top: TOP, height: H, ceiling: TOP + reserve, exageration, ref, bl, br, road, xs, xmin, xmax, zmin, zmax, sx, factor, plotW, plotH, X, Z, path, extent, cadre };
+    const cadre = { x: extent, z: { zmin, sx } };
+    return { top: TOP, height: H, ceiling: TOP + reserve, ref, bl, br, road, xs, xmin, xmax, zmin, zmax, sx, plotW, plotH, X, Z, path, extent, cadre };
   }
 
   /** Eau : surfaces de la BD TOPO (bande bleue posée sur le terrain), cours d'eau (repère bleu nommé), surface lue
@@ -537,9 +530,9 @@ const Profil = (() => {
     }
   }
 
-  /** Végétation de l'analyse fine : hauteur maximale (ligne verte, coupée en haut du graphique) ; à l'échelle, canopée
+  /** Végétation de l'analyse fine : hauteur maximale (ligne verte, coupée en haut du graphique) ; canopée
    * hors du cadre nommée. Vrai si une canopée est nommée (légende). */
-  function drawVegetation(svg, fine, { xmin, xmax, zmax, ref, X, Z, ceiling, top: TOP }, trueScale, show = SHOW) {
+  function drawVegetation(svg, fine, { xmin, xmax, zmax, ref, X, Z, ceiling, top: TOP }, show = SHOW) {
     let canopy = false;
     let d = "", prev = null;
     const peaks = new Map();  // plus haut point de la ligne de chaque côté
@@ -559,8 +552,8 @@ const Profil = (() => {
       prev = x;
     }
     if (show.vegetation) svg.append(el("path", { d, class: "vegetation" }));
-    // À l'échelle seulement : canopée hors du cadre, sa hauteur au-dessus de la plateforme, comme les graduations
-    for (const [x, z] of trueScale ? peaks.values() : []) {
+    // Canopée hors du cadre : sa hauteur au-dessus de la plateforme, comme les graduations
+    for (const [x, z] of peaks.values()) {
       if (z - ref <= zmax) continue;
       canopy = true;
       if (show.canopee) svg.append(el("text", { x: Math.max(LEFT + 50, Math.min(W - RIGHT - 50, X(x))), y: TOP + 14,
@@ -571,7 +564,7 @@ const Profil = (() => {
   }
 
   /** Lecture du graphique, en clair, sous les résultats : une ligne par élément dessiné (canopy : canopée nommée). */
-  function legendLines(profile, main, fine, plants, camera, factor, canopy, show = SHOW, near = [5, 10]) {
+  function legendLines(profile, main, fine, plants, camera, canopy, show = SHOW, near = [5, 10]) {
     const from = profile.origine === "caméra" ? "la caméra" : "l'axe de la route (position GPS non vérifiée RTK)";
     return [
       `Coupe du terrain vue dans le sens de la photo, depuis ${from}\u00a0; 0 = la plateforme sous ${
@@ -583,7 +576,7 @@ const Profil = (() => {
         + `pont de ${num(Math.abs(profile.tablier.de), 0)} m derrière à ${num(Math.abs(profile.tablier.a), 0)} m devant), plate\u00a0; le trait brun est le terrain sous le pont. `
         + "Épaisseur du tablier et garde-corps dessinés (non mesurés). "
         + "Bords supposés à la largeur type de la route (à recaler à la main)\u00a0; chutes et dévers non mesurés (lus sur le terrain sous le pont)."] : []),
-      ...(show.camera && profile.origine === "caméra" && factor === 1
+      ...(show.camera && profile.origine === "caméra"
         ? [`Point bleu\u00a0: la caméra, à ${num(camera, 2)} m au-dessus de la plateforme.`] : []),
       ...(show.separateur && main.separateur ? ["Petite barre verticale\u00a0: milieu du séparateur de chaussée (terre-plein central), "
         + `${main.separateurRelief
@@ -624,7 +617,7 @@ const Profil = (() => {
         }).join("") + ".", ["vegetation"]]] : []),
       ...(show.bords ? [["Traits verticaux de bord\u00a0: trait plein, bord mesuré (rupture de pente de ce travers, ou bord "
         + "recalé sur la carte)\u00a0; tirets longs, « bord supposé », hypothèse et non mesure.", ["bord-mesure", "bord-suppose"]]] : []),
-      ...(show.bords && ["gauche", "droit"].some((side) => main.bords[side])
+      ...(show.bords && show.accotements && ["gauche", "droit"].some((side) => main.bords[side])
         ? [["Trait vert fin\u00a0: accotement, sa largeur depuis le bord de chaussée (flèche double, en haut\u00a0; "
           + `${num(ACCOTEMENT_DEFAUT, 0)}\u00a0m par défaut, à recaler à la main sur la carte avec les curseurs verts). C'est un repère\u00a0: `
           + "il ne change ni les chutes ni les dévers.", ["accotement"]]] : []),
@@ -641,7 +634,7 @@ const Profil = (() => {
         ? ["Talus en deux droites\u00a0: deux pentes nettes se succèdent (la plus raide au moins deux fois l'autre, chacune sur 1 m de haut "
           + "et 2 m de long au moins, pas du bruit du relevé)\u00a0; « paroi » à partir de 100\u00a0% (45°). Le talus entier, du bord au pied, "
           + "est mesuré comme la chute."] : []),
-      `${factor > 1 ? `Hauteurs exagérées ×${factor} pour la lisibilité` : "Hauteurs à l'échelle des distances"}. `
+      `Hauteurs à l'échelle des distances. `
         + `Terrain ${profile.source} (IGN), altitudes à ±${num(profile.erreur)} m près.`,
       ...(profile.en_long?.points?.length && longLegend(profile.en_long, show, profile) ? [longLegend(profile.en_long, show, profile)] : []),
     ];
@@ -750,7 +743,7 @@ const Profil = (() => {
           if (x1 < xmin) [x1, z1] = clip(x1, z1, x0, z0, xmin);
           else if (x1 > xmax) [x1, z1] = clip(x1, z1, x0, z0, xmax);
           const name = steep ? "paroi" : split ? "talus" : "dévers";
-          // étiquette contre la droite ; sous elle si le talus est presque à plat (hauteurs à l'échelle)
+          // étiquette contre la droite ; sous elle si le talus est presque à plat (terrain presque plat)
           const flat = Math.abs(Z(z0) - Z(z1)) < 60;
           svg.append(el("line", { x1: X(x0), y1: Z(z0), x2: X(x1), y2: Z(z1), class: "devers", "data-cote": side }),
             el("text", { x: X((x0 + x1) / 2) - (flat ? 0 : sign * 12), y: flat ? Math.max(Z(z0), Z(z1)) + 18 : Z((z0 + z1) / 2) + 4,
@@ -806,11 +799,10 @@ const Profil = (() => {
     return p;
   };
 
-  /** Graphique SVG et sa légende en clair (texte) pour profile (voir App._compute_edges) ; trueScale : hauteurs
-   * à la même échelle que les distances.
+  /** Graphique SVG et sa légende en clair (texte) pour profile (voir App._compute_edges).
    * imposed : cadre rendu par un dessin précédent du même profil (`cadre`), pour qu'une case (bord d'enrobé, végétation)
-   * ne déplace ni ne change l'échelle du graphique : { x: [min, max], z: {...} ou null } ; sans z (hauteurs à l'échelle
-   * changées), seules les bornes en distance sont gardées. Le terrain est alors lu sur ces bornes, non sur la zone
+   * ne déplace ni ne change l'échelle du graphique : { x: [min, max], z: {...} ou null } ; sans z, seules les bornes
+   * en distance sont gardées. Le terrain est alors lu sur ces bornes, non sur la zone
    * autour du milieu de la chaussée ; plus court, il laisse du blanc. Sans imposed, le cadre est recalculé.
    * Rend aussi `cadre`, à repasser au prochain dessin. */
   // fine : analyse fine (Nuage.analyse) : séparateur et bords de chaussée tirés du nuage LiDAR, lignes blanches
@@ -819,7 +811,7 @@ const Profil = (() => {
   // options : éléments masqués par les « Options avancées » de la fenêtre (clés de SHOW, vraies par défaut) ; un élément masqué n'est pas
   // créé. Rend aussi `presence` : ce que ce profil pourrait montrer, masqué ou non (cases des options grisées sans objet).
   // Les coupes voisines (±5 et ±10 m) ne sont pas un affichage : écartées, Python ne les lit plus (App.set_edge_along)
-  function draw(profile, trueScale = false, fine = null, plants = true, camera = 1.9, imposed = null, options = {}) {
+  function draw(profile, fine = null, plants = true, camera = 1.9, imposed = null, options = {}) {
     const show = { ...SHOW, ...options }, has = {};
     const near = neighbours(profile);
     const all = crossings(profile, imposed?.x);
@@ -827,9 +819,9 @@ const Profil = (() => {
     if (fine?.separateur) [main.separateur, main.separateurRelief] = [[...fine.separateur].sort((a, b) => a - b), "nuage"];
     has.separateur = Boolean(main.separateur);
     const band = options.bande === true;  // 2e passage : un accotement est monté dans la bande au-dessus des noms des bords
-    const f = frame(profile, all, main, trueScale, camera, imposed, band);
+    const f = frame(profile, all, main, show.accotements, camera, imposed, band);
     const { top: TOP, height: H } = f;
-    const { ref, bl, br, road, xmin, xmax, zmin, zmax, factor, plotW, plotH, X, Z, path } = f;
+    const { ref, bl, br, road, xmin, xmax, zmin, zmax, plotW, plotH, X, Z, path } = f;
     // Altitude de la plateforme à x : le terrain du travers ; sur un tablier (profile.tablier), le tablier, plat, au-dessus du terrain
     const platformZ = (x) => (profile.tablier ? ref : zAt(main.points, x));
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "profil-svg", role: "img",
@@ -945,7 +937,7 @@ const Profil = (() => {
     };
     has.eau = Boolean((profile.eau || []).length || fine?.eau?.length);
     if (show.eau) drawWater(svg, profile, fine, f, main, onGround);
-    const canopy = plants && fine?.vegetation?.length ? drawVegetation(svg, fine, f, trueScale, show) : false;
+    const canopy = plants && fine?.vegetation?.length ? drawVegetation(svg, fine, f, show) : false;
     has.vegetation = Boolean(fine?.vegetation?.length);
     has.canopee = canopy;
     has.herbe = Boolean(fine?.herbe?.length);
@@ -961,14 +953,13 @@ const Profil = (() => {
         svg.append(el("rect", { x: X(x) - 3, y: Z(platformZ(x) ?? ref) - 3, width: 6, height: 6, class: "ligne-blanche" }));
       }
     }
-    // Caméra à sa hauteur au-dessus de la plateforme, hauteurs à l'échelle seulement (exagérées, sa place ne voudrait rien
-    // dire : masquée) ; profil depuis l'axe : son repère posé sur la plateforme
-    has.camera = profile.origine !== "caméra" || factor === 1;
+    // Caméra à sa hauteur au-dessus de la plateforme ; profil depuis l'axe : son repère posé sur la plateforme
+    has.camera = true;
     if (show.camera && profile.origine !== "caméra") {
       svg.append(el("circle", { cx: X(0), cy: Z(ref) - 8, r: 5, class: "origine" }),
         el("text", { x: X(0), y: Z(ref) - 18, class: "graduation place", "data-haut": "", "data-chaussee": "",
           "data-ancre": `${X(0)},${Z(ref) - 8}`, "text-anchor": "middle" }, "axe"));
-    } else if (show.camera && profile.origine === "caméra" && factor === 1) {
+    } else if (show.camera && profile.origine === "caméra") {
       svg.append(el("line", { x1: X(0), x2: X(0), y1: Z(ref), y2: Z(ref + camera), class: "bord" }),
         el("circle", { cx: X(0), cy: Z(ref + camera), r: 5, class: "origine" }),
         el("text", { x: X(0) + 9, y: Z(ref + camera) + 4, class: "graduation place", "data-haut": "", "data-chaussee": "",
@@ -979,11 +970,6 @@ const Profil = (() => {
     // droites du dévers juste au-dessus du terrain : sous la végétation, l'eau, les flèches et les textes
     const ground = svg.querySelector("path.sol");
     for (const line of [...svg.querySelectorAll("line.devers")].reverse()) ground.after(line);
-    // Mention « Hauteurs ×N » (hauteurs exagérées seulement), en haut à gauche du cadre : coin libre (les étiquettes du
-    // dessin suivent le terrain, les bords sont nommés au-dessus du cadre). Sa place est réservée à declutter (obstacle),
-    // qui écarte les étiquettes « place » ; posée en dernier, sur un fond opaque, elle reste lisible et entre dans le PNG et le PDF.
-    const mention = factor > 1 ? `Hauteurs ×${num(factor, 0)}` : "";
-    const mentionBox = [LEFT + 2, TOP + 2, LEFT + 12 + textWidth(mention, 13, 500, 0.6), TOP + 24];
     // Carrefour près de la photo (App._junction_near) : « Carrefour : bords peu sûrs » dans le coin haut droit, aussi dans
     // le PNG et le PDF ; la phrase entière en tête de la légende
     // Pont ou abords (profile.pont) avec l'option cochée : « Pont : relief LiDAR peut-être faux… », même style, à gauche du carrefour
@@ -996,10 +982,10 @@ const Profil = (() => {
       banners.push({ text, width, box: [right - width, TOP + 2, right, TOP + 24] });
       right -= width + 6;
     }
-    // Accotements : trait vert fin à la largeur lue du calcul (profile.accotements, depuis le bord, vers l'extérieur), avec son nom, sa
+    // Accotements (case « Accotements », show.accotements) : trait vert fin à la largeur lue du calcul (profile.accotements, depuis le bord, vers l'extérieur), avec son nom, sa
     // largeur et la flèche double de l'écart entre le bord et lui. Par côté, d'abord sous les noms des bords (haut du cadre) ; dans la
     // bande au-dessus d'eux (SHOULDER_BAND, 2e passage de draw) seulement si la boîte de ces étiquettes y rencontrerait une courbe, la
-    // plateforme, une mention ou un texte fixe, ou sortirait du cadre. Nom côté extérieur du trait ; largeur au-dessus de la flèche si
+    // plateforme, un texte fixe, ou sortirait du cadre. Nom côté extérieur du trait ; largeur au-dessus de la flèche si
     // elle y tient, sinon accolée au nom ; ancrage retourné vers l'intérieur près du bord du cadre.
     const outside = [], shoulderBoxes = [];
     {
@@ -1018,9 +1004,9 @@ const Profil = (() => {
         texts.push([l - 2, y - size, l + w + 2, y + 3]);
       }
       const hit = (box) => segments.some((s) => segmentCutsRect(...s, box)) || points.some(([x, y]) => x >= box[0] - 6 && x <= box[2] + 6 && y >= box[1] - 6 && y <= box[3] + 6)
-        || [...texts, mentionBox, ...banners.map((b) => b.box), ...shoulderBoxes].some((t) => !(mention === "" && t === mentionBox) && t[0] < box[2] && t[2] > box[0] && t[1] < box[3] && t[3] > box[1]);
+        || [...texts, ...banners.map((b) => b.box), ...shoulderBoxes].some((t) => t[0] < box[2] && t[2] > box[0] && t[1] < box[3] && t[3] > box[1]);
       const up = [];
-      for (const side of show.bords ? ["gauche", "droit"] : []) {
+      for (const side of show.bords && show.accotements ? ["gauche", "droit"] : []) {
         const b = main.bords[side];
         if (!b) continue;
         const width = profile.accotements?.[side]?.largeur ?? ACCOTEMENT_DEFAUT, sign = side === "gauche" ? -1 : 1, x = b.x + sign * width;
@@ -1057,17 +1043,13 @@ const Profil = (() => {
           el("text", { x: X(x) + lay.toward * 4, y: lay.yText, class: `etiquette-profil accotement-texte${halo}`, "text-anchor": lay.toward < 0 ? "end" : "start" }, name));
         if (!low) for (const t of bordTexts[side]) t.classList.add("halo-bord");  // le trait vert croise leurs noms
       }
-      if (up.length) return draw(profile, trueScale, fine, plants, camera, imposed, { ...options, bande: true });  // 2e passage, avec la bande
+      if (up.length) return draw(profile, fine, plants, camera, imposed, { ...options, bande: true });  // 2e passage, avec la bande
     }
-    declutter(svg, { top: TOP, bottom: TOP + plotH, left: LEFT, right: LEFT + plotW }, [...(mention ? [mentionBox] : []), ...banners.map((b) => b.box), ...shoulderBoxes],
+    declutter(svg, { top: TOP, bottom: TOP + plotH, left: LEFT, right: LEFT + plotW }, [...banners.map((b) => b.box), ...shoulderBoxes],
       { mode: ETIQ.mode, ceiling: f.ceiling });
     for (const { text, width, box } of banners) {
       svg.append(el("rect", { x: box[0], y: box[1], width, height: 22, rx: 3, class: "mention-echelle mention-carrefour" }),
         el("text", { x: box[2] - 5, y: TOP + 18, "text-anchor": "end", class: "etiquette-profil mention-carrefour-texte" }, text));
-    }
-    if (mention) {
-      svg.append(el("rect", { x: mentionBox[0], y: mentionBox[1], width: mentionBox[2] - mentionBox[0], height: 22, rx: 3, class: "mention-echelle" }),
-        el("text", { x: LEFT + 7, y: TOP + 18, class: "etiquette-profil mention-echelle-texte" }, mention));
     }
     drawKey(svg, { herbe: show.herbe && !plants && Boolean(fine?.herbe?.length), vegetation: show.vegetation && !plants && Boolean(fine?.vegetation?.length) }, near, H);  // clé de lecture sous le cadre : agrandit le viewBox, le graphique garde sa taille
     const marker = el("marker", { id: "fleche", viewBox: "0 0 10 10", refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" });
@@ -1080,14 +1062,14 @@ const Profil = (() => {
 
     // Lecture du graphique, sous les résultats, en discret
     const legend = document.createElement("div");
-    legend.append(results, ...legendLines(profile, main, fine, plants, camera, factor, canopy, show, near).concat(outside).map((t) => (Array.isArray(t) ? legendRow(...t) : html("p", "aide", t))));
+    legend.append(results, ...legendLines(profile, main, fine, plants, camera, canopy, show, near).concat(outside).map((t) => (Array.isArray(t) ? legendRow(...t) : html("p", "aide", t))));
     // PDF : avec la 2e page
     if (profile.en_long?.points?.length && longLegend(profile.en_long, show, profile)) legend.lastElementChild.classList.add("legende-long");
     survol(svg, f, main, profile, legend);
     const long = drawLong(profile.en_long, camera, show, profile);
     Object.assign(has, long?.presence);
     drawTalusHandles(svg, profile, all, main, f, show, options.recalerTalus);  // posées après l'étiquetage : sans effet sur lui
-    return { svg, legend, long: long?.svg ?? null, cadre: f.cadre, exageration: f.exageration, presence: has };
+    return { svg, legend, long: long?.svg ?? null, cadre: f.cadre, presence: has };
   }
 
   /** Survol (et toucher) du graphique en travers : réticule (trait vertical, point sur le terrain de la photo) et étiquette

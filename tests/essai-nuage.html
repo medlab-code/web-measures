@@ -77,18 +77,18 @@ const CASES = PHOTOS || [["61dd94c4-e5d1-4eb0-9762-73a72f18b5cb", "A38", 7.2], [
       // les cases et boutons ne bougent pas quand on actionne les cases (interrupteurs, profil redessiné)
       const rows = () => [...dialog.querySelectorAll("form > *")].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)}`; }).join(" ");
       await sleep(300);  // fenêtre replacée après le dépliage de la légende
-      const rest = rows(), scale = doc.querySelector("#profil-echelle");  // relevés une fois la fenêtre replacée
+      const rest = rows(), shoulders = doc.querySelector("#profil-accotements");  // relevés une fois la fenêtre replacée
       plants.checked = false; plants.dispatchEvent(new w.Event("change"));
       await sleep(200);
       const off = rows();
-      scale.checked = !scale.checked; scale.dispatchEvent(new w.Event("change"));
+      shoulders.checked = !shoulders.checked; shoulders.dispatchEvent(new w.Event("change"));
       await sleep(200);
-      const scaled = rows();
-      scale.checked = !scale.checked; scale.dispatchEvent(new w.Event("change"));
+      const toggled = rows();
+      shoulders.checked = !shoulders.checked; shoulders.dispatchEvent(new w.Event("change"));
       plants.checked = true; plants.dispatchEvent(new w.Event("change"));
-      log(`  cases actionnées : ${rest} | végétation éteinte ${off} | échelle ${scaled}`);
+      log(`  cases actionnées : ${rest} | végétation éteinte ${off} | accotements ${toggled}`);
       const still = (a, b) => a.split(/[ ,]/).every((v, k) => Math.abs(v - b.split(/[ ,]/)[k]) <= 2);  // à 2 px près (arrondis)
-      expect(`${where} : cases et boutons immobiles quand on actionne les cases`, still(rest, off) && still(rest, scaled), `${rest} / ${off} / ${scaled}`);
+      expect(`${where} : cases et boutons immobiles quand on actionne les cases`, still(rest, off) && still(rest, toggled), `${rest} / ${off} / ${toggled}`);
       // légende repliée de nouveau : la fenêtre revient où elle était à l'ouverture (centrée)
       unfold.click(); await sleep(300);
       const open1 = placeOf();

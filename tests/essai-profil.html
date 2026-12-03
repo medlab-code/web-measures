@@ -38,25 +38,22 @@ const check = (what, drawn, expected) => {
 };
 try {
   const flat = [crossing(0, () => -0.1, 17)];
-  check("terrain plat, à l'échelle", Profil.draw(profile(flat), true), 2.75);
-  check("talus descendant à −3 m, à l'échelle", Profil.draw(profile([crossing(0, (x) => -Math.min(3, x), 17)]), true), 1);
-  check("talus montant à +8 m, à l'échelle", Profil.draw(profile([crossing(0, (x) => Math.min(8, x * 1.5), 17)]), true), 2.85);
+  check("terrain plat", Profil.draw(profile(flat)), 2.75);
+  check("talus descendant à −3 m", Profil.draw(profile([crossing(0, (x) => -Math.min(3, x), 17)])), 1);
+  check("talus montant à +8 m", Profil.draw(profile([crossing(0, (x) => Math.min(8, x * 1.5), 17)])), 2.85);
   // Réglette (zone) : terrain dessiné jusqu'à zone m de part et d'autre du milieu de la chaussée (bords à ±3 m), même lu plus
   // loin (83b5556f-0cb3-44d8-a41e-843ad0cddef1) ; au moins 1 m au-delà des bords
-  const sol = (width, zone) => Profil.draw({ ...profile([crossing(0, (x) => -0.2 * x, width)]), zone }, true).svg.querySelector(".sol").getAttribute("d");
+  const sol = (width, zone) => Profil.draw({ ...profile([crossing(0, (x) => -0.2 * x, width)]), zone }).svg.querySelector(".sol").getAttribute("d");
   expect("terrain lu au-delà de la réglette non dessiné", sol(25, 8) === sol(8, 8));
   expect("terrain dessiné 1 m au moins au-delà des bords", sol(25, 2) === sol(4, 2));
-  check("terrain plat, hauteurs exagérées", Profil.draw(profile(flat), false), 0.3);
-  // Mention « Hauteurs ×N » sur le graphique : présente avec le facteur de la légende en mode exagéré, absente à l'échelle
-  const mention = (trueScale) => { const d = Profil.draw(profile(flat), trueScale);
-    return { text: d.svg.querySelector("text.mention-echelle-texte")?.textContent, legend: d.legend.textContent }; };
-  const [exag, echelle] = [mention(false), mention(true)], facteur = /Hauteurs exagérées ×(\d+)/.exec(exag.legend)?.[1];
-  expect(`mention « Hauteurs ×N » en mode exagéré (légende ×${facteur})`, facteur && exag.text === `Hauteurs ×${facteur}`);
-  expect("pas de mention à l'échelle", echelle.text === undefined);
-  check("point le plus bas sur un autre travers", Profil.draw(profile([...flat, crossing(5, (x) => -Math.min(2, x), 17)]), true), 1);
+  // Hauteurs toujours à l'échelle des distances : ni mention « Hauteurs ×N » sur le graphique, ni exagération dans la légende
+  { const d = Profil.draw(profile(flat));
+    expect("hauteurs à l'échelle : ni mention ×N, ni exagération", !d.svg.querySelector("text.mention-echelle-texte") && !/exagérées/.test(d.legend.textContent)
+      && /Hauteurs à l'échelle des distances/.test(d.legend.textContent)); }
+  check("point le plus bas sur un autre travers", Profil.draw(profile([...flat, crossing(5, (x) => -Math.min(2, x), 17)])), 1);
   // Étiquettes sous la chaussée : ni sur la chaussée, ni l'une sur l'autre, ni collées au bas du cadre
-  const roomy = (what, crossings, trueScale) => {
-    const { svg } = Profil.draw({ ...profile(crossings), plateforme: { type: "sens", pente: 2.3 } }, trueScale);
+  const roomy = (what, crossings) => {
+    const { svg } = Profil.draw({ ...profile(crossings), plateforme: { type: "sens", pente: 2.3 } });
     document.documentElement.append(svg);
     const [width, slope] = [...svg.querySelectorAll("text.place")].filter((t) => /^(plateforme|dévers)/.test(t.textContent)).map((t) => t.getBBox());
     const road = svg.querySelector(".chaussee").getBBox(), plotBottom = Math.max(...[...svg.querySelectorAll("line.grille")].map((l) => Number(l.getAttribute("y2"))));
@@ -66,28 +63,25 @@ try {
   };
   const tilted = crossing(0, () => -0.1, 17).map((c) => ({ ...c, points: c.points.map(([d, z]) => [d, d <= 3 && c.cote === "droit" ? -0.03 * d : z]) }));
   const hill = (x) => Math.min(8, x * 1.5);
-  roomy("terrain plat, à l'échelle", flat, true);
-  roomy("terrain plat, exagéré", flat, false);
-  roomy("talus montant, à l'échelle", [crossing(0, hill, 17)], true);
-  roomy("talus montant, exagéré", [crossing(0, hill, 17)], false);
-  roomy("chaussée en dévers, exagéré", [tilted], false);
+  roomy("terrain plat", flat);
+  roomy("talus montant", [crossing(0, hill, 17)]);
+  roomy("chaussée en dévers", [tilted]);
   // Dévers de la plateforme : sur le graphique et dans la légende
-  const text = (plateforme) => { const d = Profil.draw({ ...profile(flat), plateforme }, true); return [d.svg.textContent, d.legend.textContent]; };
+  const text = (plateforme) => { const d = Profil.draw({ ...profile(flat), plateforme }); return [d.svg.textContent, d.legend.textContent]; };
   const says = (what, [graph, legend], inGraph, inLegend) => expect(`${what} : ${inLegend}`, graph.includes(inGraph) && legend.includes(inLegend));
   says("un sens", text({ type: "sens", pente: 2.3 }), "dévers 2\u00a0% →", "dévers 2\u00a0% vers la droite");
   says("toit", text({ type: "toit", pente: 2.5, gauche: -2.4, droite: 2.6 }), "toit 3\u00a0%", "en toit, pente moyenne 3\u00a0%");
   says("demi-chaussées", text({ type: "demi", gauche: -3, droite: 0.2 }), "dévers ← 3\u00a0% | moins de 1\u00a0%", "à gauche 3\u00a0% vers la gauche, à droite moins de 1\u00a0%");
   says("non déterminé", text({ type: "indetermine" }), "plateforme", "dévers non déterminé");
-  // Canopée hors du cadre : sa hauteur, à l'échelle seulement, de chaque côté où elle dépasse
+  // Canopée hors du cadre : sa hauteur, de chaque côté où elle dépasse
   const fine = (vegetation) => ({ points: 100, lignes: [], bords: {}, herbe: [], eau: [], separateur: null, vegetation });
   const trees = (x0, z) => [...Array(9).keys()].map((k) => [x0 + k * 0.5, z]);
-  const labels = (veg, scale = true, plants = true) => [...Profil.draw(profile(flat), scale, fine(veg), plants).svg.querySelectorAll("text.canopee")].map((t) => t.textContent).join(" | ");
+  const labels = (veg, plants = true) => [...Profil.draw(profile(flat), fine(veg), plants).svg.querySelectorAll("text.canopee")].map((t) => t.textContent).join(" | ");
   const canopy = (what, got, expected) => expect(`${what} : « ${got} » (attendu « ${expected} »)`, got === expected);
   canopy("arbres de 40 m à droite", labels(trees(5, 40)), "canopée +40 m");
   canopy("arbres des deux côtés", labels([...trees(-12, 30), ...trees(5, 40)]), "canopée +30 m | canopée +40 m");
   canopy("arbres de 5 m, dans le cadre", labels(trees(5, 5)), "");
-  canopy("hauteurs exagérées", labels(trees(5, 40), false), "");
-  canopy("case Végétation décochée", labels(trees(5, 40), true, false), "");
+  canopy("case Végétation décochée", labels(trees(5, 40), false), "");
   // Placement « enveloppe » des étiquettes (Profil.etiquettes) : hors chaussée, aucune étiquette à moins de `marge` px d'une courbe de
   // données (terrain, autres travers, végétation, herbe ; canopée exceptée), ni sur une autre étiquette (boîtes de texte du SVG)
   { const E = Profil.etiquettes, saved = E.mode;
@@ -97,7 +91,7 @@ try {
       resultats: { gauche: { chute: [0.8, 1.5, false, 0], devers: [0.6, 1, 0, 4, 2.4, false] }, droit: { chute: [0.8, 1.5, false, 5], devers: [0.5, 1, 0, 4, 2, false] } } };
     const veg = [...trees(-12, -8, 4), ...trees(7, 12, 6)];
     for (const [what, plants] of [["avec végétation", true], ["sans végétation", false]]) {
-      const { svg } = Profil.draw(structuredClone(withResults), false, fine(veg), plants);
+      const { svg } = Profil.draw(structuredClone(withResults), fine(veg), plants);
       document.documentElement.append(svg);
       const labels = [...svg.querySelectorAll("text.place")].filter((t) => !t.hasAttribute("data-chaussee") && !t.hasAttribute("data-suite") && !t.classList.contains("canopee"));
       const pts = [];
@@ -120,7 +114,7 @@ try {
     const parts = [[0.42, 1, 2.5, 1.0, false, false], [1.2, 2.5, 4, 1.4, false, true]];
     const two = { ...profile(cs), resultats: { droit: { chute: [0.8, 1.5, false, 0], devers: [0.64, 1, 0, 4, 2.4, false, parts] } } };
     const one = { ...profile(cs), resultats: { droit: { chute: [0.8, 1.5, false, 0], devers: [0.52, 1, 0, 4, 2.4, false, []] } } };
-    const draw = (p, o) => Profil.draw(structuredClone(p), false, fine([]), false, 1.9, null, o);
+    const draw = (p, o) => Profil.draw(structuredClone(p), fine([]), false, 1.9, null, o);
     const split = draw(two, {}), simple = draw(one, {}), off = draw(two, { talus: false });
     const names = (d) => [...d.svg.querySelectorAll("text.devers-texte")].map((t) => t.textContent.replace(/\s+/g, " "));
     const lines = (d) => [...d.svg.querySelectorAll("line.devers")].filter((e) => !e.closest("g.cle-lecture")).length;  // hors clé de lecture
@@ -144,7 +138,7 @@ try {
     const base = { ...profile(sep), plateforme: { type: "demi", gauche: -2, droite: 1.5 }, resultats: results, en_long: longs,
       eau: [{ x: 6, nom: "Ruisseau" }, { de: -9, a: -7, nature: "Plan d'eau" }] };
     const grown = { points: 100, lignes: [0], herbe: [[4, 6]], eau: [[8, -2]], separateur: null, vegetation: trees(5, 40) };
-    const opts = (o, p = base, f = grown) => Profil.draw(structuredClone(p), true, f, true, 1.9, null, o);
+    const opts = (o, p = base, f = grown) => Profil.draw(structuredClone(p), f, true, 1.9, null, o);
     const full = opts({});
     const shows = (svg, sel) => [...(svg?.querySelectorAll(sel) ?? [])].filter((e) => !e.closest("g.cle-lecture")).length;  // hors clé de lecture
     const hide = (name, what, sel, count, extra = () => true) => {
@@ -211,14 +205,14 @@ try {
     // Coupes voisines : seules celles lues dans le profil sont nommées, dessinées dans la clé et en bande du profil en long
     const near5 = { ...base, profils: [sep[0], sep[1]].flat() };  // photo et +5 m seulement (−5 et ±10 m retirées par Python)
     const only = { ...base, profils: sep[0] };  // coupe de la photo seule
-    const keyOf = (p) => [...Profil.draw(structuredClone(p), true).svg.querySelectorAll("g.cle-lecture text")].map((t) => t.textContent).find((t) => t.startsWith("travers"));
+    const keyOf = (p) => [...Profil.draw(structuredClone(p)).svg.querySelectorAll("g.cle-lecture text")].map((t) => t.textContent).find((t) => t.startsWith("travers"));
     expect(`clé de lecture : « ${keyOf(near5)} » avec +5 m seulement, rien avec la coupe seule (${keyOf(only)})`, keyOf(near5) === "travers à ±5 m" && keyOf(only) === undefined);
-    expect("légende : « travers à 5 m devant et derrière » sans ±10 m ; rien avec la coupe seule", /travers à 5 m devant et derrière/.test(Profil.draw(structuredClone(near5), true).legend.textContent)
-      && !/pointillés\u00a0: travers/.test(Profil.draw(structuredClone(only), true).legend.textContent));
-    const band = (p) => Profil.draw(structuredClone(p), true).long.querySelector("rect.bande-travers");
+    expect("légende : « travers à 5 m devant et derrière » sans ±10 m ; rien avec la coupe seule", /travers à 5 m devant et derrière/.test(Profil.draw(structuredClone(near5)).legend.textContent)
+      && !/pointillés\u00a0: travers/.test(Profil.draw(structuredClone(only)).legend.textContent));
+    const band = (p) => Profil.draw(structuredClone(p)).long.querySelector("rect.bande-travers");
     expect(`profil en long : bande des travers de −5 à +5 m (${band({ ...base, profils: [...sep[0], ...sep[1], ...sep[2]] })?.getAttribute("width")} px) au lieu de ±10 m, aucune avec la coupe seule`,
       band({ ...base, profils: [...sep[0], ...sep[1], ...sep[2]] }) !== null && band(only) === null
-      && /Bande grise : les 3 travers du graphique du dessus \(−5 à \+5 m/.test(Profil.draw(structuredClone({ ...base, profils: [...sep[0], ...sep[1], ...sep[2]] }), true).legend.textContent));
+      && /Bande grise : les 3 travers du graphique du dessus \(−5 à \+5 m/.test(Profil.draw(structuredClone({ ...base, profils: [...sep[0], ...sep[1], ...sep[2]] })).legend.textContent));
     // Cases par défaut : repliées, toutes cochées (réglages.js : coché sauf « 0 » dans le stockage, effacé par la page d'essai)
     const page = new DOMParser().parseFromString(await (await fetch("../index.html")).text(), "text/html"), details = page.querySelector("#profil-options");
     const inputs = [...details.querySelectorAll("input[type=checkbox]")];
@@ -234,7 +228,7 @@ try {
     expect("fenêtre sans calcul près d'un pont : message et case de la fenêtre, cachés par défaut, case décochée", blocked?.hasAttribute("hidden")
       && /Profil désactivé sur les ponts \(relief LiDAR peut-être faux : dessous du pont ou abords\)\./.test(blocked.textContent)
       && blocked.querySelector("#profil-pont-fenetre") && !blocked.querySelector("#profil-pont-fenetre").hasAttribute("checked"));
-    { const onBridge = { ...base, pont: true }, warn = (p, o) => Profil.draw(structuredClone(p), true, null, true, 1.9, null, o);
+    { const onBridge = { ...base, pont: true }, warn = (p, o) => Profil.draw(structuredClone(p), null, true, 1.9, null, o);
       const inSvg = (d) => [...d.svg.querySelectorAll("text.mention-carrefour-texte")].filter((t) => /Pont\u00a0: relief LiDAR peut-être faux \(dessous du pont ou abords\)/.test(t.textContent)).length;
       expect("pont, option cochée : avertissement dans le graphique et en tête de la légende, jamais masqué par les autres options",
         inSvg(warn(onBridge, { pontAutorise: true })) === 1 && /relief LiDAR peut-être faux/.test(warn(onBridge, { pontAutorise: true }).legend.textContent)
@@ -264,7 +258,7 @@ try {
     expect("cassure : profil de 28 m (moins de 40 m) : une seule pente", short && !short.cassure); }
   // Profil en long : noms de carrefours dans la bande au-dessus du cadre, jamais sur le terrain, ni l'un sur l'autre ni coupés
   const road = (fins) => { const svg = Profil.draw({ ...profile(flat), en_long: { pente: 4.7, max: null, fins,
-    points: [...Array(51).keys()].map((k) => [k * 2 - 50, (k * 2 - 50) * 0.047]) } }, true).long; document.documentElement.append(svg); return svg; };
+    points: [...Array(51).keys()].map((k) => [k * 2 - 50, (k * 2 - 50) * 0.047]) } }).long; document.documentElement.append(svg); return svg; };
   const names = (what, fins, count) => {
     const svg = road(fins), width = svg.viewBox.baseVal.width, plotTop = Math.min(...[...svg.querySelectorAll(".grille")].map((l) => Number(l.getAttribute("y1"))));
     const boxes = [...svg.querySelectorAll("text.etiquette-profil.place")].map((t) => t.getBBox()), ground = svg.querySelector(".sol").getBBox();
@@ -301,7 +295,7 @@ try {
   dashes("deux lignes distinctes", [[-4, [-2.5, 1]], [2, [-2.25, 1.25]]], [-2.25, 1.25]);
   dashes("trop éloignées d'un travers à l'autre", [[-4, [1]], [2, [2]]], []);
   // Bord supposé (G3) : gauche mesuré (rupture de pente), droit sans relief ni voisins (largeur type) : traits et étiquettes distincts
-  const guess = Profil.draw(profile([crossing(0, () => -0.1, 17).map((c) => (c.cote === "droit" ? { ...c, relief: null } : c))]), true).svg;
+  const guess = Profil.draw(profile([crossing(0, () => -0.1, 17).map((c) => (c.cote === "droit" ? { ...c, relief: null } : c))])).svg;
   const trait = (side) => guess.querySelectorAll("line[data-bord]")[side === "gauche" ? 0 : 1];
   const [lm, ls] = [trait("gauche"), trait("droit")];
   expect(`bord mesuré en trait plein, supposé en tirets longs : ${lm?.dataset.bord}/${ls?.dataset.bord}`,
@@ -309,15 +303,13 @@ try {
   expect("étiquette « bord supposé » du seul côté supposé", [...guess.querySelectorAll("text:not(.cle-profil)")].filter((t) => t.textContent === "bord supposé").length === 1);
   // Clé de lecture (G2) sous le graphique, seulement avec ce qui est dessiné ; largeur réelle des textes (G9)
   const keyWords = (svg) => [...svg.querySelectorAll("g.cle-lecture text")].map((t) => t.textContent);
-  const k1 = keyWords(guess), k0 = keyWords(Profil.draw(profile(flat), true).svg);
+  const k1 = keyWords(guess), k0 = keyWords(Profil.draw(profile(flat)).svg);
   expect(`clé : ${k1.join(", ")}`, k1.includes("terrain de la photo") && k1.includes("bord mesuré") && k1.includes("bord supposé") && k1.includes("plateforme"));
   expect(`clé sans élément absent : ${k0.join(", ")}`, ["bord supposé", "chute", "dévers", "eau", "herbe", "végétation", "séparateur", "travers à ±5 et 10 m"].every((w) => !k0.includes(w)));
-  const withKey = Profil.draw(profile(flat), true).svg, vb = withKey.viewBox.baseVal;
+  const withKey = Profil.draw(profile(flat)).svg, vb = withKey.viewBox.baseVal;
   expect(`viewBox agrandi pour la clé : ${vb.height} > 380`, vb.height > 380 && [...withKey.querySelectorAll("g.cle-lecture text")].every((t) => Number(t.getAttribute("y")) > 380 && Number(t.getAttribute("y")) < vb.height));
-  const m = Profil.draw(profile(flat), false).svg;
-  expect("mention « Hauteurs ×N » et clé dans le viewBox", [...m.querySelectorAll("text")].some((t) => t.textContent.startsWith("Hauteurs ×")));
   // Survol (G4) : pointeur sur la graduation « 10 m » du côté droit ; étiquette lue, puis départ du pointeur
-  const hover = Profil.draw(profile(flat), true).svg;
+  const hover = Profil.draw(profile(flat)).svg;
   document.documentElement.append(hover);
   hover.style.width = "700px";
   const tick = [...hover.querySelectorAll("text.graduation[text-anchor=middle]")].filter((t) => t.textContent === "10 m")
@@ -337,12 +329,12 @@ try {
   // Recalage des bords à la main : bords imposés dessinés et nommés, position permise (Profil.limiteBord), curseurs de la carte
   { const manual = (cs, sides) => cs.map((c) => ({ ...c, manuel: sides.includes(c.cote) }));
     const hand = { ...profile([manual(crossing(0, () => -0.1, 17), ["droit"])]), repere: [[5, 47], [5.0000131, 47]] };
-    const drawn = Profil.draw(hand, true);
+    const drawn = Profil.draw(hand);
     expect("bord recalé : même trait que les bords mesurés, sans mention « à la main » ni couleur à part",
       [...drawn.svg.querySelectorAll('.bord[data-bord="mesure"]')].filter((l) => !l.closest("g.cle-lecture")).length === 2
       && !drawn.svg.textContent.includes("à la main") && !/recalés? à la main/.test(drawn.legend.textContent) && !drawn.svg.querySelector('[data-bord="main"]'));
         { // bande grise de la plateforme : du bord gauche au bord droit du résultat, calculés ou recalés (4,4 m, hors point du terrain)
-      const bandEnds = (cs) => { const out = Profil.draw(profile([cs]), true).svg, band = out.querySelector("path.chaussee");
+      const bandEnds = (cs) => { const out = Profil.draw(profile([cs])).svg, band = out.querySelector("path.chaussee");
         const lines = [...out.querySelectorAll('line.bord[data-bord]')].filter((l) => !l.closest("g.cle-lecture")).map((l) => +l.getAttribute("x1")).sort((a, b) => a - b);
         const xs = band.getAttribute("d").match(/[ML]\s*(-?[\d.]+)/g).map((m) => +m.replace(/[ML]\s*/, ""));
         return { first: xs[0], last: xs.at(-1), left: lines[0], right: lines.at(-1) }; };
@@ -415,7 +407,7 @@ try {
     map.remove();
     box.remove(); }
   // Route étroite : le graphique est à sa hauteur ; la caméra (1,9 m) ne compte pas comme haut du terrain
-  check("caméra au-dessus d'un terrain plat", Profil.draw(profile([crossing(0, () => -0.1, 4)], "caméra"), true, null, true, 1.9), 1);
+  check("caméra au-dessus d'un terrain plat", Profil.draw(profile([crossing(0, () => -0.1, 4)], "caméra"), null, true, 1.9), 1);
 } catch (error) { fail("exception : " + (error.stack || error)); }
 fin();
 </script>

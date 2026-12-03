@@ -495,7 +495,7 @@ repère de plus, posé à une largeur depuis le bord de chaussée du même côt�
 `SHOULDER_MIN` = 0,10 m au moins quand il est recalé à la main (`App.use_manual_shoulders`). On garde la largeur, pas la position :
 `profile["accotements"]` = `{côté: {"largeur", "manuel"}}`, et sa position vaut le bord (calculé ou recalé) plus ou moins la largeur ;
 un bord déplacé l'entraîne. Le recalcul passe par le même chemin que celui des bords (`_redo_edges`, sans relire le terrain) ;
-`use_manual_edges("{}")` (« Bords automatiques ») le remet à 3 m. Ni plateforme, ni chute, ni dévers n'en dépendent.
+`use_manual_edges("{}")` (« Bords automatiques ») le remet à 3 m. Ni plateforme, ni chute, ni dévers n'en dépendent. Sur le graphique, la case « Accotements » les montre ou les masque (affichage seul : les largeurs recalées sont gardées).
 
 ### 8.3 Chaussées séparées et séparateur
 
@@ -569,7 +569,7 @@ la portée (45 m), dont un bout du travers est dans l'eau, est fermé à ce bout
 ### 8.6 Caméra
 
 La caméra est dessinée à sa hauteur (réglage « Hauteur de caméra ») au-dessus du sol sous
-l'origine, seulement quand les hauteurs sont à l'échelle.
+l'origine. Le graphique du profil en travers est toujours à l'échelle des distances (plus d'exagération des hauteurs).
 
 ### 8.7 Dévers de la plateforme
 
@@ -821,8 +821,8 @@ Ce que l'analyse en tire :
 - **Végétation haute** : plus haut point des classes 3 à 5 (herbe haute, arbustes, arbres) à
   ±0,25 m près. La ligne est lissée sur ±1 m. La légende dit où elle commence de chaque côté, et
   sa hauteur au-dessus du sol au moment du relevé LiDAR (2021 à 2024 : fauchage, élagage ou
-  repousse depuis). Hauteurs à l'échelle, si elle sort du cadre : « canopée +18 m », plus haut point
-  de la ligne de ce côté au-dessus de la plateforme ; rien avec les hauteurs exagérées.
+  repousse depuis). Si elle sort du cadre : « canopée +18 m », plus haut point
+  de la ligne de ce côté au-dessus de la plateforme.
 - **Eau** : points de la classe 9, à leur altitude (niveau du jour du relevé). Souvent absents,
   car l'eau renvoie mal le laser.
 

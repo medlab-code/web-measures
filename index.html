@@ -941,8 +941,8 @@ enregistrée en PNG et copiée dans le presse-papiers">
     <form method="dialog">
       <fieldset class="groupe">
         <legend>Affichage</legend>
-        <label title="Hauteurs à la même échelle que les distances, sans exagération : le relief tel qu'il est, caméra à sa hauteur (cochée à chaque ouverture)">
-          <input id="profil-echelle" type="checkbox" checked class="interrupteur"> Hauteurs à l'échelle</label>
+        <label title="Accotements : traits verts, noms, largeurs et flèches sur le graphique, curseurs verts sur la carte (choix retenu pour les profils suivants) ; décochée, les largeurs recalées sont gardées et reviennent en recochant">
+          <input id="profil-accotements" type="checkbox" class="interrupteur" checked disabled> Accotements</label>
         <label title="Végétation lue par l'analyse fine : ligne verte (hauteur maximale) et herbe au sol (choix retenu pour les profils suivants)">
           <input id="profil-vegetation" type="checkbox" class="interrupteur" checked disabled> Végétation</label>
         <button id="profil-legende" type="button" aria-pressed="true"
@@ -1011,7 +1011,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
             <input type="checkbox" class="interrupteur" data-option="herbe" checked> Herbe</label>
           <label title="Ligne verte de la hauteur maximale de la végétation, lue par l'analyse fine (affichage seul)">
             <input type="checkbox" class="interrupteur" data-option="vegetation" checked> Végétation</label>
-          <label title="Mention « canopée +… m » des arbres hors du cadre, hauteurs à l'échelle (affichage seul)">
+          <label title="Mention « canopée +… m » des arbres hors du cadre (affichage seul)">
             <input type="checkbox" class="interrupteur" data-option="canopee" checked> Canopée</label>
           <label title="Ponts, creux comblés et tunnels du profil en long : tablier en tirets et nom (affichage seul)">
             <input type="checkbox" class="interrupteur" data-option="ponts" checked> Ponts</label>

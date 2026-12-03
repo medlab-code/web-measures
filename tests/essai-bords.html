@@ -194,12 +194,6 @@ const BRIDGES = ["2eed13c0-cb03-437f-9752-2f3b6b0d0478", "e375c98e-31c5-426a-ba9
           || !dialog.querySelector("svg .separateur")) twin = 0;
         const blob = await w.modules.Profil.png(dialog.querySelector("svg"), dialog.querySelector("h2").textContent, dialog.querySelector(".legende"));
         await log("IMAGE 61dd94c4-e5d1-4eb0-9762-73a72f18b5cb " + await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); }));
-        // Hauteurs à l'échelle : profil presque plat, étiquettes écartées l'une de l'autre
-        const scale = doc.querySelector("#profil-echelle");
-        scale.checked = true; scale.dispatchEvent(new w.Event("change"));
-        const flat = await w.modules.Profil.png(dialog.querySelector("svg"), dialog.querySelector("h2").textContent, dialog.querySelector(".legende"));
-        await log("IMAGE 61dd94c4-echelle " + await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(flat); }));
-        scale.checked = false; scale.dispatchEvent(new w.Event("change"));
         dialog.close();
       } }
     log(`encadrés affichés : ${shown} · profils dessinés : ${drawn} · loupe : ${zoomed} · chaussées séparées : ${twin} · séparateur dans le relief : ${separated}`);
