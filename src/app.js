@@ -632,7 +632,7 @@ import { Visionneuse } from "./visionneuse.js";
   // Taille des boutons et étiquettes au style commun (variable CSS --echelle-ui, lue par style.css : 1, 1,25 ou 1,5) ; gardée, effet immédiat
   {
     const scale = $("#echelle-ui");
-    // « grande » par défaut ; un choix déjà gardé est respecté
+    // « Normale » (1,25) par défaut ; un choix déjà gardé est respecté
     scale.value = ["1", "1.25", "1.5"].includes(store.get("echelle-ui", "1.25")) ? store.get("echelle-ui", "1.25") : "1.25";
     document.documentElement.style.setProperty("--echelle-ui", scale.value);
     scale.addEventListener("change", () => {

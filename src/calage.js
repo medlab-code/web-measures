@@ -29,20 +29,19 @@ const Calage = {
     };
     const tell = () => { if (etat.app) etat.app.calage_panel(isOpen(), selected ?? -1, hover ?? -1); };
 
-    /** Panneau sous le bouton de calage, sans sortir de la vue (la page est zoomée par --echelle-ui, comme le panneau). */
+    /** Panneau sous le bouton de calage, sans sortir de la vue (sans zoom --echelle-ui, coordonnées directes dans #vue). */
     function place() {
       if (!isOpen()) return;
-      const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--echelle-ui")) || 1;
       const vue = $("#vue").getBoundingClientRect(), bar = $("#reglage-image").getBoundingClientRect();
       const anchor = (voyant.hidden ? $("#calage-visionneuse") : voyant).getBoundingClientRect();
       const width = panneau.getBoundingClientRect().width;
       const left = Math.max(8, Math.min(anchor.left - vue.left, vue.width - width - 8));
-      panneau.style.left = `${left / zoom}px`;
+      panneau.style.left = `${left}px`;
       // sous la barre, et sous l'étiquette du pont (#chute) quand elle est là, à gauche comme lui
       const chute = $("#chute"), cb = chute.hidden ? null : chute.getBoundingClientRect();
       const top = Math.max(bar.bottom, cb && cb.width ? cb.bottom : 0);
-      panneau.style.top = `${(top - vue.top + 6) / zoom}px`;
-      panneau.style.maxHeight = `${Math.max(120, vue.bottom - top - 24) / zoom}px`;
+      panneau.style.top = `${top - vue.top + 6}px`;
+      panneau.style.maxHeight = `${Math.max(120, vue.bottom - top - 24)}px`;
     }
 
     const auto = () => info?.auto ?? { available: false, off: false, count: null, loose: false };
