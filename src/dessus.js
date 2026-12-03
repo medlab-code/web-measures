@@ -644,7 +644,8 @@ const Dessus = (() => {
   const FRAGMENT = `#version 300 es
     precision highp float;
     in vec3 world;
-    out vec4 color;
+    layout(location = 0) out vec4 color;
+    layout(location = 1) out vec4 picked;
     uniform sampler2D pano;
     uniform mat3 turn;
     uniform vec3 camera;
@@ -698,12 +699,13 @@ const Dessus = (() => {
       // d'elle mais à plus de sure m de sa propre caméra (14f7bc5a : taches transparentes à 7 m) ; photo seule : sa caméra
       float far = zone.z > 0.0 ? 0.0 : smoothstep(sure, reach, masked > 0.5 ? length(world.xy - frameCentre) : dist);  // rectangle net : ni grisé ni transparence
       color = vec4(mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), far), 1.0 - 0.5 * far);
+      picked = vec4(index / 255.0, 0.0, 0.0, 1.0);
       if (stage == 2) { if (hidden || far > 0.02) discard; color.a = 1.0; }
-      if (stage == 3) color = vec4(index / 255.0, 0.0, 0.0, 1.0);
+      if (stage == 3) color = picked;
       if (stage == 4) color.a = !hidden && dist < joinReach ? 1.0 : 0.0;  // couleur gardée, alpha : sol sûr
     }`;
 
-  let gl = null, program = null;
+  let gl = null, program = null, programLocs = null, meshCache = null;
   function context() {
     if (gl) return gl;
     const canvas = document.createElement("canvas");
@@ -720,6 +722,15 @@ const Dessus = (() => {
     }
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    const u = (name) => gl.getUniformLocation(program, name);
+    programLocs = {
+      ground: gl.getAttribLocation(program, "ground"),
+      reach: u("reach"), sure: u("sure"), wide: u("wide"), shade: u("shade"), joinReach: u("joinReach"),
+      masked: u("masked"), stage: u("stage"), band: u("band"), bend: u("bend"), zone: u("zone"),
+      hasBend: u("hasBend"), index: u("index"), fix: u("fix"), fixMore: u("fixMore"), turn: u("turn"),
+      camera: u("camera"), car: u("car"), hasOutline: u("hasOutline"), outline: u("outline"),
+      height: u("height"), sigma: u("sigma"), heading: u("heading"), top: u("top"),
+    };
     return gl;
   }
 
@@ -745,23 +756,40 @@ const Dessus = (() => {
    * zoneRect pour ne garder que lui, net (sans grisé ni transparence), toutes photos confondues, ou null (image affichée seulement,
    * pas les rendus de calcul des raccords, qui gardent leur fondu et leurs zones communes). */
   function render(layers, terrain, frame = layers[0].pose, band = null, size = SIZE, stage = 0, into = null, reach = REACH, zone = null) {
-    const g = context();
+    const g = context(), L = programLocs;
     if (!into && g.canvas.width !== size) g.canvas.width = g.canvas.height = size;
     g.bindFramebuffer(g.FRAMEBUFFER, into ? into.frame : null);  // into : cible (voir target), sinon le canevas
-    // maillage du terrain, sinon plan
-    const n = terrain ? meshSide(terrain) : 2 * reach / STEP + 1, R = (n - 1) * STEP / 2, base = terrain ? terrain[(n * n - 1) / 2] : 0;
-    const vertices = new Float32Array(3 * n * n);
-    for (let j = 0, k = 0; j < n; j++) {
-      for (let i = 0; i < n; i++, k++) {
-        vertices.set([-R + i * STEP, -R + j * STEP, terrain ? terrain[k] - base : 0], 3 * k);
+    // maillage du terrain, sinon plan (mis en cache tant que le terrain et la portée ne changent pas)
+    const n = terrain ? meshSide(terrain) : 2 * reach / STEP + 1;
+    if (!meshCache) meshCache = { vertexBuffer: g.createBuffer(), indexBuffer: g.createBuffer(), terrain: undefined, reach: undefined, n: 0, count: 0 };
+    if (meshCache.terrain !== terrain || meshCache.reach !== reach || meshCache.n !== n) {
+      const R = (n - 1) * STEP / 2, base = terrain ? terrain[(n * n - 1) / 2] : 0;
+      const vertices = new Float32Array(3 * n * n);
+      for (let j = 0, k = 0; j < n; j++) {
+        for (let i = 0; i < n; i++, k++) {
+          vertices[3 * k] = -R + i * STEP;
+          vertices[3 * k + 1] = -R + j * STEP;
+          vertices[3 * k + 2] = terrain ? terrain[k] - base : 0;
+        }
       }
-    }
-    const indices = new Uint16Array(6 * (n - 1) * (n - 1));
-    for (let j = 0, k = 0; j < n - 1; j++) {
-      for (let i = 0; i < n - 1; i++, k += 6) {
-        const c = j * n + i;
-        indices.set([c, c + 1, c + n, c + 1, c + n + 1, c + n], k);
+      g.bindBuffer(g.ARRAY_BUFFER, meshCache.vertexBuffer);
+      g.bufferData(g.ARRAY_BUFFER, vertices, g.STATIC_DRAW);
+      if (meshCache.n !== n) {
+        const indices = new Uint16Array(6 * (n - 1) * (n - 1));
+        for (let j = 0, k = 0; j < n - 1; j++) {
+          for (let i = 0; i < n - 1; i++, k += 6) {
+            const c = j * n + i;
+            indices[k] = c; indices[k + 1] = c + 1; indices[k + 2] = c + n;
+            indices[k + 3] = c + 1; indices[k + 4] = c + n + 1; indices[k + 5] = c + n;
+          }
+        }
+        g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, meshCache.indexBuffer);
+        g.bufferData(g.ELEMENT_ARRAY_BUFFER, indices, g.STATIC_DRAW);
+        meshCache.n = n;
+        meshCache.count = indices.length;
       }
+      meshCache.terrain = terrain;
+      meshCache.reach = reach;
     }
     g.useProgram(program);
     g.viewport(0, 0, size, size);
@@ -769,53 +797,48 @@ const Dessus = (() => {
     g.clearDepth(1);
     g.enable(g.DEPTH_TEST);
     g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
-    const vertexBuffer = g.createBuffer(), indexBuffer = g.createBuffer();
-    g.bindBuffer(g.ARRAY_BUFFER, vertexBuffer);
-    g.bufferData(g.ARRAY_BUFFER, vertices, g.STATIC_DRAW);
-    g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    g.bufferData(g.ELEMENT_ARRAY_BUFFER, indices, g.STATIC_DRAW);
-    const place = g.getAttribLocation(program, "ground");
-    g.enableVertexAttribArray(place);
-    g.vertexAttribPointer(place, 3, g.FLOAT, false, 0, 0);
-    const uniform = (name) => g.getUniformLocation(program, name), main = frame;
-    g.uniform1f(uniform("reach"), reach);
-    g.uniform1f(uniform("sure"), SURE);
-    g.uniform1f(uniform("wide"), CAR.wide);
-    g.uniform1f(uniform("shade"), SHADE);
-    g.uniform1f(uniform("joinReach"), rasterReach);
-    g.uniform1f(uniform("masked"), layers.length > 1 ? 1 : 0);  // photo seule : son véhicule plutôt qu'un trou
-    g.uniform1i(uniform("stage"), stage);
+    g.bindBuffer(g.ARRAY_BUFFER, meshCache.vertexBuffer);
+    g.enableVertexAttribArray(L.ground);
+    g.vertexAttribPointer(L.ground, 3, g.FLOAT, false, 0, 0);
+    g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, meshCache.indexBuffer);
+    const main = frame;
+    g.uniform1f(L.reach, reach);
+    g.uniform1f(L.sure, SURE);
+    g.uniform1f(L.wide, CAR.wide);
+    g.uniform1f(L.shade, SHADE);
+    g.uniform1f(L.joinReach, rasterReach);
+    g.uniform1f(L.masked, layers.length > 1 ? 1 : 0);  // photo seule : son véhicule plutôt qu'un trou
+    g.uniform1i(L.stage, stage);
     // band : axe de la route [est, nord], et demi-longueur, demi-largeur gardées (par défaut la zone idéale, BEST)
-    g.uniform4f(uniform("band"), band ? band[0] : 0, band ? band[1] : 1, band ? band[2] ?? BEST.along : 1e6,
+    g.uniform4f(L.band, band ? band[0] : 0, band ? band[1] : 1, band ? band[2] ?? BEST.along : 1e6,
       band ? band[3] ?? BEST.wide : 1e6);
-    g.uniform1i(uniform("bend"), 1);
-    g.uniform4f(uniform("zone"), zone ? zone.axis[0] : 0, zone ? zone.axis[1] : 0, zone ? zone.along : 0, zone ? zone.across : 0);
+    g.uniform1i(L.bend, 1);
+    g.uniform4f(L.zone, zone ? zone.axis[0] : 0, zone ? zone.axis[1] : 0, zone ? zone.along : 0, zone ? zone.across : 0);
+    g.activeTexture(g.TEXTURE0);
     for (const [k, { pano, pose, fix, bend }] of layers.entries()) {
-      g.uniform1i(uniform("hasBend"), bend ? 1 : 0);
+      g.uniform1i(L.hasBend, bend ? 1 : 0);
       if (bend) {
         g.activeTexture(g.TEXTURE1);
         g.bindTexture(g.TEXTURE_2D, bendTexture(bend));
         g.activeTexture(g.TEXTURE0);
       }
-      g.uniform1f(uniform("index"), k + 1);
+      g.uniform1f(L.index, k + 1);
       const [tu, tv, pitch, yaw, scale, roll] = fix || [0, 0, 0, 0, 0, 0];
-      g.uniform4f(uniform("fix"), tu, tv, pitch, yaw);
-      g.uniform2f(uniform("fixMore"), scale, roll);
+      g.uniform4f(L.fix, tu, tv, pitch, yaw);
+      g.uniform2f(L.fixMore, scale, roll);
       const m = rotation(pose), [east, north] = toLocal(pose.lon, pose.lat, main), h = pose.heading * toRad;
-      g.uniformMatrix3fv(uniform("turn"), false, [0, 1, 2].flatMap((c) => m.map((row) => row[c])));
-      g.uniform3f(uniform("camera"), east, north, (terrain ? groundLevel(levelOf(terrain), [east, north], pose.heading) : 0) + pose.height);
-      g.uniform4f(uniform("car"), Math.sin(h), Math.cos(h), CAR.ahead, CAR.long);
-      g.uniform1i(uniform("hasOutline"), pose.outline ? 1 : 0);
-      if (pose.outline) g.uniform1fv(uniform("outline"), pose.outline);
-      g.uniform1f(uniform("height"), pose.height);
-      g.uniform1f(uniform("sigma"), pose.sigma * toRad);
-      g.uniform1f(uniform("heading"), pose.heading * toRad);
-      g.uniform1f(uniform("top"), pano.top);
+      g.uniformMatrix3fv(L.turn, false, [0, 1, 2].flatMap((c) => m.map((row) => row[c])));
+      g.uniform3f(L.camera, east, north, (terrain ? groundLevel(levelOf(terrain), [east, north], pose.heading) : 0) + pose.height);
+      g.uniform4f(L.car, Math.sin(h), Math.cos(h), CAR.ahead, CAR.long);
+      g.uniform1i(L.hasOutline, pose.outline ? 1 : 0);
+      if (pose.outline) g.uniform1fv(L.outline, pose.outline);
+      g.uniform1f(L.height, pose.height);
+      g.uniform1f(L.sigma, pose.sigma * toRad);
+      g.uniform1f(L.heading, pose.heading * toRad);
+      g.uniform1f(L.top, pano.top);
       g.bindTexture(g.TEXTURE_2D, pano.texture);
-      g.drawElements(g.TRIANGLES, indices.length, g.UNSIGNED_SHORT, 0);
+      g.drawElements(g.TRIANGLES, meshCache.count, g.UNSIGNED_SHORT, 0);
     }
-    g.deleteBuffer(vertexBuffer);
-    g.deleteBuffer(indexBuffer);
     g.bindFramebuffer(g.FRAMEBUFFER, null);
     return g.canvas;
   }
@@ -848,6 +871,26 @@ const Dessus = (() => {
     g.bindFramebuffer(g.FRAMEBUFFER, null);
     const free = () => { g.deleteTexture(texture); g.deleteFramebuffer(frame); g.deleteRenderbuffer(depth); };
     return { texture, frame, free };
+  }
+
+  /** Cible double (rendu et numéro de photo gagnante en une passe, MRT). */
+  function dualTarget(size) {
+    const g = context(), texture = g.createTexture(), winner = g.createTexture(), frame = g.createFramebuffer(), depth = g.createRenderbuffer();
+    for (const tex of [texture, winner]) {
+      g.bindTexture(g.TEXTURE_2D, tex);
+      g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, size, size);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
+    }
+    g.bindRenderbuffer(g.RENDERBUFFER, depth);
+    g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT24, size, size);
+    g.bindFramebuffer(g.FRAMEBUFFER, frame);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, texture, 0);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT1, g.TEXTURE_2D, winner, 0);
+    g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, depth);
+    g.drawBuffers([g.COLOR_ATTACHMENT0, g.COLOR_ATTACHMENT1]);
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    const free = () => { g.deleteTexture(texture); g.deleteTexture(winner); g.deleteFramebuffer(frame); g.deleteRenderbuffer(depth); };
+    return { texture, winner, frame, free };
   }
 
   // Fondu des raccords : la luminosité lente d'une photo dépend de l'angle du soleil, le même sol paraît plus clair sur l'une que
@@ -890,7 +933,7 @@ const Dessus = (() => {
       vec3 s = l == 2 ? at(shift1, gl_FragCoord.xy) : l == 3 ? at(shift2, gl_FragCoord.xy) : vec3(0.0);
       color = vec4(c.rgb + s / 255.0, c.a);
     }`;
-  let blend = null;
+  let blend = null, blendLocs = null, blendCorners = null;
   function blendProgram() {
     if (blend) return blend;
     const g = context();
@@ -904,45 +947,77 @@ const Dessus = (() => {
     }
     g.linkProgram(blend);
     if (!g.getProgramParameter(blend, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(blend));
+    blendLocs = {
+      corner: g.getAttribLocation(blend, "corner"),
+      shown: g.getUniformLocation(blend, "shown"),
+      winner: g.getUniformLocation(blend, "winner"),
+      shift1: g.getUniformLocation(blend, "shift1"),
+      shift2: g.getUniformLocation(blend, "shift2"),
+      scale: g.getUniformLocation(blend, "scale"),
+    };
+    blendCorners = g.createBuffer();
+    g.bindBuffer(g.ARRAY_BUFFER, blendCorners);
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
     return blend;
   }
 
+  let blendPx = null, blendIn = null, blendTmpA = null, blendTmpB = null, blendMask = null, blendW = null, blendV = null, blendGrid = null;
   /** Comme render, raccords fondus : tout par la carte graphique, sauf les bandes basses (LOW x LOW), lues et floutées ici.
    * shortcut: deux voisines au plus (précédente et suivante), à étendre si la vue en prend davantage */
   function renderBlended(layers, terrain, frame = layers[0].pose, band = null, size = SIZE, zone = null) {
     if (layers.length < 2 || layers.length > 3 || !readsBack()) return render(layers, terrain, frame, band, size, 0, null, REACH, zone);
-    const g = context(), level = Math.log2(size / LOW), k = size / LOW;
+    const g = context(), lowRender = Math.min(size, LOW * 2), lowLevel = Math.log2(lowRender / LOW), k = size / LOW, L2 = LOW * LOW;
+    blendPx ??= new Uint8Array(4 * L2);
+    blendIn ??= new Float32Array(L2);
+    blendTmpA ??= new Float32Array(L2);
+    blendTmpB ??= new Float32Array(L2);
+    blendMask ??= new Float32Array(L2);
+    blendW ??= new Float32Array(L2);
+    blendV ??= new Float32Array(L2);
+    blendGrid ??= new Float32Array(4 * L2);
     const radius = (sigma) => Math.max(1, Math.round(sigma * LOW / (2 * REACH) / 1.7));  // 3 boîtes : σ ≈ 1,7 r
-    const blur = (a, r) => { let b = a; for (let pass = 0; pass < 3; pass++) b = boxBlur(b, r, LOW); return b; };
-    // Bande basse de chaque photo seule (hors de son véhicule) : moyenne des pixels vus, par les niveaux réduits de sa texture
-    const read = g.createFramebuffer(), px = new Uint8Array(4 * LOW * LOW);
+    const blur = (a, r, out) => {
+      boxBlur(a, r, LOW, blendTmpA);
+      boxBlur(blendTmpA, r, LOW, blendTmpB);
+      return boxBlur(blendTmpB, r, LOW, out);
+    };
+    const px = blendPx, inp = blendIn, mask = blendMask;
+    // Bande basse de chaque photo seule (hors de son véhicule) : rendue à 512 px puis réduite à LOW px par mipmap
+    const read = g.createFramebuffer(), alone = target(lowRender, lowLevel + 1), rLow = radius(LOW_SIGMA), rFill = radius(FILL_SIGMA);
     const low = layers.map((layer) => {
-      const alone = target(size, level + 1);
-      render([layer], terrain, frame, band, size, 2, alone);
-      g.bindTexture(g.TEXTURE_2D, alone.texture);
-      g.generateMipmap(g.TEXTURE_2D);
+      render([layer], terrain, frame, band, lowRender, 2, alone);
+      if (lowLevel > 0) {
+        g.bindTexture(g.TEXTURE_2D, alone.texture);
+        g.generateMipmap(g.TEXTURE_2D);
+      }
       g.bindFramebuffer(g.FRAMEBUFFER, read);
-      g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, alone.texture, level);
+      g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, alone.texture, lowLevel);
       g.readPixels(0, 0, LOW, LOW, g.RGBA, g.UNSIGNED_BYTE, px);  // lignes du sud au nord
-      alone.free();
-      const seen = new Float32Array(LOW * LOW).map((_, q) => px[4 * q + 3] / 255);
-      const m = blur(seen, radius(LOW_SIGMA));
-      return [0, 1, 2].map((c) => blur(new Float32Array(LOW * LOW).map((_, q) => px[4 * q + c]), radius(LOW_SIGMA))
-        .map((v, q) => (m[q] > 0.05 ? v / m[q] : NaN)));
+      for (let q = 0; q < L2; q++) inp[q] = px[4 * q + 3] / 255;
+      blur(inp, rLow, mask);
+      return [0, 1, 2].map((c) => {
+        for (let q = 0; q < L2; q++) inp[q] = px[4 * q + c];
+        const v = blur(inp, rLow, new Float32Array(L2));
+        for (let q = 0; q < L2; q++) v[q] = mask[q] > 0.05 ? v[q] / mask[q] : NaN;
+        return v;
+      });
     });
+    alone.free();
     g.bindFramebuffer(g.FRAMEBUFFER, null);
     g.deleteFramebuffer(read);
-    // Écart de chaque voisine à la photo affichée, étendu sous le véhicule (moyenne pondérée par les cases où il est lu)
+    // Écart de chaque voisine à la photo affichée, étendu sous le véhicule (un seul flou du masque par voisine : identique sur R, V, B)
     const shifts = low.slice(1).map((color) => {
-      const grid = new Float32Array(4 * LOW * LOW);
+      const grid = blendGrid;
+      grid.fill(0);
+      for (let q = 0; q < L2; q++) inp[q] = !Number.isNaN(low[0][0][q]) && !Number.isNaN(color[0][q]) ? 1 : 0;
+      const w = blur(inp, rFill, blendW);
       for (let c = 0; c < 3; c++) {
-        const known = new Float32Array(LOW * LOW), sum = new Float32Array(LOW * LOW);
-        for (let q = 0; q < known.length; q++) {
+        for (let q = 0; q < L2; q++) {
           const d = low[0][c][q] - color[c][q];
-          if (!Number.isNaN(d)) { known[q] = 1; sum[q] = d; }
+          inp[q] = Number.isNaN(d) ? 0 : d;
         }
-        const w = blur(known, radius(FILL_SIGMA)), v = blur(sum, radius(FILL_SIGMA));
-        for (let q = 0; q < known.length; q++) grid[4 * q + c] = w[q] > 1e-3 ? v[q] / w[q] : 0;
+        const v = blur(inp, rFill, blendV);
+        for (let q = 0; q < L2; q++) grid[4 * q + c] = w[q] > 1e-3 ? v[q] / w[q] : 0;
       }
       const texture = g.createTexture();
       g.bindTexture(g.TEXTURE_2D, texture);
@@ -951,30 +1026,29 @@ const Dessus = (() => {
       g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
       return texture;
     });
-    const winner = target(size), shown = target(size);
-    render(layers, terrain, frame, band, size, 3, winner, REACH, zone);
-    render(layers, terrain, frame, band, size, 0, shown, REACH, zone);
+    const both = dualTarget(size);
+    render(layers, terrain, frame, band, size, 0, both, REACH, zone);
     // Mélange sur le canevas
     if (g.canvas.width !== size) g.canvas.width = g.canvas.height = size;
-    const program = blendProgram(), corners = g.createBuffer(), place = g.getAttribLocation(program, "corner");
-    g.useProgram(program);
+    const prog = blendProgram(), BL = blendLocs;
+    g.useProgram(prog);
     g.viewport(0, 0, size, size);
     g.disable(g.DEPTH_TEST);
-    g.bindBuffer(g.ARRAY_BUFFER, corners);
-    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
-    g.enableVertexAttribArray(place);
-    g.vertexAttribPointer(place, 2, g.FLOAT, false, 0, 0);
-    [shown.texture, winner.texture, ...shifts, shifts[0]].slice(0, 4).forEach((texture, unit) => {
+    g.bindBuffer(g.ARRAY_BUFFER, blendCorners);
+    g.enableVertexAttribArray(BL.corner);
+    g.vertexAttribPointer(BL.corner, 2, g.FLOAT, false, 0, 0);
+    [both.texture, both.winner, ...shifts, shifts[0]].slice(0, 4).forEach((texture, unit) => {
       g.activeTexture(g.TEXTURE0 + unit);
       g.bindTexture(g.TEXTURE_2D, texture);
     });
-    ["shown", "winner", "shift1", "shift2"].forEach((name, unit) => g.uniform1i(g.getUniformLocation(program, name), unit));
-    g.uniform1f(g.getUniformLocation(program, "scale"), k);
+    g.uniform1i(BL.shown, 0);
+    g.uniform1i(BL.winner, 1);
+    g.uniform1i(BL.shift1, 2);
+    g.uniform1i(BL.shift2, 3);
+    g.uniform1f(BL.scale, k);
     g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
     g.activeTexture(g.TEXTURE0);
-    g.deleteBuffer(corners);
-    winner.free();
-    shown.free();
+    both.free();
     shifts.forEach((texture) => g.deleteTexture(texture));
     return g.canvas;
   }
@@ -1036,46 +1110,99 @@ const Dessus = (() => {
     return high;
   }
 
+  let rasterRgba = null, rasterGray = null, grainFine = null, grainWide = null;
   /** Grain du sol vu par une photo seule, dans le repère de frame : détail fin (lignes du sud au nord) et pixels valides. */
   function readGrain(layer, terrain, frame, height) {
-    const g = context().canvas.getContext("webgl2"), rgba = new Uint8Array(4 * SIZE * SIZE);
+    const g = context(), n = SIZE * SIZE;
+    rasterRgba ??= new Uint8Array(4 * n);
+    rasterGray ??= new Float32Array(n);
+    grainFine ??= new Float32Array(n);
+    grainWide ??= new Float32Array(n);
     render([{ pano: layer.pano, pose: { ...layer.pose, height } }], terrain, frame);
-    g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rgba);
-    const gray = new Float32Array(SIZE * SIZE), valid = new Uint8Array(SIZE * SIZE);
-    for (let k = 0; k < gray.length; k++) {
+    g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rasterRgba);
+    const rgba = rasterRgba, gray = rasterGray, valid = new Uint8Array(n);
+    for (let k = 0; k < n; k++) {
       gray[k] = rgba[4 * k] + rgba[4 * k + 1] + rgba[4 * k + 2];
       valid[k] = rgba[4 * k + 3] > 50 ? 1 : 0;
     }
-    const fine = boxBlur(gray, 1), wide = boxBlur(gray, 8);
-    return { grain: fine.map((v, k) => v - wide[k]), valid };
+    boxBlur(gray, 1, SIZE, grainFine);
+    boxBlur(gray, 8, SIZE, grainWide);
+    const grain = new Float32Array(n);
+    for (let k = 0; k < n; k++) grain[k] = grainFine[k] - grainWide[k];
+    return { grain, valid };
   }
 
+  let parallaxIdx = new Int32Array(0), parallaxAg = new Float32Array(0), parallaxAg2 = new Float32Array(0);
   /** Décalage (m, est et nord) du grain de b par rapport à a, cherché le long de u (±2 m, ±0,5 m en travers), sur les pixels
-   * keep : { east, north, ncc }, ou null. */
+   * keep : { east, north, ncc }, ou null. Passe grossière (pas de 2 px sur 1 pixel sur 2 de keep) puis passe fine sur les
+   * 3 meilleurs pics séparés. */
   function parallax(a, b, keep, u) {
     const M = 2 * REACH / SIZE, reach = Math.round(2 / M), side = 2 * reach + 1, scores = new Float32Array(side * side).fill(NaN);
-    let best = -Infinity, bx = 0, by = 0;
-    for (let qy = -reach; qy <= reach; qy++) {
-      for (let qx = -reach; qx <= reach; qx++) {
-        if (Math.abs(qx * M * u[1] - qy * M * u[0]) > 0.5) continue;
-        let ab = 0, aa = 0, bb = 0;
-        for (const k of keep) {
-          const i = k + qy * SIZE + qx;
-          if (i < 0 || i >= b.valid.length || !b.valid[i]) continue;
-          ab += a.grain[k] * b.grain[i];
-          aa += a.grain[k] * a.grain[k];
-          bb += b.grain[i] * b.grain[i];
+    const n = keep.length;
+    if (!n) return null;
+    if (parallaxIdx.length < n) {
+      parallaxIdx = new Int32Array(n);
+      parallaxAg = new Float32Array(n);
+      parallaxAg2 = new Float32Array(n);
+    }
+    const idx = parallaxIdx, ag = parallaxAg, ag2 = parallaxAg2, grainA = a.grain, bg = b.grain, bv = b.valid, blen = bv.length;
+    for (let m = 0; m < n; m++) {
+      const k = keep[m], v = grainA[k];
+      idx[m] = k;
+      ag[m] = v;
+      ag2[m] = v * v;
+    }
+    const scoreAt = (qx, qy, step) => {
+      const off = qy * SIZE + qx;
+      let ab = 0, aa = 0, bb = 0;
+      for (let m = 0; m < n; m += step) {
+        const i = idx[m] + off;
+        if (i < 0 || i >= blen || !bv[i]) continue;
+        const bval = bg[i];
+        ab += ag[m] * bval;
+        aa += ag2[m];
+        bb += bval * bval;
+      }
+      return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+    };
+    const tops = [];
+    for (let qy = -reach; qy <= reach; qy += 2) {
+      for (let qx = -reach; qx <= reach; qx += 2) {
+        if (Math.abs(qx * M * u[1] - qy * M * u[0]) > 0.5 + M) continue;
+        const s = scoreAt(qx, qy, 2);
+        const near = tops.findIndex((t) => Math.max(Math.abs(t.qx - qx), Math.abs(t.qy - qy)) <= 4);
+        if (near >= 0) {
+          if (s <= tops[near].s) continue;
+          tops[near] = { qx, qy, s };
+          tops.sort((x, y) => y.s - x.s);
+        } else if (tops.length < 3 || s > tops[2].s) {
+          tops.push({ qx, qy, s });
+          tops.sort((x, y) => y.s - x.s);
+          if (tops.length > 3) tops.pop();
         }
-        const score = aa && bb ? ab / Math.sqrt(aa * bb) : 0;
-        scores[(qy + reach) * side + qx + reach] = score;
-        if (score > best) { best = score; bx = qx; by = qy; }
+      }
+    }
+    const evalFull = (qx, qy) => {
+      if (Math.abs(qx) > reach || Math.abs(qy) > reach || Math.abs(qx * M * u[1] - qy * M * u[0]) > 0.5) return NaN;
+      const cell = (qy + reach) * side + qx + reach;
+      let score = scores[cell];
+      if (Number.isNaN(score)) score = scores[cell] = scoreAt(qx, qy, 1);
+      return score;
+    };
+    let best = -Infinity, bx = 0, by = 0;
+    for (const { qx: cx, qy: cy } of tops) {
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const score = evalFull(cx + dx, cy + dy);
+          if (score > best) { best = score; bx = cx + dx; by = cy + dy; }
+        }
       }
     }
     if (best === -Infinity) return null;
-    const at = (x, y) => scores[(y + reach) * side + x + reach];
     const fit = (l, c, r) => (Number.isNaN(l) || Number.isNaN(r) || l - 2 * c + r === 0 ? 0 : (l - r) / (2 * (l - 2 * c + r)));
     const inside = Math.abs(bx) < reach && Math.abs(by) < reach;
-    const dx = inside ? fit(at(bx - 1, by), best, at(bx + 1, by)) : 0, dy = inside ? fit(at(bx, by - 1), best, at(bx, by + 1)) : 0;
+    const dx = inside ? fit(evalFull(bx - 1, by), best, evalFull(bx + 1, by)) : 0;
+    const dy = inside ? fit(evalFull(bx, by - 1), best, evalFull(bx, by + 1)) : 0;
     return { east: (bx + dx) * M, north: (by + dy) * M, ncc: best };
   }
 
@@ -1085,6 +1212,7 @@ const Dessus = (() => {
   function estimateHeight(main, others, terrain) {
     if (!terrain || !main.pose.up || main.pose.groundTilt) return null;
     const M = 2 * REACH / SIZE, values = [];
+    let mainAtStart = null;
     for (const other of others) {
       if (!other.pose.up || other.pose.groundTilt) continue;
       const [dE, dN] = toLocal(other.pose.lon, other.pose.lat, main.pose), base = Math.hypot(dE, dN);
@@ -1099,7 +1227,8 @@ const Dessus = (() => {
       }
       let height = main.pose.height, last = null, settled = false;
       for (let pass = 0; pass < 3; pass++) {
-        const a = readGrain(main, terrain, main.pose, height), b = readGrain(other, terrain, main.pose, height);
+        const a = pass === 0 ? (mainAtStart ??= readGrain(main, terrain, main.pose, height)) : readGrain(main, terrain, main.pose, height);
+        const b = readGrain(other, terrain, main.pose, height);
         const seen = keep.filter((k) => a.valid[k]);
         last = parallax(a, b, seen, u);
         if (!last) break;
@@ -1476,12 +1605,14 @@ const Dessus = (() => {
   let rasterReach = 11;  // m : portée du sol sûr de readRaster (JOIN_REACH ; LINE_REACH pour les lignes)
   function readRaster(layer, terrain, frame, keepFix = false, reach = JOIN_REACH) {
     rasterReach = reach;
-    const g = context(), rgba = new Uint8Array(4 * SIZE * SIZE);
+    const g = context(), n = SIZE * SIZE;
+    rasterRgba ??= new Uint8Array(4 * n);
+    rasterGray ??= new Float32Array(n);
+    const rgba = rasterRgba, gray = rasterGray, safe = new Uint8Array(n);
     // gris et sol sûr (hors véhicule, à moins de JOIN_REACH m)
     render([{ ...layer, fix: keepFix ? layer.fix : null, bend: null }], terrain, frame, null, SIZE, 4);
     g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rgba);
-    const gray = new Float32Array(SIZE * SIZE), safe = new Uint8Array(SIZE * SIZE);
-    for (let k = 0; k < gray.length; k++) {
+    for (let k = 0; k < n; k++) {
       gray[k] = (rgba[4 * k] + rgba[4 * k + 1] + rgba[4 * k + 2]) / 3;
       safe[k] = rgba[4 * k + 3] > 127 ? 1 : 0;
     }
@@ -1567,14 +1698,42 @@ const Dessus = (() => {
     if (invert) for (let k = 0; k < size; k++) for (let c = 0; c < cols; c++) { re[k * size + c] /= size; im[k * size + c] /= size; }
   }
 
-  // Quadrique ajustée sur 5 x 5 autour d'un pic : [c, gx, gy, hxx/2, hxy, hyy/2]
+  // Quadrique ajustée sur 5 x 5 autour d'un pic : [c, gx, gy, hxx/2, hxy, hyy/2] et sa pseudo-inverse constante (6 x 25)
   const QUAD = [];
   for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) QUAD.push([1, x, y, x * x, x * y, y * y]);
+  const QUAD_PINV = new Float64Array(6 * 25);
+  for (let k = 0; k < 25; k++) {
+    const e = new Float64Array(25);
+    e[k] = 1;
+    const col = leastSquares(QUAD, e);
+    for (let i = 0; i < 6; i++) QUAD_PINV[i * 25 + k] = col[i];
+  }
 
-  let blockSums = [new Float64Array(0), new Float64Array(0)], blockBuffers = null;
-  function blockFields(W) {  // tampons de blockShifts (fenêtre et gabarit combinés, corrélations de la paire), gardés d'un appel à l'autre
-    if (blockBuffers?.[0].length !== W * W) blockBuffers = [0, 1, 2, 3].map(() => new Float64Array(W * W));
+  const allocSums = () => [
+    new Float64Array((SIZE + 1) * (SIZE + 1)),
+    new Float64Array((SIZE + 1) * (SIZE + 1)),
+    new Int32Array((SIZE + 1) * (SIZE + 1)),
+  ];
+  let mainSums = null, blockSums = null, blockBuffers = null;
+  const blockQ = new Float64Array(6);
+  function blockFields(W, side) {  // tampons de blockShifts (fenêtre, gabarit, corrélations), gardés d'un appel à l'autre
+    if (blockBuffers?.[0].length !== W * W || blockBuffers?.[4].length !== side * side) {
+      blockBuffers = [...[0, 1, 2, 3].map(() => new Float64Array(W * W)), new Float64Array(side * side)];
+    }
     return blockBuffers;
+  }
+  /** Sommes cumulées d'un raster (high, high², safe) pour normaliser et vérifier les zones sûres en temps constant. */
+  function prepareRasterSums(raster, into) {
+    const [S1, S2, Ssafe] = into, { high, safe } = raster;
+    for (let j = 0; j < SIZE; j++) {
+      for (let i = 0; i < SIZE; i++) {
+        const q = j * SIZE + i, v = high[q], k = (j + 1) * (SIZE + 1) + i + 1;
+        S1[k] = v + S1[k - 1] + S1[k - SIZE - 1] - S1[k - SIZE - 2];
+        S2[k] = v * v + S2[k - 1] + S2[k - SIZE - 1] - S2[k - SIZE - 2];
+        Ssafe[k] = safe[q] + Ssafe[k - 1] + Ssafe[k - SIZE - 1] - Ssafe[k - SIZE - 2];
+      }
+    }
+    return into;
   }
 
   /** Décalages de blocs de la principale (a) dans la voisine (b) : [{ p (est, nord, m), dir, d (m) }].
@@ -1582,38 +1741,26 @@ const Dessus = (() => {
    * dans une seule FFT complexe (fenêtre + i gabarit, spectres séparés par symétrie), et les corrélations de deux blocs
    * reviennent par une seule FFT inverse (la première en partie réelle, la seconde en partie imaginaire). Par bloc : 1,5 FFT 2D
    * au lieu de 3 ; valeurs égales à celles de trois FFT séparées à quelques 1e-13 près (arrondis). */
-  function blockShifts(a, b) {
+  function blockShifts(a, b, mainPrep = null) {
     const M = 2 * REACH / SIZE, W = BLOCK + 2 * SEARCH, half = BLOCK / 2, out = [], side = 2 * SEARCH + 1;  // W = 128 : puissance de 2
-    // Sommes cumulées de la voisine (valeurs et carrés) : normalisation de chaque position en temps constant
+    // Sommes cumulées (principale réutilisée d'une voisine à l'autre si fournie ; voisine calculée ici)
     // (tampons gardés : première ligne et première colonne restent nulles, le reste est réécrit)
-    if (blockSums[0].length < (SIZE + 1) * (SIZE + 1)) blockSums = [new Float64Array((SIZE + 1) * (SIZE + 1)), new Float64Array((SIZE + 1) * (SIZE + 1))];
-    const [S1, S2] = blockSums, [zr, zi, qr, qi] = blockFields(W), c = new Float64Array(side * side), z = new Float64Array(25);
-    for (let j = 0; j < SIZE; j++) {
-      for (let i = 0; i < SIZE; i++) {
-        const v = b.high[j * SIZE + i], k = (j + 1) * (SIZE + 1) + i + 1;
-        S1[k] = v + S1[k - 1] + S1[k - SIZE - 1] - S1[k - SIZE - 2];
-        S2[k] = v * v + S2[k - 1] + S2[k - SIZE - 1] - S2[k - SIZE - 2];
-      }
-    }
-    const box = (S, x, y) => S[(y + BLOCK) * (SIZE + 1) + x + BLOCK] - S[y * (SIZE + 1) + x + BLOCK]
-      - S[(y + BLOCK) * (SIZE + 1) + x] + S[y * (SIZE + 1) + x];
-    const share = (safe, x0, y0, n) => {  // part sûre d'un carré de n px
-      let s = 0;
-      for (let y = y0; y < y0 + n; y++) for (let x = x0; x < x0 + n; x++) s += safe[y * SIZE + x];
-      return s / (n * n);
-    };
+    mainSums ??= allocSums();
+    blockSums ??= allocSums();
+    const [A1, A2, Asafe] = mainPrep || prepareRasterSums(a, mainSums);
+    const [B1, B2, Bsafe] = prepareRasterSums(b, blockSums);
+    const [zr, zi, qr, qi, c] = blockFields(W, side);
+    const rect = (S, x, y, n) => S[(y + n) * (SIZE + 1) + x + n] - S[y * (SIZE + 1) + x + n]
+      - S[(y + n) * (SIZE + 1) + x] + S[y * (SIZE + 1) + x];
     // Blocs retenus (assez sûrs, avec de la texture), dans l'ordre de lecture
-    const blocks = [];
+    const blocks = [], safeBlock = 0.95 * BLOCK * BLOCK, safeWin = 0.95 * W * W, minNorm = 16 * BLOCK * BLOCK;
     for (let cy = SEARCH + half; cy < SIZE - SEARCH - half; cy += BLOCK_STEP) {
       for (let cx = SEARCH + half; cx < SIZE - SEARCH - half; cx += BLOCK_STEP) {
         const x0 = cx - half, y0 = cy - half;
-        if (share(a.safe, x0, y0, BLOCK) < 0.95 || share(b.safe, x0 - SEARCH, y0 - SEARCH, W) < 0.95) continue;
-        let mean = 0;
-        for (let y = 0; y < BLOCK; y++) for (let x = 0; x < BLOCK; x++) mean += a.high[(y0 + y) * SIZE + x0 + x];
-        mean /= BLOCK * BLOCK;
-        let norm = 0;
-        for (let y = 0; y < BLOCK; y++) for (let x = 0; x < BLOCK; x++) { const v = a.high[(y0 + y) * SIZE + x0 + x] - mean; norm += v * v; }
-        if (Math.sqrt(norm / (BLOCK * BLOCK)) < 4) continue;  // sans texture
+        if (rect(Asafe, x0, y0, BLOCK) < safeBlock || rect(Bsafe, x0 - SEARCH, y0 - SEARCH, W) < safeWin) continue;
+        const a1 = rect(A1, x0, y0, BLOCK), a2 = rect(A2, x0, y0, BLOCK);
+        const mean = a1 / (BLOCK * BLOCK), norm = Math.max(a2 - a1 * a1 / (BLOCK * BLOCK), 0);
+        if (norm < minNorm) continue;  // sans texture
         blocks.push({ cx, cy, x0, y0, mean, norm });
       }
     }
@@ -1638,17 +1785,21 @@ const Dessus = (() => {
       let top = -2, ky = 0, kx = 0;
       for (let y = 0; y < side; y++) {
         for (let x = 0; x < side; x++) {
-          const px = x0 - SEARCH + x, py = y0 - SEARCH + y, s1 = box(S1, px, py), s2 = box(S2, px, py);
+          const px = x0 - SEARCH + x, py = y0 - SEARCH + y, s1 = rect(B1, px, py, BLOCK), s2 = rect(B2, px, py, BLOCK);
           const v = src[y * W + x] / Math.sqrt(Math.max(s2 - s1 * s1 / (BLOCK * BLOCK), 1e-9) * norm);
           c[y * side + x] = v;
           if (v > top) { top = v; ky = y; kx = x; }
         }
       }
       if (top < 0.4 || kx < 2 || ky < 2 || kx > side - 3 || ky > side - 3) return;
-      let n = 0;
-      for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) z[n++] = c[(ky + y) * side + kx + x];
-      const q = leastSquares(QUAD, z);
-      if (!q) return;
+      const q = blockQ;
+      q.fill(0);
+      for (let y = -2, n = 0; y <= 2; y++) {
+        for (let x = -2; x <= 2; x++, n++) {
+          const v = c[(ky + y) * side + kx + x];
+          for (let i = 0; i < 6; i++) q[i] += QUAD_PINV[i * 25 + n] * v;
+        }
+      }
       const hxx = 2 * q[3], hxy = q[4], hyy = 2 * q[5], tr2 = (hxx + hyy) / 2, dt = Math.sqrt(((hxx - hyy) / 2) ** 2 + hxy * hxy);
       for (const lam of [tr2 - dt, tr2 + dt]) {
         if (lam > -0.02) continue;  // pic plat dans cette direction
@@ -1718,8 +1869,8 @@ const Dessus = (() => {
   /** Pose relative de la voisine other sur la principale main (rasters : readRaster des deux ; ax : axe de la route) :
    * { fix ([décalage avant, gauche (m), tangage, lacet (rad), échelle, roulis (rad)]) ou null, before, after (écart médian
    * au raccord, m), n (mesures) }, ou null sans assez de mesures. */
-  function alignJoin(main, other, rasters, ax) {
-    const obs = blockShifts(...rasters), [ce, cn] = other.at, seam = (ce * ax[0] + cn * ax[1]) / 2;
+  function alignJoin(main, other, rasters, ax, mainPrep = null) {
+    const obs = blockShifts(...rasters, mainPrep), [ce, cn] = other.at, seam = (ce * ax[0] + cn * ax[1]) / 2;
     // Déplacement d'un point dû à une erreur de pose de la voisine (petits angles, sol plan, voir docs/CALCULS.md)
     const h = other.pose.heading * toRad, f = [Math.sin(h), Math.cos(h)], side = [-f[1], f[0]], H = other.pose.height;
     const row = ({ p, dir }) => {
@@ -1751,7 +1902,7 @@ const Dessus = (() => {
       const fix = after < before && after <= JOIN_GOOD && sane ? w : null;
       const rest = obs.map((o, k) => ({ ...o, r: o.d - X[k].reduce((t, x, i) => t + x * w[i], 0) })).filter((o) => Math.abs(o.r) < 3 * sd);
       found = found || { before, after, n: obs.length, w, fix: null, bend: null };  // bilan de la pose complète, si rien n'est gardé
-      if (fix) return { fix, bend: bendField(rest), before, after, n: obs.length, w, shiftOnly: prior === JOIN_SHIFT_ONLY };
+      if (fix) return { fix, bend: null, rest, before, after, n: obs.length, w, shiftOnly: prior === JOIN_SHIFT_ONLY };
     }
     return found;
   }
@@ -1842,25 +1993,40 @@ const Dessus = (() => {
     mine.joining = true;
     say("Raccords en cours…");
     await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
-    const joins = new Map(), results = [], farResults = [];
+    const joins = new Map(), results = [], rests = [], farResults = [];
+    let pitchChanged = false;
     try {
       if (shown === mine && others.length) {
         const ax = roadAxis([main, ...others]), raster = readRaster(main, mine.terrain, main.pose);
+        mainSums ??= allocSums();
+        const mainPrep = prepareRasterSums(raster, mainSums);
         for (const other of others) {
           await new Promise((resolve) => setTimeout(resolve));
           if (shown !== mine) return;
-          const found = alignJoin(main, other, [raster, readRaster(other, mine.terrain, main.pose)], ax);
-          // lignes calées au bord du masque, sur la voisine recalée (ou brute) ; à défaut, écarts restants des blocs
-          const lines = found
-            && lineField(main, other, raster, readRaster({ ...other, fix: found.fix }, mine.terrain, main.pose, true, LINE_REACH), ax);
-          if (lines) found.bend = lines;
+          const found = alignJoin(main, other, [raster, readRaster(other, mine.terrain, main.pose)], ax, mainPrep);
           if (found?.fix) joins.set(other.pose.pic, found.fix);
+          rests.push(found?.rest || null);
+          if (found) delete found.rest;
           results.push(found);
         }
-        for (const other of readyFar()) {  // à deux pas : raccord lu pour le tangage seulement
-          await new Promise((resolve) => setTimeout(resolve));
-          if (shown !== mine) return;
-          farResults.push({ other, r: alignJoin(main, other, [raster, readRaster(other, mine.terrain, main.pose)], ax) });
+        if (main.pose.groundTilt) {
+          for (const other of readyFar()) {  // à deux pas : raccord lu pour le tangage seulement (inutile hors route)
+            await new Promise((resolve) => setTimeout(resolve));
+            if (shown !== mine) return;
+            farResults.push({ other, r: alignJoin(main, other, [raster, readRaster(other, mine.terrain, main.pose)], ax, mainPrep) });
+          }
+        }
+        pitchChanged = learnPitch(main, [...others.map((other, k) => ({ other, r: results[k] })), ...farResults]);
+        if (!pitchChanged) {
+          for (const [k, other] of others.entries()) {
+            const found = results[k];
+            if (!found) continue;
+            await new Promise((resolve) => setTimeout(resolve));
+            if (shown !== mine) return;
+            // lignes calées au bord du masque, sur la voisine recalée (ou brute) ; à défaut, écarts restants des blocs
+            const lines = lineField(main, other, raster, readRaster({ ...other, fix: found.fix }, mine.terrain, main.pose, true, LINE_REACH), ax);
+            found.bend = lines || (rests[k] ? bendField(rests[k]) : null);
+          }
         }
       }
     } catch (error) {
@@ -1870,7 +2036,7 @@ const Dessus = (() => {
     }
     if (shown !== mine) return;
     // tangage de la photo changé : raccords refaits avec lui
-    if (learnPitch(main, [...others.map((other, k) => ({ other, r: results[k] })), ...farResults])) return showImage();
+    if (pitchChanged) return showImage();
     const done = results.filter((r) => r?.fix), cm = (v) => number(100 * v, 1);
     mine.joins = { key, map: joins, results, seams: new Map(others.map((o, k) => [o.pose.pic, results[k]])),
       ms: performance.now() - begun };
@@ -2759,7 +2925,11 @@ const Dessus = (() => {
     const mine = shown;
     if (!withNeighbours()) return;
     readSequenceOutline(mine, signal);
-    for (const pose of [...mine.pose.neighbours, ...(mine.pose.far || [])]) {
+    const candidates = [
+      ...mine.pose.neighbours.map((pose) => [pose, true]),
+      ...(flatGround(mine.pose) ? [] : (mine.pose.far || []).map((pose) => [pose, false])),
+    ];
+    for (const [pose, isNear] of candidates) {
       const feature = (mine.features || []).find((f) => f.id === pose.pic);
       if (!feature || pose.pending || mine.panos.has(pose.pic) || mine.loading.has(pose.pic)
           || Math.hypot(...toLocal(pose.lon, pose.lat, mine.pose)) > REACH) continue;
@@ -2772,7 +2942,7 @@ const Dessus = (() => {
         if (!signal.aborted) console.warn("Photo voisine de la vue du dessus :", error);
       }).finally(() => {
         mine.loading.delete(pose.pic);
-        if (shown === mine && mine.panos.has(mine.pic)) showImage();
+        if (shown === mine && mine.panos.has(mine.pic) && (isNear || !busy())) showImage();
       });
     }
   }
@@ -2849,6 +3019,7 @@ const Dessus = (() => {
       if (!terrain) mine.terrainFailed = true;
       Object.assign(mine, { terrain: terrain || deck(), estimated: false, joins: null, joinText: "", located: undefined, placed: undefined });
       mine.sigmaGround = onLidar(mine) ? LIDAR_SIGMA : FLAT_SIGMA;
+      loadNeighbours(abort.signal);
       if (mine.panos.has(mine.pic)) showImage();
     });
   }
