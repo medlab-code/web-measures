@@ -373,12 +373,22 @@ const Resultats = {
       undoGroup.append(button);
       return button;
     });
-    // Étiquette unique : mesure, outil, séparateur fin, annulation
+    // Étiquette unique (carte en grand ou détachée) : Mesure, outil (quand la mesure est en cours), séparateur, annuler / rétablir / supprimer,
+    // séparateur, vue du dessus, séparateur, capture et export TIF. Deux rangées, côte à côte ; l'une sous l'autre (« deux-lignes ») si la place manque :
+    // 1) Mesure et annulation ; 2) vue du dessus, capture et export.
+    const separateur = () => Object.assign(document.createElement("span"), { className: "separateur" });
     const measureLabel = Object.assign(document.createElement("div"), { className: "etiquette-mesure" });
-    const toolGroup = document.createElement("div");  // seconde ligne quand la place manque : outil, séparateur, annulation
-    toolGroup.append(toolSelect, Object.assign(document.createElement("span"), { className: "separateur" }), undoGroup);
-    measureLabel.append(measureButton, toolGroup);
-    placeBar.append(measureLabel, birdeyeButton, captureButton, exportButton);
+    const toolGroup = document.createElement("div");  // outil, séparateur, annulation
+    toolGroup.append(toolSelect, separateur(), undoGroup);
+    const rowMeasure = document.createElement("div");
+    rowMeasure.append(measureButton, toolGroup);
+    const rowExports = document.createElement("div");  // vue du dessus (placée par showMapMeasureButton), séparateur, capture et export
+    const birdeyeSlot = Object.assign(document.createElement("div"), { className: "emplacement-dessus" });
+    const exportsGroup = document.createElement("div");
+    exportsGroup.append(captureButton, exportButton);
+    rowExports.append(birdeyeSlot, separateur(), exportsGroup);
+    measureLabel.append(rowMeasure, Object.assign(separateur(), { className: "separateur separateur-rangees" }), rowExports);
+    placeBar.append(measureLabel);
     map.addControl({
       onAdd: () => placeBar,
       onRemove: () => {},
@@ -386,8 +396,7 @@ const Resultats = {
     /** Place de l'étiquette de la mesure (carte en grand ou détachée), d'après les largeurs mesurées, sans seuil en dur. Dans l'ordre, le
      * premier qui tient : 1) rangée du haut, à gauche du filigrane de la carte (collé à la recherche), sur une ligne puis sur deux ;
      * 2) idem, le filigrane passé sous le requêteur (classe « filigrane-dessous » sur la carte) ; 3) rangée sous le requêteur (et le filigrane),
-     * toute la largeur de la carte. Les boutons Bird Eye, capture et export suivent dans la même rangée, ou en dessous si la place manque
-     * (retour à la ligne, rangée plafonnée à la place libre). Tout est recalculé à partir des largeurs naturelles (classes retirées d'abord) :
+     * toute la largeur de la carte. Bird Eye, capture et export sont dans la même étiquette (sur la même ligne, ou la seconde ligne de l'étiquette). Tout est recalculé à partir des largeurs naturelles (classes retirées d'abord) :
      * pas d'oscillation. */
     function placeMesure() {
       const container = map.getContainer(), search = container.querySelector(".recherche");
@@ -428,11 +437,9 @@ const Resultats = {
       // rangée de la mesure, entre l'outil et la capture, comme avant. Il change de place à chaque échange des vues.
       const column = map.getContainer().querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group");
       if (etat.swapped || etat.mapWindow) {
-        if (captureButton.parentNode !== placeBar) placeBar.insertBefore(captureButton, exportButton);
-        if (birdeyeButton.parentNode !== placeBar) placeBar.insertBefore(birdeyeButton, captureButton);
+        if (birdeyeButton.parentNode !== birdeyeSlot) birdeyeSlot.append(birdeyeButton);  // un seul nœud, déplacé : écouteurs gardés
       } else if (column) {
         if (birdeyeButton.parentNode !== column || column.firstChild !== birdeyeButton) column.prepend(birdeyeButton);  // au sommet de la pile
-        if (captureButton.parentNode === column) captureButton.remove();  // carte réduite : pas de capture (sans intérêt à cette taille)
       }
       captureButton.hidden = !(etat.swapped || etat.mapWindow);
       for (const button of undoButtons) button.hidden = !(etat.swapped || etat.mapWindow);  // carte à sa place : la barre de la visionneuse les a

@@ -276,14 +276,12 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   --etiquette-rayon: 0.8rem; --etiquette-marge: 4px; --etiquette-element: 23px;
   --etiquette-ligne: 23px; /* épaisseur d'une étiquette en ligne (requêteurs, pastilles du bas), égale à la largeur de la colonne de boutons */
   --etiquette-icone: 16px; /* icône des étiquettes en ligne (recherche, route) */ }
-/* Carte en grand (vues échangées) ou détachée dans sa fenêtre : étiquettes de la carte 1,3 fois plus grandes que sur la mini-carte (30 px au lieu de 23 de haut,
-   icônes 21 au lieu de 16, texte 1,3 fois, via --etiquette-texte) : colonne de boutons, rangée de mesure, recherche, requêteur, échelle, bouton « i ».
-   Une seule règle pour les deux cas. La visionneuse (#lieu, lecteur…) et la carte à droite gardent 23 px. Dans la fenêtre détachée, --echelle-ui est
-   recopiée sur son <html> (choix.js, app.js) : sans cela, le « zoom » des étiquettes y retombait à 1 au lieu de 1,25 (« Normale »). */
-:root { --etiquette-carte-grande: 30px; --etiquette-icone-carte-grande: 21px; --etiquette-texte: 1; }
+/* Carte en grand (vues échangées) ou détachée dans sa fenêtre : étiquettes de la carte exactement de la taille de celles de la visionneuse (#lieu,
+   #lecteur…) : mêmes variables de :root (--etiquette-ligne, --etiquette-element, --etiquette-icone, --etiquette-texte) et même « zoom » par
+   --echelle-ui, sans valeur propre à la carte ; la mini-carte à droite a les mêmes. Dans la fenêtre détachée, --echelle-ui est recopiée sur son
+   <html> (choix.js, app.js) : sans cela, le « zoom » des étiquettes y retombait à 1 au lieu de 1,25 (« Normale »). */
+:root { --etiquette-texte: 1; }
 /* Étiquettes de la carte : même transparence que celles de la visionneuse (0,55 au repos, 0,82 au survol, variables de :root) */
-:is(.carte-en-grand, .fenetre-carte) #carte { --etiquette-element: var(--etiquette-carte-grande); --etiquette-ligne: var(--etiquette-carte-grande);
-  --etiquette-icone: var(--etiquette-icone-carte-grande); --etiquette-texte: 1.3; }
 .etiquette-carte, .maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur {
   background: var(--etiquette-fond); border-radius: var(--etiquette-rayon); box-shadow: none; transition: background 0.2s; }
 /* Échelle de la carte au style unifié (maplibre la fait blanche) */
@@ -316,16 +314,20 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   font: inherit; font-size: calc(13px * var(--etiquette-texte)); font-weight: 500; }
 .maplibregl-ctrl-top-left select.outil-carte:hover { background: rgba(255, 255, 255, 0.2); }
 .maplibregl-ctrl-top-left select.outil-carte option { color: #222; background: #fff; }
-/* Étiquette de la mesure sur la carte en grand ou détachée : « Mesurer / Arrêter », outil (longueur, surface), séparateur fin, puis annuler,
-   refaire, tout effacer, dans une seule étiquette au style unifié (boutons transparents, survol clair). Sur deux lignes (classe
-   « deux-lignes ») quand la place manque : choix posé par placeMesure (resultats.js) d'après les largeurs mesurées. Carte à sa place : rien. */
+/* Étiquette unique de la carte en grand ou détachée : « Mesurer / Arrêter », outil (longueur, surface), séparateur fin, annuler, refaire,
+   tout effacer, séparateur, vue du dessus, séparateur, capture et export TIF, au style unifié (boutons transparents, survol clair). Sur
+   deux lignes (classe « deux-lignes » : mesure et annulation, puis vue du dessus et exports) quand la place manque : choix posé par placeMesure (resultats.js) d'après les largeurs mesurées. Carte à sa place : rien. */
 .maplibregl-ctrl-top-left .etiquette-mesure { flex: none; display: flex; align-items: center; background: var(--etiquette-fond); border-radius: var(--etiquette-rayon);
   transition: background 0.2s; }
 .maplibregl-ctrl-top-left .etiquette-mesure:hover { background: var(--etiquette-fond-survol); }
 .maplibregl-ctrl-top-left .etiquette-mesure div { display: flex; align-items: center; }
 .maplibregl-ctrl-top-left .etiquette-mesure .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: calc(1.2rem * var(--etiquette-texte)); margin: 0 0.3rem; background: rgba(255, 255, 255, 0.35); }
 .maplibregl-ctrl-top-left .etiquette-mesure.deux-lignes { flex-direction: column; align-items: flex-start; }
-.maplibregl-ctrl-top-left .etiquette-mesure.deux-lignes .outil-carte[hidden] + .separateur { display: none; }
+.maplibregl-ctrl-top-left .etiquette-mesure.deux-lignes .separateur-rangees { display: none; }
+/* Boutons de l'étiquette unique : sans fond propre (celui de l'étiquette), survol clair, jaune une fois enfoncés */
+.maplibregl-ctrl-top-left .etiquette-mesure button.birdeye-carte, .maplibregl-ctrl-top-left .etiquette-mesure button.capture-carte { background: none; }
+.maplibregl-ctrl-top-left .etiquette-mesure button.birdeye-carte:not(:disabled):hover, .maplibregl-ctrl-top-left .etiquette-mesure button.capture-carte:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
+.maplibregl-ctrl-top-left .etiquette-mesure button.birdeye-carte[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); }
 body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquette-mesure { display: none; }
 /* Faucon (Bird Eye), capture et export de la carte : fond de pastille de la visionneuse, icône vectorielle (blanche, jaune enfoncée) */
 .maplibregl-ctrl-top-left button.birdeye-carte, .maplibregl-ctrl-top-left button.capture-carte { background: rgba(24, 25, 28, 0.55); }
@@ -846,7 +848,7 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, .bas-vue):not(:hover)
   flex-direction: row;
   align-items: center;
   gap: 0.8rem;
-  padding: 0.2rem calc(0.7rem + var(--pastille-marge)) 0.2rem calc(0.3rem + var(--pastille-marge));
+  padding: 0 calc(0.7rem + var(--pastille-marge)) 0 calc(0.3rem + var(--pastille-marge));  /* hauteur = celle de ses boutons : --etiquette-element, comme les autres étiquettes */
   border-radius: 999px;
   background: var(--etiquette-fond);
   color: #fff;
@@ -868,7 +870,7 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, .bas-vue):not(:hover)
 /* Réglettes fines : rail de 0,15 rem et curseur rond de 0,7 rem, blancs comme les autres boutons (Chrome puis Firefox) */
 #reglage-image.serree input[type="range"] { width: 1.6rem; }  /* place comptée : voir disposition.js */
 /* Place toujours insuffisante : luminosité et contraste (.reglettes) sur une seconde ligne, sous les outils, dans la même étiquette */
-#reglage-image.deux-lignes { display: grid; grid-template-columns: repeat(5, auto); justify-items: start; row-gap: 0.15rem; column-gap: 0.8rem; border-radius: 1rem; }
+#reglage-image.deux-lignes { padding-block: calc((var(--etiquette-ligne) - var(--etiquette-element)) / 2 + 2px); display: grid; grid-template-columns: repeat(5, auto); justify-items: start; row-gap: 0.15rem; column-gap: 0.8rem; border-radius: 1rem; }
 #reglage-image.deux-lignes .reglettes { display: flex; align-items: center; gap: 0.8rem; grid-row: 2; grid-column: 1 / -1; }
 #reglage-image.deux-lignes .reglettes > .separateur { display: none; }
 #reglage-image input[type="range"]::-webkit-slider-runnable-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
@@ -888,8 +890,8 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, .bas-vue):not(:hover)
 #reglage-image .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: 1.2rem; margin: 0 0.4rem; background: rgba(255, 255, 255, 0.35); }
 #reglage-image button, #captures-visionneuse button {
   display: flex;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: var(--etiquette-element);
+  height: var(--etiquette-element);
   padding: 0.15rem;
   border: 0;
   border-radius: 50%;
@@ -917,7 +919,7 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, .bas-vue):not(:hover)
 /* Captures et plein écran de la visionneuse : même fond que les réglages de l'image */
 #captures-visionneuse {
   display: flex; align-items: center; gap: 0.3rem;
-  padding: 0.2rem calc(0.3rem + var(--pastille-marge)); border-radius: 999px; background: var(--etiquette-fond); color: #fff; transition: background 0.2s;
+  padding: 0 calc(0.3rem + var(--pastille-marge)); border-radius: 999px; background: var(--etiquette-fond); color: #fff; transition: background 0.2s;
 }
 #captures-visionneuse:hover { background: var(--etiquette-fond-survol); }
 pnx-photo-viewer[hidden] ~ .haut-vue > :is(#reglage-image, #haut-droite-vue) { display: none; }
