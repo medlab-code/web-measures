@@ -110,10 +110,24 @@ class CalibrationText(unittest.TestCase):
         self.assertNotIn("modèle vérifié", text)
         self.assertIn("±1,5°", text)
 
+    def test_tilt_names_its_source(self):
+        """La phrase nomme la vraie source, avec le nom de l'interface, pas le terrain IGN."""
+        for source, name in (("vue du dessus", "route (vue du dessus)"), ("verticales (seuil élargi)", "verticales (seuil élargi)"),
+                             ("roulis de campagne", "roulis par défaut")):
+            text = tools.calibration_text(self.Cal(calibration.tilt_entry((0.0, 0.0, 1.0), 1.5, source)), "p1", "s1", LON0, LAT0)
+            self.assertIn("inclinaison 0,0° estimée par " + name + " (±1,5°)", text)
+            self.assertNotIn("terrain IGN", text)
+            self.assertNotIn("None", text)
+
+    def test_tilt_unknown_source(self):
+        text = tools.calibration_text(self.Cal(calibration.tilt_entry((0.0, 0.0, 1.0), 1.5, "autre")), "p1", "s1", LON0, LAT0)
+        self.assertIn("inclinaison 0,0° estimée (±1,5°)", text)
+
     def test_tilt_with_count(self):
         tilt = dict(calibration.tilt_entry((0.0, 0.0, 1.0), 0.5, "lidar"), count=12)
         text = tools.calibration_text(self.Cal(tilt), "p1", "s1", LON0, LAT0)
         self.assertIn("modèle vérifié sur 12 photos de la séquence", text)
+        self.assertIn("estimée par la pente et le dévers du terrain IGN", text)
 
 
 class TriangulatorWithoutMap(unittest.TestCase):

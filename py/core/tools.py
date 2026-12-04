@@ -105,6 +105,15 @@ def tilt_state(cal, pic, pending=False):
     return "inclinaison non calée", True
 
 
+# Noms des sources d'inclinaison donnés par l'hôte, identiques à ceux de l'interface (table SOURCES de src/calage.js)
+TILT_SOURCE_NAMES = {
+    "verticales (seuil élargi)": "verticales (seuil élargi)", "vue du dessus": "route (vue du dessus)",
+    "vue du dessus (réglée à la main)": "route (vue du dessus)", "route (LiDAR HD) + profil": "route (LiDAR HD) + profil",
+    "tangage lu sur les raccords": "tangage lu sur les raccords", "roulis de campagne": "roulis par défaut",
+}
+TERRAIN_SOURCES = ("lidar", "terrain web")
+
+
 def calibration_text(cal, pic, sequence, lon, lat):
     """Calage de la photo et de la séquence affichées (texte, vide sans calage)."""
     parts = []
@@ -124,8 +133,14 @@ def calibration_text(cal, pic, sequence, lon, lat):
     elif tilt:
         # « count » : photos de la séquence qui ont vérifié le modèle (terrain) ; None pour une inclinaison donnée par l'hôte
         verified = ", modèle vérifié sur {} photos de la séquence".format(tilt["count"]) if tilt.get("count") else ""
-        parts.append("inclinaison {:.1f}° estimée par la pente et le dévers du terrain IGN (±{:.1f}°{})".format(
-            tilt["tilt"], tilt["sigma"], verified).replace(".", ","))
+        if tilt["source"] in TERRAIN_SOURCES:
+            how = "la pente et le dévers du terrain IGN"
+        elif tilt["source"] in TILT_SOURCE_NAMES:
+            how = TILT_SOURCE_NAMES[tilt["source"]]
+        else:
+            how = None
+        parts.append("inclinaison {:.1f}° estimée{} (±{:.1f}°{})".format(
+            tilt["tilt"], " par " + how if how else "", tilt["sigma"], verified).replace(".", ","))
     camera = cal.camera(sequence) if sequence else None
     if camera:
         text = "caméra à {:.2f} m, calée (±{:.2f} m, {} référence{})".format(
