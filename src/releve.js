@@ -64,7 +64,13 @@ const Releve = {
         if (typeof f.properties.z_ngf === "number") f.geometry.coordinates.push(f.properties.z_ngf);
       }
       const name = `Relevé du ${new Date().toLocaleDateString("fr-FR")}`;
-      const n = loadOverlay(name, Couche.read(JSON.stringify(data)), "", "", true);
+      let n;
+      try {
+        n = loadOverlay(name, Couche.read(JSON.stringify(data)), "", "", true);
+      } catch (error) {  // par ex. aucun objet avec une géométrie : rien n'est changé
+        notice(`Relevé non envoyé dans la couche : ${error.message}`);
+        return;
+      }
       setOverlayFile(null);
       setOverlayChanged(true);  // dans aucun fichier encore
       const kept = await saveOverlay();
