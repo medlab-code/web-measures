@@ -60,7 +60,7 @@ const Calage = {
     // la pastille existe : verticales à la main, calcul automatique, ou seulement une inclinaison dont on dit la confiance (« i »)
     const present = () => Boolean(data || auto().available || confidence());
 
-    const SOURCES = { clics: "verticales à la main", verticales: "verticales", "verticales (seuil élargi)": "verticales (seuil élargi)", lidar: "LiDAR",
+    const SOURCES = { clics: "verticales à la main", verticales: "verticales", "verticales (seuil élargi)": "verticales (seuil élargi)", lidar: "LiDAR", "terrain web": "terrain (source IGN)",
       "vue du dessus": "route (vue du dessus)", "vue du dessus (réglée à la main)": "route (vue du dessus)",
       "route (LiDAR HD) + profil": "route (LiDAR HD) + profil", "tangage lu sur les raccords": "tangage lu sur les raccords" };
     const rollLabel = () => info?.roll_label ?? "roulis par défaut";
