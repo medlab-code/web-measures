@@ -947,7 +947,9 @@ html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
 /* Largeur dans la visionneuse (src/nez.js) : la lecture est dans l'onglet Informations (#nez-lecture) ; curseur sur les poignées de la droite */
 @media (pointer: coarse) and (not (any-pointer: fine)) {
   #captures-visionneuse { display: none; }
-  /* Appareil tactile seul : bandeau « navigation désactivée » retiré, à la demande de l'auteur. */
+}
+/* Écran étroit ou appareil tactile seul : bandeau « navigation désactivée » retiré, à la demande de l'auteur (le liseré du cadre reste). */
+@media (max-width: 900px), (pointer: coarse) and (not (any-pointer: fine)) {
   #nav-desactivee { display: none !important; }
 }
 #vue .nez-poignee, #vue .nez-poignee * { cursor: ew-resize !important; }  /* poignée des bords : glisser ou molette (réglage fin) */
