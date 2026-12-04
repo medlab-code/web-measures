@@ -856,7 +856,8 @@ html.souris-immobile:fullscreen :is(#captures-visionneuse, .bas-vue):not(:hover)
   transition: background 0.2s;
 }
 #reglage-image:hover { background: var(--etiquette-fond-survol); }
-#reglettes-bascule, #reglage-image .reglettes-separateur { display: none; }
+/* Bouton de repli des réglettes et son séparateur : mobile seulement (media query plus bas) ; sélecteur assez précis pour l'emporter sur « #reglage-image button { display: flex } » */
+#reglage-image #reglettes-bascule, #reglage-image .reglettes-separateur { display: none; }
 #reglage-image .reglettes { display: contents; }  /* sans effet en ligne ; boîte propre sur la seconde ligne (.deux-lignes) */
 #reglage-image .reglettes > div, #reglage-image > div { display: flex; flex-direction: row-reverse; align-items: center; gap: 0.2rem; }  /* icône, puis curseur */
 #reglage-image > div.outils { flex-direction: row; gap: 0.3rem; }  /* outils de mesure : côte à côte */
@@ -1363,7 +1364,7 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   #poignee-carte { height: 18px; }  /* plus facile à saisir au doigt */
   /* Barres d'étiquette (visionneuse et carte en grand) : compactes et repliables pour tenir dans la largeur d'écran */
   #reglage-image { gap: 0.25rem; padding: 0 calc(0.5rem + var(--pastille-marge)) 0 calc(0.3rem + var(--pastille-marge)); }
-  #reglettes-bascule { display: flex; }
+  #reglage-image #reglettes-bascule { display: flex; }
   #reglage-image .reglettes-separateur { display: block; }
   #reglage-image .reglettes { display: none; }
   #reglage-image.reglettes-ouvertes { padding-block: calc((var(--etiquette-ligne) - var(--etiquette-element)) / 2 + 2px); display: grid; grid-template-columns: repeat(7, auto); justify-items: start; row-gap: 0.15rem; column-gap: 0.25rem; border-radius: 1rem; }
