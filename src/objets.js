@@ -183,7 +183,7 @@ const Objets = {
         etat.overlay.crs === "lambert93" ? "Lambert 93 converti" : "WGS 84", k ? `${k} recalé${k > 1 ? "s" : ""}` : ""]
         .filter(Boolean).join(" · ");
       $("#couche-fiches").textContent = `Fiches PDF des ${n} objet${n > 1 ? "s" : ""}`;
-      $("#couche-fiches").disabled = !n;
+      $("#couche-fiches").disabled = !n || "ficheEnCours" in document.body.dataset;
     }
 
     // Parcours des objets de la couche : tableau trié (clic sur un intitulé) et filtré par la recherche ; ◀ ▶ dans son

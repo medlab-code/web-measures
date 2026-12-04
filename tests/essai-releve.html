@@ -216,12 +216,13 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     expect("✎ : valeurs déjà saisies proposées, triées", choices("classe").join() === "borne,panneau", choices("classe").join());
     dialog.close();
     // Envoi dans Couche ; enregistrements interceptés (boîte « Enregistrer sous » du navigateur)
-    const saved = {};
+    const saved = {}, blobs = {}, asked = [];  // asked : demandes de la boîte « Enregistrer sous » (nom proposé)
     const stamps = {};  // date de modification de chaque faux fichier
-    w.showSaveFilePicker = async ({ suggestedName }) => ({ name: suggestedName, queryPermission: async () => "granted",
+    w.showSaveFilePicker = async ({ suggestedName }) => (asked.push(suggestedName), { name: suggestedName, queryPermission: async () => "granted",
       getFile: async () => ({ lastModified: stamps[suggestedName] || 0 }),
       createWritable: async () => ({ write: async (data) => {
-        saved[suggestedName] = typeof data === "string" ? data : await data.text();
+        if (suggestedName.endsWith(".pdf")) blobs[suggestedName] = data;
+        saved[suggestedName] = typeof data === "string" ? data : suggestedName.endsWith(".pdf") ? "" : await data.text();
         stamps[suggestedName] = Date.now();
       }, close: async () => {} }) });
     doc.querySelector("#releve-couche").click();
@@ -339,18 +340,19 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
         from.dispatchEvent(new w.DragEvent("dragend", { bubbles: true, dataTransfer: dt })); }
       expect("glissé-déposé : « classe » en tête, flèches mises à jour", fieldsList()[0].dataset.champ === "classe"
         && fieldsList()[0].querySelector(".monter").disabled && !fieldsList()[1].querySelector(".monter").disabled);
-      const opened = w.open;
-      w.open = () => null;  // pas de fenêtre de fiche pendant l'essai : seulement les choix gardés
+      // Boîte « Enregistrer sous » refusée (fermée sans enregistrer) : rien n'est fabriqué, seuls les choix sont gardés
+      const picker = w.showSaveFilePicker, asks = [];
+      w.showSaveFilePicker = async (options) => { asks.push(options.suggestedName); throw Object.assign(new Error("fermée"), { name: "AbortError" }); };
       choice.querySelector('button[value="vue"]').click();
       await sleep(300);
       if (location.hash === "#cadre") { log("CAPTURE"); await sleep(4000); }  // capture par CDP du recadrage
       expect("vue actuelle : fenêtre fermée, cadre gardé pour recadrer, avec « Valider le cadrage »", !choice.open
         && doc.querySelector(".cadre-fiche .cadre-boutons .oui")?.textContent.includes("Valider"));
       doc.querySelector(".cadre-fiche .cadre-boutons .oui").click();
-      await sleep(300);
-      w.open = opened;
-      expect("cadre retiré à la validation, fiche lancée", !doc.querySelector(".cadre-fiche")
-        && doc.querySelector("#statut").textContent.includes("fenêtre bloquée"), doc.querySelector("#statut").textContent);
+      await expectSoon("cadre retiré à la validation, nom du PDF proposé, annulation sans message d'échec", () => !doc.querySelector(".cadre-fiche")
+        && asks.length === 1 && /^Fiche-objet-.*\.pdf$/.test(asks[0]) && !doc.querySelector("#couche-fiches").disabled
+        && !/impossible/.test(doc.querySelector("#statut").textContent), () => asks.join() + " · " + doc.querySelector("#statut").textContent);
+      w.showSaveFilePicker = picker;
       const memo = (await w.mesures.savedOverlay()).fiche || [];
       log("gardées : " + memo.map(([c, on]) => c + (on ? "" : " (non)")).join(", "));
       expect("ordre et cases gardés avec la couche", memo[0]?.[0] === "classe" && memo.find(([c]) => c === "essence")?.[1] === false);
@@ -359,62 +361,53 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       expect("fiche suivante : mêmes choix proposés", fieldsList()[0].dataset.champ === "classe"
         && !fieldsList().find((li) => li.dataset.champ === "essence").querySelector("input").checked);
       choice.close();
-      const html = await w.mesures.buildFiche({ objet: Number(pastille.dataset.objet), champs: memo.filter(([, on]) => on).map(([c]) => c) }, true, "essai");
-      if (location.hash === "#fiche") {  // capture par CDP de la fiche seule
-        const shown = Object.assign(document.createElement("iframe"), { srcdoc: html, style: "position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff;z-index:9" });
-        document.body.append(shown);
-        await sleep(2000);
-        log("CAPTURE");
-        await sleep(4000);
-        shown.remove();
-      }
-      const page = new DOMParser().parseFromString(html, "text/html");
-      const cells = [...page.querySelectorAll("td")].map((td) => td.textContent);
-      log("fiche de l'objet : " + page.querySelector(".sous-titre").textContent + " · " + cells.join(" | "));
-      expect("fiche de l'objet : ses attributs, sans les colonnes techniques", page.querySelector("h2").textContent === "Attributs"
+      const fiche = await w.mesures.buildFiche({ objet: Number(pastille.dataset.objet), champs: memo.filter(([, on]) => on).map(([c]) => c) }, true, "essai");
+      const rows = fiche.sections[0].tableau.lignes, cells = rows.flatMap((r) => r.cellules);
+      log("fiche de l'objet : " + fiche.sousTitre + " · " + cells.join(" | "));
+      expect("fiche de l'objet : ses attributs, sans les colonnes techniques", fiche.sections[0].titre === "Attributs"
         && cells[0] === "classe" && !cells.includes("essence") && cells.includes("nb_visees") && !cells.includes("incert_m")
         && cells.includes("2,4 m")  // texte après la valeur de l'étiquette (distance_bord_m, « m »)
-        && page.querySelector(".sous-titre").textContent.startsWith("Fiche d'objet") && page.querySelector("figure img")?.src.startsWith("data:image"));
-      // Fiche trop longue (ticket #32) : attributs multipliés, fin du tableau sur les pages suivantes
-      const long = Object.assign(document.createElement("iframe"), { style: "position:fixed;left:-3000px;top:0;width:900px;height:1200px;border:0" });
-      long.srcdoc = html.replace(/<tbody>(.*?)<\/tbody>/s, (m, r) => `<tbody>${r.repeat(Math.ceil(60 / page.querySelectorAll("tbody tr").length))}</tbody>`);
-      document.body.append(long);
-      await new Promise((r) => long.addEventListener("load", r, { once: true }));
-      const ld = long.contentDocument;
-      await Promise.all([...ld.images].map((img) => img.decode().catch(() => null)));
-      await ld.fonts.ready;
-      w.mesures.paginateFiche(ld);
-      const pages = [...ld.querySelectorAll(".page")], counts = pages.map((p) => p.querySelectorAll("tbody tr").length);
-      log("fiche longue : " + pages.length + " pages, lignes " + counts.join(" + ") + ", 2e page : " + pages[1]?.querySelector(".sous-titre").textContent
-        + ", hauteurs " + pages.map((p) => p.scrollHeight + "/" + p.clientHeight).join(" ") + ", titres " + [...ld.querySelectorAll("h2")].map((h) => h.textContent).join(" | "));
-      expect("fiche longue : 3 pages, chacune dans sa hauteur, au moins 2 lignes par page", pages.length === 3
-        && pages.every((p) => p.scrollHeight <= p.clientHeight) && counts.every((n) => n >= 2)
-        && pages.slice(1).every((p) => p.querySelector("h2").textContent.endsWith("Attributs (suite)"))
-        && pages[2].textContent.includes("Méthode et précision") && !pages[2].textContent.includes("(suite) (suite)"));
-      long.remove();
+        && fiche.sousTitre.startsWith("Fiche d'objet") && fiche.photo.startsWith("data:image/jpeg") && fiche.pied.lien.includes("pic="));
+      // Fiche trop longue (ticket #32) : attributs multipliés, fin du tableau sur les pages suivantes (en-têtes de colonnes répétés)
+      {
+        const { FichePdf } = await import("../src/fiche-pdf.js");
+        const longRows = Array.from({ length: Math.ceil(60 / rows.length) }, () => rows).flat();
+        const made = await FichePdf.make([{ ...fiche, sections: [{ ...fiche.sections[0], tableau: { ...fiche.sections[0].tableau, lignes: longRows } }, fiche.sections[1]] }]);
+        const text = new TextDecoder("latin1").decode(new Uint8Array(await made.blob.arrayBuffer()));
+        log("fiche longue : " + made.pages + " page(s), " + longRows.length + " lignes");
+        expect("fiche longue : au moins 3 pages, PDF lisible", made.pages[0] >= 3 && text.startsWith("%PDF") && (text.match(/\/Type\s*\/Page(?![a-z])/g) || []).length === made.pages[0]);
+      }
       // Fiches de tous les objets (bouton de la couche) : un seul document, une page par objet, cadrage automatique
       const all = doc.querySelector("#couche-fiches"), count = Number((/(\d+) objet/.exec(all.textContent) || [])[1]);
-      const sheet = Object.assign(document.createElement("iframe"), { style: "position:fixed;left:-3000px;top:0;width:900px;height:1200px;border:0" });
-      document.body.append(sheet);
-      let printed = false;
-      Object.assign(sheet.contentWindow, { print: () => { printed = true; }, resizeTo: () => {} });
-      w.open = () => sheet.contentWindow;
+      const made = [], make = w.modules.FichePdf.make;  // modèles des fiches mises en page, relevés au passage
+      w.modules.FichePdf.make = async (fiches, options) => { made.push(...fiches); return make(fiches, options); };
+      const fichiers = () => Object.keys(blobs).filter((n) => n.startsWith("Fiches_"));
+      asked.length = 0;
       all.click();
       await until(() => choice.open, 5000, "fenêtre des fiches de tous les objets");
       expect("fiches de tous les objets : nombre dans le bouton, « Cadrage type… » au lieu de « Vue actuelle »", !all.disabled && count > 1
         && choice.querySelector("h2").textContent.startsWith(`Fiches des ${count} objets`) && choice.querySelector(".vue-actuelle").textContent === "Cadrage type…");
       choice.querySelector('button[value="auto"]').click();
       const t0 = Date.now();
-      await until(() => printed, 30000 * count, "fiches de tous les objets imprimées");
-      w.open = opened;
-      const sheets = [...sheet.contentDocument.querySelectorAll(".page")].filter((p) => !p.classList.contains("suite"));
-      log(`fiches de tous les objets : ${sheets.length} pages en ${((Date.now() - t0) / 1000).toFixed(1)} s · `
-        + sheets.map((p) => p.querySelector(".sous-titre").textContent).join(" | "));
-      expect("fiches de tous les objets : une page par objet, chacune avec sa photo", sheets.length === count
-        && sheets.every((p) => /objet \S+$/.test(p.querySelector(".sous-titre").textContent) && p.querySelector("figure img")?.src.startsWith("data:image")));
+      await expectSoon("fiches de tous les objets : bouton grisé pendant la préparation", () => all.disabled, "", 3000);
+      await until(() => fichiers().length === 1 && !all.disabled, 30000 * count, "fiches de tous les objets enregistrées");
+      const lot = fichiers()[0];
+      if (location.hash === "#fiche") {  // PDF au journal, à relire hors de la page (pdftotext, pdftoppm)
+        const bytes = new Uint8Array(await blobs[lot].arrayBuffer());
+        let t = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        await log("PDF " + btoa(t));
+      }
+      const pdf = new TextDecoder("latin1").decode(new Uint8Array(await blobs[lot].arrayBuffer()));
+      log(`fiches de tous les objets : ${made.length} fiches, ${blobs[lot].size} octets en ${((Date.now() - t0) / 1000).toFixed(1)} s · ${lot} · `
+        + made.map((m) => m.sousTitre).join(" | "));
+      expect("fiches de tous les objets : un seul PDF, un seul nom demandé", asked.filter((n) => n.endsWith(".pdf")).length === 1
+        && new RegExp(`^Fiches_.*_${count}-objets_\\d{2}-\\d{2}-\\d{4}\\.pdf$`).test(lot));
+      expect("fiches de tous les objets : %PDF, une fiche par objet, chacune avec sa photo", pdf.startsWith("%PDF") && made.length === count
+        && (pdf.match(/\/Type\s*\/Page(?![a-z])/g) || []).length >= count
+        && made.every((m) => /objet \S+$/.test(m.sousTitre) && m.photo.startsWith("data:image/jpeg")));
+      made.length = 0;
       // Cadrage type : réglé sur le 1er objet (zoom, élévation), repris pour chacun, cap tourné vers l'objet
-      printed = false;
-      w.open = () => sheet.contentWindow;
       all.click();
       await until(() => choice.open, 5000, "fenêtre des fiches (cadrage type)");
       choice.querySelector('button[value="vue"]').click();
@@ -433,18 +426,16 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       w.mesures.psv.zoom(model.zoom);
       log("cadrage type : " + doc.querySelector("#statut").textContent);
       doc.querySelector(".cadre-fiche .cadre-boutons .oui").click();
-      await until(() => printed, 30000 * count, "fiches en cadrage type imprimées");
-      w.open = opened;
+      await until(() => made.length === count && !all.disabled, 30000 * count, "fiches en cadrage type enregistrées");
       const p = w.mesures.psv.getPosition();
       log(`cadrage type, dernier objet : élévation ${p.pitch.toFixed(3)}, zoom ${w.mesures.psv.getZoomLevel()}, cap ${p.yaw.toFixed(3)}`);
-      const typed = [...sheet.contentDocument.querySelectorAll(".page")].filter((pg) => !pg.classList.contains("suite"));
-      const shot = typed.map((pg) => pg.querySelector("footer .mono")?.textContent);
+      const typed = made.splice(0), shot = typed.map((m) => m.pied.photo);
+      w.modules.FichePdf.make = make;
       log(`cadrage type : photo de référence ${refId}, suivante ${nextId}, photos des pages ${shot.join(", ")}`);
       expect("cadrage type : décalage dans la séquence repris (1er objet : photo précédente)", nextId !== refId && shot[0] === nextId
         && shot.every(Boolean));
-      expect("cadrage type : une page par objet, élévation et zoom repris", typed.length === count
+      expect("cadrage type : une fiche par objet, élévation et zoom repris", typed.length === count
         && Math.abs(p.pitch - model.pitch) < 0.01 && Math.abs(w.mesures.psv.getZoomLevel() - model.zoom) < 1);
-      sheet.remove();
     }
     // Objet recalé dans la photo : « Enregistrer » actif, puis réécrit dans le même fichier
     if (pastille) {

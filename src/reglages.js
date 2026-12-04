@@ -9,6 +9,7 @@ import { Attente } from "./attente.js";
 import { Carte } from "./carte.js";
 import { Lieu } from "./lieu.js";
 import { Nuage } from "./nuage.js";
+import { Pdf } from "./pdf.js";
 import { Profil } from "./profil.js";
 
 const Reglages = {
@@ -583,6 +584,7 @@ const Reglages = {
         const blob = await Profil.pdf(dialog.querySelector("svg"), dialog.querySelector(".legende"), long, {
           photo: meta?.id || "", place: text ? placeMarkup(text, parts) : escapeHtml(etat.edgeProfile?.road || ""),
           edited: `Édité le ${new Date().toLocaleDateString("fr-FR")}`,
+          link: meta?.id ? Pdf.photoLink(Carte.apiUrl(), meta.id) : "",
         });
         await save(blob);
         setStatus(`Profil enregistré en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);

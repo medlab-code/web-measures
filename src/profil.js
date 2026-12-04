@@ -1714,6 +1714,7 @@ const Profil = (() => {
 
   // Mise en page du PDF (A4 paysage, mm) : marges de la feuille, largeur utile, graphique et légende de la 1re page
   const PDF_PAGE = { w: 297, h: 210, left: 11, top: 9, bottom: 7, column: 7, footer: 5.6 };
+  const PDF_QR = 13;  // côté du QR code du pied (mm)
   const PDF_TEXT = "#1c1c1c", PDF_ORANGE = "#e65100";
 
   /** Lignes de légende du PDF (rows : éléments li et p) en éléments à poser : mots (police, couleur d'après les styles
@@ -1809,10 +1810,11 @@ const Profil = (() => {
    * colonnes ; 2e page, profil en long (long, ou null : pas de 2e page). En-tête : place (HTML du lieu, comme l'encart de la
    * visionneuse : route, PR, commune ; les <b> en demi-gras) ; pied : sources, photo, date d'édition (edited). Thème clair,
    * police Inter intégrée (Pdf). Le graphique est resserré, puis la légende, jusqu'à tenir sur la page. */
-  async function pdf(svg, legend, long, { photo = "", place = "", edited = "" } = {}) {
+  async function pdf(svg, legend, long, { photo = "", place = "", edited = "", link = "" } = {}) {
     sansSurvol(svg);  // ni réticule ni mise en évidence du survol dans le PDF (avant les styles calculés)
     if (long) sansSurvol(long);
     const doc = await Pdf.create(), P = PDF_PAGE, width = P.w - 2 * P.left, MM = Pdf.MM;
+    const qr = link ? await Pdf.qr(link) : null, foot = qr ? PDF_QR + 2.4 : P.footer;  // pied plus haut de la place du QR code
     const hold = document.createElement("div");
     hold.innerHTML = place;
     const runs = [...hold.childNodes].map((n) => ({ text: Pdf.clean(n.textContent), bold: n.nodeName === "B" })).filter((r) => r.text);
@@ -1850,15 +1852,16 @@ const Profil = (() => {
       return rule + 1.25 * MM;
     };
     const footer = () => {
-      const top = P.h - P.bottom - P.footer;
+      const top = P.h - P.bottom - foot;
       doc.setDrawColor(...Pdf.rgb("#dddddd"));
       doc.setLineWidth(1 * MM);
       doc.line(P.left, top, P.left + width, top);
       Pdf.font(doc, { size: 8 });
       doc.setTextColor(...Pdf.rgb("#666666"));
-      const base = top + 2 + 0.97 * 8 * MM + 0.1;
+      const base = qr ? top + 1.2 + PDF_QR / 2 + 0.97 * 8 * MM / 2 : top + 2 + 0.97 * 8 * MM + 0.1;  // texte centré sur le QR code
       doc.text(Pdf.clean("Mesures Panoramax — terrain IGN (MNT LiDAR HD ou RGE ALTI), tronçons BD TOPO"), P.left, base);
-      if (photo) doc.text(`Photo Panoramax ${photo}`, P.left + width, base, { align: "right" });
+      if (photo) doc.text(`Photo Panoramax ${photo}`, P.left + width - (qr ? PDF_QR + 2 : 0), base, { align: "right" });
+      if (qr) Pdf.drawQr(doc, qr, P.left + width - PDF_QR, top + 1.2, PDF_QR);  // lien vers la photo, à droite de son identifiant
       return top;
     };
     const fitBox = (node, maxHeight) => {  // rectangle du svg dans sa boîte (largeur utile, hauteur au plus maxHeight), centré
@@ -1869,7 +1872,7 @@ const Profil = (() => {
     const remove = ["g.poignees-talus", "g.reticule"];
     // 1re page
     const below = ruleOf("Profil en travers") + 2.5;
-    const footTop = P.h - P.bottom - P.footer, colWidth = (width - P.column) / 2;
+    const footTop = P.h - P.bottom - foot, colWidth = (width - P.column) / 2;
     let h = 125, size = 8.5, layout;
     const place1 = () => {
       const box = fitBox(svg, h), room = footTop - 1 - (below + box.height + 2.5);
@@ -1885,7 +1888,7 @@ const Profil = (() => {
     // 2e page : profil en long, centré entre l'en-tête et le pied
     if (long) {
       doc.addPage("a4", "landscape");
-      const start = ruleOf("Profil en long") + 2.5, end = P.h - P.bottom - P.footer;
+      const start = ruleOf("Profil en long") + 2.5, end = P.h - P.bottom - foot;
       const longBox = fitBox(long, 150);
       let longSize = 10, longLayout;
       do {

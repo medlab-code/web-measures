@@ -96,8 +96,55 @@ const Pdf = (() => {
     return h ? [0, 2, 4].map((i) => parseInt(h[1].slice(i, i + 2), 16)) : [28, 28, 28];
   }
 
-  /** Texte sans les signes que la police n'a pas (⚠ et son espace insécable ; ≈ remplacé par ~). */
-  const clean = (text) => text.replace(/⚠️? ?/g, "").replace(/≈/g, "~");
+  /** Texte sans les signes que la police n'a pas (⚠ et son espace insécable ; ≈ remplacé par ~ ; ↕ par ↑↓ ; ↔ → ← ≥ ≤ ≠ par
+   * leur écriture en caractères simples). */
+  const SIGNS = { "≈": "~", "↕": "↑↓", "↔": "<->", "→": "->", "←": "<-", "≥": ">=", "≤": "<=", "≠": "!=" };
+  const clean = (text) => text.replace(/⚠️? ?/g, "").replace(/[≈↕↔→←≥≤≠]/g, (sign) => SIGNS[sign]);
+
+  /** Bibliothèque qrcode-generator (jsDelivr, version épinglée), chargée au premier besoin seulement : promesse gardée ; null si le
+   * chargement échoue (le PDF se fait alors sans QR code). */
+  let qrLoading = null;
+  function loadQr() {
+    qrLoading ??= import("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm").then((m) => m.default, (error) => {
+      console.warn("Bibliothèque de QR code indisponible : PDF sans QR code", error);
+      return null;
+    });
+    return qrLoading;
+  }
+
+  /** Adresse de la photo id dans Panoramax (visionneuse de l'instance dont api est l'adresse de l'API). */
+  const photoLink = (api, id) => `${api.replace(/\/api\/?$/, "")}/#focus=pic&pic=${id}`;
+
+  /** Matrice de modules (tableau de tableaux de booléens) du QR code de text ; null sans la bibliothèque. */
+  async function qr(text) {
+    const make = await loadQr();
+    if (!make) return null;
+    try {
+      const code = make(0, "M");
+      code.addData(text);
+      code.make();
+      const n = code.getModuleCount();
+      return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => code.isDark(r, c)));
+    } catch (error) {
+      console.warn("QR code non créé : PDF sans QR code", error);
+      return null;
+    }
+  }
+
+  /** Dessine le QR code (matrice de qr) en rectangles vectoriels, carré de size millimètres dont le coin haut gauche est (x, y). */
+  function drawQr(doc, matrix, x, y, size) {
+    const n = matrix.length, cell = size / n;
+    doc.setFillColor(0, 0, 0);
+    matrix.forEach((row, r) => {
+      for (let c = 0; c < n; c++) {
+        if (!row[c]) continue;
+        let end = c;
+        while (end + 1 < n && row[end + 1]) end++;
+        doc.rect(x + c * cell, y + r * cell, (end - c + 1) * cell + 0.03, cell + 0.03, "F");
+        c = end;
+      }
+    });
+  }
 
   /** Exécute fn (synchrone) la page forcée en thème clair : les couleurs calculées sont celles de la feuille blanche. */
   function inLight(fn) {
@@ -112,7 +159,7 @@ const Pdf = (() => {
   }
 
   /** Copie de l'élément svg source dont chaque nœud porte ses styles calculés (le CSS de la page n'entre pas dans le PDF)
-   * en thème clair, Inter pour tout le texte, liseré des textes (paint-order) refait par une copie dessous, sans les
+   * en thème clair, Inter pour tout le texte, textes sans liseré (textes pleins seulement), sans les
    * éléments de la liste remove (sélecteurs). Taille de la copie : celle de son viewBox. */
   function styled(source, remove = []) {
     const copy = source.cloneNode(true);
@@ -138,16 +185,8 @@ const Pdf = (() => {
     for (const text of [...copy.querySelectorAll("text")]) {
       for (const node of [text, ...text.querySelectorAll("*")]) {
         for (const child of node.childNodes) if (child.nodeType === 3) child.textContent = clean(child.textContent);
+        node.style.setProperty("stroke", "none");  // pas de liseré autour des textes : textes pleins seulement
       }
-      const stroke = text.style.getPropertyValue("stroke");
-      if (!stroke || stroke === "none" || !/stroke/.test(text.style.getPropertyValue("paint-order").split(" ")[0])) continue;
-      const halo = text.cloneNode(true);  // le liseré d'abord : trait seul, fond de la page, puis le texte par-dessus
-      for (const node of [halo, ...halo.querySelectorAll("*")]) {
-        node.style.setProperty("fill", stroke);
-        node.style.setProperty("fill-opacity", node.style.getPropertyValue("stroke-opacity") || "1");
-      }
-      for (const node of [text, ...text.querySelectorAll("*")]) node.style.setProperty("stroke", "none");
-      text.before(halo);
     }
     const box = (source.getAttribute("viewBox") || "").split(/[ ,]+/).map(Number);
     if (box.length === 4) {
@@ -171,7 +210,7 @@ const Pdf = (() => {
     }
   }
 
-  return { load, create, family, font, rgb, clean, inLight, svg, MM };
+  return { load, create, family, font, rgb, clean, inLight, svg, qr, drawQr, photoLink, MM };
 })();
 
 export { Pdf };

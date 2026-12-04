@@ -243,18 +243,17 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     {  // Fiche PDF du point A (deux hauteurs) : page construite, photo et lignes du tableau
       const pointA = JSON.parse(app.results()).find((r) => r.kind === "point" && r.text.includes("A"));
       expect("bouton « Fiche » sur le point A", [...doc.querySelectorAll("#resultats > ol .fiche")].length === 1);
-      const html = await w.mesures.buildFiche(pointA.id);
-      expect("fiche : titre, photo et deux hauteurs", html.includes("point de référence A") && html.includes("data:image/jpeg")
-        && (html.match(/Hauteur entre A et/g) || []).length === 2, html.slice(0, 80));
-      log("fiche : " + Math.round(html.length / 1024) + " Ko · mini-carte " + (html.includes("Mini-carte indisponible") ? "absente" : "présente"));
-      if (location.hash === "#fiche") log("FICHE-HTML-DEBUT\n" + html + "\nFICHE-HTML-FIN");  // à imprimer en PDF à part
+      const fiche = await w.mesures.buildFiche(pointA.id);
+      expect("fiche : titre, photo et deux hauteurs", fiche.sousTitre.includes("point de référence A") && fiche.photo.startsWith("data:image/jpeg")
+        && (JSON.stringify(fiche.sections).match(/Hauteur entre A et/g) || []).length === 2, fiche.sousTitre);
+      log("fiche : mini-carte " + (fiche.carte ? "présente" : "absente") + " · QR code " + (fiche.qr ? "présent" : "absent"));
       // Vue actuelle : la fiche capture la vue telle qu'affichée, sans changer de photo ni de cadrage
       const before = { id: w.mesures.psv.getPictureMetadata()?.id, ...w.mesures.psv.getPosition(), zoom: w.mesures.psv.getZoomLevel() };
       const asIs = await w.mesures.buildFiche(pointA.id, false, "Panneau STOP, carrefour D981");
-      expect("fiche : titre libre", asIs.includes("Fiche de mesure — Panneau STOP, carrefour D981"));
+      expect("fiche : titre libre", asIs.sousTitre === "Fiche de mesure — Panneau STOP, carrefour D981");
       const after = { id: w.mesures.psv.getPictureMetadata()?.id, ...w.mesures.psv.getPosition(), zoom: w.mesures.psv.getZoomLevel() };
-      expect("fiche « vue actuelle » : photo et cadrage inchangés", asIs.includes("data:image/jpeg") && before.id === after.id
-        && Math.abs(before.yaw - after.yaw) < 1e-6 && Math.abs(before.zoom - after.zoom) < 1e-6 && asIs.includes(before.id));
+      expect("fiche « vue actuelle » : photo et cadrage inchangés", asIs.photo.startsWith("data:image/jpeg") && before.id === after.id
+        && Math.abs(before.yaw - after.yaw) < 1e-6 && Math.abs(before.zoom - after.zoom) < 1e-6 && asIs.pied.photo === before.id);
     }
     doc.querySelector("#nouvelle-reference").click();
     log("nouveau point : " + doc.querySelector("#statut").textContent.slice(0, 60) + " · résultats : "
@@ -364,7 +363,7 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
         const [cr, cg, cb] = color.match(/\d+/g).map(Number);
         const count = async () => {
           const img = new Image();
-          img.src = /src="(data:image\/jpeg[^"]+)"/.exec(await w.mesures.buildFiche(pt.id, false))[1];
+          img.src = (await w.mesures.buildFiche(pt.id, false)).photo;
           await img.decode();
           const cv = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
           cv.getContext("2d").drawImage(img, 0, 0);

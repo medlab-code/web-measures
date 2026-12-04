@@ -174,7 +174,7 @@ const Choix = {
       return String(p.id ?? p.nom ?? id + 1);
     }
 
-    /** Données de la fiche de l'objet n° id de la couche (voir buildFiche, ficheHtml) : ses attributs (sans
+    /** Données de la fiche de l'objet n° id de la couche (voir buildFiche, ficheModel) : ses attributs (sans
      * les colonnes techniques d'un relevé), sa position (premier sommet), la photo de son cadrage
      * automatique : celle de son recalage, sinon la photo affichée s'il y est dessiné, sinon la plus proche. */
     // own : sans la photo affichée (fiches de tous les objets : chacun sur sa photo, quelle que soit la photo affichée) ;

@@ -1,0 +1,82 @@
+<!doctype html><meta charset="utf-8"><title>Essai de la fiche en PDF</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Mise en page des fiches PDF (src/fiche-pdf.js) sur des modèles synthétiques, sans réseau de photos : une fiche de mesure, une
+     fiche d'objet à tableau très long (suite sur 3 pages, en-têtes de colonnes répétés), une fiche sans mini-carte ni QR code, puis
+     les trois dans un seul document. Contrôles : %PDF, nombre de pages, police Inter intégrée, texte lu. Les PDF partent dans le journal
+     (lignes « PDF <nom> <base64> ») pour en lire les polices, le texte et le rendu (pdffonts, pdftotext, pdftoppm, zbarimg).
+     Lancer comme tests/navigateur.html. -->
+<script src="commun.js"></script>
+<script type="module">
+import { FichePdf } from "../src/fiche-pdf.js";
+import { Pdf } from "../src/pdf.js";
+const { log, expect, fin } = Essai;
+
+const image = (w, h, hue) => {  // photo et carte synthétiques (JPEG)
+  const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  const ctx = canvas.getContext("2d");
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, `hsl(${hue} 60% 70%)`);
+  grad.addColorStop(1, `hsl(${hue + 60} 50% 35%)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+  return canvas.toDataURL("image/jpeg", 0.9);
+};
+const link = Pdf.photoLink("https://panoramax.ign.fr/api", "6d99cba2-2284-4215-a3fb-1fd390353005");
+const qr = await Pdf.qr(link);
+const lieu = [{ text: "D1074", bold: true }, { text: " – PR 12+300 – " }, { text: "Pommard", bold: true }, { text: " – au-dessus de la Dheune (≈ 12 m) ⚠" }];
+const base = {
+  nom: "A", titre: "Mesures Panoramax", date: "04/12/2026 · 14:03", lieu,
+  position: "Point A : 47,00000° N · 4,00000° E", photo: image(698, 356, 200), carte: image(230, 300, 80), fond: "Photographies aériennes (IGN)",
+  pied: { photo: "6d99cba2-2284-4215-a3fb-1fd390353005", legende: "© CD21 · CC-BY-SA 4.0", instance: "https://panoramax.ign.fr/api", lien: link },
+  qr,
+};
+const methode = ["Position GPS vérifiée (±0,10 m) · LiDAR HD", "Hauteur A ↕ B : distance 5,6 m, caméra 2,07 m ; incertitude ≈ ±0,2 m",
+  "Largeur C ↔ D : axe perpendiculaire à la route, angle de visée 12° ≥ 5°"];
+const mesure = {
+  ...base, sousTitre: "Fiche de mesure — point de référence A",
+  sections: [{ titre: "Résultats", tableau: {
+    colonnes: [{ titre: "Point", sansCoupure: true, gras: true }, { titre: "Mesure" }, { titre: "Valeur", droite: true, sansCoupure: true },
+      { titre: "Incertitude", droite: true, sansCoupure: true }, { titre: "Commentaire", gris: true }],
+    lignes: [{ type: "point", cellules: ["A", "Pied", "—", "—", "Panneau STOP"] },
+      { type: "mesure", cellules: ["A ↕ B", "Hauteur", "3,77 m", "± 0,12 m", "Commentaire assez long qui doit passer à la ligne dans sa cellule : hauteur du panneau sans le mât"] },
+      { type: "mesure", cellules: ["A ↔ C", "Largeur", "1,05 m", "± 0,08 m", ""] }] } },
+  { titre: "Méthode et précision", liste: methode }],
+};
+const attributs = (n) => Array.from({ length: n }, (_, i) => ({ type: "", cellules: [`champ_${i + 1}`, `valeur ${i + 1} ` + "texte ".repeat(i % 7 * 3)] }));
+const objet = {
+  ...base, nom: "12", objet: true, sousTitre: "Fiche d'objet — essai, objet 12", position: "Objet 12 : 47,00000° N · 4,00000° E",
+  sections: [{ titre: "Attributs", tableau: { colonnes: [{ titre: "Champ", sansCoupure: true, gras: true }, { titre: "Valeur" }], lignes: attributs(70) } },
+    { titre: "Méthode et précision", liste: methode.concat(methode, methode) }],
+};
+const sans = { ...mesure, nom: "B", carte: null, qr: null, sousTitre: "Fiche de mesure — sans carte" };
+
+const b64 = (bytes) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
+const make = async (nom, fiches) => {
+  const { blob, pages } = await FichePdf.make(fiches, { titre: nom });
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const text = new TextDecoder("latin1").decode(bytes);
+  log(`${nom} : ${pages.join(" + ")} page(s), ${bytes.length} octets`);
+  await log(`PDF ${nom} ${b64(bytes)}`);
+  return { bytes, text, pages, count: (text.match(/\/Type\s*\/Page(?![a-z])/g) || []).length };
+};
+try {
+  expect("QR code produit pour le lien de la photo", Array.isArray(qr) && qr.length >= 21 && qr.length === qr[0].length);
+  const one = await make("mesure", [mesure]);
+  expect("fichier PDF (%PDF)", new TextDecoder().decode(one.bytes.slice(0, 4)) === "%PDF");
+  expect("fiche de mesure : une page", one.count === 1);
+  expect("police Inter intégrée", /\/BaseFont\s*\/[A-Z]{0,6}\+?Inter/.test(one.text));
+  expect("lien de la photo cliquable", one.text.includes("/URI") && one.text.includes("pic=6d99cba2"));
+  const long = await make("objet-long", [objet]);
+  expect("fiche d'objet à 70 attributs : plusieurs pages", long.count >= 3 && long.count === long.pages[0], `${long.count} pages (${long.pages})`);
+  const empty = await make("sans-carte", [sans]);
+  expect("sans mini-carte ni QR code : une page", empty.count === 1);
+  const lot = await make("lot", [mesure, objet, sans]);
+  expect("lot : un seul PDF, pages des trois fiches", lot.count === one.count + long.count + empty.count, `${lot.count} pages`);
+  expect("lot : moins d'octets que trois PDF (polices et bibliothèque une fois)", lot.bytes.length < one.bytes.length + long.bytes.length + empty.bytes.length);
+  await fin();
+} catch (e) { log("ERREUR " + (e.stack || e)); }
+</script>

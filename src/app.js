@@ -14,6 +14,7 @@ import { Dessus } from "./dessus.js";
 import { Disposition } from "./disposition.js";
 import { Favoris } from "./favoris.js";
 import { Fiche } from "./fiche.js";
+import { FichePdf } from "./fiche-pdf.js";
 import { Lieu } from "./lieu.js";
 import { Mesure } from "./mesure.js";
 import { Nez } from "./nez.js";
@@ -34,7 +35,7 @@ import { Visionneuse } from "./visionneuse.js";
 (() => {
   const $ = (selector) => document.querySelector(selector);
   // Captures et fiches PDF (src/fiche.js), branchées sur la page en fin de fichier (Fiche.init)
-  const { askFiche, buildFiche, paginateFiche, photoAtOffset, thumbnail, FICHE_FONTS } = Fiche;
+  const { askFiche, buildFiche, photoAtOffset, thumbnail } = Fiche;
 
   // Site de la branche dev (second Worker) : même code que main, seul le nom d'hôte les distingue
   if (location.hostname.startsWith("web-measures-dev.")) {
@@ -411,7 +412,7 @@ import { Visionneuse } from "./visionneuse.js";
 
   // Réglages de l'affichage (filaire, inclinaison, bords, PR, cadastre…) et fenêtre du profil : src/reglages.js
   const reglages = Reglages.init({
-    store, map, etat, refresh, showOverViewer, mainZone, saveAs, photoFileName, setStatus, FICHE_FONTS, placeMarkup, escapeHtml,
+    store, map, etat, refresh, showOverViewer, mainZone, saveAs, photoFileName, setStatus, placeMarkup, escapeHtml,
     get applyMeasureUi() { return applyMeasureUi; },
     get showParcelMark() { return showParcelMark; },
   });
@@ -1304,11 +1305,11 @@ import { Visionneuse } from "./visionneuse.js";
 
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
-    Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+    Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
   // Pour les essais depuis la console : window.mesures.app.click(yaw, pitch)
   window.mesures = {
-    refresh, map, openPhoto, buildFiche, paginateFiche, photoAtOffset, importOverlay, thumbnail,
+    refresh, map, openPhoto, buildFiche, photoAtOffset, importOverlay, thumbnail,
     get app() { return etat.app; }, get psv() { return etat.psv; },
     overlayFile: (handle) => { etat.overlay.fichier = handle; },  // fichier de la couche remplacé (essais)
     // couche gardée (essais)

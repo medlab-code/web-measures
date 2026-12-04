@@ -576,7 +576,7 @@ après.
   avec son titre et sa légende ; « PDF » met le graphique et la légende (en petits caractères, sur deux
   colonnes) sur une page A4 paysage, en vectoriel, sous le lieu de la photo (route, PR, commune), et enregistre le fichier
   directement, sans boîte d'impression (boîte « Enregistrer sous » du navigateur, sinon téléchargement ; police Inter
-  intégrée ; jsPDF et svg2pdf.js ne sont chargés qu'au premier clic, bouton grisé pendant la préparation) ; « Profil en long (2e page) » (choix retenu) y ajoute une page pour le profil en long ; la loupe agrandit le graphique (sans la légende) au mieux sur la
+  intégrée ; jsPDF et svg2pdf.js ne sont chargés qu'au premier clic, bouton grisé pendant la préparation ; textes sans liseré ; pied de page avec, à droite de l'identifiant de la photo, un QR code vers cette photo, sur chaque page) ; « Profil en long (2e page) » (choix retenu) y ajoute une page pour le profil en long ; la loupe agrandit le graphique (sans la légende) au mieux sur la
   grande zone (que la visionneuse ou la carte y soit, la fenêtre s'y met toujours) ; la légende est repliée à chaque ouverture, « Déplier la légende » l'affiche (le PNG et le PDF la gardent). Le fond du
   graphique descend à 1 m sous le point le plus bas du terrain si le haut du terrain (sans la caméra ni la végétation) reste alors dans
   la moitié basse du cadre, sinon à 0,3 m ; la place libre est en haut, pour la végétation. Le graphique et la
@@ -706,11 +706,14 @@ photo : « Cadrage automatique » (ci-dessous) ou « Vue actuelle » (la visionn
 sans changer de photo : la fenêtre se ferme, on recadre la vue et la mini-carte sous les cadres jaunes de
 la photo et de la carte de la fiche, tracés dès l'ouverture de la fenêtre, puis « Valider le cadrage » ; la
 mini-carte est alors reprise telle que recadrée), et un titre libre (« point de référence A » par défaut, après
-« Fiche de mesure — »). Une page A4
+« Fiche de mesure — »). Le PDF est fabriqué dans la page (jsPDF, `src/fiche-pdf.js`, police Inter intégrée ; la boîte
+« Enregistrer sous » est demandée au clic du choix, nom `Fiche_<commune>_<route>_<PR>_<JJ-MM-AAAA>.pdf`, `Fiche-objet-<nom>_…` pour un objet ;
+sans cette boîte, téléchargement) : plus de fenêtre ni de boîte d'impression. Pendant la préparation, l'animation « Préparation de la fiche… » est
+montrée au centre de la visionneuse (icône de document, ondes, étape et pourcentage d'avancement dessous), et les boutons de fiche sont grisés. Fermer la boîte « Enregistrer sous » renonce sans
+message ; bibliothèques non chargées (réseau) : « Fiche impossible : … ». Une page A4
 (plusieurs si le tableau ou la méthode ne tiennent pas : leur fin passe sur la page suivante, sous le même
-en-tête marqué « (suite) », jamais une ligne seule d'un côté de la coupure)
-s'ouvre dans une fenêtre à part (pendant la préparation, l'animation « Préparation de la fiche… » y est montrée au centre : icône de document, ondes, étape et pourcentage d'avancement dessous) et la boîte d'impression du navigateur propose « Enregistrer au
-format PDF ». La page contient la photo d'où la plus grande mesure du point a été prise, cadrée
+en-tête marqué « (suite) » et avec les mêmes en-têtes de colonnes, jamais une ligne seule d'un côté de la coupure).
+La page contient la photo d'où la plus grande mesure du point a été prise, cadrée
 sur ses deux bouts (une hauteur sur 75 % de la hauteur de l'image ; une largeur avec 10 % de
 marge, puis dézoomée de deux crans de molette), l'image recentrée sur
 la mesure, avec ses repères ; la localisation (sur un pont, son nom et ce qu'il franchit après la
@@ -719,7 +722,7 @@ commentaires ; la méthode et la précision, en lignes courtes (position de la p
 puis par mesure ce qui n'est pas dans le tableau : distance et caméra, ou axe et angle de visée,
 sans répéter ce qui est déjà dit, ni le nom de la mesure) ; la mini-carte centrée sur le point, les mesures et la photo, au zoom choisi dans la page
 (même échelle qu'à l'écran), avec le cône de vue et le nom du fond de carte et de son producteur ; l'identifiant de la photo,
-son attribution et son lien Panoramax, aussi en QR code. La mini-carte manque si elle est repliée.
+son attribution et son lien Panoramax, aussi en QR code (vectoriel ; sans lui si la bibliothèque `qrcode-generator` ne se charge pas). La mini-carte manque si elle est repliée.
 
 **Cadastre** (réglage « Cadastre sur la carte », Réglages › Affichage, décoché par défaut ; ticket #36) : parcelles
 du Parcellaire Express (IGN) sur la mini-carte dès le zoom 16, chaque parcelle numérotée teintée d'orange clair (le domaine public,
@@ -768,7 +771,7 @@ enregistrer sous, ou annuler ; effacé ou déplacé : « Enregistrer sous » aus
 photo (photo cadrée sur l'objet ou vue actuelle, tableau de ses attributs, mini-carte) ; les données
 affichées et leur ordre (flèches ou glissé-déposé) se choisissent dans la fenêtre de la fiche et restent pour les objets suivants de la
 couche, et le texte ajouté après la valeur de l'étiquette y est repris. **Fiches PDF de tous les objets** : bouton
-« Fiches PDF des N objets » de la couche, un seul PDF, une page par objet. Toutes les photos sont prises dans une même
+« Fiches PDF des N objets » de la couche, un seul PDF (un seul « Enregistrer sous », nom `Fiches_<couche>_<N>-objets_<JJ-MM-AAAA>.pdf`), une page par objet (et ses suites). Toutes les photos sont prises dans une même
 séquence Panoramax, chaque objet sur la plus proche de cette séquence. « Cadrage automatique » : séquence de la photo du
 1er objet. « Cadrage type… » : la photo du 1er objet s'ouvre ; zoom, hauteur de vue et photo (tant de photos avant ou
 après dans la séquence, par les flèches de la visionneuse) s'y règlent, puis sont repris pour chaque objet, le cap
@@ -1169,7 +1172,9 @@ Avec un GPS grand public
 | `src/releve.js` | relevé d'objets, dossier de travail, modèles de champs, import des calages |
 | `src/disposition.js` | disposition de la page : hauteur de la carte, largeur de la colonne (poignées, repli), plein écran de la visionneuse |
 | `src/parcours.js` | lecture de la séquence (1x à 16x) et onglet « Vidéo » : parcours, effets posés sur la carte, point d'intérêt, parcours gardés, calcul de la vidéo |
-| `src/fiche.js` | captures de la visionneuse (« Image seule », « Avec annotations ») et fiches PDF des points et des objets de la couche |
+| `src/fiche.js` | captures de la visionneuse (« Image seule », « Avec annotations ») et préparation des fiches PDF des points et des objets de la couche |
+| `src/fiche-pdf.js` | mise en page des fiches PDF (A4 portrait, jsPDF) : en-tête, photo, tableau paginé, mini-carte, pied, QR code |
+| `src/pdf.js` | socle des PDF : chargement de jsPDF et svg2pdf.js, polices Inter, rendu SVG, QR code vectoriel |
 | `src/carte.js` | carte MapLibre : fonds, filaire, points de repère (PR), mesures, étiquettes, poignées, photo la plus proche |
 | `src/traits.js` | surcouche des mesures dans la visionneuse, en WebGL : traits, croix, réticule glissant, étiquettes des mesures et noms des points (la couche importée reste en repères HTML) |
 | `src/attente.js`, `src/attente.css` | animation d'attente au centre d'une zone (visionneuse ou carte) : pastille avec l'icône de l'action, ondes, message et étape, coche ou croix à la fin |

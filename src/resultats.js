@@ -54,7 +54,7 @@ const Resultats = {
         line.append(text);
         if (r.kind === "point" && !r.releve) {  // point de référence : sa fiche PDF, avec ses mesures
           const sheet = Object.assign(document.createElement("button"), {
-            type: "button", className: "fiche", title: "Fiche PDF de ce point et de ses mesures (impression du navigateur)",
+            type: "button", className: "fiche", title: "Fiche PDF de ce point et de ses mesures (enregistrée directement)", disabled: "ficheEnCours" in document.body.dataset,
             innerHTML: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
               + 'aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5" stroke-linejoin="round"/></svg>',
           });

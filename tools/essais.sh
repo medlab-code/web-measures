@@ -28,7 +28,7 @@ RAPIDE="essai-dessus essai-profil"
 BIRDEYE="essai-dessus essai-dessus-reference#rapide essai-passages#rapide"
 # pages longues d'abord : la file des voies finit sur les courtes
 COMPLET="essai-dessus-reference#rapide essai-releve navigateur essai-cache essai-rtk essai-bords
-  inclinaison-terrain essai-nuage essai-cadastre essai-ponts essai-dessus essai-calage essai-profil-pdf
+  inclinaison-terrain essai-nuage essai-cadastre essai-ponts essai-dessus essai-calage essai-profil-pdf essai-fiche-pdf
   essai-profil"
 PASSAGES="essai-passages"
 PORT=8766 DELAI=900  # secondes au plus par page
