@@ -425,6 +425,18 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       w.mesures.psv.rotate({ yaw: w.mesures.psv.getPosition().yaw + 0.3, pitch: model.pitch });
       w.mesures.psv.zoom(model.zoom);
       log("cadrage type : " + doc.querySelector("#statut").textContent);
+      // Où est le 1er objet dans le cadre que l'utilisateur voit (tracé au milieu de la visionneuse, au format de la photo de la fiche) :
+      // fractions de la largeur et de la hauteur du cadre ; la fiche de cet objet doit l'y montrer au même endroit (ticket #97)
+      const seen = (() => {
+        const box = w.mesures.psv.container, aspect = 698 / 356, ends = w.mesures.overlayEnds(0);
+        let [cw, ch] = [box.clientWidth, box.clientHeight];
+        if (cw / ch > aspect) cw = ch * aspect;
+        else ch = cw / aspect;
+        const xy = ends.map(([yaw, pitch]) => w.mesures.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch }));
+        const mean = (k) => xy.reduce((t, p) => t + p[k], 0) / xy.length;
+        return xy.length ? [(mean("x") - (box.clientWidth - cw) / 2) / cw, (mean("y") - (box.clientHeight - ch) / 2) / ch] : null;
+      })();
+      log("objet 1 dans le cadre validé : " + seen?.map((v) => v.toFixed(3)).join(", "));
       doc.querySelector(".cadre-fiche .cadre-boutons .oui").click();
       await until(() => made.length === count && !all.disabled, 30000 * count, "fiches en cadrage type enregistrées");
       const p = w.mesures.psv.getPosition();
@@ -434,6 +446,10 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       log(`cadrage type : photo de référence ${refId}, suivante ${nextId}, photos des pages ${shot.join(", ")}`);
       expect("cadrage type : décalage dans la séquence repris (1er objet : photo précédente)", nextId !== refId && shot[0] === nextId
         && shot.every(Boolean));
+      log("objet 1 dans l'image de sa fiche : " + typed[0]?.repere?.map((v) => v.toFixed(3)).join(", "));
+      expect("cadrage type : l'objet 1 est dans l'image de sa fiche où il était dans le cadre validé (#97)", seen && typed[0]?.repere
+        && Math.abs(typed[0].repere[0] - seen[0]) < 0.03 && Math.abs(typed[0].repere[1] - seen[1]) < 0.03,
+        `cadre ${seen} fiche ${typed[0]?.repere}`);
       expect("cadrage type : une fiche par objet, élévation et zoom repris", typed.length === count
         && Math.abs(p.pitch - model.pitch) < 0.01 && Math.abs(w.mesures.psv.getZoomLevel() - model.zoom) < 1);
     }

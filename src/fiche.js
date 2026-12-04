@@ -145,15 +145,23 @@ const Fiche = (() => {
    * large au plus (sinon la plus grande possible), centrée sur center ([x, y] px du canevas, gardée
    * dedans), par défaut sur le milieu. */
   function cropCenter(source, aspect, size = Infinity, center = null) {
-    let w = Math.min(source.width, size), h = source.height;
-    if (w / h > aspect) w = Math.round(h * aspect);
-    else h = Math.round(w / aspect);
-    const [cx, cy] = center || [source.width / 2, source.height / 2];
-    const left = Math.max(0, Math.min(source.width - w, cx - w / 2)), top = Math.max(0, Math.min(source.height - h, cy - h / 2));
+    const { left, top, w, h } = cropBox(source, aspect, size, center);
     const out = Object.assign(document.createElement("canvas"), { width: w, height: h });
     out.getContext("2d").drawImage(source, left, top, w, h, 0, 0, w, h);
     return out.toDataURL("image/jpeg", 0.9);
   }
+
+  /** Rectangle { left, top, w, h } (px du canevas source) que cropCenter découpe. */
+  function cropBox(source, aspect, size = Infinity, center = null) {
+    let w = Math.min(source.width, size), h = source.height;
+    if (w / h > aspect) w = Math.round(h * aspect);
+    else h = Math.round(w / aspect);
+    const [cx, cy] = center || [source.width / 2, source.height / 2];
+    return { w, h, left: Math.max(0, Math.min(source.width - w, cx - w / 2)), top: Math.max(0, Math.min(source.height - h, cy - h / 2)) };
+  }
+
+  /** Cap moyen (radians) d'un ensemble de repères [[cap, élévation]] : celui où la visionneuse se centre pour les cadrer (frameView). */
+  const meanYaw = (ends) => Math.atan2(ends.reduce((t, p) => t + Math.sin(p[0]), 0), ends.reduce((t, p) => t + Math.cos(p[0]), 0));
 
   /** Cône de la vue de la photo (comme Carte.showView, élément HTML hors de l'image WebGL de la
    * carte) dessiné sur ctx : sommet à la photo, ouverture fov, rayon 70 px écran ; carte au nord. */
@@ -271,8 +279,10 @@ const Fiche = (() => {
     if (first.photo && host.photo?.id !== first.photo) await host.openPhotoReady(first.photo);
     host.frameView(host.overlayEnds(ids[0]));
     reframeFiche(showFicheFrame(), () => {  // photo choisie lue dans la visionneuse (flèches comprises)
+      const ends = host.overlayEnds(ids[0]), position = host.psv.getPosition();  // décalage de cap choisi, relatif à l'objet : repris pour chacun
+      const dyaw = ends.length ? Math.atan2(Math.sin(position.yaw - meanYaw(ends)), Math.cos(position.yaw - meanYaw(ends))) : 0;
       makeFiches(ids, champs, title,
-        { pitch: host.psv.getPosition().pitch, zoom: host.psv.getZoomLevel(),
+        { pitch: position.pitch, zoom: host.psv.getZoomLevel(), dyaw,
         chosen: host.psv.getPictureMetadata?.()?.id || host.photo?.id });
     });
     cadrageMsg = `Cadrage type sur l'objet ${host.overlayObjectName(ids[0])} : réglez le zoom et la hauteur de vue (molette, glisser), `
@@ -615,7 +625,7 @@ const Fiche = (() => {
     // Hauteur : la mesure sur 75 % de la hauteur de l'image ; largeur : 10 % de marge de chaque côté ;
     // objet de la couche : centré, champ de vue d'un point seul
     if (auto?.zoom !== undefined && ends.length) {
-      host.psv.rotate({ yaw: ends[0][0], pitch: auto.pitch });
+      host.psv.rotate({ yaw: meanYaw(ends) + (auto.dyaw || 0), pitch: auto.pitch });  // le cap validé (même décalage par rapport à l'objet), l'élévation validée
       host.psv.zoom(auto.zoom);
     } else host.frameView(ends, false,
     layered ? null : { aspect: FICHE_PHOTO.width / FICHE_PHOTO.height, margin: data.kind === "height" ? 1 / 0.75 : 1.25 });
@@ -629,9 +639,15 @@ const Fiche = (() => {
     // Recadrée autour de la mesure : au bord de la photo, la vue ne peut pas se centrer dessus
     const view = thumbnail(), scale = view.width / host.psv.container.clientWidth;
     const xy = ends.map(([yaw, pitch]) => host.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch }));
-    const center = xy.length
+    const at = xy.length
       ? [xy.reduce((t, p) => t + p.x, 0) / xy.length * scale, xy.reduce((t, p) => t + p.y, 0) / xy.length * scale] : null;
-    const picture = cropCenter(view, FICHE_PHOTO.width / FICHE_PHOTO.height, Infinity, center);
+    // Cadrage type validé par l'utilisateur : l'image est le cadre tracé au milieu de la visionneuse, tel qu'il l'a vu (l'objet n'y est
+    // pas forcément au centre) ; sinon l'image est recentrée sur la mesure (au bord de la photo, la vue ne peut pas s'y centrer)
+    const center = auto?.zoom !== undefined ? null : at;
+    const aspect = FICHE_PHOTO.width / FICHE_PHOTO.height, crop = cropBox(view, aspect, Infinity, center);
+    const picture = cropCenter(view, aspect, Infinity, center);
+    // place de l'objet dans l'image (fractions de sa largeur et de sa hauteur depuis le coin haut gauche), pour les essais
+    data.repere = at ? [(at[0] - crop.left) / crop.w, (at[1] - crop.top) / crop.h] : null;
     step("Capture de la mini-carte", 75);
     if (layered && host.photo) {  // l'objet et la photo de la fiche
       const [lon, lat] = host.photo.geometry.coordinates;
@@ -697,7 +713,7 @@ const Fiche = (() => {
       sections: [{ titre: layered ? "Attributs" : "Résultats", tableau: table },
         { titre: "Méthode et précision", liste: [position, ...data.texts].filter(Boolean) }],
       pied: { photo: data.photo || "", legende: host.app.caption(), instance: api, lien: link },
-      qr: await Pdf.qr(link),
+      qr: await Pdf.qr(link), repere: data.repere ?? null,
     };
   }
 

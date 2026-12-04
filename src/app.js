@@ -1309,7 +1309,7 @@ import { Visionneuse } from "./visionneuse.js";
 
   // Pour les essais depuis la console : window.mesures.app.click(yaw, pitch)
   window.mesures = {
-    refresh, map, openPhoto, buildFiche, photoAtOffset, importOverlay, thumbnail,
+    refresh, map, openPhoto, buildFiche, photoAtOffset, overlayEnds, importOverlay, thumbnail,
     get app() { return etat.app; }, get psv() { return etat.psv; },
     overlayFile: (handle) => { etat.overlay.fichier = handle; },  // fichier de la couche remplacé (essais)
     // couche gardée (essais)
