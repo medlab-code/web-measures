@@ -73,6 +73,7 @@ import { Visionneuse } from "./visionneuse.js";
     placing: false,
     pointSelected: false,
     mapWindow: null,
+    escapeProfil: null,  // écouteur Échap de la fenêtre du profil ouverte (null sinon), relayé par la carte détachée
     overlay: null,  // { name, features (WGS 84, Couche.read), columns, crs }
     moving: null,  // { id, photo } : objet en cours de recalage
     objectCurrent: null,  // n° de l'objet suivi
@@ -771,7 +772,11 @@ import { Visionneuse } from "./visionneuse.js";
       dialog.show();
       const onEscape = (event) => { if (event.key === "Escape") { event.preventDefault(); dialog.close(); } };
       document.addEventListener("keydown", onEscape);
-      dialog.addEventListener("close", () => document.removeEventListener("keydown", onEscape), { once: true });
+      etat.escapeProfil = onEscape;  // la carte détachée (choix.js) y transmet aussi la touche Échap pressée dans sa fenêtre
+      dialog.addEventListener("close", () => {
+        document.removeEventListener("keydown", onEscape);
+        if (etat.escapeProfil === onEscape) etat.escapeProfil = null;
+      }, { once: true });
     }
     // Questions et alertes (dialog.avertissement) : sur la vue en grand (photo, ou carte quand les vues sont échangées), sous les
     // étiquettes du haut de cette vue, hors de la colonne de boutons de la carte et du bouton « i » : elles n'en cachent aucune

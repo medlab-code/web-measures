@@ -502,6 +502,7 @@ const Choix = {
       win.document.addEventListener("wheel", onNudgeWheel, { capture: true, passive: false });
       win.document.addEventListener("keydown", onUndoKey);
       win.document.addEventListener("keydown", onLineEscape);
+      win.document.addEventListener("keydown", (event) => etat.escapeProfil?.(event));  // fenêtre du profil non modale : Échap la ferme (posée à l'ouverture du profil, lue ici à chaque touche)
       // Glisser la carte : MapLibre suit la souris sur le document qui la contenait à sa création
       // (la page) ; dans la fenêtre détachée, les mouvements arrivent à son document à elle : on
       // les lui transmet (gestionnaire interne de MapLibre, le même que pour la page)
