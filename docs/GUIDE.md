@@ -915,6 +915,9 @@ pas utilisé (talus et murs pris pour la route).
   d'où la mesure a été prise et repères vus dessus (pour la revoir), et attributs des points
   triangulés (visées, croisement, précision GPS).
 
+**Ajouter depuis l'onglet Favoris** : l'étoile du titre ajoute la photo affichée aux favoris ; grisée quand aucune photo
+n'est affichée ou que la photo est déjà en favori (étoile alors pleine).
+
 **Renommer un favori** : le bouton ✎ de sa ligne remplace le nom par un champ (200 caractères au plus) ; Entrée ou un
 clic ailleurs enregistre, Échap annule. Le titre s'affiche sur la première ligne et le lieu automatique reste dessous, en
 plus petit ; champ vidé, le favori reprend son nom automatique. Le titre est le champ `titre` du fichier exporté (`name`,

@@ -506,6 +506,11 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #ajouter-favori.en-favori .etoile { fill: currentColor; }
 #ajouter-favori:disabled:not(.en-favori) .etoile { color: var(--discret); }
 .fiche-couche #ajouter-favori.en-favori:disabled { opacity: 1; }
+/* Étoile du titre de l'onglet Favoris : bouton qui ajoute la photo affichée, pleine quand elle y est déjà */
+#favoris-ajouter svg { color: #ffa000; fill: none; }
+#favoris-ajouter.en-favori svg { fill: currentColor; }
+#favoris-ajouter:disabled:not(.en-favori) svg { color: var(--discret); }
+.fiche-couche #favoris-ajouter.en-favori:disabled { opacity: 1; }
 /* Favoris : une ligne par photo (étoile, nom, ×), celle de la photo affichée entourée */
 #favoris ol { margin: 0.8rem 0 0; padding: 0; list-style: none; }
 #favoris ol:empty { display: none; }

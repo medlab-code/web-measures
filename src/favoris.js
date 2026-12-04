@@ -200,6 +200,11 @@ const Favoris = {
       const on = Boolean(etat.photo) && favorites().some((f) => f.id === etat.photo.id);
       $("#ajouter-favori").disabled = !etat.photo || on;  // déjà en favori : sans effet
       $("#ajouter-favori").classList.toggle("en-favori", on);  // étoile pleine
+      // Étoile du titre de l'onglet Favoris : même règle que le bouton de l'onglet Photo
+      const ajouter = $("#favoris-ajouter");
+      ajouter.disabled = !etat.photo || on;
+      ajouter.classList.toggle("en-favori", on);
+      ajouter.title = !etat.photo ? "Aucune photo affichée" : on ? "Photo déjà en favori" : "Ajouter la photo affichée aux favoris";
       $("#ajouter-favori").title = on ? "Photo déjà en favori (la croix de sa ligne, dans la liste, la retire)" : "Ajouter cette photo aux favoris";
     }
 
@@ -220,6 +225,7 @@ const Favoris = {
     }
 
     $("#ajouter-favori").addEventListener("click", () => addFavorite());
+    $("#favoris-ajouter").addEventListener("click", () => addFavorite());
     // Export et import des favoris (autre poste, autre navigateur) : fichier JSON [{ id, name, titre }]
     $("#favoris-exporter").addEventListener("click", async () => download(JSON.stringify(favorites(), null, 1),
       await exportName("favoris", "json"), "application/json"));

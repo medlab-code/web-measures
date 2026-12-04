@@ -495,9 +495,10 @@ enregistrée en PNG et copiée dans le presse-papiers">
         <section id="favoris" role="tabpanel" aria-label="Favoris" hidden>
           <!-- Photos favorites, gardées dans ce navigateur, nommées d'après leur lieu ; export pour un autre poste -->
           <div class="fiche-couche fiche-favoris">
-            <span class="icone-fiche" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="1.8"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"
-                    stroke-linejoin="round"/></svg></span>
+            <button id="favoris-ajouter" type="button" class="icone" disabled aria-label="Ajouter la photo affichée aux favoris"
+                    title="Aucune photo affichée"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"
+                    stroke-linejoin="round"/></svg></button>
             <div class="nom-couche">
               <p id="favoris-titre">Favoris</p>
               <p id="favoris-infos">Aucune photo</p>
