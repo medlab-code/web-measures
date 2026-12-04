@@ -102,11 +102,11 @@ suffisante et quatre fois moins coûteuse.
   contours relevés à la main (`OUTLINES`), au-dessus du logo de l'organisme producteur (sinon son bord blanc sur une carrosserie noire
   écrase les autres) : le haut du capot plutôt que l'essuie-glace. Forme d'un véhicule imposée : médiane sur 9
   colonnes, fermeture sur ±4° (une encoche étroite est impossible sur une carrosserie), symétrie gauche-droite (le plus
-  haut des deux côtés), jamais sous les contours relevés (même véhicule blanc). Les montages diffèrent : rétroviseurs 7 à 9° plus
+  haut des deux côtés), jamais sous les contours relevés (même Renault Clio). Les montages diffèrent : rétroviseurs 7 à 9° plus
   près de l'avant le 15/07/2025 (3e222d68) que sur les deux séquences relevées à la main (67e2ef09, 10/06/2025 ;
   5bab4dc2, 03/07/2025). Contour pas encore lu : celui du **véhicule** du profil de campagne (champ `outline`, `py/web_profils.py` :
   `clio5-blanche`, `captur-bleu`, `captur-bicolore`, `VEHICLE_OUTLINES`), puis celui de sa hauteur de caméra, sinon les deux relevés
-  réunis (#76). Contrôle du véhicule bicolore (04/12/2026) : voir le paragraphe « Contour du véhicule bicolore » ci-dessous.
+  réunis (#76). Contrôle du Captur bicolore (04/12/2026) : voir le paragraphe « Contour du Captur bicolore » ci-dessous.
   Autres producteurs : ellipse de ±5,8 m en long, ±2,9 m en travers ;
 - **la photo affichée n'est pas retouchée hors de ce masque** : elle passe devant tout, même là où une voisine serait
   plus précise ; le fondu des raccords ne la touche pas non plus ;
@@ -114,17 +114,17 @@ suffisante et quatre fois moins coûteuse.
   attendue (§ 3) est la plus faible ; près de son propre véhicule (ellipse ci-dessus : ombre portée, reflets), cette
   erreur compte trois fois (`SHADE`). Sol caché sur toutes les photos : le véhicule en dernier recours, pas de trou.
 
-**Contour du véhicule bicolore (#76, 04/12/2026) :** relevé par la méthode des deux autres (médiane de 16 photos réparties d'une
+**Contour du Captur bicolore (#76, 04/12/2026) :** relevé par la méthode des deux autres (médiane de 16 photos réparties d'une
 séquence, bord de la carrosserie par colonne, marge de 1,5°) sur 394a9e52-79b9-4b9f-af09-1ab0e2bd4007 (08/10/2025, séquence
 bfdbd19c-e7d9-47bb-9f36-fd3b4886f281), puis contrôlé sur 6f7e55ef-307c-48c3-b169-18749e1f6bf7 (10/07/2025, premier jour),
-3e222d68-94fe-48d4-af2d-8d08a1746332 et 1a3978ea-cce7-437c-bb3d-0dcbca8a166f (15/07/2025). Les quatre contours du véhicule bicolore
-et celui du véhicule bleu (5bab4dc2-17d6-4761-92e5-f046a5a3c133) ne se distinguent pas : écart médian 0,0° sur chacune des quatre
+3e222d68-94fe-48d4-af2d-8d08a1746332 et 1a3978ea-cce7-437c-bb3d-0dcbca8a166f (15/07/2025). Les quatre contours du Captur bicolore
+et celui du Captur bleu (5bab4dc2-17d6-4761-92e5-f046a5a3c133) ne se distinguent pas : écart médian 0,0° sur chacune des quatre
 séquences ; par colonne, 0,0 à 0,9° sur l'arrière et les flancs (le bruit du relevé est d'environ 1,5° d'une colonne à l'autre, il
-est de 1,45° de rms entre la lecture et le relevé à la main sur le véhicule bleu lui-même) ; seuls le capot et le pare-brise (colonnes
+est de 1,45° de rms entre la lecture et le relevé à la main sur le Captur bleu lui-même) ; seuls le capot et le pare-brise (colonnes
 47 à 57 et 68 à 80), où des reflets changent d'un jour à l'autre, bougent de 2 à 4°, sans régularité. Rétroviseurs (taches sombres,
 colonnes 46 à 48 à gauche, 73 à 80 à droite) : à 1 colonne près (2,8°) d'une séquence à l'autre, 10/07 comprise ; la différence de
-« 7 à 9° » notée le 15/07 ne se retrouve pas sur 3e222d68. Le contour du véhicule bleu (marge comprise) enveloppe donc toute la
-carrosserie du véhicule bicolore aux quatre dates : `VEHICLE_OUTLINES["captur-bicolore"]` en reprend les valeurs, mais le choix se
+« 7 à 9° » notée le 15/07 ne se retrouve pas sur 3e222d68. Le contour du Captur bleu (marge comprise) enveloppe donc toute la
+carrosserie du Captur bicolore aux quatre dates : `VEHICLE_OUTLINES["captur-bicolore"]` en reprend les valeurs, mais le choix se
 fait désormais par véhicule (profil), et un relevé propre s'y inscrira sans toucher les autres. Les relevés sont des lectures
 d'images : ils fixent l'ordre de grandeur, pas le dixième de degré.
 
@@ -172,7 +172,7 @@ fixation peut être un peu de travers.
    0° par défaut, comme le tangage ; positif : penché à droite, côté droit plus bas, convention du véhicule dans tout `src/dessus.js` et `py/web_pose.py`, voir `docs/CALCULS.md` § 1.3). La ligne « Part du dévers » au-dessus de la réglette
    donne le roulis dû au dévers sous la caméra, `−arctan(0,7 × dévers)`, en degrés signés (« +0,84° » ; positif : penché à droite), « — » sans LiDAR HD. Le tangage ajoute le défaut de fixation de la caméra (−0,4 à +0,6° selon
    les séquences) ; depuis le 27/11/2026, ce défaut est celui du profil de campagne (`pitch`, `pitch_sigma`, pose `pitch_default`), valeur de départ de la réglette « Tangage » tant que
-   rien n'est lu : +0,7 ± 0,3° (véhicule blanc), +0,2 ± 0,3° (véhicules bleu et bicolore), 0 sans profil. Un tangage lu (raccords, lignes) ou réglé à la main le **remplace**
+   rien n'est lu : +0,7 ± 0,3° (Renault Clio 5 blanche), +0,2 ± 0,3° (Renault Captur), 0 sans profil. Un tangage lu (raccords, lignes) ou réglé à la main le **remplace**
    (les deux sont absolus, relatifs à la route : jamais de somme) ; les réglages déjà enregistrés par les utilisateurs gardent leur sens. L'étiquette dit
    « tangage +0,7° de la campagne (profil) » ; son incertitude s'ajoute (quadrature) à celle de la route tant qu'il est en usage. **Mire des flèches de rabattement** (27/11/2026,
    17 photos de 8 flèches, cote 6,00 m) : avec le tangage lu sur les raccords ou les verticales, la longueur sort à 6,00 ± 0,1 m ; sans tangage lu, il manquait +0,7° (3 photos : +0,65 à +0,83°),
@@ -264,20 +264,20 @@ c'est ce que corrigent les raccords (§ 4.3).
    chaussée entre la photo et ses voisines, donne la hauteur sans orthophoto ni peinture. Gardée si la mesure se
    stabilise (corrélation d'au moins 0,2, hauteur entre 1,5 et 2,6 m) ; médiane de la séquence dans la session.
    **Photos de relevé** (caméra 360° sur sangle, trois véhicules ; la caméra ne bouge plus une fois montée) : la **hauteur du véhicule**
-   d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,93 m pour le véhicule blanc jusqu'au 23/06/2025, 2,07 m pour les véhicule bleu (24/06 → 08/07/2025) et bicolore (dès le 10/07/2025), ±4 cm) ; hors de ces
+   d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,93 m pour la Renault Clio 5 blanche jusqu'au 23/06/2025, 2,07 m pour les Renault Captur bleu (24/06 → 08/07/2025) et bicolore (dès le 10/07/2025), ±4 cm) ; hors de ces
    dates, la plus proche de la hauteur lue, même avec l'inclinaison de la route quand les photos n'ont pas de verticales
    (les deux concordent au cm près là où elles existent). La date d'abord depuis le 13/11/2026 : la hauteur lue se joue à
    quelques cm du seuil de 2,00 m (f2a245d0-aeea-4249-ba9c-fad83b442a23, 07/07/2025 : 2,03 ou 1,98 m selon le terrain ; cefbd9bd-419b-4093-ab61-374b9b794c50 à 2,007 m, 09c2e813-8426-49cf-8029-bc2f3d511f40
    à 1,968 m). Sur les 17 passages piétons : bandes par les verticales à 2,6 % de 0,50 m en médiane (3,2 % avant), 13,2 %
    à 95 % (16,2 %) ; par la route, 5,0 % (4,8 %), deux vues de plus, mesurées sur le tablier plat d'un pont. Relevé du 08/11/2026 sur 36 vues :
    1,90 à 1,95 m du 28/05 au 23/06/2025, 2,05 à 2,07 m le 03/07 (2,15 le 07/07, dispersé en octobre) ; l'altitude RTK moins
-   le sol reste vers 2,05-2,10 m tout du long (antenne fixe, caméra plus basse sur le véhicule blanc). Étude du 27/11/2026 : cet écart
+   le sol reste vers 2,05-2,10 m tout du long (antenne fixe, caméra plus basse sur la Renault Clio 5). Étude du 27/11/2026 : cet écart
    n'est qu'une borne, il saute aussi au 24/06/2025 (1,93 → 2,11 m) et surestime d'environ 5 cm la hauteur de caméra après cette date
    (dispersion d'environ 10 cm) : il passe après la calée et le profil dans `Session.camera_of` (#59).
-   Étude du 27/11/2026 : 1,94 m puis 2,055 m lues entre photos, rupture le 23/06 (IC 19-30/06), qui est un changement de véhicule (véhicule blanc, puis véhicule bleu le 24/06, puis véhicule bicolore dès le 10/07 ; constat de l'auteur, #75), pas de montage : une seule sangle, le « dispositif large » du 16/06/2025 était une paire de chaussures sous la sangle, sans effet mesuré sur la hauteur ; l'hypothèse des ventouses et des barres de toit est abandonnée. Le 10/07/2025, premier jour du véhicule bicolore, tangage décalé d'environ −0,6° (9 photos de 4 flèches), normal ensuite : caméra probablement repositionnée ; écart RTK − sol
+   Étude du 27/11/2026 : 1,94 m puis 2,055 m lues entre photos, rupture le 23/06 (IC 19-30/06), qui est un changement de véhicule (Renault Clio 5 blanche, puis Renault Captur bleu le 24/06, puis Renault Captur bicolore dès le 10/07 ; constat de l'auteur, #75), pas de montage : une seule sangle, le « dispositif large » du 16/06/2025 était une paire de chaussures sous la sangle, sans effet mesuré sur la hauteur ; l'hypothèse des ventouses et des barres de toit est abandonnée. Le 10/07/2025, premier jour du Renault Captur bicolore, tangage décalé d'environ −0,6° (9 photos de 4 flèches), normal ensuite : caméra probablement repositionnée ; écart RTK − sol
    1,93 → 2,11 m. Étude 2026 (séquence 7d66f208-acb4-46f6-bb23-65d8717557a7, 11/06/2026) : 1,929 m en médiane (33 photos, IC 95 % [1,888 ; 1,940]),
-   écart RTK − sol 1,94 m (69 photos), mêmes niveaux que le véhicule blanc 2025 : fiche `cd21-2026-renault-clio5-blanche` (1,93 m ±0,05, roulis repris de 2025).
-   **Hauteurs côte à côte** (#59) : l'étiquette d'informations a une ligne « Hauteur : 2,07 m (véhicule bleu) ; lue entre
+   écart RTK − sol 1,94 m (69 photos), mêmes niveaux que la Renault Clio 5 blanche 2025 : fiche `cd21-2026-renault-clio5-blanche` (1,93 m ±0,05, roulis repris de 2025).
+   **Hauteurs côte à côte** (#59) : l'étiquette d'informations a une ligne « Hauteur : 2,07 m (Renault Captur bleu) ; lue entre
    photos 2,05 m ; écart RTK − sol 2,09 m (borne) » (`heightLine`) : la hauteur retenue et son origine, puis, seulement si
    elles sont connues et différentes d'elle, la hauteur lue entre photos (avec « Véhicule masqué ») et l'écart RTK − sol de la photo
    (`pose.rtk_height`, borne). Elle passe en orange quand l'une d'elles s'écarte de la hauteur retenue de plus de `HEIGHT_ALERT`. Une hauteur
@@ -505,7 +505,7 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 |---|---|---|---|---|---|
 | `ROLL_SHARE` (`web_pose.py:400`) / `ROLL_SHARE_DEFAULT` (`dessus.js:1683`) | 0,7 | part du dévers | Part du dévers de la route prise en roulis du véhicule (le tangage suit la pente entière) ; la page lit celle de la pose (`roll_share`) | réglage empirique, repris de la vue du dessus (d69c60e) ; le défaut de campagne a été estimé avec cette part | Change le roulis par défaut de toutes les photos ; le défaut du profil de campagne (`roll`, +1°) devrait être réestimé |
 | `roll` des profils (`CAMPAIGN_PROFILES`, `web_profils.py:41`) | campagne 2025 : +1,0 | degré | Défaut de roulis ajouté au roulis tiré du dévers, par producteur et période | mesure (23 vues de passage piéton, 13/11/2026 : +0,98° en médiane) | Décale tous les roulis de la campagne |
-| `pitch`, `pitch_sigma` des profils (`CAMPAIGN_PROFILES`, `web_profils.py`) | véhicule blanc (2025, 2026) : +0,7 ± 0,3 ; véhicule bleu et bicolore : +0,2 ± 0,3 | degré | Tangage par défaut de la caméra relatif à la route, appliqué faute de tangage lu (réglette de départ, rang 6) ; 0 sans profil | mesure (mire des flèches du 27/11/2026 : médiane des tangages lus sur les raccords par hauteur de caméra, +0,7° confirmé à la main sur le véhicule blanc ; véhicules bleu et bicolore : 2 flèches seulement) | Change les mesures sans tangage lu (0,7° de tangage : de l'ordre du décimètre sur une flèche de 6 m) ; la valeur des véhicules bleu et bicolore est à confirmer |
+| `pitch`, `pitch_sigma` des profils (`CAMPAIGN_PROFILES`, `web_profils.py`) | Renault Clio 5 blanche (2025, 2026) : +0,7 ± 0,3 ; Renault Captur bleu et bicolore : +0,2 ± 0,3 | degré | Tangage par défaut de la caméra relatif à la route, appliqué faute de tangage lu (réglette de départ, rang 6) ; 0 sans profil | mesure (mire des flèches du 27/11/2026 : médiane des tangages lus sur les raccords par hauteur de caméra, +0,7° confirmé à la main sur la Renault Clio 5 ; Renault Captur : 2 flèches seulement) | Change les mesures sans tangage lu (0,7° de tangage : de l'ordre du décimètre sur une flèche de 6 m) ; la valeur des Renault Captur est à confirmer |
 | `ROUTE_PITCH_SIGMA` (`web_pose.py`, `Pose`) | 0,5 | degré | Incertitude du tangage du rang 6 « route (LiDAR HD) + profil » des mesures (pente LiDAR sous la caméra + tangage du profil), sans vue du dessus ; **provisoire** | mires du 27/11/2026 (flèches de rabattement : route seule + tangage du profil, écart résiduel de 0,3 à 0,4°) | Plus petit : mesures plus sûres d'elles-mêmes, mais l'incertitude d'une inclinaison est un seul nombre (l'axe le moins sûr, le roulis) : sans effet seul |
 | `ROUTE_ROLL_SIGMA` (`web_pose.py`, `Pose`) | 1,0 | degré | Incertitude du roulis de ce même rang 6 (70 % du dévers + défaut de roulis du profil) ; donne aussi l'incertitude d'ensemble de l'inclinaison ; **provisoire** | mires du 27/11/2026 (passages piétons : roulis à ±1°) | Plus petit : mesures sur route seule plus sûres d'elles-mêmes (moins d'erreur annoncée) |
 | `RACCORD_PITCH_SIGMA` (`web_pose.py`, `Pose`) | 0,2 | degré | Incertitude du tangage lu sur les raccords, rang 3 bis des mesures (`_seam_tilt`) ; **provisoire** | mires du 27/11/2026 (flèches de rabattement : tangage lu sur les raccords juste à 0,1 à 0,2°) | Plus petit : mesures plus sûres d'elles-mêmes (l'incertitude d'ensemble reste celle du roulis tant que `ROUTE_ROLL_SIGMA` est plus grande) |
@@ -544,7 +544,7 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 | `BEST` (`dessus.js:73`) | 4 en long ; 8 en travers | m | Zone idéale d'une largeur, en face de la caméra (demi-longueur, demi-largeur) | mesure (essai du 08/11 : écart à l'orthophoto ≤ 1,5 % jusqu'à 4 m en long, 2 % au-delà) | Plus grand : mesures conseillées moins précises |
 | `SHADE` (`dessus.js:70`) | 3 | facteur | Facteur d'erreur attendue des voisines près de leur propre véhicule (ombre et reflets) | réglage empirique (ville d946f2cf, 09/11/2026 : taches sombres sinon) | Plus petit : taches sombres ; plus grand : sol de voisines évité trop tôt |
 | `CAR` (`dessus.js:66`) | long 5,8 ; large 2,9 ; avant 0 | m | Ellipse au sol du véhicule inconnu (toit, capot, reflets) | réglage empirique (ancienne ellipse ±4,5 × ±2,5 m, reflets jusqu'à ±5,8 × ±2,9 m) | Plus grande : sol caché plus loin du véhicule |
-| `OUTLINES`, `EITHER`, `LOWEST` (`dessus.js:36`, 56-57) | tableau d'élévations par colonne, tous les 2,8° | degré | Contour du véhicule dans le panorama par hauteur de caméra : 1,93 m = véhicule blanc (67e2ef09, 10/06/2025), 2,07 m = véhicule bleu (5bab4dc2, 03/07/2025), repris pour le véhicule bicolore sans relevé propre (#75) (marge de 1,5° comprise) | mesure (relevé à la main du 09/11/2026 sur la médiane de 16 photos d'une séquence, `shortcut` : à refaire si le véhicule change) | Contour trop bas : carrosserie visible ; trop haut : sol sacrifié |
+| `OUTLINES`, `EITHER`, `LOWEST` (`dessus.js:36`, 56-57) | tableau d'élévations par colonne, tous les 2,8° | degré | Contour du véhicule dans le panorama par hauteur de caméra : 1,93 m = Renault Clio 5 blanche (67e2ef09, 10/06/2025), 2,07 m = Renault Captur bleu (5bab4dc2, 03/07/2025), repris pour le Renault Captur bicolore sans relevé propre (#75) (marge de 1,5° comprise) | mesure (relevé à la main du 09/11/2026 sur la médiane de 16 photos d'une séquence, `shortcut` : à refaire si le véhicule change) | Contour trop bas : carrosserie visible ; trop haut : sol sacrifié |
 | `OUTLINE_PHOTOS`, `OUTLINE_BAND`, `OUTLINE_EDGE`, `OUTLINE_FLOOR`, `OUTLINE_MARGIN` (`dessus.js:64`) | 12 ; 6 ; 0,45 ; −47 ; 1,5 | photos, degré, part, degré, degré | Lecture du contour du véhicule sur la séquence elle-même : nombre de photos, bande autour du contour relevé, seuil de bord, plancher (logo de l'organisme producteur à −48,3°), marge | réglage empirique (autre montage du 15/07/2025, 3e222d68) ; `OUTLINE_FLOOR` : mesure (haut du logo à −48,3°) | Plancher trop bas : le logo écrase les bords |
 | `SIZE` (`dessus.js:26`) | 1024 | px | Côté de l'image des calculs (hauteur, raccords, position), 3 cm par pixel | choix technique (compromis vitesse et finesse) | Plus grand : calculs plus fins mais plus longs |
 | `SHOWN_SIZE`, `FINE_SIZE` (`dessus.js:29`) | 2048 ; 4096 | px | Côté de l'image affichée (1,5 cm par pixel) et de la « Haute résolution » (0,7 cm) | choix d'affichage (zoom 24 de la carte) | Plus grand : plus de mémoire graphique |

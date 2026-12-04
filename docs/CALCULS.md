@@ -145,7 +145,7 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    tangage est inconnu ; incertitude de tangage `UNCALIBRATED` (2°), au moins celle du roulis
    (champ `roll_sigma` du profil, ±1° d'une photo à l'autre ; `ROLL_SIGMA_DEFAULT` sans profil). **Tangage de la campagne** (depuis le 27/11/2026) : au lieu d'un tangage nul,
    ce cas du rang 6 donne le tangage du profil (`pitch`, `pitch_sigma`, `_pitch_default` de `py/web_pose.py`, 0 sans profil ; degrés, positif : caméra relevée vers l'avant par
-   rapport à la route, comme la réglette de la vue du dessus) : véhicule blanc (2025 et 2026) +0,7 ± 0,3°, véhicules bleu et bicolore +0,2 ± 0,3°. La pente de la route n'est pas lue dans ce cas :
+   rapport à la route, comme la réglette de la vue du dessus) : Renault Clio 5 blanche (2025 et 2026) +0,7 ± 0,3°, Renault Captur (bleu et bicolore) +0,2 ± 0,3°. La pente de la route n'est pas lue dans ce cas :
    l'incertitude de tangage reste `UNCALIBRATED` (au moins `pitch_sigma`). Sans profil, rien ne change. Ce tangage n'est **jamais ajouté** à un tangage lu (rangs 1 à 5 :
    raccords, verticales, clics, LiDAR du rang 4, qui contient déjà le décalage de fixation appris sur la séquence, réglage à la main). Mire des flèches de rabattement thermocollées
    (27/11/2026, 17 photos de 8 flèches, cote IISR 6,00 m) : avec un tangage lu sur les raccords ou les verticales la flèche sort à 6,00 ± 0,1 m ; sans tangage lu (route seule),
@@ -235,12 +235,12 @@ exécuté à l'import du module : une table invalide empêche le chargement. San
 (« Profil : … (du 24/06/2025 au 09/07/2025) »), dans le panneau de calage (« Profil : … ») et dans la colonne `profil` de l'export.
 Quatre fiches aujourd'hui, une par véhicule (#75 : la hauteur de la caméra suit le véhicule, pas un montage ; une seule sangle, le
 « dispositif large » du 16/06/2025 était une paire de chaussures calant la sangle, sans effet mesuré sur la hauteur ; étude des véhicules
-du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-renault-clio5-blanche` « campagne 2025, véhicule blanc »
-(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « campagne 2025, véhicule bleu »
+du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-renault-clio5-blanche` « 2025, Renault Clio 5 blanche »
+(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « 2025, Renault Captur bleu »
 (du 24/06 au 09/07/2025, aucune prise de vue le 09/07 ; 2,07 m ±0,04, roulis +1,0° ±1,0, tangage +0,2° ±0,3),
-`cd21-2025-renault-captur-bicolore` « campagne 2025, véhicule bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
+`cd21-2025-renault-captur-bicolore` « 2025, Renault Captur bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
 du véhicule, tangage décalé d'environ −0,6° d'après 9 photos de 4 flèches de rabattement, donc incertain ce jour-là, noté dans la
-provenance) et `cd21-2026-renault-clio5-blanche` « campagne 2026, véhicule blanc » (du 01/01 au 11/06/2026, fin
+provenance) et `cd21-2026-renault-clio5-blanche` « 2026, Renault Clio 5 blanche » (du 01/01 au 11/06/2026, fin
 exclue au 12/06 : seul le 11/06/2026 est observé, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 ; 1,93 m ±0,05, roulis +1,0° ±1,0
 repris de 2025, non mesuré en 2026 ; à étendre quand d'autres séquences 2026 seront publiées). Les hauteurs possibles de relevé hors campagne connue (`pose.mounts`) sont les hauteurs distinctes des fiches du producteur
 (1,93 et 2,07 m, sans doublon) ; l'incertitude de la hauteur (`pose.mount_sigma`) est celle de la fiche de la photo (±0,04 m en 2025, ±0,05 m en 2026) ; hors campagne connue, `fleet_height_sigma`, la plus grande des fiches du producteur (±0,05 m).
@@ -599,7 +599,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   ou à plus de 20 m. Dans un giratoire de 20 m de rayon, la
   route a tourné de 13° entre la photo et la droite : sans cela elle serait oblique d'autant par rapport au rayon de l'anneau. Un
   écart de plus de 3° est rendu dans `virage` (degrés, pas encore affiché). Points de -12 à +12 m tous les 0,05 m, positifs à droite. En ligne droite (θ = θ0), un point de décalage `x` est au cap `atan2(x, d)` de l'axe et à
-  l'élévation `-atan2(H − dz, hypot(x, d))` à sol plat (`dz` = 0 ; relief : voir **Sol**) (sinon, avec δ = θ − θ0 : à `x·cos δ` à droite et `d − x·sin δ` devant la caméra) ; `d` = 4,4 m (véhicule blanc 1,93 m), 4,8 m (2,07 m), 4,5 m sinon, soit le capot de
+  l'élévation `-atan2(H − dz, hypot(x, d))` à sol plat (`dz` = 0 ; relief : voir **Sol**) (sinon, avec δ = θ − θ0 : à `x·cos δ` à droite et `d − x·sin δ` devant la caméra) ; `d` = 4,4 m (Renault Clio 5 blanche 1,93 m), 4,8 m (2,07 m), 4,5 m sinon, soit le capot de
   `src/dessus.js` (OUTLINES) plus 0,3 m. Direction rendue dans le repère de la photo par `Session._view_of` : calage compris
   (cap de la séquence, inclinaison calée ou lue).
 - **Distance de la droite (glissement en profondeur)** : `nose_line(distance, …)` reçoit la distance `d` du centre de la droite devant la
@@ -1194,10 +1194,10 @@ fiable (flèches coupées ou fusionnées : faux −5 %) ; celle des bandes de pa
 
 | Véhicule | Flèches | Médiane | Échelle en long | Échelle en travers (bandes) |
 |---|---|---|---|---|
-| Blanc 2025 | 10 | 6,07 m | ×1,011 | ×1,03 à ×1,05 |
-| Blanc 2026 | 4 | 6,18 m | ×1,030 | ×1,00 à ×1,025 |
-| Bleu | 11 | 6,32 m | ×1,053 | ×1,03 à ×1,04 |
-| Bicolore | 4 | 6,09 m | ×1,015 | ×1,03 |
+| Clio 2025 | 10 | 6,07 m | ×1,011 | ×1,03 à ×1,05 |
+| Clio 2026 | 4 | 6,18 m | ×1,030 | ×1,00 à ×1,025 |
+| Captur bleu | 11 | 6,32 m | ×1,053 | ×1,03 à ×1,04 |
+| Captur bicolore | 4 | 6,09 m | ×1,015 | ×1,03 |
 | Ensemble | 29 | | ×1,028 (écart-type 3 %) | environ ×1,03 |
 
 Deux flèches écartées (enrobé surexposé ou tête anormale).
