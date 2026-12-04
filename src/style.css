@@ -511,13 +511,12 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #favoris-ajouter.en-favori svg { fill: currentColor; }
 #favoris-ajouter:disabled:not(.en-favori) svg { color: var(--discret); }
 .fiche-couche #favoris-ajouter.en-favori:disabled { opacity: 1; }
-/* Favoris : une ligne par photo (étoile, nom, ×), celle de la photo affichée entourée */
+/* Favoris : une ligne par photo (étoile, nom, ×) */
 #favoris ol { margin: 0.8rem 0 0; padding: 0; list-style: none; }
 #favoris ol:empty { display: none; }
 #favoris ol:not(:empty) + .aide { display: none; }
 #favoris li { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem; padding: 0.35rem 0.35rem 0.35rem 0.6rem;
   border: 1px solid transparent; border-radius: 8px; background: var(--encart); }
-#favoris li.actuelle { border-color: var(--panoramax); }
 #favoris li::before { content: "★"; flex: none; color: #ffa000; }
 #favoris li .aller-favori { flex: 1; padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; cursor: pointer; }

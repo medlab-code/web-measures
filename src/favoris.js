@@ -15,7 +15,7 @@ const Favoris = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter, currentFilter,
+      etat, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter, currentFilter, viewHeading,
     } = host;
 
     function showPhotoInfo(feature, message) {
@@ -211,6 +211,24 @@ const Favoris = {
       });
     }
 
+    /** Vue tournée vers le cap (degrés) une fois la photo chargée dans la visionneuse (événement « picture-loaded »). */
+    function lookWhenLoaded(feature, heading) {
+      const azimuth = Number(feature.properties?.["view:azimuth"]) || 0;  // cap du centre de la photo
+      const yaw = (((heading - azimuth) % 360 + 540) % 360 - 180) * Math.PI / 180;
+      const look = () => etat.psv.rotate({ yaw, pitch: 0 });
+      const wait = () => {
+        if (etat.psv.getPictureMetadata?.()?.id === feature.id) return look();  // déjà affichée : tourner tout de suite
+        const onLoaded = (event) => {
+          if (event.detail?.picId !== feature.id) return;
+          etat.psv.removeEventListener("picture-loaded", onLoaded);
+          look();
+        };
+        etat.psv.addEventListener("picture-loaded", onLoaded);
+      };
+      if (etat.psv) return wait();
+      const timer = setInterval(() => { if (etat.psv) { clearInterval(timer); wait(); } }, 200);  // visionneuse pas encore prête
+    }
+
     function showFavorites() {
       initDragList();
       $("#favoris ol").replaceChildren(...favorites().map((f) => {
@@ -218,7 +236,8 @@ const Favoris = {
         const li = Object.assign(document.createElement("li"), { className: etat.photo?.id === f.id ? "actuelle" : "" });
         const go = Object.assign(document.createElement("button"), {
           type: "button", className: "aller-favori",
-          title: etat.photo?.id === f.id ? "Photo affichée" : `Aller à la photo ${f.id}`,
+          title: (etat.photo?.id === f.id ? "Photo affichée" : `Aller à la photo ${f.id}`)
+            + (Number.isFinite(f.cap) ? ` · Cap : ${Math.round(f.cap)}°` : ""),
         });
         if (f.titre) {  // titre choisi dessus, lieu automatique dessous
           go.append(Object.assign(document.createElement("span"), { className: "titre-favori", textContent: f.titre }),
@@ -230,6 +249,7 @@ const Favoris = {
             const feature = await Carte.photoById(f.id);
             if (!feature) return notice("Photo du favori introuvable sur l'instance choisie (Filtre › Instance).");
             openPhoto(feature);
+            if (Number.isFinite(f.cap)) lookWhenLoaded(feature, f.cap);
             map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
           } catch (error) {
             notice(`Favori : recherche impossible (${error.message})`);
@@ -321,12 +341,12 @@ const Favoris = {
 
     $("#ajouter-favori").addEventListener("click", () => addFavorite());
     $("#favoris-ajouter").addEventListener("click", () => addFavorite());
-    // Export et import des favoris (autre poste, autre navigateur) : fichier JSON [{ id, name, titre }]
+    // Export et import des favoris (autre poste, autre navigateur) : fichier JSON [{ id, name, titre, cap }]
     $("#favoris-exporter").addEventListener("click", async () => download(JSON.stringify(favorites(), null, 1),
       await exportName("favoris", "json"), "application/json"));
 
     $("#favoris-importer").addEventListener("click", () => $("#favoris-fichier").click());
-    /** Favoris lus d'un fichier (JSON [{ id, name, titre }]), ajoutés à ceux gardés. */
+    /** Favoris lus d'un fichier (JSON [{ id, name, titre, cap }]), ajoutés à ceux gardés. */
     function importFavorites(read) {
       if (!Array.isArray(read)) return notice("Fichier de favoris illisible.");
       const known = new Set(favorites().map((f) => f.id));
@@ -334,7 +354,8 @@ const Favoris = {
         .filter((f) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(f?.id) && !known.has(f.id) && known.add(f.id))
         .map((f) => ({ id: f.id.toLowerCase(), name: String(f.name || f.id).slice(0, 200),
           commune: String(f.commune || "").slice(0, 100), voie: String(f.voie || "").slice(0, 100),
-          ...(typeof f.titre === "string" && f.titre.trim() ? { titre: f.titre.trim().slice(0, 200) } : {}) }));
+          ...(typeof f.titre === "string" && f.titre.trim() ? { titre: f.titre.trim().slice(0, 200) } : {}),
+          ...(typeof f.cap === "number" && Number.isFinite(f.cap) ? { cap: ((f.cap % 360) + 360) % 360 } : {}) }));
       store.set("favoris", JSON.stringify([...favorites(), ...added]));
       showFavorites();
       notice(added.length ? `${added.length} favori${added.length > 1 ? "s" : ""} importé${added.length > 1 ? "s" : ""}.`
@@ -350,8 +371,10 @@ const Favoris = {
       const bridge = $("#chute").hidden ? "" : ($("#chute .pont")?.textContent || "").replace(/\s*\([^)]*\)$/, "");
       const name = [parts?.lieudit, parts?.commune, parts?.voie, parts?.pr, bridge].filter(Boolean).join(" – ")
         || `Photo du ${(feature.properties?.datetime || "").slice(0, 10)}`;
+      const heading = viewHeading();  // cap où pointe la visionneuse (null sans azimut de photo)
       store.set("favoris", JSON.stringify([...favorites().filter((f) => f.id !== feature.id),
-        { id: feature.id, name, commune: parts?.commune || "", voie: parts?.voie || "" }]));  // commune et voie : en gras
+        { id: feature.id, name, commune: parts?.commune || "", voie: parts?.voie || "",
+          ...(heading == null ? {} : { cap: Math.round(heading * 10) / 10 }) }]));  // commune et voie : en gras
       showFavorites();
     }
     showFavorites();

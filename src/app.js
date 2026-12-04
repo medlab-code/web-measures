@@ -997,7 +997,7 @@ import { Visionneuse } from "./visionneuse.js";
     showPhotoInfo, showFavorites, favorites, importFavorites,
   } = Favoris.init({
     etat, photoProducer, openPhoto, map, store, notice, download, exportName,
-    passesFilter, currentFilter,
+    passesFilter, currentFilter, get viewHeading() { return viewHeading; },
   });
 
   // Couche importée dans la page (filtre, tableau des objets, recalages, ajout) et import commun : src/objets.js
