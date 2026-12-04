@@ -211,7 +211,11 @@ async function open(id, enough = () => false) {
       await expect(`${name} : sol plat décoché, relief relu`, await soon(() => !/\(option\)/.test(etat()) && !/en cours|en calcul/.test(etat()), 30000), etat());
     }
     // « Véhicule masqué » éteint : rien de ce qui a été lu avec les voisines n'est appliqué (tangage, hauteur, contour, position)
+    // Croix bleue de la caméra sur la carte : absente avec « Véhicule masqué », de retour dès qu'il est décoché (sans recharger)
+    const cross = () => w.document.querySelectorAll(".curseur-vue path[stroke='#ffffff']").length;
+    await expect(`${name} : « Véhicule masqué » coché, pas de croix de la caméra sur la carte`, cross() === 0, `${cross()} croix`);
     w.document.querySelector("#dessus-voisines").click();
+    await expect(`${name} : « Véhicule masqué » décoché, croix de la caméra de retour`, await soon(() => cross() === 1, 10000), `${cross()} croix`);
     for (let t = 0; t < 60 && !/ 1 photo,.*position/.test(w.document.querySelector("#dessus-etat").textContent) || /en cours/.test(w.document.querySelector("#dessus-etat").textContent); t++) await sleep(250);  // position refaite
     const alone = Dessus.layersNow().layers, off = w.document.querySelector("#dessus-etat").textContent;
     await expect(`${name} : éteint, photo seule sans tangage, hauteur ni contour lus, position refaite`, alone.length === 1 && (!Array.isArray(now.outline) || alone[0].pose.outline !== now.outline)

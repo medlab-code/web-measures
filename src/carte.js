@@ -1866,10 +1866,10 @@ const Carte = (() => {
   let viewMarker = null, viewShape = "";
 
   /** Photo affichée et vue : cap (degrés), champ horizontal (degrés), ou heading null. Cône
-   * de 70 pixels et axe jusqu'au bord de la carte, quelle que soit l'échelle : image SVG posée
+   * de 70 pixels et axe jusqu'au bord de la carte, quelle que soit l'échelle (cross faux : sans la croix de la caméra) : image SVG posée
    * sur la carte (marqueur HTML), tournée au cap de la vue. Tourner la vue ne redessine pas la
    * carte, seule l'image tourne (une couche GeoJSON la faisait redessiner à chaque image). */
-  function showView(map, lonlat, heading, fov) {
+  function showView(map, lonlat, heading, fov, cross = true) {
     if (!lonlat) {
       viewMarker?.remove();
       viewMarker = null;
@@ -1887,11 +1887,11 @@ const Carte = (() => {
         map.on("resize", () => { viewShape = ""; if (lastView) showView(map, ...lastView); });
       }
     }
-    lastView = [lonlat, heading, fov];
+    lastView = [lonlat, heading, fov, cross];
     const canvas = map.getCanvas();
     const reach = Math.ceil(Math.hypot(canvas.clientWidth, canvas.clientHeight) || 1000);  // carte pas encore mise en page
     const half = Math.min(fov || 90, 170) / 2;
-    const shape = `${heading != null}|${Math.round(half * 10)}|${reach}`;
+    const shape = `${heading != null}|${Math.round(half * 10)}|${reach}|${cross}`;
     if (shape !== viewShape) {  // champ ou taille changés : image refaite
       viewShape = shape;
       const r = 70, rad = (d) => (d * Math.PI) / 180;
@@ -1902,8 +1902,8 @@ const Carte = (() => {
       // croix : pas une pastille de la couche
       viewMarker.getElement().innerHTML = `<svg width="${2 * reach}" height="${2 * reach}"
         viewBox="${-reach} ${-reach} ${2 * reach} ${2 * reach}">${cone}
-        <path d="M-8 0H8M0 -8V8" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
-        <path d="M-8 0H8M0 -8V8" stroke="${CURSEUR}" stroke-width="3" stroke-linecap="round"/></svg>`;
+        ${cross ? `<path d="M-8 0H8M0 -8V8" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+        <path d="M-8 0H8M0 -8V8" stroke="${CURSEUR}" stroke-width="3" stroke-linecap="round"/>` : ""}</svg>`;
     }
     viewMarker.setLngLat(lonlat).setRotation(heading ?? 0);
     if (!viewMarker._map) viewMarker.addTo(map);

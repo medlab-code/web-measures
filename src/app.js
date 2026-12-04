@@ -965,7 +965,7 @@ import { Visionneuse } from "./visionneuse.js";
     captureButton, exportButton, showMapMeasureButton, syncMapMeasure, showResultsInfo,
   } = Resultats.init({
     etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, fold, columnFold, notice, nez, saveAs, photoFileName,
-    get coneHeading() { return coneHeading; }, get editReleve() { return editReleve; },
+    get coneHeading() { return coneHeading; }, get viewCross() { return viewCross; }, get editReleve() { return editReleve; },
     get saveResults() { return saveResults; }, get viewFov() { return viewFov; }, get applyMeasureUi() { return applyMeasureUi; },
   });
 
@@ -982,7 +982,7 @@ import { Visionneuse } from "./visionneuse.js";
     showPhotoInfo: (...args) => showPhotoInfo(...args), showFavorites: (...args) => showFavorites(...args),
     get addObjectAt() { return addObjectAt; },
     get applyMeasureUi() { return applyMeasureUi; }, get attachViewer() { return attachViewer; },
-    get coneHeading() { return coneHeading; }, get drawViewerMarks() { return drawViewerMarks; },
+    get coneHeading() { return coneHeading; }, get viewCross() { return viewCross; }, get drawViewerMarks() { return drawViewerMarks; },
     get editReleve() { return editReleve; }, get frameView() { return frameView; }, get movingId() { return movingId; },
     get openPhotoReady() { return openPhotoReady; }, get overlayAt() { return overlayAt; },
     get overlayLabels() { return overlayLabels; }, get overlayProperties() { return overlayProperties; },
@@ -1019,7 +1019,7 @@ import { Visionneuse } from "./visionneuse.js";
 
   // Visionneuse (cap, champ, chargement des photos, flèches, clics) : src/visionneuse.js
   const {
-    slideOnGuide, coneHeading, viewFov, attachViewer, viewHeading,
+    slideOnGuide, coneHeading, viewCross, viewFov, attachViewer, viewHeading,
   } = Visionneuse.init({
     etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, refresh, remindZoom,
     passesFilter, setPhoto, notice, get LOADING() { return LOADING; }, get applyMeasureUi() { return applyMeasureUi; },

@@ -141,7 +141,7 @@ const Resultats = {
       $("#dessus").disabled = !shown;
       const on = shown && $("#dessus").checked;
       const silent = Boolean(shown && !on && calageFor);  // calage seul : les calculs de la vue, sans elle sur la carte
-      if (etat.photo) Carte.showView(map, etat.photo.geometry.coordinates, host.coneHeading(), host.viewFov());  // cône retiré ou remis
+      if (etat.photo) Carte.showView(map, etat.photo.geometry.coordinates, host.coneHeading(), host.viewFov(), host.viewCross());  // cône retiré ou remis
       const inMap = (selector) => document.querySelector(selector);  // réglages de Bird Eye : onglet Informations de la page (la carte peut être détachée)
       for (const id of ["#dessus-fine", "#dessus-voisines", "#dessus-bords", "#dessus-zone", "#dessus-sans-cache"])
         inMap(id).disabled = !on;

@@ -745,7 +745,7 @@ const Choix = {
       if (moving) detailsTimer = setTimeout(() => { if (etat.photo === feature) photoDetails(feature); }, PLAYING_DETAILS_DELAY);
       else photoDetails(feature);
       const coords = feature.geometry.coordinates;
-      Carte.showView(map, coords, host.coneHeading(), host.viewFov());
+      Carte.showView(map, coords, host.coneHeading(), host.viewFov(), host.viewCross());
       const now = performance.now();
       if (recenter && $("#centrer").checked) {
         if (moving) {
