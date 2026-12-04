@@ -166,7 +166,7 @@ const Fiche = (() => {
   /** Cône de la vue de la photo (comme Carte.showView, élément HTML hors de l'image WebGL de la
    * carte) dessiné sur ctx : sommet à la photo, ouverture fov, rayon 70 px écran ; carte au nord. */
   function drawViewCone(ctx, scale) {
-    const heading = host.viewHeading();
+    const heading = host.viewHeading(), bearing = host.map.getBearing();  // carte tournée : le cône l'est aussi, comme Carte.showView
     if (!host.photo || heading == null) return;
     const p = host.map.project(host.photo.geometry.coordinates), x = p.x * scale, y = p.y * scale, r = 70 * scale;
     const half = Math.min(host.viewFov(), 170) / 2, rad = (d) => ((d - 90) * Math.PI) / 180;
@@ -176,13 +176,13 @@ const Fiche = (() => {
     ctx.lineWidth = 1.5 * scale;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.arc(x, y, r, rad(heading - half), rad(heading + half));
+    ctx.arc(x, y, r, rad(heading + bearing - half), rad(heading + bearing + half));
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     // Croix bleue liserée de blanc, tournée avec la vue, comme sur la mini-carte (Carte.showView)
     ctx.translate(x, y);
-    ctx.rotate(heading * Math.PI / 180);
+    ctx.rotate((heading + bearing) * Math.PI / 180);
     ctx.lineCap = "round";
     for (const [color, width] of [["#ffffff", 6], ["#0078ff", 3]]) {
       ctx.beginPath();
@@ -200,25 +200,36 @@ const Fiche = (() => {
   /** Mini-carte centrée sur bounds ([[lon, lat], [lon, lat]]) au zoom choisi dans la page, en image à
    * la même échelle (FICHE_MAP px d'écran), avec le cône de vue ; null si elle est repliée, ou si le
    * fond refuse d'être lu (CORS). La vue de la carte est remise comme avant. */
-  async function mapSnapshot(bounds, asShown = false) {  // asShown : sans la recentrer sur bounds
+  // type : { lon, lat, zoom, bearing, dx, dy } (cadrage type) : la carte au zoom et à l'orientation validés, centrée pour que l'objet (lon, lat)
+  // soit à (dx, dy) px du centre de la carte, comme l'objet de référence l'était dans le cadre validé ; rend alors { image, repere, zoom }
+  // (repere : place de l'objet dans l'image, en fractions de sa largeur et de sa hauteur) au lieu de l'image seule
+  async function mapSnapshot(bounds, asShown = false, type = null) {  // asShown : sans la recentrer sur bounds
     const canvas = host.map.getCanvas();
     if (!canvas.clientWidth || !canvas.clientHeight) return null;
     const before = { center: host.map.getCenter(), zoom: host.map.getZoom(), bearing: host.map.getBearing() };
     try {
       const [[w, south], [e, north]] = bounds;
-      if (!asShown) host.map.jumpTo({ center: [(w + e) / 2, (south + north) / 2], zoom: before.zoom, bearing: 0 });
+      if (type) {
+        host.map.jumpTo({ center: [type.lon, type.lat], zoom: type.zoom, bearing: type.bearing });
+        host.map.panBy([-type.dx, -type.dy], { animate: false });
+      } else if (!asShown) host.map.jumpTo({ center: [(w + e) / 2, (south + north) / 2], zoom: before.zoom, bearing: 0 });
       // carte déjà immobile (vue actuelle, sans jumpTo) : « idle » ne viendrait plus, 8 s d'attente pour rien
       if (!asShown || !host.map.loaded())
         await Promise.race([new Promise((resolve) => host.map.once("idle", resolve)), new Promise((r) => setTimeout(r, 8000))]);
       return await new Promise((resolve) => {  // image WebGL lue juste après son rendu
         host.map.once("render", () => {
           try {
+            const k = canvas.width / canvas.clientWidth;
             const copy = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
             const ctx = copy.getContext("2d");
             ctx.drawImage(canvas, 0, 0);
-            drawViewCone(ctx, canvas.width / canvas.clientWidth);
-            drawScreenLabels(ctx, host.map.getContainer(), canvas.getBoundingClientRect(), canvas.width / canvas.clientWidth);
-            resolve(cropCenter(copy, FICHE_MAP.width / FICHE_MAP.height, FICHE_MAP.width * canvas.width / canvas.clientWidth));
+            drawViewCone(ctx, k);
+            drawScreenLabels(ctx, host.map.getContainer(), canvas.getBoundingClientRect(), k);
+            const aspect = FICHE_MAP.width / FICHE_MAP.height, size = FICHE_MAP.width * k;
+            const image = cropCenter(copy, aspect, size);
+            if (!type) return resolve(image);
+            const box = cropBox(copy, aspect, size), at = host.map.project([type.lon, type.lat]);
+            resolve({ image, repere: [(at.x * k - box.left) / box.w, (at.y * k - box.top) / box.h], zoom: host.map.getZoom() });
           } catch { resolve(null); }
         });
         host.map.triggerRepaint();
@@ -281,8 +292,11 @@ const Fiche = (() => {
     reframeFiche(showFicheFrame(), () => {  // photo choisie lue dans la visionneuse (flèches comprises)
       const ends = host.overlayEnds(ids[0]), position = host.psv.getPosition();  // décalage de cap choisi, relatif à l'objet : repris pour chacun
       const dyaw = ends.length ? Math.atan2(Math.sin(position.yaw - meanYaw(ends)), Math.cos(position.yaw - meanYaw(ends))) : 0;
+      // Cadre « Fiche » de la carte : zoom, orientation et place de l'objet de référence par rapport au centre de la carte (px), reprises pour chaque objet
+      const canvas = host.map.getCanvas(), at = canvas.clientWidth ? host.map.project([first.lon, first.lat]) : null;
+      const carte = at ? { zoom: host.map.getZoom(), bearing: host.map.getBearing(), dx: at.x - canvas.clientWidth / 2, dy: at.y - canvas.clientHeight / 2 } : null;
       makeFiches(ids, champs, title,
-        { pitch: position.pitch, zoom: host.psv.getZoomLevel(), dyaw,
+        { pitch: position.pitch, zoom: host.psv.getZoomLevel(), dyaw, carte,
         chosen: host.psv.getPictureMetadata?.()?.id || host.photo?.id });
     });
     cadrageMsg = `Cadrage type sur l'objet ${host.overlayObjectName(ids[0])} : réglez le zoom et la hauteur de vue (molette, glisser), `
@@ -653,7 +667,11 @@ const Fiche = (() => {
       const [lon, lat] = host.photo.geometry.coordinates;
       data.bounds = [[Math.min(lon, data.lon), Math.min(lat, data.lat)], [Math.max(lon, data.lon), Math.max(lat, data.lat)]];
     }
-    const mapImage = await mapSnapshot(data.bounds, !auto);  // vue actuelle : la carte telle que recadrée
+    // Cadrage type : la carte au zoom et à l'orientation validés, l'objet à la place qu'avait l'objet de référence dans le cadre tracé sur la carte
+    const typed = auto?.zoom !== undefined && auto.carte && layered;
+    const snap = await mapSnapshot(data.bounds, !auto, typed ? { ...auto.carte, lon: data.lon, lat: data.lat } : null);
+    const mapImage = typed ? snap?.image ?? null : snap;  // vue actuelle : la carte telle que recadrée
+    data.repereCarte = typed && snap ? { repere: snap.repere, zoom: snap.zoom } : null;
     step("Mise en page", 95);
     // déjà lu : sans requête
     if (host.photo) data.place = (await Lieu.describe(...host.photo.geometry.coordinates.slice(0, 2), host.photo).catch(() => ({}))).parts;
@@ -713,7 +731,7 @@ const Fiche = (() => {
       sections: [{ titre: layered ? "Attributs" : "Résultats", tableau: table },
         { titre: "Méthode et précision", liste: [position, ...data.texts].filter(Boolean) }],
       pied: { photo: data.photo || "", legende: host.app.caption(), instance: api, lien: link },
-      qr: await Pdf.qr(link), repere: data.repere ?? null,
+      qr: await Pdf.qr(link), repere: data.repere ?? null, repereCarte: data.repereCarte ?? null,
     };
   }
 
