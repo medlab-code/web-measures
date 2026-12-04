@@ -29,11 +29,10 @@ const Dessus = (() => {
   // 2,6 cm le long à 10 m, 0,2 et 0,5 cm à 4 m), les voisines (NEAR_LIMIT) deux fois moins
   const SHOWN_SIZE = 2048, FINE_SIZE = 4096;  // FINE_SIZE : « Haute résolution », 0,7 cm par pixel (zoom 24 de la carte)
   const ALTI_CHUNK = 300;  // points par requête d'altitude en GET, si le POST échoue (longueur de l'adresse : environ 6,5 Ko)
-  // Contour du véhicule dans le panorama, par hauteur de caméra (hauteurs de py/web_profils.py) : élévation (degrés) sous laquelle le véhicule cache le sol,
+  // Contour du véhicule dans le panorama, par hauteur de caméra (hauteurs de py/web_profils.py), repli hors profil de véhicule connu : élévation (degrés) sous laquelle le véhicule cache le sol,
   // tous les 2,8° depuis l'arrière (bord du panorama), avant au milieu ; marge de 1,5° comprise (environ 10 cm au sol ; à 1°, des bords de
   // carrosserie des voisines restaient visibles). Relevé le
-  // 09/11/2026 sur la médiane de 16 photos d'une séquence (1,93 m, Renault Clio 5 blanche : 67e2ef09, 10/06/2025 ; 2,07 m, Renault Captur bleu : 5bab4dc2, 03/07/2025). Le Renault Captur bicolore (dès le 10/07/2025,
-  // même hauteur) prend le contour 2,07 du Renault Captur bleu, sans relevé à lui (#75).
+  // 09/11/2026 sur la médiane de 16 photos d'une séquence (1,93 m, Renault Clio 5 blanche : 67e2ef09, 10/06/2025 ; 2,07 m, Renault Captur bleu : 5bab4dc2, 03/07/2025).
   // shortcut: relevé à la main sur deux séquences, à refaire si le véhicule change
   const OUTLINES = {
     1.93: [
@@ -55,6 +54,12 @@ const Dessus = (() => {
       -44.5, -43.9, -43.4, -42.7, -42.0, -41.4, -40.8, -40.0, -39.2, -38.2, -37.3, -36.3, -35.3, -34.1, -32.9, -30.7, -28.5,
       -26.7, -25.0, -24.6, -24.3, -24.3, -24.3, -24.3, -24.3, -24.3],
   };
+  // Contour par véhicule (clé « outline » du profil de campagne, py/web_profils.py) : choisi d'abord, la hauteur ne sert plus qu'hors
+  // profil connu (#76). Renault Captur bicolore (dès le 10/07/2025) : relevé du 04/12/2026 sur la médiane de 16 photos de
+  // 394a9e52-79b9-4b9f-af09-1ab0e2bd4007 (08/10/2025), contrôlé le 10/07/2025 (6f7e55ef-307c-48c3-b169-18749e1f6bf7) et le 15/07/2025
+  // (3e222d68-94fe-48d4-af2d-8d08a1746332, 1a3978ea-cce7-437c-bb3d-0dcbca8a166f) : même contour que le Captur bleu à moins de 1° près
+  // sur les flancs, aucun écart au-delà du bruit du relevé (environ 1,5°), rétroviseurs à 1 colonne (2,8°) près : mêmes valeurs.
+  const VEHICLE_OUTLINES = { "clio5-blanche": OUTLINES[1.93], "captur-bleu": OUTLINES[2.07], "captur-bicolore": OUTLINES[2.07] };
   const EITHER = OUTLINES[1.93].map((e, k) => Math.max(e, OUTLINES[2.07][k]));  // hauteur pas encore connue : les deux
   const LOWEST = OUTLINES[1.93].map((e, k) => Math.min(e, OUTLINES[2.07][k]));
   // Contour lu sur la séquence elle-même (readOutline), d'abord : d'autres montages existent (15/07/2025, 3e222d68 : caméra plus
@@ -2435,9 +2440,9 @@ const Dessus = (() => {
       : parallax && shown.pose.fleet ? { height: mountOf(parallax), height_sigma: shown.pose.mount_sigma }  // CD21 hors campagne connue
       : parallax ? { height: parallax, height_sigma: HEIGHT_SIGMA }
       : { height: shown.sequenceHeight?.height ?? leveled.height, height_sigma: Math.max(leveled.height_sigma, RTK_SIGMA) };
-    const read = withNeighbours() ? outlines.get(shown.sequence) : null;  // CD21 : contour lu sur la séquence, sinon celui de sa hauteur de caméra
-    const outline = !shown.pose.fleet ? null : Array.isArray(read) ? read : mount ? OUTLINES[mount]
-      : parallax ? OUTLINES[mountOf(parallax)] : EITHER;
+    const read = withNeighbours() ? outlines.get(shown.sequence) : null;  // CD21 : contour lu sur la séquence, sinon celui du véhicule (profil), puis de sa hauteur de caméra
+    const outline = !shown.pose.fleet ? null : Array.isArray(read) ? read : VEHICLE_OUTLINES[shown.pose.profile?.outline]
+      ?? (mount ? OUTLINES[mount] : parallax ? OUTLINES[mountOf(parallax)] : EITHER);  // véhicule du profil d'abord, sinon sa hauteur
     const bend = withNeighbours() ? seam?.bend ?? undefined : undefined;  // lignes calées (lineField) ou écarts restants (bendField)
     return { pose: { ...leveled, ...height, outline }, pano: shown.panos.get(pose.pic), at, fix, seam, bend };
   }

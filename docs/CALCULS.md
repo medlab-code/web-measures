@@ -224,7 +224,7 @@ viennent de la **BD TOPO** (WFS de la Géoplateforme).
 Ce que l'on sait d'une campagne de prise de vue vit dans une table unique, `CAMPAIGN_PROFILES` (`py/web_profils.py`), une fiche par
 producteur, véhicule, caméra et période : `id`, `label` (nom court affiché), `producer`, `vehicle`, `camera`, `first` (premier jour
 inclus), `end` (jour de fin exclu), `height` et `height_sigma` (hauteur de caméra, m), `roll` et `roll_sigma` (défaut de roulis et
-dispersion, degrés ; positif : véhicule penché à droite), `pitch` et `pitch_sigma` (tangage, `None` : inconnu), `method` et
+dispersion, degrés ; positif : véhicule penché à droite), `pitch` et `pitch_sigma` (tangage, `None` : inconnu), `outline` (contour du véhicule masqué de la vue du dessus : un par véhicule, #76), `method` et
 `provenance` (comment les valeurs ont été obtenues). `profile_of(item)` donne le premier profil dont le producteur figure dans les
 fournisseurs (`providers`) de la photo et dont la période contient sa date de prise de vue (la date seule, sans l'heure) ; `None`
 sinon. Le profil s'applique tout seul, sans choix : hauteur de caméra du véhicule (`_fleet_mount`, `_mount_height`), défaut de roulis
@@ -1027,7 +1027,7 @@ vaut au moins 5 % de la longueur (écart à l'orthophoto, plus bas). Les 3,5 % q
 Les photos précédente et suivante complètent l'image sous le véhicule seulement : hors du masque du véhicule de la
 photo affichée, celle-ci n'est pas retouchée. Masque au plus près (09/11/2026) : contour du véhicule dans le panorama,
 lu sur 12 photos de la séquence pour les photos de relevé (`readOutline`, marge de 1,5°, forme symétrique sans encoche ; à défaut
-celui de sa hauteur de caméra, `OUTLINES`), sinon ellipse au sol de ±5,8 m en long et ±2,9 m en travers.
+celui du véhicule du profil de campagne, champ `outline`, `VEHICLE_OUTLINES` (#76), puis de sa hauteur de caméra, `OUTLINES`), sinon ellipse au sol de ±5,8 m en long et ±2,9 m en travers.
 Dessous, la voisine où l'erreur due à l'inclinaison est la plus faible, comptée trois fois près de son propre véhicule
 (`SHADE`, ombre portée et reflets) ; une voisine sans inclinaison ne sert qu'à défaut d'une autre. Chacune a sa position, sa hauteur et son
 inclinaison, posées sur le même terrain. Une distance entre deux points de photos différentes

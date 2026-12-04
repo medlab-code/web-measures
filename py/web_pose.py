@@ -446,10 +446,10 @@ class Pose:
         return "" if self._pitch_default(item)[1] is None else ", " + self._pitch_label(item)
 
     def _profile_info(self, item):
-        """Profil de la photo pour la page (pose Bird Eye « profile », panneau de calage) : id, label, vehicle, first, end (jour exclu),
+        """Profil de la photo pour la page (pose Bird Eye « profile », panneau de calage) : id, label, vehicle, outline (contour du véhicule, #76), first, end (jour exclu),
         method, provenance ; None sans profil."""
         profile = self._profile(item)
-        return {k: profile[k] for k in ("id", "label", "vehicle", "first", "end", "method", "provenance")} if profile else None
+        return {k: profile[k] for k in ("id", "label", "vehicle", "outline", "first", "end", "method", "provenance")} if profile else None
 
     # Part du dévers de la route prise en roulis du véhicule (le tangage suit la pente entière) : comme ROLL_SHARE de src/dessus.js, qui la
     # lit dans la pose Bird Eye (roll_share). Le défaut CD21 2025 (profil de campagne, +1°) a été estimé avec 70 % du dévers.

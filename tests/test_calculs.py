@@ -195,7 +195,11 @@ class VueDessus(unittest.TestCase):
                                      ("2025-07-10", "cd21-2025-renault-captur-bicolore", "Renault Captur bicolore (2019)"), ("2026-06-11", "cd21-2026-renault-clio5-blanche", "Renault Clio 5 blanche")):
             p = web_profils.profile_of(photo(App.FLEET_PRODUCER, date + "T10:00:00Z"))
             self.assertEqual((p["id"], p["vehicle"]), (ident, vehicle))
+        # contour du véhicule masqué : par véhicule (#76), même contour pour les deux Clio 5 blanches
+        self.assertEqual([web_profils.profile_of(photo(App.FLEET_PRODUCER, d + "T10:00:00Z"))["outline"] for d in ("2025-06-23", "2025-07-08", "2025-07-10", "2026-06-11")],
+                         ["clio5-blanche", "captur-bleu", "captur-bicolore", "clio5-blanche"])
         info = a._profile_info(photo(App.FLEET_PRODUCER, "2025-08-01T10:00:00Z"))
+        self.assertEqual(info["outline"], "captur-bicolore")
         self.assertEqual((info["label"], info["first"], info["end"]), ("CD21 2025, Renault Captur bicolore (2019)", "2025-07-10", "2026-01-01"))
 
     def test_roulis_vehicule_convention(self):

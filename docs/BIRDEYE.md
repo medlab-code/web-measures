@@ -104,13 +104,29 @@ suffisante et quatre fois moins coûteuse.
   colonnes, fermeture sur ±4° (une encoche étroite est impossible sur une carrosserie), symétrie gauche-droite (le plus
   haut des deux côtés), jamais sous les contours relevés (même véhicule blanc). Les montages diffèrent : rétroviseurs 7 à 9° plus
   près de l'avant le 15/07/2025 (3e222d68) que sur les deux séquences relevées à la main (67e2ef09, 10/06/2025 ;
-  5bab4dc2, 03/07/2025). Contour pas encore lu : celui de sa hauteur de caméra (hauteurs des profils, `py/web_profils.py`), sinon les deux relevés réunis.
+  5bab4dc2, 03/07/2025). Contour pas encore lu : celui du **véhicule** du profil de campagne (champ `outline`, `py/web_profils.py` :
+  `clio5-blanche`, `captur-bleu`, `captur-bicolore`, `VEHICLE_OUTLINES`), puis celui de sa hauteur de caméra, sinon les deux relevés
+  réunis (#76). Contrôle du Captur bicolore (04/12/2026) : voir le paragraphe « Contour du Captur bicolore » ci-dessous.
   Autres producteurs : ellipse de ±5,8 m en long, ±2,9 m en travers ;
 - **la photo affichée n'est pas retouchée hors de ce masque** : elle passe devant tout, même là où une voisine serait
   plus précise ; le fondu des raccords ne la touche pas non plus ;
 - **sous le masque seulement, les voisines**, recalées sur la photo affichée (raccords, § 7) : celle où l'erreur
   attendue (§ 3) est la plus faible ; près de son propre véhicule (ellipse ci-dessus : ombre portée, reflets), cette
   erreur compte trois fois (`SHADE`). Sol caché sur toutes les photos : le véhicule en dernier recours, pas de trou.
+
+**Contour du Captur bicolore (#76, 04/12/2026) :** relevé par la méthode des deux autres (médiane de 16 photos réparties d'une
+séquence, bord de la carrosserie par colonne, marge de 1,5°) sur 394a9e52-79b9-4b9f-af09-1ab0e2bd4007 (08/10/2025, séquence
+bfdbd19c-e7d9-47bb-9f36-fd3b4886f281), puis contrôlé sur 6f7e55ef-307c-48c3-b169-18749e1f6bf7 (10/07/2025, premier jour),
+3e222d68-94fe-48d4-af2d-8d08a1746332 et 1a3978ea-cce7-437c-bb3d-0dcbca8a166f (15/07/2025). Les quatre contours du Captur bicolore
+et celui du Captur bleu (5bab4dc2-17d6-4761-92e5-f046a5a3c133) ne se distinguent pas : écart médian 0,0° sur chacune des quatre
+séquences ; par colonne, 0,0 à 0,9° sur l'arrière et les flancs (le bruit du relevé est d'environ 1,5° d'une colonne à l'autre, il
+est de 1,45° de rms entre la lecture et le relevé à la main sur le Captur bleu lui-même) ; seuls le capot et le pare-brise (colonnes
+47 à 57 et 68 à 80), où des reflets changent d'un jour à l'autre, bougent de 2 à 4°, sans régularité. Rétroviseurs (taches sombres,
+colonnes 46 à 48 à gauche, 73 à 80 à droite) : à 1 colonne près (2,8°) d'une séquence à l'autre, 10/07 comprise ; la différence de
+« 7 à 9° » notée le 15/07 ne se retrouve pas sur 3e222d68. Le contour du Captur bleu (marge comprise) enveloppe donc toute la
+carrosserie du Captur bicolore aux quatre dates : `VEHICLE_OUTLINES["captur-bicolore"]` en reprend les valeurs, mais le choix se
+fait désormais par véhicule (profil), et un relevé propre s'y inscrira sans toucher les autres. Les relevés sont des lectures
+d'images : ils fixent l'ordre de grandeur, pas le dixième de degré.
 
 **Pourquoi :** l'ellipse au sol d'avant (corps ±4,5 × ±2,5 m, reflets jusqu'à ±5,8 × ±2,9 m) laissait passer des
 morceaux de carrosserie (rétroviseurs, A38) et remplaçait du sol bien vu par la photo affichée ; un contour fixe par

@@ -15,6 +15,7 @@ Champs d'une fiche :
 - pitch, pitch_sigma : défaut de tangage de la caméra par rapport à la route (degrés ; convention de la réglette de tangage de la vue du
   dessus : positif = caméra relevée vers l'avant) et son incertitude (degrés) ; None (tous deux) : inconnu, rien appliqué. Appliqué
   seulement faute de tangage lu (raccords, verticales, clics, réglage à la main) : voir web_pose._pitch_default ;
+- outline : contour du véhicule masqué dans la vue du dessus (clé de OUTLINES, src/dessus.js) : un par véhicule, pas par hauteur (#76) ;
 - method, provenance : comment les valeurs ont été obtenues, d'où elles viennent."""
 
 FLEET_PRODUCER = "8f943f10-a781-4e03-a18c-de035be6f6f8"  # CD21 : imajbox sur Renault Clio 5 puis Renault Captur
@@ -54,17 +55,17 @@ _CD21_PROVENANCE = ("mesures du 28/05 au 03/07/2025 et du 13/11/2026 (tests/pass
                     "sans effet mesuré sur la hauteur)")
 
 CAMPAIGN_PROFILES = (
-    {"id": "cd21-2025-renault-clio5-blanche", "label": "CD21 2025, Renault Clio 5 blanche", "producer": FLEET_PRODUCER,
+    {"id": "cd21-2025-renault-clio5-blanche", "outline": "clio5-blanche", "label": "CD21 2025, Renault Clio 5 blanche", "producer": FLEET_PRODUCER,
      "vehicle": "Renault Clio 5 blanche", "camera": "imajbox 360 HD, sur sangle",
      "first": "2025-01-01", "end": "2025-06-24", "height": 1.93, "height_sigma": 0.04, "roll": 1.0, "roll_sigma": 1.0,
      "pitch": 0.7, "pitch_sigma": 0.3, "method": _CD21_HEIGHT_METHOD + " ; " + _CD21_ROLL_METHOD + " ; " + _CD21_PITCH_BASSE,
      "provenance": _CD21_PROVENANCE + " ; tangage : flèches du 27/11/2026"},
-    {"id": "cd21-2025-renault-captur-bleu", "label": "CD21 2025, Renault Captur bleu", "producer": FLEET_PRODUCER,
+    {"id": "cd21-2025-renault-captur-bleu", "outline": "captur-bleu", "label": "CD21 2025, Renault Captur bleu", "producer": FLEET_PRODUCER,
      "vehicle": "Renault Captur bleu (1re génération probable)", "camera": "imajbox 360 HD, sur sangle",
      "first": "2025-06-24", "end": "2025-07-10", "height": 2.07, "height_sigma": 0.04, "roll": 1.0, "roll_sigma": 1.0,
      "pitch": 0.2, "pitch_sigma": 0.3, "method": _CD21_HEIGHT_METHOD + " ; " + _CD21_ROLL_METHOD + " ; " + _CD21_PITCH_HAUTE,
      "provenance": _CD21_PROVENANCE + " ; du 24/06 au 08/07/2025 (aucune prise de vue le 09/07) ; tangage : flèches du 27/11/2026"},
-    {"id": "cd21-2025-renault-captur-bicolore", "label": "CD21 2025, Renault Captur bicolore (2019)", "producer": FLEET_PRODUCER,
+    {"id": "cd21-2025-renault-captur-bicolore", "outline": "captur-bicolore", "label": "CD21 2025, Renault Captur bicolore (2019)", "producer": FLEET_PRODUCER,
      "vehicle": "Renault Captur bicolore (2019)", "camera": "imajbox 360 HD, sur sangle",
      "first": "2025-07-10", "end": "2026-01-01", "height": 2.07, "height_sigma": 0.04, "roll": 1.0, "roll_sigma": 1.0,
      "pitch": 0.2, "pitch_sigma": 0.3, "method": _CD21_HEIGHT_METHOD + " ; " + _CD21_ROLL_METHOD + " ; " + _CD21_PITCH_HAUTE,
@@ -74,7 +75,7 @@ CAMPAIGN_PROFILES = (
                    "tangage : flèches du 27/11/2026"},
     # 2026 : une seule séquence publiée (11/06/2026), d'où une fin au 12/06 (fin exclue) ; à étendre quand d'autres séquences 2026
     # seront publiées. Mêmes niveaux que la Renault Clio 5 blanche 2025 ; roulis non mesuré en 2026, repris de 2025.
-    {"id": "cd21-2026-renault-clio5-blanche", "label": "CD21 2026, Renault Clio 5 blanche", "producer": FLEET_PRODUCER,
+    {"id": "cd21-2026-renault-clio5-blanche", "outline": "clio5-blanche", "label": "CD21 2026, Renault Clio 5 blanche", "producer": FLEET_PRODUCER,
      "vehicle": "Renault Clio 5 blanche", "camera": "imajbox 360 HD, sur sangle",
      "first": "2026-01-01", "end": "2026-06-12", "height": 1.93, "height_sigma": 0.05, "roll": 1.0, "roll_sigma": 1.0,
      "pitch": 0.7, "pitch_sigma": 0.3,
