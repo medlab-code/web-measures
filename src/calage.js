@@ -227,7 +227,7 @@ const Calage = {
     /** Fiche d'inclinaison de l'onglet Informations : angles et source de l'inclinaison retenue pour la photo (vide sans inclinaison). */
     function showSummary() {
       const got = info?.retained;
-      $("#inclinaison-valeur").textContent = got ? `Roulis ${signe(got.roll)}° · tangage ${signe(got.pitch)}°` : "";
+      $("#inclinaison-valeur").textContent = got ? `Inclinaison totale : roulis ${signe(got.roll)}° · tangage ${signe(got.pitch)}°` : "";
       $("#inclinaison-source").textContent = got ? `Inclinaison · ${nom(got.source)}` : "";
     }
     // Un clic sur la fiche ouvre le panneau du calage (comme le survol du bouton, mais sans se fermer au retrait du pointeur) ; un second le ferme

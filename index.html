@@ -324,10 +324,10 @@ enregistrée en PNG et copiée dans le presse-papiers">
                 <button type="button" id="dessus-raz" class="dessus-raz" disabled
                         title="Tout recaler comme par défaut : tangage et roulis calculés, calage sur l'orthophoto annulé">RAZ</button>
               </div>
-              <label class="devers reglette" title="Tangage ajouté à la pente de la route (défaut de fixation de la caméra), en degrés. Montre la valeur en usage (lue sur les raccords, les lignes et les bords de la route, ou celle du profil de la campagne). Y toucher (glissement, molette ±0,05° par cran, clavier) passe le tangage à la main, retenu pour la séquence dans ce navigateur ; double-clic : retour au calcul. Positif : caméra relevée vers l'avant"><span>Tangage</span><input type="range"
+              <label class="devers reglette ajoute" title="Le tangage de « Cette photo » y ajoute la pente de la route sous la caméra. Tangage ajouté à la pente de la route (défaut de fixation de la caméra), en degrés. Montre la valeur en usage (lue sur les raccords, les lignes et les bords de la route, ou celle du profil de la campagne). Y toucher (glissement, molette ±0,05° par cran, clavier) passe le tangage à la main, retenu pour la séquence dans ce navigateur ; double-clic : retour au calcul. Positif : caméra relevée vers l'avant"><span>Tangage ajouté</span><input type="range"
                      id="dessus-tangage" min="-3" max="3" step="0.05" value="0"
                      disabled> <output id="dessus-tangage-valeur">0,00°</output></label>
-              <label class="devers reglette" title="Sans verticale à lire (ou « Calage par les verticales » décoché) : roulis ajouté à celui tiré de la route (70 % de son dévers, plus le défaut de la campagne), en degrés ; 0° : rien d'ajouté. Positif : penché à droite (côté droit plus bas, vu dans le sens de la marche) ; négatif : à gauche. Y toucher le passe à la main, retenu pour la séquence dans ce navigateur ; molette : ±0,05° par cran ; double-clic : retour à 0° (calcul). Le tangage suit toujours la pente entière."><span>Roulis</span><input type="range"
+              <label class="devers reglette ajoute" title="Le roulis de « Cette photo » y ajoute le défaut de montage de la campagne et 70 % du dévers. Sans verticale à lire (ou « Calage par les verticales » décoché) : roulis ajouté à celui tiré de la route (70 % de son dévers, plus le défaut de la campagne), en degrés ; 0° : rien d'ajouté. Positif : penché à droite (côté droit plus bas, vu dans le sens de la marche) ; négatif : à gauche. Y toucher le passe à la main, retenu pour la séquence dans ce navigateur ; molette : ±0,05° par cran ; double-clic : retour à 0° (calcul). Le tangage suit toujours la pente entière."><span>Roulis ajouté</span><input type="range"
                      id="dessus-devers" min="-3" max="3" step="0.05" value="0"
                      disabled> <output id="dessus-devers-valeur">0,00°</output></label>
               <div class="bascules">
@@ -368,7 +368,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
             </div>
             <!-- Inclinaison retenue pour la photo (src/calage.js) et rappel quand elle n'est pas calée ; un clic ouvre le panneau du calage -->
             <div id="calcul-inclinaison" class="fiche-couche large" role="button" tabindex="0" aria-controls="calage-panneau"
-                 title="Détail du calage de l'inclinaison (verticales de la photo)">
+                 title="Inclinaison totale de la caméra retenue pour cette photo, par rapport à la verticale vraie (source indiquée dessous). Avec la vue du dessus, elle ajoute aux réglettes la pente et le dévers de la route. Un clic ouvre le détail du calage par les verticales.">
               <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/></svg></span>
               <div class="nom-couche"><p id="inclinaison-valeur"></p><p id="inclinaison-source"></p><p id="inclinaison-message" hidden></p></div>
             </div>
