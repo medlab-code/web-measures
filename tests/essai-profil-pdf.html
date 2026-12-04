@@ -59,13 +59,14 @@ const ID = location.hash.startsWith("#photo=") ? location.hash.slice(7).split("#
     expect("nom du PDF proposé : Profil_<commune>_<route>_<PR>_<JJ-MM-AAAA>.pdf",
       /^Profil_.*(?:Pommard|D1074).*_\d{2}-\d{2}-\d{4}\.pdf$/.test(picker?.suggestedName || ""), picker?.suggestedName);
     expect("type PDF demandé à la boîte d'enregistrement", Boolean(picker?.types?.[0]?.accept?.["application/pdf"]));
+    expect("lien cliquable vers la photo", one.text.includes("/URI") && one.text.includes("pic=" + ID));
     expect("bouton rendu après l'enregistrement", !button.disabled);
-    expect("QR code de 30 mm de côté (une page)", Math.abs(saved.qrMm - 30) < 1e-6, String(saved.qrMm));
+    expect("QR code du même côté que celui des fiches, 72 px (une page)", Math.abs(saved.qrMm - 72 * 25.4 / 96) < 1e-6, String(saved.qrMm));
     if (!withLong.disabled) {
       const two = await make(true);
       log(`2 pages attendues : ${two.pages} page(s), ${two.bytes.length} octets`);
       expect("deux pages avec le profil en long", two.pages === 2);
-      expect("QR code de 30 mm de côté (deux pages)", Math.abs(saved.qrMm - 30) < 1e-6, String(saved.qrMm));
+      expect("QR code du même côté que celui des fiches (deux pages)", Math.abs(saved.qrMm - 72 * 25.4 / 96) < 1e-6, String(saved.qrMm));
       await log("PDF " + b64(two.bytes));
     } else {
       log("pas de profil en long sur cette photo : essai à deux pages sauté");

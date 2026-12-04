@@ -24,7 +24,7 @@ const FichePdf = (() => {
   PAGE.inner = PAGE.right - PAGE.left;
   const INK = "#1c1c1c", GREY = "#444444", MUTED = "#555555", ORANGE = "#e65100", RULE = "#c8c8c8", SHADE = "#f5f5f3", BLUE = "#1a56c4";
   const LINE = 1.21;  // interligne normal d'Inter
-  const MAP = { width: 230, height: 300 }, GAP = 18, QR = 72, MAX_PAGES = 10;
+  const MAP = { width: 230, height: 300 }, GAP = 18, QR = Pdf.QR_PX, MAX_PAGES = 10;
 
   const clean = (s) => Pdf.clean(String(s ?? ""));
   const baseline = (top, size, lineHeight = size * LINE) => top + (lineHeight - size * LINE) / 2 + size * 0.969;

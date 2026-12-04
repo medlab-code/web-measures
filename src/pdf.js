@@ -17,6 +17,7 @@ const Pdf = (() => {
     ["Inter-Medium", "InterMedium", "normal"], ["Inter-SemiBold", "InterSemiBold", "normal"],
   ];
   const MM = 25.4 / 96;  // millimètres par pixel CSS
+  const QR_PX = 72, QR_MM = QR_PX * MM;  // côté du QR code vers la photo, le même dans les fiches et les profils (19,05 mm)
   const LIGHT_PROPS = ["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap",
     "stroke-linejoin", "stroke-opacity", "opacity", "display", "visibility", "marker-start", "marker-mid", "marker-end",
     "font-size", "font-weight", "font-style", "font-family", "text-anchor", "dominant-baseline", "paint-order"];
@@ -210,7 +211,7 @@ const Pdf = (() => {
     }
   }
 
-  return { load, create, family, font, rgb, clean, inLight, svg, qr, drawQr, photoLink, MM };
+  return { load, create, family, font, rgb, clean, inLight, svg, qr, drawQr, photoLink, MM, QR_PX, QR_MM };
 })();
 
 export { Pdf };

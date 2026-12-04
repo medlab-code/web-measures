@@ -1752,7 +1752,7 @@ const Profil = (() => {
 
   // Mise en page du PDF (A4 paysage, mm) : marges de la feuille, largeur utile, graphique et légende de la 1re page
   const PDF_PAGE = { w: 297, h: 210, left: 11, top: 9, bottom: 7, column: 7, footer: 5.6 };
-  const PDF_QR = 30, PDF_QR_GAP = 2;  // QR code vers la photo, sous la dernière légende : côté FIXE (mm), le même sur tous les profils, et marge (au-dessus du filet du bas et sous la légende)
+  const PDF_QR = Pdf.QR_MM, PDF_QR_GAP = 2;  // QR code vers la photo, sous la dernière légende : côté FIXE (mm), celui des fiches (Pdf.QR_MM), et marge (au-dessus du filet du bas et sous la légende)
   const PDF_TEXT = "#1c1c1c", PDF_ORANGE = "#e65100";
 
   /** Lignes de légende du PDF (rows : éléments li et p) en éléments à poser : mots (police, couleur d'après les styles
@@ -1901,16 +1901,19 @@ const Profil = (() => {
       if (photo) doc.text(`Photo Panoramax ${photo}`, P.left + width, base, { align: "right" });
       return top;
     };
-    /** QR code vers la photo : carré de PDF_QR mm collé à la marge droite, posé à PDF_QR_GAP mm au-dessus du filet du bas ; mention à sa gauche. */
+    /** QR code vers la photo : carré de PDF_QR mm collé à la marge droite, posé à PDF_QR_GAP mm au-dessus du filet du bas ; à sa gauche, l'adresse
+     * en texte (taille et couleur du pied des fiches), lien cliquable. */
     let qrSide = 0;
     const drawQrAbove = (footTop) => {
       if (!qr) return;
       const top = footTop - PDF_QR_GAP - PDF_QR, x = P.left + width - PDF_QR;
       Pdf.drawQr(doc, qr, x, top, PDF_QR);
       qrSide = PDF_QR;
-      Pdf.font(doc, { size: 8 });
-      doc.setTextColor(...Pdf.rgb("#666666"));
-      doc.text("Photo Panoramax", x - 2, top + PDF_QR - 0.5, { align: "right" });
+      Pdf.font(doc, { size: 11.5 });
+      doc.setTextColor(...Pdf.rgb("#1a56c4"));
+      const w = doc.getTextWidth(link), lh = 11.5 * 1.21 * MM, y = top + (PDF_QR - lh) / 2;
+      doc.text(link, x - 4, y + 0.969 * 11.5 * MM, { align: "right" });
+      doc.link(x - 4 - w, y, w, lh, { url: link });
     };
     const qrRoom = qr ? PDF_QR + 2 * PDF_QR_GAP : 0;  // place à garder sous la dernière légende
     const fitBox = (node, maxHeight) => {  // rectangle du svg dans sa boîte (largeur utile, hauteur au plus maxHeight), centré
