@@ -15,7 +15,7 @@ const Favoris = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter, currentFilter, viewHeading,
+      etat, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter, currentFilter,
     } = host;
 
     function showPhotoInfo(feature, message) {
@@ -371,7 +371,7 @@ const Favoris = {
       const bridge = $("#chute").hidden ? "" : ($("#chute .pont")?.textContent || "").replace(/\s*\([^)]*\)$/, "");
       const name = [parts?.lieudit, parts?.commune, parts?.voie, parts?.pr, bridge].filter(Boolean).join(" – ")
         || `Photo du ${(feature.properties?.datetime || "").slice(0, 10)}`;
-      const heading = viewHeading();  // cap où pointe la visionneuse (null sans azimut de photo)
+      const heading = host.viewHeading();  // cap où pointe la visionneuse (null sans azimut de photo)
       store.set("favoris", JSON.stringify([...favorites().filter((f) => f.id !== feature.id),
         { id: feature.id, name, commune: parts?.commune || "", voie: parts?.voie || "",
           ...(heading == null ? {} : { cap: Math.round(heading * 10) / 10 }) }]));  // commune et voie : en gras
