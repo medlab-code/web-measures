@@ -4,10 +4,10 @@ Application web de mesure sur les photos de rue [Panoramax](https://panoramax.fr
 dans un simple navigateur : hauteur d'un objet, longueur et surface sur la carte, à préparer ou
 vérifier depuis le bureau. Site : <https://mesures-panoramax-web.medlab-code.workers.dev/>.
 
-Ses calculs sont validés sur des photos imajbox 360 HD à position RTK (Pouilly-en-Auxois,
-Montbard, Semur-en-Auxois…).
+Ses calculs sont validés sur des photos de routes réelles, prises par une caméra 360° HD à
+position RTK.
 
-![Mesures Panoramax : hauteur d'un objet (1,10 m ± 0,04 m) à Venarey-les-Laumes, visionneuse, carte et résultats](docs/demo.jpg)
+![Mesures Panoramax : hauteur d'un objet (1,10 m ± 0,04 m) sur une route réelle, visionneuse, carte et résultats](docs/demo.jpg)
 
 ## Principe
 
@@ -48,14 +48,13 @@ l'archive « Source code (zip) » de la dernière version (page *Releases*) déc
 python3 -m http.server 8765    # puis http://127.0.0.1:8765/
 ```
 
-À la première ouverture, l'instance Panoramax de l'IGN et les photos du conseil départemental
-de la Côte-d'Or sont choisies par défaut : elles remplissent les prérequis des mesures. Le mode
+À la première ouverture, l'instance Panoramax de l'IGN et un jeu de photos de relevé
+sont choisis par défaut : ils remplissent les prérequis des mesures. Le mode
 d'emploi complet est dans [docs/GUIDE.md](docs/GUIDE.md).
 
 ## Précision
 
-Les mesures de hauteur sont validées sur des objets connus. Sur deux photos RTK distantes de 5 m
-(Pouilly-en-Auxois) :
+Les mesures de hauteur sont validées sur des objets connus. Sur deux photos RTK distantes de 5 m :
 
 | Mesure | Résultat | Attendu |
 |---|---|---|
