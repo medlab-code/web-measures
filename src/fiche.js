@@ -685,7 +685,7 @@ const Fiche = (() => {
   /** Fond de la mini-carte pour la fiche : nom officiel de la couche (titre publié par la Géoplateforme,
    * couche affichée pour l'ortho-express) et producteur. */
   function backgroundName() {
-    const value = $("#fond").value;
+    const value = host.map.getContainer().querySelector("#fond").value;  // la carte, détachée ou non
     if (value === "ofm") return "OpenFreeMap (contributeurs d'OpenStreetMap)";
     const layer = (/LAYER=([^&]+)/.exec(host.map.getStyle()?.sources?.[value]?.tiles?.[0] || "") || [])[1] || "";
     const year = (/EXPRESS\.(\d{4})/.exec(layer) || [])[1];

@@ -16,6 +16,9 @@ const Choix = {
    * déclarés plus bas (lus à chaque appel). Rend ce dont la page se sert ailleurs. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
+    // Éléments du cadre de la carte (#avis-carte, #fond, #filigrane-carte…) : cherchés dans la carte, là où elle se trouve (détachée, elle est dans le
+    // document de la fenêtre à part, que `document.querySelector` ne voit pas)
+    const $carte = (selector) => map.getContainer().querySelector(selector);
     const {
       map, setStatus, etat, refresh, showPhotoInfo, passesFilter, filterActive, viewer, notice, showOverViewer,
       setSwapped, mapBox, setFolded, grip, swapButton, measureButton, captureButton,
@@ -495,6 +498,7 @@ const Choix = {
       win.document.body.append(mapBox);
       win.document.addEventListener("keydown", onNudgeKey, true);
       win.document.addEventListener("keydown", onNavKey, true);
+      win.document.addEventListener("keydown", onOverlayKey, true);
       win.document.addEventListener("wheel", onNudgeWheel, { capture: true, passive: false });
       win.document.addEventListener("keydown", onUndoKey);
       win.document.addEventListener("keydown", onLineEscape);
@@ -773,7 +777,7 @@ const Choix = {
       if (year) {
         Carte.setExpressYear(map, year, ...feature.geometry.coordinates).then((used) => {
           if (etat.photo !== feature) return;  // photo déjà quittée
-          $("#fond option[value=express]").textContent = used == null ? "Ortho-express (aucune ici)"
+          $carte("#fond option[value=express]").textContent = used == null ? "Ortho-express (aucune ici)"
             : `Ortho-express ${used}` + (used === year ? "" : ` (photo de ${year})`);
         });
       }

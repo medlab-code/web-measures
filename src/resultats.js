@@ -14,6 +14,7 @@ const Resultats = {
    * page, et noms déclarés plus bas (lus à chaque appel). Rend ce dont la page se sert ailleurs. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
+    const $carte = (selector) => map.getContainer().querySelector(selector);  // cadre de la carte, là où elle se trouve (détachée : autre document)
     const {
       etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, notice, nez, saveAs, photoFileName,
     } = host;
@@ -409,7 +410,7 @@ const Resultats = {
      * pas d'oscillation. */
     function placeMesure() {
       const container = map.getContainer(), search = container.querySelector(".recherche");
-      const markNode = $("#filigrane-carte"), mark = markNode?.getClientRects().length ? markNode : null;  // masqué (carte détachée) : rien à contourner
+      const markNode = $carte("#filigrane-carte"), mark = markNode?.getClientRects().length ? markNode : null;  // masqué (carte détachée) : rien à contourner
       const request = container.querySelector(".requeteur");
       if (!search || !request || !measureLabel.getClientRects().length) return;  // carte à sa place, ou étiquette masquée : rien à placer
       container.classList.remove("filigrane-dessous");

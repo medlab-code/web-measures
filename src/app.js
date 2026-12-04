@@ -34,6 +34,9 @@ import { Visionneuse } from "./visionneuse.js";
 
 (() => {
   const $ = (selector) => document.querySelector(selector);
+  // Éléments du cadre de la carte (#avis-carte, #fond, #filigrane-carte…) : cherchés dans la carte, là où elle se trouve (détachée, elle est dans le
+  // document de la fenêtre à part, que `document.querySelector` ne voit pas)
+  const $carte = (selector) => map.getContainer().querySelector(selector);
   // Captures et fiches PDF (src/fiche.js), branchées sur la page en fin de fichier (Fiche.init)
   const { askFiche, buildFiche, photoAtOffset, thumbnail } = Fiche;
 
@@ -1111,11 +1114,11 @@ import { Visionneuse } from "./visionneuse.js";
   /** Message passager : en haut de la visionneuse, ou de la grande vue (la carte) quand la carte est en grand.
    * `duree` en ms (4 s) ; `tenir` : affiché jusqu'au message suivant ou hideNotice(). */
   let noticeTimer = null, heldText = null;  // heldText : texte de la consigne tenue affichée
-  function noticeBox() { return $(document.body.classList.contains("carte-en-grand") ? "#avis-carte" : "#avis"); }
+  function noticeBox() { return document.body.classList.contains("carte-en-grand") ? $carte("#avis-carte") : $("#avis"); }
   function hideNotice() {
     clearTimeout(noticeTimer);
     heldText = null;
-    for (const box of [$("#avis"), $("#avis-carte")]) box.hidden = true;
+    for (const box of [$("#avis"), $carte("#avis-carte")]) box.hidden = true;
   }
   function notice(text, { duree = 4000, kind = "", tenir = false } = {}) {
     hideNotice();

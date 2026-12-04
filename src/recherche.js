@@ -54,7 +54,7 @@ const Recherche = (() => {
       + '<input type="search" placeholder="Rechercher un lieu…" aria-label="Rechercher un lieu"'
       + ' autocomplete="off" spellcheck="false"><ul role="listbox" hidden></ul>';
     map.getContainer().append(box);
-    const filigrane = document.getElementById("filigrane-carte");
+    const filigrane = map.getContainer().querySelector("#filigrane-carte");
     if (filigrane) box.append(filigrane);  // collé à gauche de la recherche (style.css), quelle que soit la taille des boutons
     const input = box.querySelector("input");
     const list = box.querySelector("ul");

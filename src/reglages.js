@@ -37,9 +37,10 @@ const Reglages = {
     const attribution = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
     attribution.insertBefore(fondBloc, attribution.querySelector(".maplibregl-ctrl-attrib-inner"));
     for (const evt of ["click", "dblclick", "mousedown", "wheel"]) fondBloc.addEventListener(evt, (e) => e.stopPropagation());
-    $("#fond").value = store.get("fond", "noms").replace(/^osm$/, "ofm");  // OpenStreetMap France remplacé par OpenFreeMap
-    if (!$("#fond").value) $("#fond").value = "noms";  // fond mémorisé qui n'existe plus
-    map.on("load", () => Carte.setBackground(map, $("#fond").value));
+    const fondSelect = fondBloc.querySelector("select");  // gardé : le « $ » de la page ne retrouve plus la carte une fois détachée
+    fondSelect.value = store.get("fond", "noms").replace(/^osm$/, "ofm");  // OpenStreetMap France remplacé par OpenFreeMap
+    if (!fondSelect.value) fondSelect.value = "noms";  // fond mémorisé qui n'existe plus
+    map.on("load", () => Carte.setBackground(map, fondSelect.value));
     // Police des cartouches prête avant qu'ils ne soient dessinés
     document.fonts?.load("700 24px Inter").catch(() => {});
     Carte.showAdmin(map);  // limites des départements et des métropoles ; des communes avec « orthophoto avec noms »
@@ -70,7 +71,7 @@ const Reglages = {
       Carte.setNetworkVisible(map, wireOn());
       store.set("filaire", wireOn() ? "1" : "0");
     });
-    $("#fond").addEventListener("change", (event) => {
+    fondSelect.addEventListener("change", (event) => {
       Carte.setBackground(map, event.target.value);
       store.set("fond", event.target.value);
     });
