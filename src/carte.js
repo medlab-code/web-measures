@@ -1991,9 +1991,11 @@ const Carte = (() => {
     return req;
   }
 
+  const ESSAIS_PHOTO_ALEATOIRE = 6;  // tirages de séquence avant de renoncer (un tirage tombe souvent hors filtre)
+
   /**
    * Photo (fiche STAC) tirée au hasard sur l'instance courante, parmi celles qui passent le filtre `accept`
-   * (fiche -> booléen). Par essai (2 au plus, 2 requêtes chacun) : une séquence au hasard (date de création tirée
+   * (fiche -> booléen). Par essai (`ESSAIS_PHOTO_ALEATOIRE` au plus, 2 requêtes chacun) : une séquence au hasard (date de création tirée
    * entre `since` ou 2022 et maintenant, première séquence créée ensuite, du producteur `producer` si donné),
    * puis un instant au hasard dans sa durée et 20 photos à partir de lui, dont une est tirée parmi celles qui
    * passent `accept`. Séquences et instants ne sont pas équiprobables (une séquence isolée dans le temps est plus
@@ -2014,7 +2016,7 @@ const Carte = (() => {
     // Producteur : ses séquences sont les « enfants » de sa collection d'utilisateur (le méta-catalogue n'en a pas :
     // le filtre `accept` seul s'applique alors). Sinon : toutes les séquences de l'instance.
     const byProducer = producer && apiUrl !== META_API;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < ESSAIS_PHOTO_ALEATOIRE; attempt++) {
       const created = new Date(start + Math.random() * Math.max(0, Date.now() - start)).toISOString();
       const params = { limit: 1, sortby: "+created", filter: `created > '${created}'` };
       const collection = byProducer
