@@ -122,8 +122,10 @@ def calibration_text(cal, pic, sequence, lon, lat):
         parts.append("inclinaison {:.1f}° corrigée automatiquement ({} verticales de la photo, ±{:.1f}°)".format(
             tilt["tilt"], tilt["count"], max(tilt["sigma"], 0.1)).replace(".", ","))
     elif tilt:
-        parts.append("inclinaison {:.1f}° estimée par la pente et le dévers du terrain IGN (±{:.1f}°, modèle vérifié "
-                     "sur {} photos de la séquence)".format(tilt["tilt"], tilt["sigma"], tilt["count"]).replace(".", ","))
+        # « count » : photos de la séquence qui ont vérifié le modèle (terrain) ; None pour une inclinaison donnée par l'hôte
+        verified = ", modèle vérifié sur {} photos de la séquence".format(tilt["count"]) if tilt.get("count") else ""
+        parts.append("inclinaison {:.1f}° estimée par la pente et le dévers du terrain IGN (±{:.1f}°{})".format(
+            tilt["tilt"], tilt["sigma"], verified).replace(".", ","))
     camera = cal.camera(sequence) if sequence else None
     if camera:
         text = "caméra à {:.2f} m, calée (±{:.2f} m, {} référence{})".format(

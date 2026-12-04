@@ -87,6 +87,35 @@ class TiltState(unittest.TestCase):
         self.assertEqual(tools.tilt_state(cal, None), ("inclinaison non calée", True))
 
 
+class CalibrationText(unittest.TestCase):
+    class Cal:
+        def __init__(self, tilt):
+            self._tilt = tilt
+            self.landmarks = {}
+
+        def tilt(self, pic):
+            return self._tilt
+
+        def camera(self, sequence):
+            return None
+
+        def pose(self, sequence, lon, lat):
+            return None
+
+    def test_tilt_without_count(self):
+        """Inclinaison donnée par l'hôte (vue du dessus) : pas de nombre de photos, donc pas de « None » dans le texte."""
+        tilt = calibration.tilt_entry((0.0, 0.0, 1.0), 1.5, "vue du dessus")
+        text = tools.calibration_text(self.Cal(tilt), "p1", "s1", LON0, LAT0)
+        self.assertNotIn("None", text)
+        self.assertNotIn("modèle vérifié", text)
+        self.assertIn("±1,5°", text)
+
+    def test_tilt_with_count(self):
+        tilt = dict(calibration.tilt_entry((0.0, 0.0, 1.0), 0.5, "lidar"), count=12)
+        text = tools.calibration_text(self.Cal(tilt), "p1", "s1", LON0, LAT0)
+        self.assertIn("modèle vérifié sur 12 photos de la séquence", text)
+
+
 class TriangulatorWithoutMap(unittest.TestCase):
     def test_two_sightings(self):
         tri = tools.Triangulator()

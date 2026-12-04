@@ -665,7 +665,9 @@ const Carte = (() => {
     base.loading ??= (async () => {
       try {
         const def = VECTOR_BASES[key], style = await (await fetch(def.style)).json();
-        map.addSprite(key, typeof style.sprite === "string" ? style.sprite : style.sprite[0].url);
+        const spriteUrl = typeof style.sprite === "string" ? style.sprite : style.sprite[0].url;
+        // MapLibre refuse un sprite déjà présent (même identifiant ou même URL : « all the sprites' URLs must be unique »)
+        if (!map.getSprite().some((sprite) => sprite.id === key || sprite.url === spriteUrl)) map.addSprite(key, spriteUrl);
         // Pictogrammes nommés par le style mais absents de ses images (OpenFreeMap : bicycle_parking, gate…) : image vide
         map.on("styleimagemissing", ({ id }) => {
           if (id.startsWith(`${key}:`) && !map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
