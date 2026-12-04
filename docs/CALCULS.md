@@ -569,7 +569,7 @@ la portée (45 m), dont un bout du travers est dans l'eau, est fermé à ce bout
 ### 8.6 Caméra
 
 La caméra est dessinée à sa hauteur (réglage « Hauteur de caméra ») au-dessus du sol sous
-l'origine. Le graphique du profil en travers est toujours à l'échelle des distances (plus d'exagération des hauteurs). Le profil en long (§ 8.1), lui, est exagéré d'un facteur fixe ×2 (`LONG_EXAGERATION`, `src/profil.js` : 692 px pour 100 m, donc 13,84 px/m en hauteur) : seule sa hauteur change (160 px au moins, 480 au plus) quand le relief ne tient pas dans la fenêtre normale de 11,6 m, avec 25 % de marge ; au plafond, la fenêtre est centrée sur le terrain le long de la route et le reste est coupé au cadre.
+l'origine. Le graphique du profil en travers est toujours à l'échelle des distances (plus d'exagération des hauteurs). Le profil en long (§ 8.1), lui, est exagéré d'un facteur fixe ×2 (`LONG_EXAGERATION`, `src/profil.js` : 682 px pour 100 m, donc 13,64 px/m en hauteur) : seule sa hauteur change (160 px au moins, 480 au plus) quand le relief ne tient pas dans la fenêtre normale de 11,6 m, avec 25 % de marge ; au plafond, la fenêtre est centrée sur le terrain le long de la route et le reste est coupé au cadre.
 
 ### 8.7 Dévers de la plateforme
 

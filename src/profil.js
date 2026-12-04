@@ -1021,20 +1021,34 @@ const Profil = (() => {
           continue;
         }
         const z = zAt(main.points, x), label = `${num(width, 2)}\u00a0m`;
-        const gap = Math.abs(X(x) - X(b.x)), fits = textWidth(label, 12) + 6 <= gap;
-        const name = fits ? "accotement" : `accotement ${label}`, nameW = textWidth(name, 13, 500) + 4;
-        // géométrie d'un placement : bas (sous TOP, dans le cadre) ou haut (bande au-dessus des noms des bords, dans le SVG)
-        const layout = (low) => {
-          const [min, max] = low ? [LEFT, LEFT + plotW] : [2, W - 2];
-          const out = sign < 0 ? X(x) - nameW > min : X(x) + nameW < max, toward = sign * (out ? 1 : -1);
-          const xs = [X(b.x), X(x), X(x) + toward * (4 + nameW)];
-          return { toward, yText: low ? TOP + 14 : TOP - 50, ya: low ? TOP + 24 : TOP - 42, yTop: low ? TOP + 2 : TOP - 62,
-            box: [Math.min(...xs) - 2, low ? TOP + 2 : TOP - 62, Math.max(...xs) + 2, low ? TOP + 30 : TOP - 38], inside: Math.min(...xs) >= min && Math.max(...xs) <= max };
+        const gap = Math.abs(X(x) - X(b.x));
+        let fits = textWidth(label, 12) + 6 <= gap;
+        // Nom et largeur : sur la même ligne (largeur au milieu de la flèche, nom vers l'extérieur) quand il y a la place ; si le nom
+        // retombe sur l'espace entre le bord et l'accotement (pas de place dehors), il se pose au-dessus de la flèche, centré, et la
+        // largeur dessous (placement bas) ; en bande haute, nom et largeur s'écrivent l'un derrière l'autre sur la même ligne
+        const plan = (alone) => {
+          const name = alone ? "accotement" : `accotement ${label}`, nameW = textWidth(name, 13, 500) + 4;
+          // géométrie d'un placement : bas (sous TOP, dans le cadre) ou haut (bande au-dessus des noms des bords, dans le SVG)
+          const layout = (low, stack = false) => {
+            const [min, max] = low ? [LEFT, LEFT + plotW] : [2, W - 2];
+            const out = sign < 0 ? X(x) - nameW > min : X(x) + nameW < max, toward = sign * (out ? 1 : -1);
+            const centered = stack && nameW <= gap, xs = centered ? [X(b.x), X(x)] : [X(b.x), X(x), X(x) + toward * (4 + nameW)];
+            return { toward, stack, centered, yText: low ? TOP + 14 : TOP - 50, ya: low ? TOP + 24 : TOP - 42, yTop: low ? TOP + 2 : TOP - 62,
+              box: [Math.min(...xs) - 2, low ? TOP + 2 : TOP - 62, Math.max(...xs) + 2, low ? TOP + (stack ? 46 : 30) : TOP - 38],
+              inside: Math.min(...xs) >= min && Math.max(...xs) <= max };
+          };
+          return { name, layout };
         };
-        let low = true, lay = layout(true);
+        let { name, layout } = plan(fits);
+        const stack = fits && layout(true).toward === -sign;
+        let low = true, lay = layout(true, stack);
         if (!lay.inside || hit(lay.box)) {
           if (!band) { up.push(side); continue; }
           low = false;
+          if (stack) {
+            fits = false;
+            ({ name, layout } = plan(false));
+          }
           lay = layout(false);
         } else shoulderBoxes.push(lay.box);
         has.accotements = true;
@@ -1045,8 +1059,10 @@ const Profil = (() => {
         accG.append(line,
           ...(low ? [] : [el("line", { x1: X(b.x), x2: X(b.x), y1: lay.yTop, y2: TOP - 4, class: "ecart-accotement" })]),
           el("line", { x1: X(b.x), x2: X(x), y1: lay.ya, y2: lay.ya, class: "ecart-accotement", "marker-start": "url(#fleche-accotement)", "marker-end": "url(#fleche-accotement)" }),
-          ...(fits ? [el("text", { x: (X(b.x) + X(x)) / 2, y: lay.yText, class: `graduation accotement-texte${halo}`, "text-anchor": "middle" }, label)] : []),
-          el("text", { x: X(x) + lay.toward * 4, y: lay.yText, class: `etiquette-profil accotement-texte${halo}`, "text-anchor": lay.toward < 0 ? "end" : "start" }, name));
+          ...(fits ? [el("text", { x: (X(b.x) + X(x)) / 2, y: lay.stack ? lay.ya + 14 : lay.yText, class: `graduation accotement-texte${halo}`, "text-anchor": "middle" }, label)] : []),
+          lay.centered
+            ? el("text", { x: (X(b.x) + X(x)) / 2, y: lay.yText, class: `etiquette-profil accotement-texte${halo}`, "text-anchor": "middle" }, name)
+            : el("text", { x: X(x) + lay.toward * 4, y: lay.yText, class: `etiquette-profil accotement-texte${halo}`, "text-anchor": lay.toward < 0 ? "end" : "start" }, name));
         if (!low) for (const t of bordTexts[side]) t.classList.add("halo-bord");  // le trait vert croise leurs noms
       }
       if (up.length) return draw(profile, fine, plants, camera, imposed, { ...options, bande: true });  // 2e passage, avec la bande

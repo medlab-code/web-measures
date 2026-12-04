@@ -610,7 +610,7 @@ après.
   lâcher, la largeur est gardée pour cette photo et cette coupe, comme les bords, sans relire le terrain. C'est la largeur qui est
   retenue, pas la position : si le bord est recalé ensuite (ou recalculé), l'accotement le suit en gardant sa largeur. Sur le
   graphique, un trait vert fin à sa position, nommé « accotement » en haut du cadre (rangée au-dessus des noms des bords), et une
-  flèche double verte entre le trait du bord et le sien, avec l'écart (« 3,00 m »). L'accotement est un **repère dessiné et
+  flèche double verte entre le trait du bord et le sien, avec l'écart (« 3,00 m »), écrit au milieu de la flèche, sur la ligne du nom quand le nom se pose vers l'extérieur ; s'il n'y a pas de place dehors, le nom est centré au-dessus de la flèche et l'écart dessous (en bande haute : « accotement 3,00 m » sur une ligne). L'accotement est un **repère dessiné et
   mesuré** : il ne change ni la plateforme, ni les chutes, ni les dévers (le profil n'a toujours que deux bords par côté de
   calcul). Les curseurs sont grisés pendant un recalcul ; « Bords automatiques » est actif dès qu'un bord, un accotement ou un talus est recalé.
 

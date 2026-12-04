@@ -31,6 +31,7 @@ const ID = location.hash.startsWith("#photo=") ? location.hash.slice(7).split("#
       picker = options;
       return { name: options.suggestedName, createWritable: async () => ({ write: async (blob) => { saved = blob; }, close: async () => {} }) };
     };
+    const b64 = (bytes) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
     const withLong = doc.querySelector("#profil-pdf-long");
     const button = doc.querySelector("#profil-pdf");
     const make = async (long) => {
@@ -43,7 +44,12 @@ const ID = location.hash.startsWith("#photo=") ? location.hash.slice(7).split("#
       const text = new TextDecoder("latin1").decode(bytes);
       return { bytes, text, pages: (text.match(/\/Type\s*\/Page(?![a-z])/g) || []).length };
     };
-    const b64 = (bytes) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
+    if (location.hash.includes("ecran")) {  // image PNG du graphique tel qu'affiché (bouton « PNG »), au journal, à regarder
+      saved = null;
+      doc.querySelector("#profil-png").click();
+      await soon(() => saved !== null, 30000);
+      await log("PNG " + b64(new Uint8Array(await saved.arrayBuffer())));
+    }
     const one = await make(false);
     await log("PDF-COURT " + b64(one.bytes));  // la page sans le profil en long (QR code sous la légende), à regarder
     log(`1 page attendue : ${one.pages} page(s), ${one.bytes.length} octets, nom ${picker?.suggestedName}`);

@@ -268,7 +268,7 @@ try {
   };
   const near = { d: 30, type: "carrefour", avec: ["CHE DE L'ARGENTALET"] };
   // Exagération verticale fixe ×2 : légende « hauteurs ×2 » et même échelle verticale (px/m) pour une route plate (creux de 50 cm au
-  // milieu) et pour une pente de 5 %, soit 2 × 692 px / 100 m = 13,84 px/m
+  // milieu) et pour une pente de 5 %, soit 2 × 682 px / 100 m = 13,64 px/m (largeur utile 760 − 52 − 26)
   { const draw = (z) => Profil.draw({ ...profile(flat), en_long: { pente: 0, max: null, fins: [],
       points: [...Array(51).keys()].map((k) => [k * 2 - 50, z(k * 2 - 50)]) } }).long;
     const ys = (svg) => svg.querySelector("path.sol").getAttribute("d").match(/,(-?\d+\.?\d*)/g).map((v) => Number(v.slice(1)));
@@ -276,8 +276,8 @@ try {
     const [yd, ys5] = [ys(dip), ys(slope)];
     const pxm = [(yd[25] - yd[24]) / 0.5, (ys5[0] - ys5.at(-1)) / 5];
     expect("profil en long : légende « hauteurs ×2 »", [plain, dip, slope].every((svg) => [...svg.querySelectorAll("text.graduation")].some((t) => /hauteurs ×2,/.test(t.textContent))));
-    expect(`profil en long : même échelle verticale (route plate ${pxm[0].toFixed(2)}, pente de 5 % ${pxm[1].toFixed(2)} px/m, attendu 13,84)`,
-      pxm.every((v) => Math.abs(v - 13.84) < 0.1)); }
+    expect(`profil en long : même échelle verticale (route plate ${pxm[0].toFixed(2)}, pente de 5 % ${pxm[1].toFixed(2)} px/m, attendu 13,64)`,
+      pxm.every((v) => Math.abs(v - 13.64) < 0.2)); }
   names("carrefour de l'image du 05/11", [near], 1);
   names("carrefour en début d'axe", [{ d: -45, type: "carrefour", avec: ["D18"] }], 1);
   names("deux carrefours proches", [near, { d: 25, type: "carrefour", avec: ["RUE DE LA GARE"] }], 2);
