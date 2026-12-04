@@ -49,7 +49,7 @@ sans la mesure), indépendant de l'adresse du site, que « Aller à la photo » 
   (favoris, parcours, calage, modèles, couche, mesures) et rangé au bon endroit, avec un message (« 3 parcours
   ajoutés »). Les boutons actuels peuvent rester.
 - **Noms** : type, lieu, date, éventuellement initiales (P3) : `mesures RD974 PR12 2026-11-15.geojson`,
-  `calage CD21 2025.json`.
+  `calage campagne 2025.json`.
 
 **P3. Nom de l'opérateur.** *Pour plus tard (15/11/2026, demande de l'auteur) : à la phase de déploiement ; le projet est encore en phase de preuve de concept.*
 - **Principe** : réglage « Votre nom ou vos initiales », gardé dans le navigateur, écrit dans une colonne `auteur` des

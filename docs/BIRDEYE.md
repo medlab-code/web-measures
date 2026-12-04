@@ -10,7 +10,7 @@ dessus »).
 
 ## 1. Principe
 
-Une photo 360° (imajbox 360 HD du CD21, 12 288 × 6 144 px) voit tout le sol autour du véhicule. Si l'on connaît
+Une photo 360° (caméra 360° HD de relevé, 12 288 × 6 144 px) voit tout le sol autour du véhicule. Si l'on connaît
 exactement où est la caméra (position, hauteur) et comment elle est tournée (cap, inclinaison), chaque point du sol
 correspond à une direction de visée, donc à un pixel de la photo. La vue se construit à l'envers de la prise de vue :
 pour chaque point du sol, on calcule la direction depuis la caméra et on va chercher la couleur dans la photo.
@@ -22,7 +22,7 @@ talus) s'étale vers l'extérieur : seule sa base est juste.
 
 **Entrées :**
 
-- la photo et sa pose : position GPS (RTK pour le CD21), cap (EXIF au centième, plutôt que `view:azimuth` arrondi),
+- la photo et sa pose : position GPS (RTK pour les photos de relevé), cap (EXIF au centième, plutôt que `view:azimuth` arrondi),
   inclinaison (voir § 4.1) et hauteur de caméra (voir § 4.2) ;
 - le terrain : MNT LiDAR HD de l'IGN, lu sur une grille de 1 m sur ±15 m (`readTerrain`), sinon un plan horizontal. Une seule
   lecture sert la vue (±15 m) et le tangage sur les lignes (±25 m, 51 × 51 points, même maille et même centre : la grille de 15 m en
@@ -32,7 +32,7 @@ talus) s'étale vers l'extérieur : seule sa base est juste.
   séquence, `roads.on_bridge`, comme pour les mesures ; depuis le 22/11/2026 la vue du dessus n'a plus sa propre détection, plus large,
   à 20 m, dessus ou dessous), le MNT est écarté : il donne le sol sous le tablier. Tablier plan et horizontal (`deck`) :
   inclinaison par la route (±1,5°), hauteur lue entre photos sur les verticales, sinon celle de la séquence, puis pour le
-  CD21 la hauteur de son véhicule d'après la date (profil de campagne, `py/web_profils.py`), puis le réglage (pas RTK moins sol LiDAR) ; une hauteur calée passe avant le profil ; ce choix de hauteur se fait
+  les photos de relevé la hauteur de son véhicule d'après la date (profil de campagne, `py/web_profils.py`), puis le réglage (pas RTK moins sol LiDAR) ; une hauteur calée passe avant le profil ; ce choix de hauteur se fait
   photo par photo (une voisine marquée sur un pont, la photo affichée non). **Sol supposé plat près d'un pont** (depuis le 26/11/2026, `pose.flat`, décision unique du cœur : `roads.flat_ground`, constante
   `roads.BRIDGE_FLAT_RADIUS` = 15 m) : tout pont BD TOPO à 15 m au plus de la photo, à vol d'oiseau, distance au tablier le plus proche (avant, sur ou
   après l'ouvrage, sans condition de sens), met la photo sur un plan horizontal à la hauteur de caméra, car le relief (LiDAR HD, RGE ALTI)
@@ -94,15 +94,15 @@ suffisante et quatre fois moins coûteuse.
 **Recomposition de trois photos (09/11/2026) :** le véhicule cache le sol sous lui. Les photos voisines, prises environ
 5 m avant et après, voient ce sol. Trois règles :
 
-- **masque au plus près du véhicule** : pour les photos du CD21, le contour du véhicule dans le panorama (élévation
+- **masque au plus près du véhicule** : pour les photos de relevé, le contour du véhicule dans le panorama (élévation
   tous les 2,8° d'azimut, marge de 1,5°, environ 10 cm au sol). La caméra est fixe sur le toit : le véhicule occupe
   toujours la même place dans les images d'une séquence. Ce contour est **lu sur la séquence** (`readOutline`, une
   fois, gardé dans le navigateur) : moyenne de 12 photos SD réparties dans la séquence, où le sol est flou et le
   véhicule net ; par colonne, le bord le plus haut assez marqué (45 % du plus fort) dans une bande de ±6° autour des
-  contours relevés à la main (`OUTLINES`), au-dessus du logo du CD21 (sinon son bord blanc sur une carrosserie noire
+  contours relevés à la main (`OUTLINES`), au-dessus du logo de l'organisme producteur (sinon son bord blanc sur une carrosserie noire
   écrase les autres) : le haut du capot plutôt que l'essuie-glace. Forme d'un véhicule imposée : médiane sur 9
   colonnes, fermeture sur ±4° (une encoche étroite est impossible sur une carrosserie), symétrie gauche-droite (le plus
-  haut des deux côtés), jamais sous les contours relevés (même Renault Clio). Les montages diffèrent : rétroviseurs 7 à 9° plus
+  haut des deux côtés), jamais sous les contours relevés (même véhicule blanc). Les montages diffèrent : rétroviseurs 7 à 9° plus
   près de l'avant le 15/07/2025 (3e222d68) que sur les deux séquences relevées à la main (67e2ef09, 10/06/2025 ;
   5bab4dc2, 03/07/2025). Contour pas encore lu : celui de sa hauteur de caméra (hauteurs des profils, `py/web_profils.py`), sinon les deux relevés réunis.
   Autres producteurs : ellipse de ±5,8 m en long, ±2,9 m en travers ;
@@ -156,12 +156,12 @@ fixation peut être un peu de travers.
    0° par défaut, comme le tangage ; positif : penché à droite, côté droit plus bas, convention du véhicule dans tout `src/dessus.js` et `py/web_pose.py`, voir `docs/CALCULS.md` § 1.3). La ligne « Part du dévers » au-dessus de la réglette
    donne le roulis dû au dévers sous la caméra, `−arctan(0,7 × dévers)`, en degrés signés (« +0,84° » ; positif : penché à droite), « — » sans LiDAR HD. Le tangage ajoute le défaut de fixation de la caméra (−0,4 à +0,6° selon
    les séquences) ; depuis le 27/11/2026, ce défaut est celui du profil de campagne (`pitch`, `pitch_sigma`, pose `pitch_default`), valeur de départ de la réglette « Tangage » tant que
-   rien n'est lu : +0,7 ± 0,3° (CD21, Renault Clio 5 blanche), +0,2 ± 0,3° (Renault Captur), 0 sans profil. Un tangage lu (raccords, lignes) ou réglé à la main le **remplace**
+   rien n'est lu : +0,7 ± 0,3° (véhicule blanc), +0,2 ± 0,3° (véhicules bleu et bicolore), 0 sans profil. Un tangage lu (raccords, lignes) ou réglé à la main le **remplace**
    (les deux sont absolus, relatifs à la route : jamais de somme) ; les réglages déjà enregistrés par les utilisateurs gardent leur sens. L'étiquette dit
    « tangage +0,7° de la campagne (profil) » ; son incertitude s'ajoute (quadrature) à celle de la route tant qu'il est en usage. **Mire des flèches de rabattement** (27/11/2026,
    17 photos de 8 flèches, cote 6,00 m) : avec le tangage lu sur les raccords ou les verticales, la longueur sort à 6,00 ± 0,1 m ; sans tangage lu, il manquait +0,7° (3 photos : +0,65 à +0,83°),
    d'où ce défaut de campagne. La vue du dessus applique cette part (`roll_share` de la pose, 0,7 : `ROLL_SHARE` de `py/web_pose.py`, repris tel quel par `src/dessus.js`) ; les mesures de la visionneuse la prennent aussi, sans verticale ni LiDAR retenu (rang 6, `docs/CALCULS.md` § 1.3), hors pont et avec le LiDAR HD seulement. Le roulis ajoute le **roulis par défaut de la campagne 2025** (profil de campagne, champ `roll` de `CAMPAIGN_PROFILES`, `py/web_profils.py`, par
-   producteur et période de prise de vue) : CD21, campagne 2025, +1° (véhicule penché à droite ; −1° dans la convention du cœur, notée ainsi avant le 26/11/2026, même effet). Mesuré le 13/11/2026 sur 25 passages piétons
+   producteur et période de prise de vue) : campagne 2025, +1° (véhicule penché à droite ; −1° dans la convention du cœur, notée ainsi avant le 26/11/2026, même effet). Mesuré le 13/11/2026 sur 25 passages piétons
    (`tests/passages-pietons.js`) : bandes de 0,50 m dans la vue calée par la route puis par les verticales ; une erreur
    de roulis δ y rend la largeur d'une bande proportionnelle à 1 + 2 s δ / H (s : écart en travers à la caméra), d'où
    δ par site. Roulis restant par la route +0,98° en médiane (23 vues ; +0,8° et +1,1° sur les deux hauteurs de caméra), sans
@@ -218,7 +218,7 @@ fixation peut être un peu de travers.
    sur 25 m. Lecture d'une photo seule admise si elle est faite sur 25 m (A38 sans raccords : −0,3°, comme les raccords).
 5. Interrupteur « Verticales » (« Calage par les verticales » en infobulle ; depuis le 10/11/2026, coché d'office pour une photo en zone d'habitation de la
    BD TOPO, décoché ailleurs : sur 3 essais de l'auteur hors agglomération, la vue était meilleure inclinée par la route, cause à
-   chercher ; en ville, à Pouilly-en-Auxois, raccords recalés avec les verticales seulement ; modifiable pour la photo affichée ;
+   chercher ; en ville, raccords recalés avec les verticales seulement ; modifiable pour la photo affichée ;
    grisé sans verticales lues ou sans terrain LiDAR HD) : décoché, la photo
    est inclinée par la route, comme sans verticales, roulis et tangage réglables à la main ; coché, par ses verticales.
 6. Les réglettes « Tangage » et « Roulis » montrent la valeur en usage (lue, ou celle du profil) et ne sont jamais grisées
@@ -247,21 +247,21 @@ c'est ce que corrigent les raccords (§ 4.3).
    caméras distantes de `b` se décale de `b (1 − k)`. Ce décalage, cherché par corrélation dans le grain de la
    chaussée entre la photo et ses voisines, donne la hauteur sans orthophoto ni peinture. Gardée si la mesure se
    stabilise (corrélation d'au moins 0,2, hauteur entre 1,5 et 2,6 m) ; médiane de la séquence dans la session.
-   **Photos du CD21** (imajbox sur sangle, trois véhicules ; la caméra ne bouge plus une fois montée) : la **hauteur du véhicule**
-   d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,93 m pour la Renault Clio 5 blanche jusqu'au 23/06/2025, 2,07 m pour les Renault Captur bleu (24/06 → 08/07/2025) et bicolore (dès le 10/07/2025), ±4 cm) ; hors de ces
+   **Photos de relevé** (caméra 360° sur sangle, trois véhicules ; la caméra ne bouge plus une fois montée) : la **hauteur du véhicule**
+   d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,93 m pour le véhicule blanc jusqu'au 23/06/2025, 2,07 m pour les véhicule bleu (24/06 → 08/07/2025) et bicolore (dès le 10/07/2025), ±4 cm) ; hors de ces
    dates, la plus proche de la hauteur lue, même avec l'inclinaison de la route quand les photos n'ont pas de verticales
    (les deux concordent au cm près là où elles existent). La date d'abord depuis le 13/11/2026 : la hauteur lue se joue à
    quelques cm du seuil de 2,00 m (f2a245d0-aeea-4249-ba9c-fad83b442a23, 07/07/2025 : 2,03 ou 1,98 m selon le terrain ; cefbd9bd-419b-4093-ab61-374b9b794c50 à 2,007 m, 09c2e813-8426-49cf-8029-bc2f3d511f40
    à 1,968 m). Sur les 17 passages piétons : bandes par les verticales à 2,6 % de 0,50 m en médiane (3,2 % avant), 13,2 %
    à 95 % (16,2 %) ; par la route, 5,0 % (4,8 %), deux vues de plus, mesurées sur le tablier plat d'un pont. Relevé du 08/11/2026 sur 36 vues :
    1,90 à 1,95 m du 28/05 au 23/06/2025, 2,05 à 2,07 m le 03/07 (2,15 le 07/07, dispersé en octobre) ; l'altitude RTK moins
-   le sol reste vers 2,05-2,10 m tout du long (antenne fixe, caméra plus basse sur la Renault Clio 5). Étude du 27/11/2026 : cet écart
+   le sol reste vers 2,05-2,10 m tout du long (antenne fixe, caméra plus basse sur le véhicule blanc). Étude du 27/11/2026 : cet écart
    n'est qu'une borne, il saute aussi au 24/06/2025 (1,93 → 2,11 m) et surestime d'environ 5 cm la hauteur de caméra après cette date
    (dispersion d'environ 10 cm) : il passe après la calée et le profil dans `Session.camera_of` (#59).
-   Étude du 27/11/2026 : 1,94 m puis 2,055 m lues entre photos, rupture le 23/06 (IC 19-30/06), qui est un changement de véhicule (Renault Clio 5 blanche, puis Renault Captur bleu le 24/06, puis Renault Captur bicolore dès le 10/07 ; constat de l'auteur, #75), pas de montage : une seule sangle, le « dispositif large » du 16/06/2025 était une paire de chaussures sous la sangle, sans effet mesuré sur la hauteur ; l'hypothèse des ventouses et des barres de toit est abandonnée. Le 10/07/2025, premier jour du Renault Captur bicolore, tangage décalé d'environ −0,6° (9 photos de 4 flèches), normal ensuite : caméra probablement repositionnée ; écart RTK − sol
+   Étude du 27/11/2026 : 1,94 m puis 2,055 m lues entre photos, rupture le 23/06 (IC 19-30/06), qui est un changement de véhicule (véhicule blanc, puis véhicule bleu le 24/06, puis véhicule bicolore dès le 10/07 ; constat de l'auteur, #75), pas de montage : une seule sangle, le « dispositif large » du 16/06/2025 était une paire de chaussures sous la sangle, sans effet mesuré sur la hauteur ; l'hypothèse des ventouses et des barres de toit est abandonnée. Le 10/07/2025, premier jour du véhicule bicolore, tangage décalé d'environ −0,6° (9 photos de 4 flèches), normal ensuite : caméra probablement repositionnée ; écart RTK − sol
    1,93 → 2,11 m. Étude 2026 (séquence 7d66f208-acb4-46f6-bb23-65d8717557a7, 11/06/2026) : 1,929 m en médiane (33 photos, IC 95 % [1,888 ; 1,940]),
-   écart RTK − sol 1,94 m (69 photos), mêmes niveaux que la Renault Clio 5 blanche 2025 : fiche `cd21-2026-renault-clio5-blanche` (1,93 m ±0,05, roulis repris de 2025).
-   **Hauteurs côte à côte** (#59) : l'étiquette d'informations a une ligne « Hauteur : 2,07 m (Renault Captur bleu) ; lue entre
+   écart RTK − sol 1,94 m (69 photos), mêmes niveaux que le véhicule blanc 2025 : fiche `cd21-2026-renault-clio5-blanche` (1,93 m ±0,05, roulis repris de 2025).
+   **Hauteurs côte à côte** (#59) : l'étiquette d'informations a une ligne « Hauteur : 2,07 m (véhicule bleu) ; lue entre
    photos 2,05 m ; écart RTK − sol 2,09 m (borne) » (`heightLine`) : la hauteur retenue et son origine, puis, seulement si
    elles sont connues et différentes d'elle, la hauteur lue entre photos (avec « Véhicule masqué ») et l'écart RTK − sol de la photo
    (`pose.rtk_height`, borne). Elle passe en orange quand l'une d'elles s'écarte de la hauteur retenue de plus de `HEIGHT_ALERT`. Une hauteur
@@ -390,7 +390,7 @@ mesure à cheval sur deux photos, au moins l'écart mesuré à leurs raccords (a
 
 - `tests/essai-dessus.html` : scène de synthèse à réponse connue (sol en dévers, caméra penchée), sans réseau ;
   panoramas de synthèse en 2 048 px (marges intactes : trait à 0,6 cm pour 4 cm tolérés), environ 7 s.
-- `tests/essai-dessus-reference.html` : photos de référence du CD21 (A38, RD 1074, D33, petite RD, village, passage
+- `tests/essai-dessus-reference.html` : photos de référence de relevé (A38, RD 1074, D33, petite RD, village, passage
   piéton en ville, D33 au GPS décalé), avec le réseau ; vérifie l'état affiché, la hauteur, les raccords et la
   position, et dépose les vues dans `tests/captures/`.
   `#rapide` : 3 photos seulement (A38, ville, D33 du 04/07 : chacune porte un contrôle propre), pendant la mise au
@@ -428,7 +428,7 @@ Colonne « Origine » : *mesure* (relevé ou essai daté), *réglage empirique*,
 | `MIN_KEEP` (`web_terrain.py:43`) | 0,7 | part | Part de la grille du plan de route qui doit rester quand des points sous un pont sont écartés | réglage empirique (non documentée plus avant) | Plus grand : plan de route refusé plus souvent près d'un pont |
 | `GRID_ALONG` (`web_terrain.py:27`) | −2,5 à +2,5 par 0,5 | m | Points en long de la grille où le LiDAR est lu pour le plan de la route (avec `GRID_ACROSS`) | réglage empirique (ajusté sur ±2,5 m en long et ±1,5 m en travers, comme `groundSlopes`) | Plus étendue : plan moins local, pente moyennée sur plus de route |
 | `GRID_ACROSS` (`web_terrain.py:28`) | −1,5 ; −0,8 ; 0 ; 0,8 ; 1,5 | m | Idem, en travers | idem | Idem |
-| `LIDAR_ALONG`, `LIDAR_ACROSS` (`core/calibration.py:55`) | 1,5 ; 0,8 | m | Grille du plan de route sous les roues pour le roulis par défaut (dévers du LiDAR HD) | mesure (Pouilly-en-Auxois, 18 photos : 0,4° en long et 0,5° en travers contre les verticales) ; la grille atténue l'arrondi au centimètre du service | Plus large : roulis moyenné sur plus de chaussée ; plus étroite : arrondi du service moins atténué |
+| `LIDAR_ALONG`, `LIDAR_ACROSS` (`core/calibration.py:55`) | 1,5 ; 0,8 | m | Grille du plan de route sous les roues pour le roulis par défaut (dévers du LiDAR HD) | mesure (cas de validation n° 1, 18 photos : 0,4° en long et 0,5° en travers contre les verticales) ; la grille atténue l'arrondi au centimètre du service | Plus large : roulis moyenné sur plus de chaussée ; plus étroite : arrondi du service moins atténué |
 | `RELIEF_ALONG`, `RELIEF_ACROSS` (`dessus.js`, `diagnoseRelief`) | 12 ; 3 | m | Zone utile du diagnostic du relief : chaussée devant la caméra (en long dans le sens du cap, ± en travers) | choix de conception (#67) ; provisoire, à caler | Plus grand : plan moyenné sur plus de terrain |
 | `RELIEF_MIN_VALID` (`dessus.js`) | 0,9 | part | En deçà, « grille partielle » (points reçus / points demandés) | provisoire, à caler | Plus grand : alerte plus souvent |
 | `RELIEF_MAX_RMS` (`dessus.js`) | 0,10 | m | Au-delà, « relief irrégulier » (écart quadratique au plan de la zone utile) | provisoire, à caler | Plus petit : alerte plus souvent |
@@ -462,7 +462,7 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 | `HEIGHT_SIGMA` (`dessus.js:75`) | 0,05 | m | Écart-type de la hauteur de caméra lue sur le décalage entre photos voisines | mesure (essai de 28 paires) | Plus grand : incertitude de hauteur plus large |
 | `HEIGHT_ALERT` (`dessus.js`, avant `GROUND_SIGMA`) | 0,15 | m | Écart de la hauteur lue entre photos, ou de l'écart RTK − sol, à la hauteur retenue au-delà duquel la ligne « Hauteur » de l'étiquette passe en orange (`heightLine`) | choix provisoire (#59) : environ 2 σ d'une photo (dispersion de 8 à 9 cm par photo pour la hauteur lue, 10 cm pour l'écart RTK − sol, études du 27/11/2026) | Plus petit : plus d'alertes ; plus grand : écarts réels tus |
 | `RTK_SIGMA` (`dessus.js:78`) | 0,1 | m | Plancher de l'écart-type de la hauteur par l'altitude RTK moins le sol | mesure (12 cm d'écart avec le décalage entre photos au giratoire b47b4351, alors que l'écart interne n'est que de 2 cm) | Plus petit : hauteur RTK présentée plus sûre qu'elle n'est |
-| `height_sigma` des profils (`web_profils.py:41`) ; `HEIGHT_SIGMA_DEFAULT` (`web_profils.py:20`) | 0,04 | m | Écart-type de la hauteur de caméra par véhicule du CD21 (la page le lit dans la pose : `mount_sigma`) | non documentée (valeur non justifiée ; les hauteurs lues sont dans le commentaire de `CAMPAIGN_PROFILES`) | Plus grand : hauteur par véhicule moins crédible |
+| `height_sigma` des profils (`web_profils.py:41`) ; `HEIGHT_SIGMA_DEFAULT` (`web_profils.py:20`) | 0,04 | m | Écart-type de la hauteur de caméra par véhicule de relevé (la page le lit dans la pose : `mount_sigma`) | non documentée (valeur non justifiée ; les hauteurs lues sont dans le commentaire de `CAMPAIGN_PROFILES`) | Plus grand : hauteur par véhicule moins crédible |
 | `MEASURED` (`dessus.js:74`) | 0,05 | part de la longueur | Plancher de l'incertitude affichée d'une longueur (écart constaté à l'orthophoto) | mesure (essais du 08/11/2026, `docs/CALCULS.md`) | Plus petit : incertitude affichée parfois sous l'écart réellement constaté |
 | `roll_sigma` des profils (`web_profils.py:41`) ; `ROLL_SIGMA_DEFAULT` (`web_profils.py:21`) | 1,0 | degré | Dispersion du roulis d'une photo à l'autre dans une campagne (incertitude du défaut de campagne) | mesure (±1° sur 23 vues, § 4.1) | Plus petit : roulis de campagne présenté plus sûr qu'il n'est |
 | `SIGMA_MIN` (`web_terrain.py:30`) | 0,6 | degré | Incertitude au moins égale à l'écart mesuré sur les témoins du décalage de terrain (dévers) | réglage empirique (non documentée plus avant) | Plus petit : décalage de terrain jugé plus précis |
@@ -478,7 +478,7 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 | `BRIDGE_LEFT` (`core/roads.py:33`) | 30 (= `MARGIN`) | m | Distance à tout tronçon en pont au-delà de laquelle la case « Sur un pont » est proposée à décocher | choix de conception (maille de lecture BD TOPO) | Plus petit : alerte plus tôt |
 | `DECK_HALF_WIDTH` (`core/roads.py:32`) | 6 | m | Demi-largeur d'emprise d'un pont de part et d'autre de l'axe (chaussée, trottoirs, garde-corps) | réglage empirique ; la largeur BD TOPO « n'est pas fiable » (mémoire du projet) | Plus grand : plus de points LiDAR écartés autour de l'ouvrage |
 | `BIRDEYE_DECK_SCAN` (`web_pose.py:354`) | 40 | m | Distance à laquelle les emprises de pont sont transmises à la vue (±25 m de terrain lu, 35 m dans les coins) | non documentée (le commentaire cite ±25 m de terrain lu sur les lignes, `LINES_WIDE`) | Plus petit : tablier hors liste pour un terrain lu plus large |
-| `height` des profils (`CAMPAIGN_PROFILES`, `web_profils.py:41` ; la page lit `pose.mounts` et `pose.mount`, `dessus.js:2264`) | 1,93 jusqu'au 23/06/2025 ; 2,07 dès le 24/06/2025 | m | Hauteur de la caméra du CD21 par date de prise de vue (prioritaire sur la hauteur lue entre photos, seule sur un pont) | mesure (changement de véhicule, bords du véhicule de −27,1° à −26,0°, hauteurs lues 2,04 à 2,10 m) ; limite au jour faute d'heure du changement | Une erreur de 5 cm sur 2 m fait 2,5 % d'échelle |
+| `height` des profils (`CAMPAIGN_PROFILES`, `web_profils.py:41` ; la page lit `pose.mounts` et `pose.mount`, `dessus.js:2264`) | 1,93 jusqu'au 23/06/2025 ; 2,07 dès le 24/06/2025 | m | Hauteur de la caméra de relevé par date de prise de vue (prioritaire sur la hauteur lue entre photos, seule sur un pont) | mesure (changement de véhicule, bords du véhicule de −27,1° à −26,0°, hauteurs lues 2,04 à 2,10 m) ; limite au jour faute d'heure du changement | Une erreur de 5 cm sur 2 m fait 2,5 % d'échelle |
 | `MIN_HEIGHT`, `MAX_HEIGHT` (`dessus.js:877`) | 1,5 ; 2,6 | m | Hauteurs de caméra plausibles pour une lecture entre photos | réglage empirique (non documentée plus avant) | Plus large : lectures aberrantes acceptées |
 | `MIN_NCC` (`dessus.js:877`) | 0,2 | corrélation | Corrélation minimale d'une lecture de hauteur | réglage empirique (non documentée plus avant) | Plus bas : hauteurs lues sur des raccords peu corrélés |
 | `HEIGHTS_MIN` (`dessus.js:1623`) | 3 | photos | Lectures de hauteur nécessaires pour garder la médiane d'une séquence | réglage empirique (non documentée plus avant) | Plus petit : hauteur de séquence moins sûre |
@@ -488,8 +488,8 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 | Constante (fichier:ligne) | Valeur | Unité | Rôle | Origine | Effet d'une modification |
 |---|---|---|---|---|---|
 | `ROLL_SHARE` (`web_pose.py:400`) / `ROLL_SHARE_DEFAULT` (`dessus.js:1683`) | 0,7 | part du dévers | Part du dévers de la route prise en roulis du véhicule (le tangage suit la pente entière) ; la page lit celle de la pose (`roll_share`) | réglage empirique, repris de la vue du dessus (d69c60e) ; le défaut de campagne a été estimé avec cette part | Change le roulis par défaut de toutes les photos ; le défaut du profil de campagne (`roll`, +1°) devrait être réestimé |
-| `roll` des profils (`CAMPAIGN_PROFILES`, `web_profils.py:41`) | CD21, 2025 : +1,0 | degré | Défaut de roulis ajouté au roulis tiré du dévers, par producteur et période | mesure (23 vues de passage piéton, 13/11/2026 : +0,98° en médiane) | Décale tous les roulis de la campagne |
-| `pitch`, `pitch_sigma` des profils (`CAMPAIGN_PROFILES`, `web_profils.py`) | CD21 Renault Clio 5 blanche (2025, 2026) : +0,7 ± 0,3 ; Renault Captur bleu et bicolore : +0,2 ± 0,3 | degré | Tangage par défaut de la caméra relatif à la route, appliqué faute de tangage lu (réglette de départ, rang 6) ; 0 sans profil | mesure (mire des flèches du 27/11/2026 : médiane des tangages lus sur les raccords par hauteur de caméra, +0,7° confirmé à la main sur la Renault Clio 5 ; Renault Captur : 2 flèches seulement) | Change les mesures sans tangage lu (0,7° de tangage : de l'ordre du décimètre sur une flèche de 6 m) ; la valeur des Renault Captur est à confirmer |
+| `roll` des profils (`CAMPAIGN_PROFILES`, `web_profils.py:41`) | campagne 2025 : +1,0 | degré | Défaut de roulis ajouté au roulis tiré du dévers, par producteur et période | mesure (23 vues de passage piéton, 13/11/2026 : +0,98° en médiane) | Décale tous les roulis de la campagne |
+| `pitch`, `pitch_sigma` des profils (`CAMPAIGN_PROFILES`, `web_profils.py`) | véhicule blanc (2025, 2026) : +0,7 ± 0,3 ; véhicule bleu et bicolore : +0,2 ± 0,3 | degré | Tangage par défaut de la caméra relatif à la route, appliqué faute de tangage lu (réglette de départ, rang 6) ; 0 sans profil | mesure (mire des flèches du 27/11/2026 : médiane des tangages lus sur les raccords par hauteur de caméra, +0,7° confirmé à la main sur le véhicule blanc ; véhicules bleu et bicolore : 2 flèches seulement) | Change les mesures sans tangage lu (0,7° de tangage : de l'ordre du décimètre sur une flèche de 6 m) ; la valeur des Renault Captur est à confirmer |
 | `ROUTE_PITCH_SIGMA` (`web_pose.py`, `Pose`) | 0,5 | degré | Incertitude du tangage du rang 6 « route (LiDAR HD) + profil » des mesures (pente LiDAR sous la caméra + tangage du profil), sans vue du dessus ; **provisoire** | mires du 27/11/2026 (flèches de rabattement : route seule + tangage du profil, écart résiduel de 0,3 à 0,4°) | Plus petit : mesures plus sûres d'elles-mêmes, mais l'incertitude d'une inclinaison est un seul nombre (l'axe le moins sûr, le roulis) : sans effet seul |
 | `ROUTE_ROLL_SIGMA` (`web_pose.py`, `Pose`) | 1,0 | degré | Incertitude du roulis de ce même rang 6 (70 % du dévers + défaut de roulis du profil) ; donne aussi l'incertitude d'ensemble de l'inclinaison ; **provisoire** | mires du 27/11/2026 (passages piétons : roulis à ±1°) | Plus petit : mesures sur route seule plus sûres d'elles-mêmes (moins d'erreur annoncée) |
 | `RACCORD_PITCH_SIGMA` (`web_pose.py`, `Pose`) | 0,2 | degré | Incertitude du tangage lu sur les raccords, rang 3 bis des mesures (`_seam_tilt`) ; **provisoire** | mires du 27/11/2026 (flèches de rabattement : tangage lu sur les raccords juste à 0,1 à 0,2°) | Plus petit : mesures plus sûres d'elles-mêmes (l'incertitude d'ensemble reste celle du roulis tant que `ROUTE_ROLL_SIGMA` est plus grande) |
@@ -528,8 +528,8 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 | `BEST` (`dessus.js:73`) | 4 en long ; 8 en travers | m | Zone idéale d'une largeur, en face de la caméra (demi-longueur, demi-largeur) | mesure (essai du 08/11 : écart à l'orthophoto ≤ 1,5 % jusqu'à 4 m en long, 2 % au-delà) | Plus grand : mesures conseillées moins précises |
 | `SHADE` (`dessus.js:70`) | 3 | facteur | Facteur d'erreur attendue des voisines près de leur propre véhicule (ombre et reflets) | réglage empirique (ville d946f2cf, 09/11/2026 : taches sombres sinon) | Plus petit : taches sombres ; plus grand : sol de voisines évité trop tôt |
 | `CAR` (`dessus.js:66`) | long 5,8 ; large 2,9 ; avant 0 | m | Ellipse au sol du véhicule inconnu (toit, capot, reflets) | réglage empirique (ancienne ellipse ±4,5 × ±2,5 m, reflets jusqu'à ±5,8 × ±2,9 m) | Plus grande : sol caché plus loin du véhicule |
-| `OUTLINES`, `EITHER`, `LOWEST` (`dessus.js:36`, 56-57) | tableau d'élévations par colonne, tous les 2,8° | degré | Contour du véhicule dans le panorama par hauteur de caméra : 1,93 m = Renault Clio 5 blanche (67e2ef09, 10/06/2025), 2,07 m = Renault Captur bleu (5bab4dc2, 03/07/2025), repris pour le Renault Captur bicolore sans relevé propre (#75) (marge de 1,5° comprise) | mesure (relevé à la main du 09/11/2026 sur la médiane de 16 photos d'une séquence, `shortcut` : à refaire si le véhicule change) | Contour trop bas : carrosserie visible ; trop haut : sol sacrifié |
-| `OUTLINE_PHOTOS`, `OUTLINE_BAND`, `OUTLINE_EDGE`, `OUTLINE_FLOOR`, `OUTLINE_MARGIN` (`dessus.js:64`) | 12 ; 6 ; 0,45 ; −47 ; 1,5 | photos, degré, part, degré, degré | Lecture du contour du véhicule sur la séquence elle-même : nombre de photos, bande autour du contour relevé, seuil de bord, plancher (logo du CD21 à −48,3°), marge | réglage empirique (autre montage du 15/07/2025, 3e222d68) ; `OUTLINE_FLOOR` : mesure (haut du logo à −48,3°) | Plancher trop bas : le logo écrase les bords |
+| `OUTLINES`, `EITHER`, `LOWEST` (`dessus.js:36`, 56-57) | tableau d'élévations par colonne, tous les 2,8° | degré | Contour du véhicule dans le panorama par hauteur de caméra : 1,93 m = véhicule blanc (67e2ef09, 10/06/2025), 2,07 m = véhicule bleu (5bab4dc2, 03/07/2025), repris pour le véhicule bicolore sans relevé propre (#75) (marge de 1,5° comprise) | mesure (relevé à la main du 09/11/2026 sur la médiane de 16 photos d'une séquence, `shortcut` : à refaire si le véhicule change) | Contour trop bas : carrosserie visible ; trop haut : sol sacrifié |
+| `OUTLINE_PHOTOS`, `OUTLINE_BAND`, `OUTLINE_EDGE`, `OUTLINE_FLOOR`, `OUTLINE_MARGIN` (`dessus.js:64`) | 12 ; 6 ; 0,45 ; −47 ; 1,5 | photos, degré, part, degré, degré | Lecture du contour du véhicule sur la séquence elle-même : nombre de photos, bande autour du contour relevé, seuil de bord, plancher (logo de l'organisme producteur à −48,3°), marge | réglage empirique (autre montage du 15/07/2025, 3e222d68) ; `OUTLINE_FLOOR` : mesure (haut du logo à −48,3°) | Plancher trop bas : le logo écrase les bords |
 | `SIZE` (`dessus.js:26`) | 1024 | px | Côté de l'image des calculs (hauteur, raccords, position), 3 cm par pixel | choix technique (compromis vitesse et finesse) | Plus grand : calculs plus fins mais plus longs |
 | `SHOWN_SIZE`, `FINE_SIZE` (`dessus.js:29`) | 2048 ; 4096 | px | Côté de l'image affichée (1,5 cm par pixel) et de la « Haute résolution » (0,7 cm) | choix d'affichage (zoom 24 de la carte) | Plus grand : plus de mémoire graphique |
 | `LOW`, `LOW_SIGMA`, `FILL_SIGMA` (`dessus.js:749`) | 256 ; 1 ; 3 | px, m, m | Raccord fondu : bande basse des voisines, flou, étendue sous le véhicule | réglage empirique (non documentée plus avant) | Flou plus grand : teinte moins locale |

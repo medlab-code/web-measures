@@ -135,7 +135,7 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    ni contre-témoin). Ligne d'état : « inclinaison non calée : route (LiDAR HD) + profil, tangage +3,2°, roulis -0,4° (±1,0°) ».
    **Sinon** (conditions non remplies), le rang 6 d'avant :
    **roulis par défaut seul** (`_roll_default` de `py/web_pose.py`, source « roulis de campagne » en interne), en degrés, véhicule penché à droite
-   positif : **défaut de campagne** (champ `roll` du profil de campagne daté, `py/web_profils.py`, par exemple +1° pour le CD21 en 2025) **moins la part du dévers**, `−atan(ROLL_SHARE · tan(dévers))`
+   positif : **défaut de campagne** (champ `roll` du profil de campagne daté, `py/web_profils.py`, par exemple +1° pour les photos de relevé en 2025) **moins la part du dévers**, `−atan(ROLL_SHARE · tan(dévers))`
    avec `ROLL_SHARE` = 0,7 et le dévers du LiDAR HD sous la photo (`auto[pic]["lidar"][1]`, positif : droite plus haute ; route qui monte vers la
    droite : véhicule penché à gauche, roulis négatif, comme `groundUp`). Le dévers n'est pris que si le sol vient du LiDAR HD (`lidar_source`
    de l'entrée `auto`, pas RGE ALTI ni une entrée sans source) et que la photo n'est pas sur un pont ; sinon le défaut de campagne seul. S'applique aussi
@@ -145,7 +145,7 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    tangage est inconnu ; incertitude de tangage `UNCALIBRATED` (2°), au moins celle du roulis
    (champ `roll_sigma` du profil, ±1° d'une photo à l'autre ; `ROLL_SIGMA_DEFAULT` sans profil). **Tangage de la campagne** (depuis le 27/11/2026) : au lieu d'un tangage nul,
    ce cas du rang 6 donne le tangage du profil (`pitch`, `pitch_sigma`, `_pitch_default` de `py/web_pose.py`, 0 sans profil ; degrés, positif : caméra relevée vers l'avant par
-   rapport à la route, comme la réglette de la vue du dessus) : CD21 Renault Clio 5 blanche (2025 et 2026) +0,7 ± 0,3°, Renault Captur (bleu et bicolore) +0,2 ± 0,3°. La pente de la route n'est pas lue dans ce cas :
+   rapport à la route, comme la réglette de la vue du dessus) : véhicule blanc (2025 et 2026) +0,7 ± 0,3°, véhicules bleu et bicolore +0,2 ± 0,3°. La pente de la route n'est pas lue dans ce cas :
    l'incertitude de tangage reste `UNCALIBRATED` (au moins `pitch_sigma`). Sans profil, rien ne change. Ce tangage n'est **jamais ajouté** à un tangage lu (rangs 1 à 5 :
    raccords, verticales, clics, LiDAR du rang 4, qui contient déjà le décalage de fixation appris sur la séquence, réglage à la main). Mire des flèches de rabattement thermocollées
    (27/11/2026, 17 photos de 8 flèches, cote IISR 6,00 m) : avec un tangage lu sur les raccords ou les verticales la flèche sort à 6,00 ± 0,1 m ; sans tangage lu (route seule),
@@ -235,14 +235,14 @@ exécuté à l'import du module : une table invalide empêche le chargement. San
 (« Profil : … (du 24/06/2025 au 09/07/2025) »), dans le panneau de calage (« Profil : … ») et dans la colonne `profil` de l'export.
 Quatre fiches aujourd'hui, une par véhicule (#75 : la hauteur de la caméra suit le véhicule, pas un montage ; une seule sangle, le
 « dispositif large » du 16/06/2025 était une paire de chaussures calant la sangle, sans effet mesuré sur la hauteur ; étude des véhicules
-du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-renault-clio5-blanche` « CD21 2025, Renault Clio 5 blanche »
-(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « CD21 2025, Renault Captur bleu »
+du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-renault-clio5-blanche` « campagne 2025, véhicule blanc »
+(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « campagne 2025, véhicule bleu »
 (du 24/06 au 09/07/2025, aucune prise de vue le 09/07 ; 2,07 m ±0,04, roulis +1,0° ±1,0, tangage +0,2° ±0,3),
-`cd21-2025-renault-captur-bicolore` « CD21 2025, Renault Captur bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
+`cd21-2025-renault-captur-bicolore` « campagne 2025, véhicule bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
 du véhicule, tangage décalé d'environ −0,6° d'après 9 photos de 4 flèches de rabattement, donc incertain ce jour-là, noté dans la
-provenance) et `cd21-2026-renault-clio5-blanche` « CD21 2026, Renault Clio 5 blanche » (du 01/01 au 11/06/2026, fin
+provenance) et `cd21-2026-renault-clio5-blanche` « campagne 2026, véhicule blanc » (du 01/01 au 11/06/2026, fin
 exclue au 12/06 : seul le 11/06/2026 est observé, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 ; 1,93 m ±0,05, roulis +1,0° ±1,0
-repris de 2025, non mesuré en 2026 ; à étendre quand d'autres séquences 2026 seront publiées). Les hauteurs possibles du CD21 hors campagne connue (`pose.mounts`) sont les hauteurs distinctes des fiches du producteur
+repris de 2025, non mesuré en 2026 ; à étendre quand d'autres séquences 2026 seront publiées). Les hauteurs possibles de relevé hors campagne connue (`pose.mounts`) sont les hauteurs distinctes des fiches du producteur
 (1,93 et 2,07 m, sans doublon) ; l'incertitude de la hauteur (`pose.mount_sigma`) est celle de la fiche de la photo (±0,04 m en 2025, ±0,05 m en 2026) ; hors campagne connue, `fleet_height_sigma`, la plus grande des fiches du producteur (±0,05 m).
 
 ## 2. Point triangulé
@@ -306,7 +306,7 @@ Chaque objet est placé d'une de ces trois façons :
 
 - **triangulé** (§ 2) : la façon normale ;
 - **sur une seule photo** (« Garder sur cette seule photo ») : là où la visée touche le sol,
-  supposé plat à la hauteur de caméra sous la photo (calée, sinon véhicule du CD21 d'après la date, sinon
+  supposé plat à la hauteur de caméra sous la photo (calée, sinon véhicule de relevé d'après la date, sinon
   altitude RTK moins sol LiDAR, sinon le réglage : `Session.camera_of`, ordre unique depuis le 27/11/2026, #59 : l'écart RTK − sol n'est qu'une
   borne, il saute aussi au changement de véhicule du 24/06/2025, 1,93 → 2,11 m, et surestime d'environ 5 cm la hauteur après elle, avec
   10 cm de dispersion ; l'incertitude de la visée suit la source : `camera_of`). Les mesures qui dépendent de la hauteur de caméra (`MeasureTool.camera_full`, par le crochet `Session._click_camera`) et le profil en long (`etat.cameraUsed`) prennent la même hauteur, pour la photo de chacun de leurs clics ; le réglage n'est lu qu'en dernier rang (source `None`, champ actif), sinon grisé. La visée doit descendre d'au moins 2° sous
@@ -328,11 +328,11 @@ n'est qu'un affichage. Le **recalage dans la photo** est un décalage angulaire 
 
 Le **Parcellaire Express** (IGN) est un plan numérisé : ses limites peuvent être à plusieurs mètres
 du terrain. L'écart moyen d'une feuille aux raccords avec ses voisines (`dst_raccor`, qualité du
-géoréférencement de la BD Parcellaire) vaut 1,5 m en médiane en Côte-d'Or, et plus de 5,8 m pour un
+géoréférencement de la BD Parcellaire) vaut 1,5 m en médiane sur les feuilles étudiées, et plus de 5,8 m pour un
 quart des feuilles. Les feuilles au-delà de 2 m étaient cernées de tirets sur la carte jusqu'au
 15/11/2026 : retirées, à la demande de l'auteur.
 
-La projection dans la photo a été essayée puis abandonnée (30/10/2026). À Pouilly-en-Auxois, la
+La projection dans la photo a été essayée puis abandonnée (30/10/2026). Sur un cas d'essai, la
 limite apparaissait au-dessus du sol au pied des façades. Trois causes y concourent : le plan du
 cadastre (0,46 m de décalage avec les bâtiments de la BD TOPO), le sol interpolé sous les
 bâtiments (0,8 m plus bas que le trottoir) et l'inclinaison de la photo, calculée alors seulement au
@@ -355,8 +355,8 @@ suite : « LiDAR » ou « RTK ».
 **Par le nuage LiDAR HD** (`Nuage.bridgeFall`, une fois par pont, sans GPS ni hauteur de caméra), quand il y a des points
 classés pont (classe 17) à 15 m au plus de la photo :
 
-- **Tablier** : cases de 2 m d'au moins 3 points classés pont, altitude médiane de la case, reliées à 12 m près (le canal de
-  Bourgogne a 8 m sans point classé au milieu du pont). La lecture suit le tablier, au-delà du tronçon BD TOPO s'il le faut.
+- **Tablier** : cases de 2 m d'au moins 3 points classés pont, altitude médiane de la case, reliées à 12 m près (un canal
+  a 8 m sans point classé au milieu du pont). La lecture suit le tablier, au-delà du tronçon BD TOPO s'il le faut.
   La rangée de bord est écartée (parapets, flancs).
 - **Dessous** : sol (classe 2 ; deuxième point le plus bas de la case, pour écarter un point aberrant) ou eau (classe 9 ;
   médiane de la case), sous le tablier et jusqu'à 10 m de son bord.
@@ -372,7 +372,7 @@ qui se touchent à 1 m près forment un seul ouvrage.
   moins la hauteur de caméra. En chaque point, l'altitude est interpolée entre les deux photos
   consécutives (rangs dans la séquence) dont le segment passe au plus près (pont long et pentu ; une
   seule photo : son altitude ; `web_app._deck_at`). La hauteur de
-  caméra est celle **calée** pour la séquence, sinon pour une photo du CD21 la **hauteur du véhicule d'après la date** (1,93 m jusqu'au
+  caméra est celle **calée** pour la séquence, sinon pour une photo de relevé la **hauteur du véhicule d'après la date** (1,93 m jusqu'au
   23/06/2025, 2,07 m ensuite, ±4 cm, profil de campagne de `py/web_profils.py`, comme la vue du dessus), sinon celle **mesurée sur la
   séquence** vérifiée (médiane de l'altitude RTK moins le sol LiDAR, photos du pont écartées : une borne, voir § 6). Une photo de précision
   déclarée n'a que sa propre hauteur, prise au-dessus du sol sous elle : sur un pont, le fond
@@ -381,7 +381,7 @@ qui se touchent à 1 m près forment un seul ouvrage.
 - **Dessous** : MNT lu en travers du pont, un point tous les 0,5 m depuis l'axe BD TOPO, et pris à
   1, 3, 6 et 10 m au-delà du **bord du tablier**, des deux côtés. Ce bord se lit dans la couche
   LiDAR : quand le MNT contient le tablier (classé sol dans le nuage : petits ponts, comme la D114
-  sur le ruisseau de la Gironde, photo e375c98e-31c5-426a-ba93-c63ac344d675), le terrain sous
+  sur un ruisseau, photo e375c98e-31c5-426a-ba93-c63ac344d675), le terrain sous
   l'axe est au niveau du tablier (0,5 m près) et le bord se trouve comme celui d'une route (§ 8.2) ;
   sinon (MNT au fond franchi), demi-largeur type de la route (§ 8.2), jamais la largeur BD TOPO,
   qui n'est pas fiable. Un travers tous les 2 m le long du pont (plus espacé sur un long pont),
@@ -475,7 +475,7 @@ plus larges que leur type), au pas de 0,5 m ; une marche n'y compte que si elle 
 pas voisins (moins de la moitié de son saut : une pente soutenue de plus de 10 % ou un défaut de
 la chaussée font aussi 5 cm par pas). Sans autre rupture ensuite, le bord est cette première
 rupture. Seulement sur une chaussée de 4 m au moins de largeur type (deux voies possibles). Sur 61 côtés
-de 42 photos réparties en Côte-d'Or, comparés alors au bord d'enrobé de l'analyse fine (fonction retirée depuis), 28 bords
+de 42 photos réparties sur le département d'essai, comparés alors au bord d'enrobé de l'analyse fine (fonction retirée depuis), 28 bords
 tombaient sur l'enrobé, 25 depuis, sans aucun côté dégradé (`BordsBombement`).
 
 Sans rupture de pente (accotement de plain-pied), le bord est à la demi-**largeur type** de la
@@ -483,7 +483,7 @@ catégorie de la route (importance BD TOPO) : 7 m (importance 1 et 2), 6 m (3), 
 (5), 7 m par chaussée d'une route à chaussées séparées, 6 m sinon. La largeur de chaussée de la
 BD TOPO n'est pas fiable : une valeur par catégorie, trop faible (7 m en importance 2 pour 7,6 à
 17,3 m d'enrobé mesurés par l'analyse fine, 5,5 m en 3 pour 5,4 à 9,7 m, 4 m en 4 pour 3,7 à
-11 m ; 42 photos de Côte-d'Or) ; les médianes mesurées (9 m en 1-2, 6,5 m en 3, 6 m en 4) comptaient à tort trottoirs et gravier (P21) : le 20/11/2026,
+11 m ; 42 photos du département d'essai) ; les médianes mesurées (9 m en 1-2, 6,5 m en 3, 6 m en 4) comptaient à tort trottoirs et gravier (P21) : le 20/11/2026,
 valeurs prudentes choisies par l'auteur, à refaire sur des largeurs vérifiées à la main. Ce bord
 reste une hypothèse : « largeur type » sur le graphique. Dès que 3 travers au moins d'un côté trouvent leur bord dans le relief, leur
 **médiane** (basse : le bord le plus proche) sert aux autres : un travers sans rupture de pente, ou
@@ -599,7 +599,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   ou à plus de 20 m. Dans un giratoire de 20 m de rayon, la
   route a tourné de 13° entre la photo et la droite : sans cela elle serait oblique d'autant par rapport au rayon de l'anneau. Un
   écart de plus de 3° est rendu dans `virage` (degrés, pas encore affiché). Points de -12 à +12 m tous les 0,05 m, positifs à droite. En ligne droite (θ = θ0), un point de décalage `x` est au cap `atan2(x, d)` de l'axe et à
-  l'élévation `-atan2(H − dz, hypot(x, d))` à sol plat (`dz` = 0 ; relief : voir **Sol**) (sinon, avec δ = θ − θ0 : à `x·cos δ` à droite et `d − x·sin δ` devant la caméra) ; `d` = 4,4 m (Renault Clio 5 blanche 1,93 m), 4,8 m (2,07 m), 4,5 m sinon, soit le capot de
+  l'élévation `-atan2(H − dz, hypot(x, d))` à sol plat (`dz` = 0 ; relief : voir **Sol**) (sinon, avec δ = θ − θ0 : à `x·cos δ` à droite et `d − x·sin δ` devant la caméra) ; `d` = 4,4 m (véhicule blanc 1,93 m), 4,8 m (2,07 m), 4,5 m sinon, soit le capot de
   `src/dessus.js` (OUTLINES) plus 0,3 m. Direction rendue dans le repère de la photo par `Session._view_of` : calage compris
   (cap de la séquence, inclinaison calée ou lue).
 - **Distance de la droite (glissement en profondeur)** : `nose_line(distance, …)` reçoit la distance `d` du centre de la droite devant la
@@ -629,7 +629,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   la droite étant droite, tout décalage s'en déduit par interpolation linéaire. Les décalages des poignées sont continus : interpolation
   linéaire entre points consécutifs de la table, au point le plus proche du pointeur à l'écran.
 - **Hauteur** `H` (`Nez._nose_height`) et son incertitude `σH`, dans l'ordre de la vue du dessus (`layerOf`) : 1) celle que la vue du
-  dessus **annonce** pour la photo (`height`, `height_sigma` de `App.birdeye_tilt_set`, avec l'inclinaison : calée, profil du véhicule CD21, parallaxe
+  dessus **annonce** pour la photo (`height`, `height_sigma` de `App.birdeye_tilt_set`, avec l'inclinaison : calée, profil du véhicule de relevé, parallaxe
   entre photos ou RTK ; source « vue du dessus ») ; 2) sans calage Bird Eye, `Session.camera_of` : calée, **profil** du véhicule d'après la date
   (1,93 ou 2,07 m, ±0,04 m), altitude GPS moins sol LiDAR, réglage (1,90 m par défaut). Depuis le 27/11/2026 (#59) c'est l'ordre de toutes
   les mesures : l'écart RTK − sol n'est qu'une borne (il saute aussi au 24/06/2025, 1,93 → 2,11 m, et surestime d'environ 5 cm la hauteur
@@ -663,7 +663,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   le roulis l'est. Quand la vue du dessus lit les verticales de la photo, elle n'annonce rien et la suite
   s'applique : calée à la main (« clics »), puis verticales calculées sur la photo HD, sinon pente et dévers du LiDAR, puis les verticales à seuil
   élargi (`birdeye_loose`, incertitude jusqu'à 0,5°, `web_tilt.LOOSE_SIGMA`, « verticales (seuil élargi) »), enfin la **route seule** (rang 6 : « route (LiDAR HD) + profil » quand le sol est du LiDAR HD sans pont proche ni relief douteux, sinon le **roulis par défaut de la campagne 2025** seul
-  (profil de campagne, champ `roll` : +1° pour le CD21 en 2025, véhicule penché à droite, plus 70 % du dévers du LiDAR HD hors pont, même effet que dans `groundUp` de
+  (profil de campagne, champ `roll` : +1° pour les photos de relevé en 2025, véhicule penché à droite, plus 70 % du dévers du LiDAR HD hors pont, même effet que dans `groundUp` de
   `src/dessus.js`, qui reçoit la part par `roll_share` de la pose ; source « roulis de campagne », tangage inconnu ou celui du profil de campagne, incertitude 2°)), sinon rien (« aucune »). Le tangage lu sur les raccords par la vue du dessus (rang 3 bis, `pitch_read`) précède le LiDAR. Le roulis par défaut n'est ajouté que seul (rang 6) : jamais aux
   verticales, au LiDAR ni au réglage de la vue du dessus, qui le contient déjà. La droite est projetée comme les mesures (`Session._view_of`).
   **Calage Bird Eye au déplacement d'une poignée** (`src/nez.js` : `needCalage`, `calibrated`, `reanchor` ; `Dessus.update(…, silent)` et
@@ -734,7 +734,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   le relief ni l'analyse fine n'y ont de bonne réponse (D16 d946f2cf-cddc-4476-a414-35aee429c05a, 20/11/2026).
 - **Ponts de la BD TOPO** : le MNT n'a pas les ponts, il donne le fond franchi (eau, vallon). Les tronçons en pont de la même
   route (chaînés par `_chained`, jusqu'à 60 m de plus de chaque côté) qui se touchent (à 2 m près) ne font qu'un pont ; seules
-  ses **extrémités** comptent, quelle que soit sa longueur (144 m à Auxonne, plus long que la fenêtre de ±50 m). Le **tablier** qui
+  ses **extrémités** comptent, quelle que soit sa longueur (144 m pour le pont A, plus long que la fenêtre de ±50 m). Le **tablier** qui
   remplace le fond, de 3 m avant le bout à 3 m après l'autre (marge `BRIDGE_MARGIN`, hors des murs des culées), vient de, dans cet ordre
   (`App._deck`) :
   1. **l'altitude RTK des photos** de la séquence situées sur le pont (2 au moins, à 8 m de l'axe au plus) : altitude NGF de la
@@ -747,7 +747,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   3. **la pente de l'approche** (moindres carrés sur les 20 m avant le bout lisible) prolongée sur le pont, quand un bout est
      illisible, au lieu de couper le profil.
   Le profil en long, la pente moyenne, la plus forte pente sur 10 m et la cassure sont ceux du **profil corrigé**, donc du tablier :
-  les murs des culées et un petit pont voisin n'y laissent aucune fausse pente. Sur le pont de France à Auxonne (D905, 144 m, étude du 28/11/2026),
+  les murs des culées et un petit pont voisin n'y laissent aucune fausse pente. Sur un pont de 144 m (D905, étude du 28/11/2026),
   l'ancienne méthode (cordes de 40 m) laissait des rampes artificielles de 30 à 40 m, un milieu au niveau de l'eau et des pentes fausses
   (+1 % au lieu de −1 % au milieu, −6,5 % au lieu de +3 % à la culée ouest) ; le tablier par les photos RTK s'écarte de 0,3 m au plus du
   tablier de l'étude (arc de 187,5 m aux culées à 188,95 m à la clé), la droite (repli 2) d'environ 1,5 m à la clé.
@@ -1026,7 +1026,7 @@ vaut au moins 5 % de la longueur (écart à l'orthophoto, plus bas). Les 3,5 % q
 
 Les photos précédente et suivante complètent l'image sous le véhicule seulement : hors du masque du véhicule de la
 photo affichée, celle-ci n'est pas retouchée. Masque au plus près (09/11/2026) : contour du véhicule dans le panorama,
-lu sur 12 photos de la séquence pour le CD21 (`readOutline`, marge de 1,5°, forme symétrique sans encoche ; à défaut
+lu sur 12 photos de la séquence pour les photos de relevé (`readOutline`, marge de 1,5°, forme symétrique sans encoche ; à défaut
 celui de sa hauteur de caméra, `OUTLINES`), sinon ellipse au sol de ±5,8 m en long et ±2,9 m en travers.
 Dessous, la voisine où l'erreur due à l'inclinaison est la plus faible, comptée trois fois près de son propre véhicule
 (`SHADE`, ombre portée et reflets) ; une voisine sans inclinaison ne sert qu'à défaut d'une autre. Chacune a sa position, sa hauteur et son
@@ -1088,7 +1088,7 @@ avec tout le dévers, pour 6,58 m sur l'orthophoto (environ 40 % du dévers) ; s
 déplace surtout la ligne la plus éloignée de la caméra, d'où l'impression d'un milieu étiré. Le tangage suit la
 pente entière (tirets de 3 m retrouvés devant et derrière).
 Défaut de roulis par défaut de la campagne 2025 (profil de campagne daté, `CAMPAIGN_PROFILES` de `py/web_profils.py` : producteur, période, degrés), ajouté au roulis
-tiré du dévers (`groundUp`) : CD21, campagne 2025, +1° (véhicule penché à droite). Une erreur de roulis δ fait varier la largeur d'une bande de
+tiré du dévers (`groundUp`) : campagne 2025, +1° (véhicule penché à droite). Une erreur de roulis δ fait varier la largeur d'une bande de
 passage piéton (0,50 m) comme 1 + 2 s δ / H (s : écart en travers à la caméra, H : hauteur de caméra) : la pente des
 largeurs en travers donne δ, indépendamment de l'échelle. Sur 25 passages piétons (13/11/2026), roulis restant
 +0,98° en médiane par la route (23 vues), −0,08° par les verticales (15 vues), sans lien avec le dévers ; −1° le
@@ -1109,10 +1109,10 @@ Photo marquée sur un pont par le cœur (`Session.mark_bridge`, BD TOPO à 8 m a
 les mesures ; avant le 22/11/2026 la vue du dessus détectait elle-même un pont à moins de 20 m, dessus ou dessous), la vue se passe du terrain
 LiDAR HD : le MNT n'a pas le tablier (sol sous le pont). Tablier supposé plan et horizontal
 (maillage à plat, `deck`) : inclinaison par la route (tangage de la séquence et roulis par défaut de la campagne 2025 seulement,
-±1,5° pour la pente du tablier, jusqu'à 3 %). Hauteur de caméra : pour le CD21, son véhicule d'après la date
+±1,5° pour la pente du tablier, jusqu'à 3 %). Hauteur de caméra : pour les photos de relevé, son véhicule d'après la date
 (profil de campagne, `py/web_profils.py` : 1,93 m avant le 24/06/2025, 2,07 m ensuite, ±0,04 m) ; autres photos, lue entre photos sur les
 verticales, sinon calée pour la séquence, sinon le réglage. Avant le 13/11/2026 : sol plat sans inclinaison et 1,90 m par défaut, bandes
-de passage piéton à 0,44 m au lieu de 0,50 (f2a245d0-aeea-4249-ba9c-fad83b442a23, Pont de France ; 7dcdccf9-3c52-4c54-bc5b-de72740a7967, D977 bis). Pont de France à Auxonne (bbf7a0be-f532-4362-afb4-114268317258) : tangage lu sur les raccords à
+de passage piéton à 0,44 m au lieu de 0,50 (f2a245d0-aeea-4249-ba9c-fad83b442a23, pont A ; 7dcdccf9-3c52-4c54-bc5b-de72740a7967, D977 bis). Le même pont A (bbf7a0be-f532-4362-afb4-114268317258) : tangage lu sur les raccords à
 -1,2° avec le MNT, raccords 33,5 → 1,3 cm sur sol plat.
 **Sol supposé plat près d'un pont (depuis le 26/11/2026)** : pont BD TOPO à 15 m au plus de la photo à vol d'oiseau (`roads.flat_ground`, tablier le plus proche, tout sens) : plan horizontal à la hauteur de caméra à la place du relief (`pose.flat`) ; incertitude de sol `FLAT_SIGMA` = 0,1 m, inclinaison et mesures inchangées. Le remblai à moins de 15 m du tablier y passe ; le cas suivant ne vaut plus qu'au-delà.
 Photo non marquée près d'un ouvrage (remblai en pente qui mène au tablier, 7dcdccf9-3c52-4c54-bc5b-de72740a7967 : LiDAR +3,2° de tangage, juste ;
@@ -1139,7 +1139,7 @@ A38 0,11 m, RD 1074 0,19 m, D33 0,02 m, petite RD sans peinture 0,31 m (calée, 
 village sans accord (position gardée). Limite : un décalage de plus de 1,2 m serait pris pour celui d'une autre ligne. Le calage du tangage sur l'orthophoto trouvait, sur 6 photos réglées à l'œil par l'auteur (07/11/2026), 0 / +0,1 / +0,4
 / +0,2 / -0,2 / +0,2° pour +0,5 / +0,5 / +0,2 / +0,2 / -0,2 / 0°.
 
-Photos du CD21 : hauteur du véhicule d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,93 ou 2,07 m), avant toute
+Photos de relevé : hauteur du véhicule d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,93 ou 2,07 m), avant toute
 autre sauf une hauteur calée pour la séquence (voir docs/BIRDEYE.md § 4.2 ; ordre de `Session.camera_of`, #59). Autres photos, hauteur de caméra par séquence : médiane des hauteurs vérifiées (GPS RTK moins sol) des photos vues de la séquence, dès
 3 photos, gardée dans le navigateur (`web-measures/dessus-hauteurs`) ; une même séquence de l'A38 allait de 1,83 à
 2,36 m d'une photo à l'autre. Chaque caméra est posée à cette hauteur au-dessus du plan de la route sous le véhicule
@@ -1150,7 +1150,7 @@ Raccords entre photos (D33, `fb158480-3fc0-4382-ba1d-d5c962f81c71`) : des marche
 une erreur de tangage δ change leurs échelles en travers en sens opposés, d'environ 2 x 2,6 m x δ / H x s. Elles
 disparaissent entre +0,3 et +0,5° (réglage à l'œil de l'auteur : +0,5° ; calage sur l'orthophoto : +0,1°).
 
-Validation (07/11/2026, A38, 20 photos CD21 prises une à une, relevé automatique ; tirets de norme 3 m et 15 cm),
+Validation (07/11/2026, A38, 20 photos de relevé prises une à une, relevé automatique ; tirets de norme 3 m et 15 cm),
 sans puis avec cette inclinaison : tirets à 4-9 m devant 3,29 puis 2,98 m, derrière 2,72 puis 3,03 m ; écart médian
 à 3 m (4-14 m) 0,40 puis 0,21 m ; largeur 15,2 cm environ avant comme après. Écart entre lignes de rive comparé à
 l'orthophoto IGN (écart médian par photo) : en face de la caméra 3,9 puis 2,7 %, à 4-6 m 4,2 puis 1,9 %, à 6-10 m
@@ -1165,7 +1165,7 @@ Essais à la main de l'auteur (07/11/2026, petite route départementale, en aggl
 la chaussée de la vue se raccorde plutôt bien à celle de l'orthophoto. Elle montre aussi la chaussée cachée par
 les arbres sur l'orthophoto.
 
-Photos de référence de la vue du dessus (CD21, choisies par l'auteur), à reprendre pour chaque changement :
+Photos de référence de la vue du dessus (photos de relevé, choisies par l'auteur), à reprendre pour chaque changement :
 
 | Cas | Photo | Séquence, date |
 |---|---|---|
@@ -1194,10 +1194,10 @@ fiable (flèches coupées ou fusionnées : faux −5 %) ; celle des bandes de pa
 
 | Véhicule | Flèches | Médiane | Échelle en long | Échelle en travers (bandes) |
 |---|---|---|---|---|
-| Clio 2025 | 10 | 6,07 m | ×1,011 | ×1,03 à ×1,05 |
-| Clio 2026 | 4 | 6,18 m | ×1,030 | ×1,00 à ×1,025 |
-| Captur bleu | 11 | 6,32 m | ×1,053 | ×1,03 à ×1,04 |
-| Captur bicolore | 4 | 6,09 m | ×1,015 | ×1,03 |
+| Blanc 2025 | 10 | 6,07 m | ×1,011 | ×1,03 à ×1,05 |
+| Blanc 2026 | 4 | 6,18 m | ×1,030 | ×1,00 à ×1,025 |
+| Bleu | 11 | 6,32 m | ×1,053 | ×1,03 à ×1,04 |
+| Bicolore | 4 | 6,09 m | ×1,015 | ×1,03 |
 | Ensemble | 29 | | ×1,028 (écart-type 3 %) | environ ×1,03 |
 
 Deux flèches écartées (enrobé surexposé ou tête anormale).

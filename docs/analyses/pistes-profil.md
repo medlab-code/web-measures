@@ -152,7 +152,7 @@ fossés mesurés sur le terrain.*
   sur le code actuel.
 - **Gain** : on sait d'où vient chaque bord.
 
-**P11. Calcul des bords refait à chaque rafraîchissement.** *Mesurée le 19/11/2026, pas de changement : dans la page (Chrome, Pyodide), `fall_json` prend 1 ms une fois le profil calculé (Pouilly cd8cf3a0-6567-40f0-8805-94172a5dfc3c, RD903bis 1640bc3f-e948-4239-a4c1-548dd748a16d), 13 ms sur l'A38 61dd94c4-e5d1-4eb0-9762-73a72f18b5cb (chaussées séparées, beaucoup de tronçons) ; 9 à 13 000 caractères relus en moins de 0,1 ms. Moins d'une image d'écran, à chaque clic seulement.*
+**P11. Calcul des bords refait à chaque rafraîchissement.** *Mesurée le 19/11/2026, pas de changement : dans la page (Chrome, Pyodide), `fall_json` prend 1 ms une fois le profil calculé (cas n° 1 cd8cf3a0-6567-40f0-8805-94172a5dfc3c, RD903bis 1640bc3f-e948-4239-a4c1-548dd748a16d), 13 ms sur l'A38 61dd94c4-e5d1-4eb0-9762-73a72f18b5cb (chaussées séparées, beaucoup de tronçons) ; 9 à 13 000 caractères relus en moins de 0,1 ms. Moins d'une image d'écran, à chaque clic seulement.*
 - **Avant** : `refresh` appelle `fall_json` à chaque fois (`app.js:701`). Sur une photo dont le profil est calculé, `_edges` refait
   la fusion des 9 mailles, la projection de tous les tronçons, `_chained`, la liste des autres chaussées et `_water_across`, puis
   le profil (environ 350 points) passe en JSON et est relu par la page.
@@ -167,7 +167,7 @@ fossés mesurés sur le terrain.*
 - **Piste** : filtrer à l'ajout (`|le long| ≤ max(PAVED_STEPS) + STRIP`). Résultat identique par construction.
 - **Gain** : à mesurer ; moins utile si P5 revient.
 
-**P13. Un seul point hors LiDAR HD et tout passe en RGE ALTI.** *Comptée le 19/11/2026 : aucun profil en RGE ALTI dans les journaux de `essai-bords` (12 chutes, toutes à ±0,1 m : LiDAR HD) ; la Côte-d'Or est couverte. Rien à faire tant qu'aucun cas n'est vu.*
+**P13. Un seul point hors LiDAR HD et tout passe en RGE ALTI.** *Comptée le 19/11/2026 : aucun profil en RGE ALTI dans les journaux de `essai-bords` (12 chutes, toutes à ±0,1 m : LiDAR HD) ; le département d'essai est couvert. Rien à faire tant qu'aucun cas n'est vu.*
 - **Avant** : `fetch_terrain` passe un paquet en RGE ALTI s'il manque un point LiDAR ; `_terrain` relit alors tout en RGE ALTI.
 - **Problème** : altitudes à ±0,30 m au lieu de ±0,08 m, pas de dévers de plateforme, pour un point au bout d'un travers.
   Fréquence inconnue (bords de la couverture LiDAR HD).
@@ -192,7 +192,7 @@ cas réel d'une bordure manquée.*
   082893e5-f336-441b-8d28-0eecdbae1dde droit 1,0 m, M996 6eea86cc-4c40-4395-9686-2418892bfa82 droit 1,25 m, D28E
   5331221f-7a1f-4ace-b4de-9cf94a57e4d2 droit sous le véhicule) : sur une route étroite, le véhicule roule au bord. Ni le relief
   (EDGE_NEAR, 1,5 m) ni la bordure de P21 (1 m) ne cherchent si près : le bord est pris plus loin, dans l'accotement (2 à 3,5 m
-  de trop). Véhicule (Renault Clio) d'environ 1,70 m de large, caméra au milieu : flanc à 0,85 m ; sur une route étroite, le véhicule
+  de trop). Véhicule (véhicule de relevé) d'environ 1,70 m de large, caméra au milieu : flanc à 0,85 m ; sur une route étroite, le véhicule
   dans sa voie, le bord droit peut être sous ce flanc (D28E : environ 0,7 m, auteur). Le MNT et le nuage, pris d'avion, voient
   le sol sous le véhicule. Piste : chercher jusqu'à environ 0,5 m de la caméra du côté
   où elle est loin de l'axe BD TOPO, sans prendre sa propre voie pour un bord ; à juger sur des côtés vérifiés hors réglage.
@@ -228,7 +228,7 @@ cas réel d'une bordure manquée.*
 **P16. Bord pris au sommet du bombement, de l'autre côté de l'axe.** *Faite le 19/11/2026 (`_edge_border`, `_crown_slope`,
 `_edge_step(sharp)`, tests `BordsBombement`, dont deux travers relevés). Mise au point sur un banc hors ligne : profils complets
 (5 travers, 2 côtés) et bord d'enrobé de l'analyse fine relevés pour 66 photos (33 des pages d'essai, 33 tirées au hasard sur toute
-la Côte-d'Or par type de voie : chaussées séparées A6, A31, A36, A39, D8 ; réseau principal ; secondaire ; local ; petites voies),
+le département d'essai par type de voie : chaussées séparées A6, A31, A36, A39, D8 ; réseau principal ; secondaire ; local ; petites voies),
 rejoués avec des variantes de réglages. 42 photos complètes (6 sur une autre instance Panoramax, 10 sur un pont, réponses de l'IGN
 manquantes), 61 côtés hors chaussées séparées. Bords sur l'enrobé (à plus de 0,25 m en deçà) : 28 (45 %) avant, 25 (40 %) après,
 aucun côté dégradé. Écartés : la marche « nette » partout (séparateur de la D1074 perdu, bords côté caméra de la RD903bis et de la
@@ -302,7 +302,7 @@ flatteur). Le repli s'appelle « largeur type ». Reste à montrer qu'il est une
 **P20. Bord du tablier d'après la BD TOPO (chute sur un pont, voie de secours).** *Faite le 19/11/2026, à la demande de l'auteur
 (« la largeur du tablier doit être calculée dans la couche LiDAR »).*
 - **Avant** : sans points classés pont dans le nuage, le dessous était lu à 1, 3, 6 et 10 m au-delà de la demi-largeur BD TOPO.
-- **Problème** : largeur BD TOPO non fiable. Sur le pont de la D114 (ruisseau de la Gironde, photo
+- **Problème** : largeur BD TOPO non fiable. Sur le pont de la D114 (ruisseau, photo
   e375c98e-31c5-426a-ba93-c63ac344d675), le nuage n'a aucun point classé pont : le tablier y est classé sol (surface plate au
   niveau de la route, parapet en points non classés), donc compris dans le MNT.
 - **Fait** : coupes en travers tous les 0,5 m ; si le terrain sous l'axe est au niveau du tablier (GPS, 0,5 m près), bord du
