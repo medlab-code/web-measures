@@ -1334,7 +1334,7 @@ const Carte = (() => {
     overlay = geojson;
     const set = () => map.getSource("couche")?.setData(geojson || EMPTY);
     set();
-    if (!map.loaded()) map.once("load", set);
+    if (!loadedMaps.has(map)) map.once("load", set);
     if (!overlayBound) {
       overlayBound = true;
       map.on("moveend", () => overlayLabelsFor(map));
@@ -1433,21 +1433,21 @@ const Carte = (() => {
   function showPrevious(map, geojson) {
     const set = () => map.getSource("precedents")?.setData(geojson || EMPTY);
     set();
-    if (!map.loaded()) map.once("load", set);  // avant le chargement, la source peut être refaite vide
+    if (!loadedMaps.has(map)) map.once("load", set);  // avant le chargement, la source peut être refaite vide
   }
 
   /** Droite de la largeur dans la visionneuse (src/nez.js) : geojson (LineString et deux Point), ou null pour la retirer. */
   function showNez(map, geojson) {
     const set = () => map.getSource("nez")?.setData(geojson || EMPTY);
     set();
-    if (geojson && !map.loaded()) map.once("load", set);
+    if (geojson && !loadedMaps.has(map)) map.once("load", set);
   }
 
   /** Travers du profil de la photo (Profil.mapTrace) tant que la fenêtre du profil est ouverte : geojson, ou null pour l'effacer. */
   function showTravers(map, geojson) {
     const set = () => map.getSource("travers")?.setData(geojson || EMPTY);
     set();
-    if (geojson && !map.loaded()) map.once("load", set);
+    if (geojson && !loadedMaps.has(map)) map.once("load", set);
   }
 
   // Curseurs des bords recalés à la main (profil en travers, toujours présents fenêtre ouverte) : un petit trait perpendiculaire à la droite de coupe

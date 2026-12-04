@@ -53,6 +53,15 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       fond("noms");
       await sleep(2500);
       expect("réglage décoché : ni PR ni bornes avec l'orthophoto avec noms", pr() === 0 && bornes() === 0, `${pr()} PR, ${bornes()} bornes`);
+      // Couche posée pendant un chargement de tuiles (map.loaded() faux bien après « load ») : dessinée tout de suite
+      m.jumpTo({ center: [photos[0].geometry.coordinates[0] + 0.3, photos[0].geometry.coordinates[1] + 0.3], zoom: 14 });
+      const loadedDuring = m.loaded();
+      const pt = { type: "Feature", properties: { _couleur: "#e53935" }, geometry: { type: "Point", coordinates: photos[0].geometry.coordinates } };
+      w.modules.Carte.showOverlay(m, { type: "FeatureCollection", features: [pt] });
+      expect(`couche posée pendant le chargement des tuiles (carte chargée : ${loadedDuring}) : dessinée`,
+        m.getSource("couche").serialize().data.features.length === 1);
+      w.modules.Carte.showOverlay(m, null);
+      m.jumpTo({ center: photos[0].geometry.coordinates, zoom: 15 });
       toggle(true);
       await until(() => pr() > 0 && bornes() > 0, 20000, "PR et bornes de retour avec le réglage");
       fond("plan");
