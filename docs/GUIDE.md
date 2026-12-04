@@ -1032,7 +1032,7 @@ CORS). Vérifié le 13/10/2026 depuis un poste personnel, avec Chrome :
 | Géoplateforme IGN : WFS | BD TOPO (axe de la route, route, PR, hameau et commune de la photo, PR sur la carte, département du requêteur), ADMIN EXPRESS (limites administratives, contour de la commune cherchée) | accessible |
 | Géoplateforme IGN : tuiles vectorielles (TMS) | Plan IGN (fond, routes numérotées, noms), BD TOPO (voies) | accessible |
 | Géoplateforme IGN : géocodage | recherche de lieux (autocomplétion) | accessible |
-| Stockage des photos Panoramax (S3 OVH, derrière `panoramax.ign.fr`) | photos HD : capture Full HD, inclinaison automatique | accessible |
+| Stockage des photos Panoramax (S3 d'un hébergeur, derrière `panoramax.ign.fr`) | photos HD : capture Full HD, inclinaison automatique | accessible |
 
 **À refaire depuis le poste des utilisateurs** (proxy ou pare-feu d'entreprise) : ouvrir la page et relever la liste.
 
@@ -1071,7 +1071,7 @@ CORS). Vérifié le 13/10/2026 depuis un poste personnel, avec Chrome :
   incertitudes signale un mauvais bord visé ou un axe faux. Environ ±0,1 m avec le PCRS
   (±0,3 m avec l'orthophoto à 20 cm). L'axe de la route n'en vaut pas la peine : la trajectoire
   RTK le donne déjà à ±0,5°. Le fond PCRS de la carte a été retiré le 16/11/2026 (pas encore publié ici) : à remettre
-  avec cette piste (commit « Fond PCRS retiré », couche choisie par le graphe de mosaïquage de l'ANCT).
+  avec cette piste (commit « Fond PCRS retiré », couche choisie par le graphe de mosaïquage d'un organisme public national).
 - **Inclinaison par le terrain en rase campagne** (ticket #29) : option expérimentale en place
   (voir « Utilisation » et « Précision »). Reste à la valider sur des longueurs connues en rase
   campagne, à plus de 70 km/h, où aucune photo n'a d'arêtes verticales, et à revoir le roulis en

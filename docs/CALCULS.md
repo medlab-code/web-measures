@@ -727,7 +727,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   mentionnées, ni, d'après la BD TOPO, les routes empierrées, chemins, sentiers, pistes cyclables et
   escaliers, les voies privées ou réservées aux ayants droit. La BD TOPO ne distingue pas les voies
   communales : le tri se fait sur la nature et l'accès, et sur le nom pour les chemins classés « Route à 1 chaussée »
-  (« CHE DE L ARGENTALET ») : un nom en « CHE » sans numéro n'est pas mentionné, même s'il est revêtu.
+  (« CHE DU HAMEAU ») : un nom en « CHE » sans numéro n'est pas mentionné, même s'il est revêtu.
 - **Carrefour près de la photo** : un carrefour (même définition) à **12 m** au plus de la photo le long de la route
   est aussi signalé en tête des résultats des bords (« Carrefour avec … : bords peu sûrs ») : les travers vont jusqu'à
   ±10 m et la voie qui arrive a quelques mètres de large ; la chaussée s'y élargit, le bord n'y est pas continu, et ni
@@ -976,7 +976,7 @@ vitesse de confort au sens des rayons non déversés de l'ARP.
 Vérifié sans réseau sur des virages synthétiques (`tests/essai-video.html` : 665 mG dans un
 virage de 200 m à 130 km/h, dévers vers l'intérieur selon le sens du virage, couleurs à
 90 km/h, vitesse max de 42 km/h sans dévers dans le virage de 200 m). Lecture du dévers essayée
-sur la D115D à Aloxe-Corton (`tests/essai-video.html#long` : dévers lu sous toutes les photos,
+sur la D115D dans un village (`tests/essai-video.html#long` : dévers lu sous toutes les photos,
 moins de 10 %, vers l'intérieur dans les virages marqués).
 
 ## 12. Récapitulatif de la précision

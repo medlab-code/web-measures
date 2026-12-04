@@ -140,7 +140,7 @@ L'application ne connaît ni la **hauteur de la caméra** au-dessus du sol, ni s
 
 L'API Panoramax arrondit `view:azimuth` au degré, soit jusqu'à 0,5° d'erreur de visée (17 cm à 20 m). Quand l'EXIF contient `GPSImgDirection` au centième et qu'il concorde à moins de 1° avec `view:azimuth` (même mesure, non arrondie), l'application l'utilise. La visionneuse s'oriente sur la valeur arrondie : l'application corrige l'écart dans ses calculs.
 
-Sur les photos IMAJING caméra 360° HD à position RTK, le cap EXIF suit la trajectoire du véhicule à 0,33° près (écart-type sur 700 photos en ligne droite), avec un décalage constant de 3,2° dû au montage de la caméra : l'EXIF décrit bien l'orientation de l'image (vérifié sur le point de fuite d'une route droite).
+Sur les photos d'une caméra 360° HD à position RTK, le cap EXIF suit la trajectoire du véhicule à 0,33° près (écart-type sur 700 photos en ligne droite), avec un décalage constant de 3,2° dû au montage de la caméra : l'EXIF décrit bien l'orientation de l'image (vérifié sur le point de fuite d'une route droite).
 
 ### 2.5 Position de la caméra
 
@@ -279,7 +279,7 @@ Sur la hauteur d'un point de façade à 7–16 m de la photo, le cadastre donne 
 
 #### Contrôle de la façade par le LiDAR HD
 
-Seuls les bâtiments en dur du cadastre servent (pas les constructions légères : abris, appentis, serres). Le MNS du LiDAR HD (surface, bâti compris ; WMS de la Géoplateforme, grille de 0,5 m lue en flottants) marque le bord du toit, pas la façade. Le long de la visée, à partir de 3 m avant la façade du cadastre (un arbre, une haie ou un véhicule plus proche est ignoré), le bâti commence là où le MNS dépasse le MNT de 2 m. La façade est **confirmée** si le cadastre est de 0,5 m avant à 2 m après ce point (débord de toit) ; sinon « cadastre et LiDAR HD divergent de … m : contrôlez la façade sur la carte ». Sans LiDAR publié (agglomération dijonnaise en 2026), la façade est utilisée sans contrôle, et c'est signalé. Sur deux cas de validation, 145 visées sur 153 sont confirmées.
+Seuls les bâtiments en dur du cadastre servent (pas les constructions légères : abris, appentis, serres). Le MNS du LiDAR HD (surface, bâti compris ; WMS de la Géoplateforme, grille de 0,5 m lue en flottants) marque le bord du toit, pas la façade. Le long de la visée, à partir de 3 m avant la façade du cadastre (un arbre, une haie ou un véhicule plus proche est ignoré), le bâti commence là où le MNS dépasse le MNT de 2 m. La façade est **confirmée** si le cadastre est de 0,5 m avant à 2 m après ce point (débord de toit) ; sinon « cadastre et LiDAR HD divergent de … m : contrôlez la façade sur la carte ». Sans LiDAR publié (une agglomération en 2026), la façade est utilisée sans contrôle, et c'est signalé. Sur deux cas de validation, 145 visées sur 153 sont confirmées.
 
 ### 4.4 Triangulation d'un objet
 

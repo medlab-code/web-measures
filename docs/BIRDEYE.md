@@ -106,7 +106,7 @@ suffisante et quatre fois moins coûteuse.
   près de l'avant le 15/07/2025 (3e222d68) que sur les deux séquences relevées à la main (67e2ef09, 10/06/2025 ;
   5bab4dc2, 03/07/2025). Contour pas encore lu : celui du **véhicule** du profil de campagne (champ `outline`, `py/web_profils.py` :
   `clio5-blanche`, `captur-bleu`, `captur-bicolore`, `VEHICLE_OUTLINES`), puis celui de sa hauteur de caméra, sinon les deux relevés
-  réunis (#76). Contrôle du Captur bicolore (04/12/2026) : voir le paragraphe « Contour du Captur bicolore » ci-dessous.
+  réunis (#76). Contrôle du véhicule bicolore (04/12/2026) : voir le paragraphe « Contour du véhicule bicolore » ci-dessous.
   Autres producteurs : ellipse de ±5,8 m en long, ±2,9 m en travers ;
 - **la photo affichée n'est pas retouchée hors de ce masque** : elle passe devant tout, même là où une voisine serait
   plus précise ; le fondu des raccords ne la touche pas non plus ;
@@ -114,17 +114,17 @@ suffisante et quatre fois moins coûteuse.
   attendue (§ 3) est la plus faible ; près de son propre véhicule (ellipse ci-dessus : ombre portée, reflets), cette
   erreur compte trois fois (`SHADE`). Sol caché sur toutes les photos : le véhicule en dernier recours, pas de trou.
 
-**Contour du Captur bicolore (#76, 04/12/2026) :** relevé par la méthode des deux autres (médiane de 16 photos réparties d'une
+**Contour du véhicule bicolore (#76, 04/12/2026) :** relevé par la méthode des deux autres (médiane de 16 photos réparties d'une
 séquence, bord de la carrosserie par colonne, marge de 1,5°) sur 394a9e52-79b9-4b9f-af09-1ab0e2bd4007 (08/10/2025, séquence
 bfdbd19c-e7d9-47bb-9f36-fd3b4886f281), puis contrôlé sur 6f7e55ef-307c-48c3-b169-18749e1f6bf7 (10/07/2025, premier jour),
-3e222d68-94fe-48d4-af2d-8d08a1746332 et 1a3978ea-cce7-437c-bb3d-0dcbca8a166f (15/07/2025). Les quatre contours du Captur bicolore
-et celui du Captur bleu (5bab4dc2-17d6-4761-92e5-f046a5a3c133) ne se distinguent pas : écart médian 0,0° sur chacune des quatre
+3e222d68-94fe-48d4-af2d-8d08a1746332 et 1a3978ea-cce7-437c-bb3d-0dcbca8a166f (15/07/2025). Les quatre contours du véhicule bicolore
+et celui du véhicule bleu (5bab4dc2-17d6-4761-92e5-f046a5a3c133) ne se distinguent pas : écart médian 0,0° sur chacune des quatre
 séquences ; par colonne, 0,0 à 0,9° sur l'arrière et les flancs (le bruit du relevé est d'environ 1,5° d'une colonne à l'autre, il
-est de 1,45° de rms entre la lecture et le relevé à la main sur le Captur bleu lui-même) ; seuls le capot et le pare-brise (colonnes
+est de 1,45° de rms entre la lecture et le relevé à la main sur le véhicule bleu lui-même) ; seuls le capot et le pare-brise (colonnes
 47 à 57 et 68 à 80), où des reflets changent d'un jour à l'autre, bougent de 2 à 4°, sans régularité. Rétroviseurs (taches sombres,
 colonnes 46 à 48 à gauche, 73 à 80 à droite) : à 1 colonne près (2,8°) d'une séquence à l'autre, 10/07 comprise ; la différence de
-« 7 à 9° » notée le 15/07 ne se retrouve pas sur 3e222d68. Le contour du Captur bleu (marge comprise) enveloppe donc toute la
-carrosserie du Captur bicolore aux quatre dates : `VEHICLE_OUTLINES["captur-bicolore"]` en reprend les valeurs, mais le choix se
+« 7 à 9° » notée le 15/07 ne se retrouve pas sur 3e222d68. Le contour du véhicule bleu (marge comprise) enveloppe donc toute la
+carrosserie du véhicule bicolore aux quatre dates : `VEHICLE_OUTLINES["captur-bicolore"]` en reprend les valeurs, mais le choix se
 fait désormais par véhicule (profil), et un relevé propre s'y inscrira sans toucher les autres. Les relevés sont des lectures
 d'images : ils fixent l'ordre de grandeur, pas le dixième de degré.
 
@@ -505,7 +505,7 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 |---|---|---|---|---|---|
 | `ROLL_SHARE` (`web_pose.py:400`) / `ROLL_SHARE_DEFAULT` (`dessus.js:1683`) | 0,7 | part du dévers | Part du dévers de la route prise en roulis du véhicule (le tangage suit la pente entière) ; la page lit celle de la pose (`roll_share`) | réglage empirique, repris de la vue du dessus (d69c60e) ; le défaut de campagne a été estimé avec cette part | Change le roulis par défaut de toutes les photos ; le défaut du profil de campagne (`roll`, +1°) devrait être réestimé |
 | `roll` des profils (`CAMPAIGN_PROFILES`, `web_profils.py:41`) | campagne 2025 : +1,0 | degré | Défaut de roulis ajouté au roulis tiré du dévers, par producteur et période | mesure (23 vues de passage piéton, 13/11/2026 : +0,98° en médiane) | Décale tous les roulis de la campagne |
-| `pitch`, `pitch_sigma` des profils (`CAMPAIGN_PROFILES`, `web_profils.py`) | véhicule blanc (2025, 2026) : +0,7 ± 0,3 ; véhicule bleu et bicolore : +0,2 ± 0,3 | degré | Tangage par défaut de la caméra relatif à la route, appliqué faute de tangage lu (réglette de départ, rang 6) ; 0 sans profil | mesure (mire des flèches du 27/11/2026 : médiane des tangages lus sur les raccords par hauteur de caméra, +0,7° confirmé à la main sur le véhicule blanc ; véhicules bleu et bicolore : 2 flèches seulement) | Change les mesures sans tangage lu (0,7° de tangage : de l'ordre du décimètre sur une flèche de 6 m) ; la valeur des Renault Captur est à confirmer |
+| `pitch`, `pitch_sigma` des profils (`CAMPAIGN_PROFILES`, `web_profils.py`) | véhicule blanc (2025, 2026) : +0,7 ± 0,3 ; véhicule bleu et bicolore : +0,2 ± 0,3 | degré | Tangage par défaut de la caméra relatif à la route, appliqué faute de tangage lu (réglette de départ, rang 6) ; 0 sans profil | mesure (mire des flèches du 27/11/2026 : médiane des tangages lus sur les raccords par hauteur de caméra, +0,7° confirmé à la main sur le véhicule blanc ; véhicules bleu et bicolore : 2 flèches seulement) | Change les mesures sans tangage lu (0,7° de tangage : de l'ordre du décimètre sur une flèche de 6 m) ; la valeur des véhicules bleu et bicolore est à confirmer |
 | `ROUTE_PITCH_SIGMA` (`web_pose.py`, `Pose`) | 0,5 | degré | Incertitude du tangage du rang 6 « route (LiDAR HD) + profil » des mesures (pente LiDAR sous la caméra + tangage du profil), sans vue du dessus ; **provisoire** | mires du 27/11/2026 (flèches de rabattement : route seule + tangage du profil, écart résiduel de 0,3 à 0,4°) | Plus petit : mesures plus sûres d'elles-mêmes, mais l'incertitude d'une inclinaison est un seul nombre (l'axe le moins sûr, le roulis) : sans effet seul |
 | `ROUTE_ROLL_SIGMA` (`web_pose.py`, `Pose`) | 1,0 | degré | Incertitude du roulis de ce même rang 6 (70 % du dévers + défaut de roulis du profil) ; donne aussi l'incertitude d'ensemble de l'inclinaison ; **provisoire** | mires du 27/11/2026 (passages piétons : roulis à ±1°) | Plus petit : mesures sur route seule plus sûres d'elles-mêmes (moins d'erreur annoncée) |
 | `RACCORD_PITCH_SIGMA` (`web_pose.py`, `Pose`) | 0,2 | degré | Incertitude du tangage lu sur les raccords, rang 3 bis des mesures (`_seam_tilt`) ; **provisoire** | mires du 27/11/2026 (flèches de rabattement : tangage lu sur les raccords juste à 0,1 à 0,2°) | Plus petit : mesures plus sûres d'elles-mêmes (l'incertitude d'ensemble reste celle du roulis tant que `ROUTE_ROLL_SIGMA` est plus grande) |
