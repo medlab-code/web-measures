@@ -1894,6 +1894,32 @@ class Parcours(unittest.TestCase):
         self.assertEqual(redrawn, [1])
         self.assertAlmostEqual(p["pitch"], -math.atan2(self.CAMERA - 1.5 + 1.0, math.hypot(5.0, 3.5)), places=6)
 
+    def test_calage_objet_trop_court(self):
+        """Calage manuel : un objet dont le sommet est à moins de 3° au-dessus du pied n'est pas validable : consigne
+        avec la raison et la valeur, bouton grisé (tilt_ready faux), refus posé, rien d'enregistré ; à 5°, accepté."""
+        a = self.app
+        a.set_mode("tilt")
+        self.show("p1")
+        a.click(0.62, -0.12)
+        a.click(0.62, -0.12 + math.radians(1.5))
+        state = json.loads(a.state())
+        self.assertTrue(state["tilt_placed"])
+        self.assertFalse(state["tilt_ready"])
+        text = a.status()
+        self.assertIn("Sommet trop proche du pied (1,5° ; au moins 3°)", text)
+        a.validate_tilt()
+        self.assertIn("Sommet trop proche du pied", a.take_refusal())
+        self.assertEqual(a.take_refusal(), "")  # une seule fois
+        self.assertEqual(json.loads(a.calibration_json()).get("verticals", {}).get("p1", []), [])
+        self.assertTrue(json.loads(a.state())["tilt_placed"])  # clics gardés, croix déplaçable
+        a.click(0.62, -0.12 + math.radians(1.5), True)  # sélection de la croix du sommet
+        a.click(0.62, -0.12 + math.radians(5.0))
+        state = json.loads(a.state())
+        self.assertTrue(state["tilt_ready"])
+        self.assertIn("1 objet calé", a.validate_tilt())
+        self.assertEqual(a.take_refusal(), "")
+        self.assertEqual(len(json.loads(a.calibration_json())["verticals"]["p1"]), 1)
+
     def test_calage_objet_vertical(self):
         """Calage : pied, sommet, sommet sélectionné sur sa croix puis déplacé, validation (navigateur.html)."""
         a = self.app

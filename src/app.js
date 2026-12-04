@@ -81,7 +81,8 @@ import { Visionneuse } from "./visionneuse.js";
     aiming: false,
     pointReady: false,  // visées qui donnent un point (bouton « Valider le point triangulé »)
     singleM: null,  // relevé, une seule visée : précision (m) de l'objet gardé sur cette photo
-    tiltReady: false,  // calage de l'inclinaison : pied et sommet placés (bouton « Valider l'objet vertical »)
+    tiltPlaced: false,  // calage de l'inclinaison : pied et sommet placés (bouton « Valider l'objet vertical » montré)
+    tiltReady: false,  // et objet acceptable (bouton actif, sinon grisé)
     newMeasure: null,  // largeur faite : nom du point de référence (bouton « Nouvelle mesure depuis A »)
     tilted: false,  // inclinaison de la photo affichée calée
     tiltAnimation: null,  // attente (Attente) du calcul automatique de l'inclinaison, au centre de la visionneuse
@@ -909,6 +910,7 @@ import { Visionneuse } from "./visionneuse.js";
     }
     etat.pointReady = state.point;
     etat.singleM = state.single_m;
+    etat.tiltPlaced = state.tilt_placed;
     etat.tiltReady = state.tilt_ready;
     etat.pointSelected = state.point_sel;
     const keptBefore = Boolean(etat.height?.validee);
@@ -1056,7 +1058,7 @@ import { Visionneuse } from "./visionneuse.js";
     openPhotoReady, reticleColor, onArrow, LOADING, scheduleDeclutter, waitParcelTiles, goToPhoto,
   } = Mesure.init({
     etat, showMapMeasureButton, viewer, stopPlayer, syncMapMeasure, updatePlayer, refresh, overlayAt, overlayHiddenTest,
-    movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store,
+    movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store, setStatus,
     escapeHtml, showPane,
     editReleve: (k, fresh) => editReleve(k, fresh),  // relevé : déclaré plus bas (Releve.init)
   });

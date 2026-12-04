@@ -118,6 +118,20 @@ def _unit(v):
     return (v[0] / n, v[1] / n, v[2] / n)
 
 
+def vertical_problem(bottom, top):
+    """Raison pour laquelle l'objet (pied, sommet : (cap, élévation) en degrés) est refusé, ou None s'il convient.
+    Règle unique : tilt_from_verticals la lève en erreur, la page la dit avant la validation."""
+    rise = top[1] - bottom[1]
+    if rise < MIN_SPAN:
+        txt = "{:.1f}".format(max(rise, 0.0)).replace(".", ",")
+        return ("Sommet trop proche du pied ({}° ; au moins {:.0f}°) : choisissez un objet plus haut ou plus proche, "
+                "ou déplacez la croix du sommet.".format(txt, MIN_SPAN))
+    if abs((top[0] - bottom[0] + 540) % 360 - 180) > MAX_LEAN:
+        return ("Le pied et le sommet ne semblent pas appartenir au même objet vertical : déplacez la croix du "
+                "sommet au-dessus du pied.")
+    return None
+
+
 def tilt_from_verticals(verticals, prior=None):
     """Verticale vraie dans le repère de la photo, d'après des objets verticaux.
 
@@ -133,11 +147,9 @@ def tilt_from_verticals(verticals, prior=None):
     """
     normals = []
     for bottom, top in verticals:
-        if top[1] - bottom[1] < MIN_SPAN:
-            raise CalibrationError("Cliquez d'abord le pied, puis le sommet de l'objet vertical, "
-                                   "assez haut (au moins {:.0f}° plus haut).".format(MIN_SPAN))
-        if abs((top[0] - bottom[0] + 540) % 360 - 180) > MAX_LEAN:
-            raise CalibrationError("Le pied et le sommet ne semblent pas appartenir au même objet vertical.")
+        problem = vertical_problem(bottom, top)
+        if problem:
+            raise CalibrationError(problem)
         normals.append(_unit(_cross(vector(*bottom), vector(*top))))
     # Verticale vraie (a, b, 1) : n·(a, b, 1) = 0 pour chaque objet, moindres carrés.
     # Un léger amortissement donne la plus petite correction compatible quand les objets

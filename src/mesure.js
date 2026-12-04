@@ -17,7 +17,7 @@ const Mesure = {
     const $ = (selector) => document.querySelector(selector);
     const {
       etat, showMapMeasureButton, viewer, stopPlayer, syncMapMeasure, updatePlayer, refresh, overlayAt, overlayHiddenTest,
-      movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store, editReleve,
+      movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store, setStatus, editReleve,
       escapeHtml,
     } = host;
 
@@ -596,7 +596,8 @@ const Mesure = {
       $("#garder-seul").hidden = !etat.measuring || mode !== "releve" || etat.singleM == null || viewer.hidden;
       if (etat.singleM != null)
         $("#garder-seul").textContent = `✔ Garder sur cette seule photo (± ${String(etat.singleM).replace(".", ",")} m)`;
-      $("#valider-objet").hidden = !etat.measuring || !etat.tiltReady || viewer.hidden;
+      $("#valider-objet").hidden = !etat.measuring || !etat.tiltPlaced || viewer.hidden;
+      $("#valider-objet").disabled = !etat.tiltReady;  // grisé tant que l'objet serait refusé (sommet trop proche du pied…)
       $("#nouvelle-mesure").hidden = !etat.measuring || !etat.newMeasure || viewer.hidden;
       $("#placer-carte").hidden = !etat.measuring || mode !== "releve" || viewer.hidden;
       if (etat.placing && $("#placer-carte").hidden) setPlacing(false);  // mesure arrêtée, autre mode
@@ -630,7 +631,11 @@ const Mesure = {
       $("#camera").value = Number(event.target.dataset.value).toFixed(2);
       setCamera();
     });
-    $("#valider-objet").addEventListener("click", () => refresh(etat.app.validate_tilt()));
+    $("#valider-objet").addEventListener("click", () => {
+      refresh(etat.app.validate_tilt());
+      const refus = etat.app.take_refusal();  // refus restant : sa raison dans la bulle de la visionneuse
+      if (refus) setStatus(refus, "echec");
+    });
     $("#garder").addEventListener("click", () => {
       const before = etat.app.has_releve() ? etat.app.releve_json() : "";
       refresh(etat.app.keep_point());

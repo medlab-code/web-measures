@@ -256,7 +256,9 @@ class App(Pose, Chutes, Nez, session.Session):
         return self.status()
 
     def state(self):
-        out = dict(super().state(), tilt_ready=self._tilt_pending() and len(self.tilt_clicks) == 2)
+        placed = self._tilt_pending() and len(self.tilt_clicks) == 2
+        # tilt_placed : pied et sommet placés (bouton montré) ; tilt_ready : et l'objet serait accepté (bouton actif)
+        out = dict(super().state(), tilt_placed=placed, tilt_ready=placed and self._tilt_problem() is None)
         out["tilt_reason"] = self._tilt_reason()
         out["height"] = self._height_card()
         # Effacer, Refaire, Tout effacer : grisés quand ils n'auraient pas d'effet
@@ -1168,13 +1170,27 @@ class App(Pose, Chutes, Nez, session.Session):
                             "« ✔ Valider l'objet vertical » (« Effacer » retire son dernier clic).")
         return self.status()
 
+    def _tilt_problem(self):
+        """Raison du refus de l'objet vertical en cours (pied et sommet placés), ou None : même règle que la
+        validation, sur les mêmes coordonnées (c["raw"])."""
+        if len(self.tilt_clicks) != 2:
+            return None
+        bottom, top = (tuple(c["raw"]) for c in self.tilt_clicks)
+        return calibration.vertical_problem(bottom, top)
+
     def validate_tilt(self):
-        """« Valider l'objet vertical » : le pied et le sommet cliqués calent l'inclinaison de la photo."""
+        """« Valider l'objet vertical » : le pied et le sommet cliqués calent l'inclinaison de la photo.
+        Un objet refusé (voir _tilt_problem) garde ses clics et pose le refus (bulle de la page)."""
+        self.refusal = None
         if self._tilt_pending() and len(self.tilt_clicks) == 2:
+            if self._tilt_problem() is not None:
+                self.refusal = True
+                return self.status()
             clicks, self.tilt_clicks, self.tilt_sel = self.tilt_clicks, [], None
             for c in clicks:
                 self.calibrator.add_click(c)
             self._after_calibration(self.calibrator)
+            self.refusal = bool(self.calibrator.error)
         return self.status()
 
     def _calibration_text(self):
@@ -1187,6 +1203,9 @@ class App(Pose, Chutes, Nez, session.Session):
         if len(self.tilt_clicks) == 1:
             return ("Calage de l'inclinaison, objet {} : cliquez maintenant son sommet, le plus haut possible sur "
                     "la même verticale (zoomez pour être précis).").format(n)
+        problem = self._tilt_problem()
+        if problem:
+            return "Objet {} : {}".format(n, problem)
         return ("Objet {} : pied et sommet placés. Pour en déplacer un, cliquez sa croix puis sa position exacte ; "
                 "sinon « ✔ Valider l'objet vertical ».").format(n)
 

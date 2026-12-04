@@ -622,7 +622,7 @@ soit le zoom ; ailleurs, le clic est un point de mesure), puis :
 
 **Caler les photos** (bouton équerre « Calage de l'inclinaison » de la visionneuse, qui entre en mesure en mode calage) : inclinaison calculée automatiquement
 d'après les verticales de la photo (en arrière-plan), ou calée à la main : pied puis sommet de
-deux objets verticaux, à environ 90° l'un de l'autre. Le calage du cap et de la position
+deux objets verticaux, à environ 90° l'un de l'autre. Le sommet doit être au moins 3° plus haut que le pied (et sur la même verticale, à 30° de cap près) : sinon la consigne le dit avec la valeur (« Sommet trop proche du pied (1,8° ; au moins 3°) »), le bouton « ✔ Valider l'objet vertical » est grisé, les clics restent et leur croix se déplace ; un refus restant à la validation s'affiche dans la bulle de la visionneuse. Le calage du cap et de la position
 (repères sur la carte) n'est pas proposé : le cap n'entre presque pas dans les hauteurs, et le cap EXIF des photos de relevé est déjà juste à 0,3° près. Un calage de cap et de position contenu dans un fichier importé reste appliqué.
 
 Les consignes de chaque calage disent l'étape en cours et ce qui est déjà fait.
