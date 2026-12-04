@@ -33,8 +33,8 @@ pour un échec ou un avertissement ; sur la grande vue quand la carte est en gra
 GeoJSON ; chaque point de référence avec ses mesures dessous, fiche PDF, commentaire par ✎), **Photo** (en tête, date,
 producteur et caméra, bouton « Ajouter » aux favoris, identifiant à copier ; position : précision GPS, sol, inclinaison
 et calage, chacun avec son voyant ; détails ; « Photo aléatoire » (photo tirée au hasard de l'instance choisie parmi celles qui passent le filtre : producteur, date, type, précision GPS ; une séquence au hasard, puis une photo au hasard dans sa durée) ; « Aller à une photo » par son identifiant ou un lien ; export et
-import du calage), **Couche**, **Vidéo** et **Parcours** (parcours gardés), avec le nombre de
-résultats et de parcours sur l'onglet ; en bas, les boutons **Favoris** (photos favorites, renommables par ✎, export et import ; nombre de favoris sur le bouton, comme un onglet mémorisé « Favoris » s'ouvre toujours), **Filtre** (instance Panoramax, filtre des photos ; point orange quand un filtre est actif),
+import du calage), **Couche**, avec le nombre de
+résultats sur l'onglet ; en bas, les boutons **Favoris** (photos favorites, renommables par ✎, export et import ; nombre de favoris sur le bouton, comme un onglet mémorisé « Favoris » s'ouvre toujours), **Filtre** (instance Panoramax, filtre des photos ; point orange quand un filtre est actif),
 **Réglages** (hauteur de caméra, thème, options) et **Services**. Dans **Filtre**, le champ **Séquence** (UUID d'une séquence Panoramax, d'un lien qui le contient ou d'une photo) ne garde sur la carte (normale, en grand ou détachée) que les lignes et les photos de cette séquence et la cadre ; « Retirer » (grisé sans filtre) rend tout le filaire, et ce filtre n'est pas gardé d'une visite à l'autre. La consigne de
 mesure est dans la fiche « Action en cours » de l'onglet Informations. Thème jour ou nuit : comme le système par défaut, ou choisi
 dans Réglages. « Taille des boutons et étiquettes » (Réglages › Affichage : normale, grande ×1,25 par défaut, très grande ×1,5 ; gardée dans le navigateur, effet
@@ -106,211 +106,6 @@ compte aussi le relief : la droite est posée sur le MNT LiDAR HD (RGE ALTI à d
 **Faire glisser la droite en profondeur** : ni croix ni flèche (rien ne gêne la mesure des petits objets) : la droite elle-même se saisit, dans une bande invisible de ±8 px de part et d'autre (près des deux poignées rouges, celles-ci sont prioritaires). Au survol la droite s'épaissit (4,5 px au lieu de 2,5) et le curseur devient ↕ ; l'encart rappelle les gestes (« glisser : profondeur · clic droit glissé (ou Maj) : rotation · double clic : perpendiculaire »). **Clic gauche maintenu et glissé** : la droite avance ou recule, dans la visionneuse comme sur la carte (sur la carte, le long du cap ; mêmes gestes sur la droite de la carte, prolongements compris) ; le point saisi suit le pointeur. Pendant le glissement un aperçu rapide est tracé (calcul géométrique, sans relire le relief) ; au relâchement la droite se fixe et le relief est relu à la nouvelle distance (l'encart dit « relief en lecture… »). Un simple clic (moins de 5 px de déplacement) ne change rien. Tant que le clic est tenu, la vue panoramique ne tourne pas, la carte ne se déplace pas ; hors de la droite, la vue tourne normalement. L'étiquette de la largeur est décollée de la droite, au-dessus d'elle. La droite reste perpendiculaire à l'axe du véhicule (la rotation est le clic droit, ci-dessous). Butées : près, la distance du nez (capot : 4,4 m, 4,8 m ou 4,5 m) ; au loin, la distance du nez plus l'écart réel jusqu'à la photo suivante de la séquence (souvent 5 m) plus 1 m de recouvrement, soit nez + 6 m si la photo suivante n'est pas connue : au-delà, la droite serait mieux lue sur la photo suivante. Les poignées latérales gardent leur écart en mètres pendant le glissement, la largeur est recalculée aussitôt (l'étiquette de la photo et l'encart donnent « à 12,4 m », la distance de la droite devant la caméra ; sur la carte, le point de mesure est à cette distance). Glisser en profondeur ne relance pas le calage Bird Eye : le calcul prend la photo calée si elle l'est, sinon l'inclinaison dont on dispose. **Couleur de la droite** : verte quand la photo est calée par Bird Eye ; rouge seulement si le calage est impossible ici (mesure sans calage, donc moins sûre : le message habituel le dit) ; pendant le calage, ni l'une ni l'autre : le tracé d'attente gris défile ; elle reste verte si on la fait glisser ensuite. Même règle sur la carte. Comme le reste de cet outil, la distance n'est pas retenue (ni résultats ni export) : elle n'est lue qu'à l'écran.
 
 **Tourner la droite** : dans une courbe ou un giratoire, la direction du trajet n'est pas parallèle aux bords. **Clic droit maintenu sur la droite et glissé** horizontalement (le menu contextuel du navigateur est bloqué) la tourne autour du droit de la caméra, dans le plan du sol, de 0,1° par pixel, vers la droite dans le sens des aiguilles d'une montre, jusqu'à ±45° ; **Maj + clic gauche glissé** fait la même chose (pavés tactiles, Mac, souris sans bouton droit). Tenir **Alt** pendant le glissement rend la rotation dix fois plus fine (0,01° par pixel ; l'ancien Maj est pris par l'équivalent du clic droit ; Alt est lu pendant le glissement, car au début du clic certains gestionnaires de fenêtres de Linux le gardent pour déplacer la fenêtre). Les poignées rouges gardent leur décalage le long de la droite tournée. Pendant le glissement, aperçu rapide : la droite d'avant reste en pointillés fins, la rotation en cours (« tournée de 3,2° vers la gauche ») s'ajoute à l'étiquette de largeur ; au relâchement la droite se fixe, les pointillés disparaissent et le relief est relu à l'angle choisi (l'encart indique « relief en lecture… », la droite reste affichée). L'encart ajoute « tournée de 3,2° vers la gauche » (sens trigonométrique vu du dessus, rotation positive) ou « vers la droite » ; rien à 0°. **Double clic sur la droite** (photo ou carte) ou le bouton « Remettre perpendiculaire au trajet » (grisé à 0°) la redresse (la visionneuse ne zoome ni ne navigue, la carte ne zoome pas, la droite ne bouge pas pendant le double clic) ; la rotation est aussi remise à 0° au changement de photo (la courbure change). La largeur lue est mesurée le long de la droite tournée. Sur la carte, les gestes sont les mêmes (clic droit ou Maj + clic gauche glissé, Alt pour la finesse, double clic).
-
-**Vidéo d'un itinéraire** : onglet **« Vidéo »** du panneau, en trois temps.
-
-**1. Tracer.** « 📍 Tracer sur la carte » enchaîne les clics sur la mini-carte : le départ, l'arrivée, puis les étapes
-éventuelles ; `Échap` ou un second appui termine (un nouveau tracé remplace l'ancien). Ou bien la route, le PR de départ
-(+ distance) et le PR d'arrivée (+ distance), choisis dans des listes comme dans le requêteur, ou chacun par son 📍 ; le point
-cliqué est gardé tel quel et les champs se remplissent d'après la route et le PR trouvés là (la route déjà saisie d'abord : à
-un carrefour, l'autre route ne la remplace pas) ; retaper un PR revient au PR. Les points sont marqués sur la carte (départ
-vert, arrivée rouge, étapes bleues, en épingles).
-
-**2. Vérifier.** Les photos sont cherchées d'elles-mêmes dès que départ et arrivée sont connus, de nouveau si le tracé change,
-avec une barre d'avancement (croisements et ouvrages d'art : seulement si l'option qui s'en sert est cochée, ou en la cochant). Un bandeau donne la longueur, le nombre de photos et leurs dates : vert pour une seule séquence ;
-orange s'il y a des changements de séquence, avec le PR et les dates de chacun, un bouton « Voir » qui y centre la carte et un
-repère orange sur le tracé.
-
-**3. Choisir le mode et enregistrer.** « Brouillon » (vérifier vite le trajet : allure de la présentation, image 960 × 540, titre
-et compteur de vitesse), « Présentation » ou « Revue détaillée » (vitesse fixe, accélération latérale et V max ARP ; dévers lu
-sur le LiDAR HD à l'enregistrement, environ 1 min de plus). Cliquer sur un mode rétablit tous ses réglages (les textes du titre
-et les endroits posés restent) ; toute autre retouche est signalée « Réglages modifiés ». « 🎬 Enregistrer la vidéo » affiche la
-durée de la vidéo ; « ▶ Aperçu », « ☆ Garder » et « ↺ Effacer » suivent. Les autres réglages sont dans la liste repliée
-« Options », par thème : Compteurs, Allure, Réglages qualité, Effets spéciaux ; ce qui ne s'applique pas au mode est grisé.
-
-**Choix des photos** : elles sont choisies le long de l'itinéraire routier de la Géoplateforme (Valhalla sur la BD TOPO, en voiture, le
-plus rapide) du départ à l'arrivée par les étapes (une étape impose un passage que l'itinéraire n'aurait pas pris) : tous
-les 5 m, les photos à moins de 12 m prises dans le sens de la marche, ou dans l'autre sens (lues à rebours : l'arrière du
-véhicule se retrouve à l'avant de la vidéo ; leur nombre est affiché sous les listes) ; la séquence de chaque pas est
-choisie sur tout le parcours d'un coup (programmation dynamique), par ordre d'importance : le sens (vers l'avant, à
-rebours seulement faute d'autres photos), puis la proximité dans le temps des séquences enchaînées et le moins de
-changements (un changement vaut 1, plus 1 par 90 jours d'écart entre les deux séquences) ; un passage sans photo est
-sauté ; trajectoire virtuelle : chaque photo retenue est ramenée sur le tracé de l'itinéraire (le point le plus
-proche), qui donne l'avancée et le cap de la vidéo (l'axe de la route, y compris aux changements de séquence : pas
-d'arrêt, de recul ni de balayage latéral, la vitesse continue) ; photos à plus de 6 m du tracé (autre voie, mal
-placées) retirées ; léger flou au raccord de deux séquences (4 vues moyennées) (essais : `tests/essai-chassagne.html`, croisement de deux routes départementales et grand détour d'une route départementale : 3 séquences, aucune photo à rebours ; `tests/essai-boucle.html`, un tronçon de route départementale : une séquence, sans les boucles sur une route voisine). Sans réponse du service d'itinéraire, ou sans photo le long,
-recherche de proche en proche (même choix de séquences que la lecture ; plusieurs séquences au départ : celle qui fait
-le moins de changements). Il prévient
-aussi, en bulle orange et sous les listes, si le
-parcours passe d'une séquence à l'autre (dates des séquences ; les photos peuvent différer) ; « 🎬 Enregistrer la
-vidéo » demande le fichier puis la calcule (deux clics : le navigateur n'ouvre la boîte d'enregistrement que juste
-après un clic). Changer le départ ou l'arrivée oblige à la préparer de nouveau. La vidéo est calculée image par
-image, hors de la visionneuse : 1080p, 720p ou 480p au choix (voir « Format »), 30 images par seconde, H.264 à 80 Mbit/s
-en 1080p, 40 en 720p, 20 en 480p (environ 10 Mo par seconde de vidéo en 1080p, moins si le poste n'atteint pas ce débit ; à 30 Mbit/s, image en blocs sous Windows). Firefox sous Linux, en français, annonce le
-H.264 sans réussir à l'encoder (bug Mozilla 2085549 : niveau « 3,1 » écrit avec une virgule ; lancé avec
-`LC_NUMERIC=C`, il l'encode) : VP9, à 20 Mbit/s en 1080p, pris alors d'office, de qualité voisine, calcul environ quatre fois plus long, fichier lu
-par Chrome, Firefox et VLC, peut-être pas par PowerPoint, une seconde d'arrêt au début et à la fin. Deux listes à côté du bouton : la vitesse
-simulée (de 30 à 720 km/h, 90 par défaut, puis Mach 1 et Mach 2 : 1 235 et 2 470 km/h, vitesse du son au niveau de
-la mer ; des photos y sont sautées) et la part des photos de la séquence prises (1/1, 1/2, 1/4, 1/8 ;
-chaque choix indique l'écart obtenu, par exemple « une tous les 10 m »).  S'affichent aussi le nombre de photos retenues, la durée de la vidéo et le nombre de photos
-par seconde ; au-delà de 30 photos par seconde (une par image), des photos sont sautées. Mode « Présentation » (à l'ouverture : compteurs PR et vitesse et titre ; ni accélération, ni V max ARP, ni flou
-ou corrections de luminosité ; la vitesse simulée et la rampe, grisées, y sont remplacées par l'« Allure » : très vite dans les
-lignes droites, 400 km/h par défaut, de 50 à 600 ; dans les virages, vitesse selon le rayon R, d'après la rotation du cap
-lissé sur ± 10 m : celle où la vue tourne à la réglette « Virages, rotation », 12 °/s par défaut, de 4 à 40, multipliée par
-1 + R / 300 m pour ne pas freiner les grandes courbes (par défaut, environ 45 km/h à 50 m de rayon, 100 à 100 m, 240 à 200 m), atteinte
-environ 2 s avant l'entrée de la courbe pour voir ce que voit le conducteur en approchant ; jamais sous « Au plus bas », 15 km/h par
-défaut ; arrêt de 0,5 s sur la première et la dernière vue ; changements d'allure rapides, pas réalistes : la vitesse varie
-d'un facteur 2,7 en « Transitions » au plus, 0,5 s par défaut, de 0,25 à 3 (400 → 147 km/h en 0,5 s ; 8 m/s² au moins près de l'arrêt) ;
-vitesse lissée sur ± 8 m ; réglettes provisoires, à affiner ;
-« Arrêts » : aux endroits choisis sur la mini-carte (📍, repère rouge, à moins de 30 m du parcours), la vidéo ralentit,
-s'arrête le temps choisi, 3 s par défaut, de 1 à 10, et repart); « Croisements et ouvrages d'art » (décochée) : à la préparation (ou en la cochant), repères orange posés
-d'eux-mêmes sur les croisements de routes revêtues de la BD TOPO (départementales, voies communales, giratoires ; pas les
-chemins ni les routes empierrées) et sur les tronçons hors du sol (ponts, passages supérieurs, tunnels), à moins de 15 m
-des photos, un par 30 m ; la vidéo y passe à la vitesse choisie (50 km/h par défaut, de 20 à 90) sur ± 15 m, freinage et
-reprise progressifs ; clic sur un repère : retiré, 📍 : un point ajouté ; gardés avec le parcours, retirés à la
-préparation s'ils sont à plus de 30 m du nouveau tracé. Bouton « ▶ Aperçu » (la vidéo préparée) : sans calculer la
-vidéo, un repère ambre parcourt le tracé sur la mini-carte en temps réel, à l'allure de la vidéo (virages, arrêts, regards
-aux croisements, point d'intérêt, tours d'horizon), avec sa vitesse et le temps écoulé ; second clic : arrêt. Le tracé de
-la vidéo préparée est coloré selon la vitesse (tronçons de 10 m : bleu à 20 km/h, vert à 60, jaune à 100, rouge à 150 et
-plus) et suit chaque changement de réglage ou « Revue détaillée » (compteurs PR, vitesse, accélération latérale et
-V max ARP, sans rampe) ; le choix coche ou décoche ces options, retouchables ensuite, et une ligne d'aide le résume.
-Les options ci-dessous sont repliées sous « Options » ; chacune a sa case. « Corrections de luminosité » (décochée) : la luminosité de chaque photo est mesurée sur sa vignette (tout le tour
-d'horizon, sans le ciel ni le toit du véhicule ; rouge, vert et bleu séparément), six à la fois à la préparation, et gardée
-dans le navigateur (un second rendu du même parcours ne recharge rien ; une photo toutes les 0,2 s : environ 30 Kio par
-photo, 50 Mo pour 5 km la première fois). Une photo isolée que la caméra a ratée (25 à 85 % plus claire ou plus sombre
-que ses voisines dans une forêt) est ramenée sur la médiane des photos de sa séquence prises à ± 0,6 s, si elle s'en
-écarte de plus de 22 % (même gain sur les trois couleurs : la teinte ne change pas) : la vidéo ne clignote plus, et les vrais changements du décor (clairière, champ) sont gardés.
-Ne sont pas corrigés : la surexposition qui dure 2 à 3 s à la sortie de l'ombre (la caméra s'adapte lentement ; une
-médiane plus large l'atténue mais assombrit aussi le décor des forêts) et le ciel brûlé sous les arbres (perdu dans la
-photo). Raccords de séquence, avec ou sans l'option, pour qu'ils se voient le moins possible : la séquence suivante est
-choisie là où ses photos et celles de la précédente sont au même endroit (un mètre d'écart compte comme un tiers de
-changement de séquence) ; une autre campagne pouvant être bien plus claire ou plus sombre (juillet 2025 : 1,5 fois plus
-clair que mai au carrefour de deux routes départementales), la nouvelle séquence est ramenée sur la précédente (3 photos mesurées de part
-et d'autre, rouge, vert et bleu), puis revient peu à peu à sa propre exposition sur 100 m ; la dernière photo de la séquence quittée est écartée (souvent déjà engagée là où
-cette séquence quitte le parcours) si la suivante reste devant ; l'écart entre les deux photos du raccord est traversé en 0,8 s au plus (section
-sans photos : le compteur garde la vitesse d'avant), et sur cet écart la vue avance dans la photo quittée par un zoom progressif (jusqu'à 2 fois) centré sur la
-direction de la photo suivante, puis passe à celle-ci par un fondu court sur les 4 derniers mètres (30 % de la traversée au moins) : le mouvement continue et l'image double ne dure qu'un instant
-(raccord à 15 m d'écart : 0,3 s au lieu de 1,1 s figée). « Rampe de vitesse » (décochée, grisée en Présentation) : la vitesse choisie devient celle des lignes droites ; la
-vidéo ralentit dans les virages et aux carrefours (facteur 1 / (1 + rotation du cap / 1,5° par mètre), la rotation
-au-delà de 1° par mètre, virage marqué, comptant double ; jusqu'à 35 % au plus bas : virage de 30 m de rayon à 37 %), part et s'arrête en douceur sur 50 m, sans à-coup (vitesse lissée sur ± 15 m) ; la durée affichée en
-tient compte. Sur la D115D (1,1 km, rayon de 95 m au plus serré), la vitesse varie de 76 à 100 % et la vidéo passe
-de 47,5 à 53 s à 90 km/h. « Titre » (cochée, thème Compteurs) : carton au début,
-cadre sombre en haut au centre, un peu écarté du bord, souligné d'un trait ambre, titre en gras et sous-titre plus clair
-centrés, descendu en fondu à l'entrée (0,3 à 0,9 s), effacé en fondu de 4 à 4,6 s ; texte libre (80 caractères) et sous-titre libre, ou,
-laissés vides, la route et les PR de départ et d'arrivée, et la date des photos ; « Rappel en incrustation » (décoché) :
-le titre en petit en haut à gauche ensuite, jusqu'à la fin ; champs grisés sans titre. « Compteur PR » (cochée à l'ouverture) : en bas à gauche, la route et
-le PR ; les mètres défilent en continu, en rouleaux comme un compteur kilométrique (interpolés image par image entre
-les photos ; au passage d'un PR, l'ancien va jusqu'à son bout, puis le nouveau). Le PR de chaque photo est cherché à
-la préparation, sur la route du parcours (autre route après une bifurcation : cherchée une fois), avec les sections
-et PR de la BD TOPO déjà gardés en cache. « Compteur de vitesse » (cochée à l'ouverture) : en bas à droite, dans le même cadre,
-la vitesse de la vidéo à chaque instant en km/h (rampe, ralentissements, arrêts du tour d'horizon), lissée sur un
-quart de seconde comme une aiguille ; chiffres en rouleaux, zéros de tête masqués. « Accélération latérale » (décochée) : en bas à droite, à gauche du compteur
-de vitesse s'il est affiché, l'accélération latérale ressentie (« Accél. ressentie »), en millièmes de g (mG) :
-a / g - dévers en valeur absolue (en ligne droite, la pente en travers de la chaussée ; dévers compté nul s'il manque),
-pic du virage affiché tel quel (le chiffre monte aussitôt et ne redescend que de 20 mG au moins : pas de battement),
-a = v² × courbure, la courbure étant la rotation du cap lissé sur 10 m (trajectoire lissée sur ± 15 m : les
-virages de moins de 30 m de rayon environ sont sous-estimés). Chiffre coloré selon le frottement transversal mobilisé
-f = a / g - dévers (dévers vers l'intérieur du virage), comparé à celui des rayons de l'ARP (SETRA, août 1994, § 3.1) à
-cette vitesse (ramenée entre 60 et 100 km/h, les catégories R 60, T 80 et R 80, T 100) : vert jusqu'au rayon non déversé
-Rnd (600, 900, 1 300 m, chaussée en toit à 2,5 % : f = 0,072, 0,081, 0,086), jaune jusqu'au rayon minimal Rm (120, 240,
-425 m, dévers de 7 % : f = 0,166, 0,140, 0,116), rouge au-delà. Dévers lu sur le MNT LiDAR HD (service d'altimétrie de
-la Géoplateforme ; pas le RGE ALTI, trop grossier ; lent, car le service n'accepte que 5 requêtes par seconde : 1 min
-environ pour 5 km, avancement affiché) : plan ajusté sur 15 points à ± 1,5 m autour de la caméra, en cochant
-l'option ou à la préparation ; l'aide de l'option dit si les couleurs sont conformes à l'ARP (dévers lu partout) ou
-approchées (dévers compté nul là où il manque). Sur un pont, le LiDAR donne le terrain sous le tablier : dévers faux. « Vitesse max ARP » (décochée) : en bas à
-droite, au-dessus du compteur de vitesse, la plus haute vitesse à laquelle le virage resterait vert (même calcul, même
-dévers, seuil du rayon non déversé de l'ARP à cette vitesse), la plus basse sur 30 m (point critique du virage, affiché tel quel ; le chiffre ne remonte que de 5 km/h au moins) ; « — » à 150 km/h ou plus (ligne droite,
-grande courbe). Calcul, seuils de l'ARP et exemples détaillés : [`docs/CALCULS.md`](CALCULS.md),
-§ 11. Au raccord de deux séquences, le cap de la vue est lissé plus
-largement à moins de 40 m (± 40 m au lieu de ± 15 m, retour en douceur sur les 40 m suivants : le décalage des deux
-trajectoires ne fait pas de coup de volant ; 1,5 m de décalage : cap écarté de 1,1° au lieu de 2,9°) et le fondu d'une séquence à l'autre est toujours flouté (flou cinétique, même décoché) pour masquer
-leurs différences. Le panoramique au changement de séquence (tour complet sur le raccord) a été retiré. « Regard aux croisements » (décochée) : à l'approche d'un carrefour avec une
-route revêtue (BD TOPO : route à une ou deux chaussées, rond-point, bretelle, type autoroutier ; pas les chemins de
-vigne), la vue se tourne en 0,8 s vers la voie croisée, dans son axe dès 0,9 s avant le carrefour (anticipation), et
-le reste au niveau du carrefour (cap de la
-voie à 10 m du carrefour, 120° au plus ; voies des deux côtés : la gauche jusqu'au passage, puis la droite), puis
-revient dans l'axe du parcours par le même mouvement, deux fois plus vite (un seul regard pour des carrefours à moins
-de 60 m, giratoire) ; pour avoir le temps de voir la voie, la vidéo ralentit pendant tout le regard (freinage et
-reprise en 1,5 s) jusqu'à la « vitesse de regard » (réglette de 30 à 130 km/h, 70 par défaut), en plafond progressif :
-v / (1 + (v / V)³)^(1/3), presque rien en dessous (30 → 29 km/h), V au plus au-dessus (90 → 62, 360 → 70 km/h) ; la maquette de la chaussée reste dans l'axe de la route. « Point d'intérêt » (décochée, un seul pour l'instant) : la cible est un objet du relevé (liste « Cible » :
-« n° 3 · premier champ »), triangulé avec le bouton « Relevé d'objets » de la visionneuse ; sans objet, la liste est grisée et invite à en
-relever un. Sa position et son altitude NGF font viser juste, jusqu'en hauteur (le sommet d'un clocher si c'est lui
-qu'on a visé) ; la caméra : sol sous elle (LiDAR HD, sinon RGE ALTI) plus 2,4 m ; objet sans altitude : sol sous lui.
-Zone de l'effet : « ✏ Zone » puis deux clics sur la mini-carte le long de la route (seules les extrémités comptent,
-ramenées sur le parcours à 30 m au plus ; la vidéo préparée, la portion du parcours concernée s'affiche en violet ;
-clic sur le trait : zone retirée) ; sans trait, 150 m avant et après le passage au plus près. Dans la zone, la vue se
-tourne vers la cible en 1 s et la suit (120° au plus), puis revient dans l'axe en 0,5 s. Réglettes : vitesse pendant
-l'effet (de 30 à 130 km/h, même plafond progressif que le regard aux croisements, ou « sans ralentir »), zoom max
-(× 1 à × 3 ; net jusqu'à × 1,4 environ, les tuiles étant prises en pleine définition) ; interrupteurs « Zoom lié à
-la distance » (la cible garde à peu près sa taille : zoom plus fort de loin, × 1 au plus près ; sinon il monte
-jusqu'au passage au plus près puis redescend) et « Tonneau au plus près » (durée et alternance des tonneaux).
-« Tonneau » (décochée) : aux endroits choisis par 📍 sur la mini-carte (un par clic, repère bleu, un clic
-sur le repère le retire ; à moins de 30 m du parcours, sinon la vidéo le refuse avec son numéro), l'image fait un
-tour complet de roulis, dans un sens puis dans l'autre d'un tonneau au suivant (ordre du parcours) (durée réglable de 1 à 10 s, 3 s par défaut), lent au
-départ et à l'arrivée, pendant que la caméra avance ; titre et compteur restent droits ; activer l'interrupteur sans endroit
-lance le choix sur la carte, poser un endroit l'active, retirer le dernier le désactive. « Petite planète » (décochée) :
-sur les tronçons tracés sur la mini-carte (📍 puis un clic au début et un à la fin, trait bleu nuit et repère vert
-d'eau en son milieu, extrémités à moins de 30 m du parcours, 50 m au moins ; un parcours gardé avant le 01/11 n'a que
-l'endroit : 50 m centrés sur lui), la vue descend vers le sol en
-s'élargissant jusqu'à 300° (passage continu de la perspective à la projection stéréographique) : le paysage s'enroule
-en boule, route vers le haut, et la planète tourne avec la route ; enroulement au début du tronçon et déroulement à
-sa fin (réglette « Transition » : 0, 1, 2 ou 3 s, 1 s par défaut, la moitié du tronçon au plus ; 0 : planète d'emblée
-sur tout le tronçon ; image SD des photos une fois la vue assez ouverte (moitié de la transition), tuiles réduites avant : calcul environ 3 fois plus rapide ; interrupteur « Tonneau pendant la transition » : un tour complet de roulis pendant l'enroulement,
-un autre en sens inverse pendant le déroulement, grisé sans transition ; interrupteur « Tout le parcours » : du départ à l'arrivée, sans tronçon à tracer, 📍 grisé), la
-caméra continue d'avancer ; réglette « Rotation » : elle
-tourne aussi sur elle-même (de 0, sans, à 90° par seconde, 20 par défaut ; vue revenue droite à la fin) ; tout le tour des photos est chargé sur ces
-tronçons (tuiles réduites au tiers). Le toit du véhicule occupe le centre de la planète. « Tour d'horizon » (décochée) : aux endroits
-choisis de même (📍, repère brun), la vue fait un tour complet dans le plan de l'horizon pour montrer les espaces
-plats, lent au départ et à l'arrivée, sens alterné d'un tour au suivant (réglette de 2 à 20 s, 8 s par défaut) ;
-« Arrêt pendant le tour » (coché) : la caméra s'arrête le temps du tour sur la photo la plus proche (image nette, la
-vidéo s'allonge d'autant), sinon elle continue d'avancer. Ces
-options chargent plus de tuiles aux endroits concernés (tout le tour pour le tour d'horizon). « Flou cinétique »
-(décochée par défaut) : chaque
-image est la moyenne de 8 vues réparties depuis la position de l'image précédente (obturateur ouvert toute l'image) ;
-ce qui défile vite près de la caméra (chaussée, muret, vignes du bord) s'étire dans le sens du mouvement, le lointain
-reste net ; calcul plus long (rendu huit fois, sans téléchargement de plus). Moins de photos :
-moins de téléchargement (environ 5 Mo de tuiles par photo), mais plus d'écart à combler entre deux photos. Les images viennent des tuiles HD des photos du parcours (seulement celles du champ).
-Regard dans l'axe de la trajectoire lissée sur ± 15 m (sans les à-coups du cap de chaque photo), horizon
-corrigé de la pente de la route, champ de 80° (le toit du véhicule n'y entre pas). Entre deux photos, la
-caméra avance réellement dans une maquette simple de chacune (chaussée plane sur 4 m de part et d'autre
-de l'axe, reste du décor sur une sphère de 60 m) : la chaussée défile sans à-coup, puis la photo suivante
-prend le relais en fondu. Limites : un objet proche et haut (arbre, poteau) se dédouble pendant le
-fondu, la ligne des collines aussi un peu (photos qui ne penchent pas pareil). « Format » : grille VP9, H.264, H.265 × 1080p, 720p, 480p, chaque choix testé sur le poste (une image encodée) à la première ouverture de l'onglet : vert, encodeur matériel ; jaune, encodeur logiciel, plus lent ; grisé, pas disponible (H.265 : 30 Mbit/s en 1080p, fichier pas lu par
-tous les lecteurs, pas d'encodeur logiciel). Si l'encodeur refuse finalement le format choisi, le premier autre format qui encode est pris, dit à la fin du calcul. Toute la grille est grisée en brouillon. Le VP8 n'est pas proposé : il n'entre pas dans un fichier MP4. « Brouillon (rapide) » (décochée) : image SD
-de chaque photo au lieu de ses tuiles HD, vidéo en 960 × 540, à 7,5 Mbit/s, pour vérifier un parcours et ses effets avant le calcul final ;
-image floue (panneaux et marquage lointain illisibles) ; seuls restent le titre, le compteur de vitesse et les variations de vitesse automatiques (allure, ralentissements, rampe), le reste est grisé et ignoré.
-« Stabilisation » (cochée, sauf en brouillon ; une étape avant la première image, avec son avancement dans la bulle de message) : les photos ne donnent ni tangage ni roulis ; le décalage entre deux photos voisines est mesuré sur leur image SD et les petits
-sauts sont retirés du tangage et du roulis (au plus 2° par photo, variations sur plus de 40 m gardées) ; cap non corrigé par les images (le décor proche fausse la mesure), mais, avec ou sans l'option, l'arrondi au degré du cap des photos est lissé sur ± 60 m dans chaque séquence ; le cap de la vue suit la direction de l'axe de la route sur la plus longue portion, jusqu'à ± 150 m, qui s'écarte de moins de 1 m de sa corde : fixe en ligne droite malgré les petits coudes du tracé BD TOPO, il revient à ± 15 m dans les virages (± 30 m à 450 m de rayon, ± 60 m à 1 800 m) ; une image SD de plus à télécharger par photo. Chaque photo est vue de sa propre caméra et passe à la suivante par un fondu enchaîné
-(l'avancée simulée dans une maquette, retirée le 01/11/2026, faisait sauter le ciel et les côtés). Le calcul prend environ
-deux fois la durée de la vidéo si les tuiles sont déjà en cache (« ■ Arrêter » l'interrompt) ; sous Chrome et Edge, la
-vidéo est écrite dans le fichier choisi au fur et à mesure (mémoire constante, même pour un long parcours ; arrêt ou
-échec : fichier laissé vide), sous Firefox assemblée en mémoire puis téléchargée ; l'avancement s'affiche dans la ligne
-d'état, et l'erreur éventuelle y reste. Bibliothèque
-mp4-muxer chargée au premier export seulement. Grisé tant que le départ ou l'arrivée manque, pendant la
-préparation et le calcul, et dans les navigateurs sans WebCodecs.
-
-Les endroits des effets (arrêts, ralentissements, tonneaux, petites planètes, tours d'horizon) à plus de 30 m du
-parcours, repères d'un autre parcours par exemple, sont ignorés par la vidéo (elle n'échoue plus) et nommés dans le
-message de fin (« Repères ignorés, à plus de 30 m du parcours : arrêt n° 1 à 791 m »).
-
-« ↺ Effacer » (onglet Vidéo) remet le parcours et ses réglages à zéro : départ et arrivée effacés, options et réglettes
-à leur valeur par défaut, endroits des tonneaux, planètes et tours retirés, zone du point d'intérêt effacée ; le filtre
-des photos et les parcours gardés ne changent pas. Grisé quand tout est déjà à zéro et pendant le calcul.
-
-**Parcours gardés** (onglet Parcours) : « ☆ Garder » (onglet Vidéo, dès que départ et arrivée sont saisis) garde le
-parcours avec tous ses réglages : départ et arrivée (route, PR et distances, points sur la carte), vitesse, part des
-photos, toutes les options et leurs réglettes, endroits des tonneaux, des petites planètes et des tours d'horizon, zone et cible du point
-d'intérêt, filtre de date des photos, instance choisie et producteur de la photo affichée au moment de garder. Rouvert, le parcours
-remet cette instance et ce producteur dans le filtre (« Tous » s'il n'en avait pas ; un parcours gardé avant cette version les laisse
-tels quels) ; plus aucune photo de ce producteur à son départ ni à son arrivée : le filtre producteur est retiré, et le parcours se fait avec les photos qui restent ; instance
-inconnue d'un fichier importé : l'instance choisie reste, avec un message. Nommé d'après la route et les PR, daté ; pastille jaune si au moins un effet « communication » est activé (tonneau,
-petite planète, point d'intérêt, regard aux croisements, tour d'horizon), verte sinon ; gardé dans ce navigateur. Un clic sur
-son nom le rouvre dans l'onglet Vidéo (vidéo à préparer), ⤓ l'exporte seul (fichier JSON à envoyer à un collègue),
-× le retire ; rouvert, la ligne est entourée et « ☆ Garder » devient « ☆ Gardé » (grisé) ; modifié, « ☆ Enregistrer… »
-propose de l'enregistrer dans ce parcours ou d'en créer un nouveau (l'ancien reste tel quel) ; en tête, export de toute la liste et import (la liste ou un seul, ajoutés à ceux-ci ; fichier venu
-d'ailleurs : seuls les réglages connus sont repris). Cible du point d'intérêt : l'objet du relevé au même endroit,
-sinon celle du parcours, proposée en plus dans la liste « Cible » (« parcours gardé »). Les autres filtres
-(instance, producteur…) ne sont pas gardés.
 
 **Mesurer** : un bouton de la visionneuse (↕ hauteur, épingle relevé d'objets, équerre calage) entre en mesure dans son mode ; la mesure sur la carte se lance par « Mesurer sur la carte ». Il n'y a plus de bouton « Mesure » ni de liste « Mode » à l'écran (commandes cachées, pilotées par ces boutons). À son lancement, l'onglet **Informations** s'ouvre de lui-même (et reste ouvert à la fin de la mesure) : sa fiche « Action en cours » donne la mesure et ses étapes (pied puis sommet, l'étape courante en pastille orange), l'état
 (triangulation ou mesure en cours), la consigne en grand, les boutons et les photos à viser ensuite ; sur la visionneuse ne reste qu'une consigne courte, au-dessus du lecteur (« HAUTEUR visez le pied… »), le haut de la photo et le lecteur de séquence restent libres. Le
@@ -932,20 +727,20 @@ Chrome et Edge (emplacement et nom au choix, demandés dès le clic pour une cap
 pas l'accès aux pages : le fichier est téléchargé, avec sa boîte si « Toujours vous demander où
 enregistrer les fichiers » est coché (Paramètres › Général › Fichiers et applications). Noms proposés : la sorte,
 la route et le PR de la photo affichée pour les mesures, et la date du jour (« mesures D123 PR12 2026-11-15.csv »,
-« calage 2026-11-15.json », « favoris … », « parcours … », « modeles-releve … ») ; la couche garde le nom de son fichier.
+« calage 2026-11-15.json », « favoris … », « modeles-releve … ») ; la couche garde le nom de son fichier.
 
 **Import commun** : un fichier glissé n'importe où sur la page, ou choisi par n'importe quel bouton d'import, est
 reconnu par son contenu et rangé à sa place : couche (GeoJSON, mesures exportées comprises, Shapefile, GeoPackage,
-CSV), parcours, modèles de champs, calage ou favoris, avec le message habituel de chacun. Plusieurs fichiers de
+CSV), modèles de champs, calage ou favoris, avec le message habituel de chacun. Plusieurs fichiers de
 sortes différentes peuvent être glissés ensemble. Un fichier JSON non reconnu est signalé (par le bouton d'une sorte :
 son message d'erreur habituel).
 
 **Dossier de travail** (Réglages › Dossier de travail) : « Exporter le dossier… » écrit en un seul fichier tout le
 travail gardé dans ce navigateur : couche et ses réglages (recalages, statuts, couleurs, étiquettes, filtre), relevé et
-ses champs, calage, parcours gardés, favoris, modèles de champs et photo ouverte (« dossier D123 PR12
+ses champs, calage, favoris, modèles de champs et photo ouverte (« dossier D123 PR12
 2026-11-15.json ») ; grisé tant qu'il n'y a rien à y mettre. Importé (bouton, ou fichier glissé sur la page), une
 fenêtre liste ses parties, chacune avec une case et ce qu'elle fera : la couche et le relevé remplacent les vôtres
-(décochés par défaut si vous en avez déjà), le calage complète le vôtre, parcours, favoris et modèles s'ajoutent, la
+(décochés par défaut si vous en avez déjà), le calage complète le vôtre, favoris et modèles s'ajoutent, la
 photo se rouvre. Les mesures n'y sont pas : elles ne pourraient revenir qu'en lecture seule, sans intérêt (le second
 bord d'une largeur s'affichait seul) ; elles s'exportent à part (Mesures), et viendront dans le dossier quand elles
 pourront être reprises modifiables. Les réglages personnels (thème, fond de carte…) ne sont pas repris.
@@ -1004,8 +799,7 @@ caméra, photos voisines, raccords, position, contour du véhicule), coche quand
 bouton) ; « Capture de la carte… » (icône appareil photo ; un échec est aussi annoncé par un message) ; « Recherche du PR… »
 (borne de PR ; croix « PR … introuvable ») et « Recherche du lieu… » (loupe ; pour une commune, le temps de son contour ; croix si
 le contour manque, la carte restant sur le lieu), pas pendant la frappe des suggestions ; « Lecture de la couche… » (icône de
-couches ; croix avec le message d'échec) ; « Préparation de la vidéo… » (caméra vidéo, sur la mini-carte du parcours : itinéraire,
-photos, tronçon k / n, PR des photos, croisements ; le calcul de la vidéo garde sa barre de progression).
+couches ; croix avec le message d'échec)
 
 ## Précision
 
@@ -1167,7 +961,7 @@ Avec un GPS grand public
 | `src/mesure.js` | prise de mesure : boutons de mesure de la visionneuse et commandes cachées « Mesure » et « Mode », visées et réticule, visées guidées |
 | `src/releve.js` | relevé d'objets, dossier de travail, modèles de champs, import des calages |
 | `src/disposition.js` | disposition de la page : hauteur de la carte, largeur de la colonne (poignées, repli), plein écran de la visionneuse |
-| `src/parcours.js` | lecture de la séquence (1x à 16x) et onglet « Vidéo » : parcours, effets posés sur la carte, point d'intérêt, parcours gardés, calcul de la vidéo |
+| `src/parcours.js` | lecteur de séquence (en arrière, pause, en avant, 1x à 16x) |
 | `src/fiche.js` | captures de la visionneuse (« Image seule », « Avec annotations ») et préparation des fiches PDF des points et des objets de la couche |
 | `src/fiche-pdf.js` | mise en page des fiches PDF (A4 portrait, jsPDF) : en-tête, photo, tableau paginé, mini-carte, pied, QR code |
 | `src/pdf.js` | socle des PDF : chargement de jsPDF et svg2pdf.js, polices Inter, rendu SVG, QR code vectoriel |
@@ -1201,7 +995,7 @@ Avec un GPS grand public
 | `tests/inclinaison-terrain.html` | inclinaison par le terrain hors agglomération (option) |
 | `py/web_terrain.py` | inclinaison par le terrain hors agglomération : grille LiDAR HD, modèle de séquence |
 | `tools/serveur-essai.py` | serveur des essais : sert le site et affiche leur journal |
-| `tools/essais.sh` | lanceur des essais (`rapide`, `birdeye`, `complet`, `video` ou pages) : durée et bilan par page |
+| `tools/essais.sh` | lanceur des essais (`rapide`, `birdeye`, `complet` ou pages) : durée et bilan par page |
 
 Un fichier Python ajouté sous `py/` s'ajoute à `PY_FILES` (`src/calcul.js`) : un test le vérifie. Tests sans navigateur : `python3 -m unittest discover -s tests`.
 
