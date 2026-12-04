@@ -995,7 +995,7 @@ Avec un GPS grand public
 | `tests/inclinaison-terrain.html` | inclinaison par le terrain hors agglomération (option) |
 | `py/web_terrain.py` | inclinaison par le terrain hors agglomération : grille LiDAR HD, modèle de séquence |
 | `tools/serveur-essai.py` | serveur des essais : sert le site et affiche leur journal |
-| `tools/essais.sh` | lanceur des essais (`rapide`, `birdeye`, `complet` ou pages) : durée et bilan par page |
+| `tools/essais.sh` | lanceur des essais (`rapide`, `birdeye`, `complet` ou pages) : durée et bilan par page ; verrou global (`flock`) : un seul lancement à la fois, le second attend (`ESSAIS_SANS_ATTENTE=1` : échec immédiat) |
 
 Un fichier Python ajouté sous `py/` s'ajoute à `PY_FILES` (`src/calcul.js`) : un test le vérifie. Tests sans navigateur : `python3 -m unittest discover -s tests`.
 

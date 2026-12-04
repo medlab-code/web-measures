@@ -13,6 +13,10 @@
 #                                 fusion qui touche l'inclinaison, la hauteur ou l'incertitude de la vue du dessus
 #   tools/essais.sh essai-ponts essai-dessus-reference#rapide   # pages choisies (#… : passé à la page)
 #
+# Verrou global (flock sur ${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock, commun à tous les dossiers et worktrees) :
+# un seul lancement à la fois (ports, profils, caches et journaux sont partagés) ; un second attend son tour, ou échoue
+# tout de suite avec ESSAIS_SANS_ATTENTE=1.
+#
 # Chaque voie a son port (PORT, PORT + 1…), son profil et son cache HTTP (deux Chrome sur le même cache HTTP risquent
 # de l'abîmer) : voie 1 dans les dossiers ci-dessous, voie n dans …-n.
 # Cache HTTP de Chrome gardé entre les essais (~/.cache/web-measures-essais) : photos et tuiles ne
@@ -35,6 +39,23 @@ PORT=8766 DELAI=900  # secondes au plus par page
 # Vrai processeur graphique (Vulkan) : WebGL environ 1,5 fois plus rapide qu'en logiciel (SwiftShader), mêmes résultats
 # sur la vue du dessus (09/11/2026) ; CHROME_OPTIONS= tools/essais.sh … pour le rendu logiciel
 CHROME_OPTIONS=${CHROME_OPTIONS-"--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist"}
+
+# Verrou global, pris avant de toucher ports, profils, caches ou journaux ; gardé par le descripteur 8 jusqu'à la sortie
+# (libéré par le système, même en cas d'échec ou d'interruption). ESSAIS_VERROU_DETENU : verrou déjà tenu par un
+# script parent (appel récursif), à ne pas reprendre.
+if [ -z "${ESSAIS_VERROU_DETENU:-}" ]; then
+  verrou=${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock
+  exec 8>> "$verrou"
+  if ! flock -n 8; then
+    detenteur=$(head -1 "$verrou" 2> /dev/null)
+    if [ -n "${ESSAIS_SANS_ATTENTE:-}" ]; then fin="abandon."; else fin="attente…"; fi
+    echo "Un autre essai tourne déjà (${detenteur:-détenteur inconnu}) : $fin" >&2
+    [ -z "${ESSAIS_SANS_ATTENTE:-}" ] || exit 1
+    flock 8
+  fi
+  echo "PID $$, lancé à $(date '+%H:%M:%S'), depuis $(pwd)" > "$verrou"
+  export ESSAIS_VERROU_DETENU=1
+fi
 
 cd "$(dirname "$0")/.." || exit 1
 voies=2
