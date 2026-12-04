@@ -135,6 +135,12 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     log("visées : " + app.status());
     doc.querySelector("#garder").click();
     log("validé : " + doc.querySelector("#statut").textContent);
+    // « Valider le point triangulé » ramène la visionneuse sur la photo de référence (take_goto), sans attendre : un clic
+    // de sommet donné avant la fin de ce changement de photo verrait sa hauteur non validée abandonnée (#96, set_picture).
+    // On attend donc ce retour, puis on rouvre la 2e photo pour y cliquer le sommet.
+    await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === photos[0].id, 30000, "retour sur la photo de référence");
+    w.mesures.openPhoto(photos[1]);
+    await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === photos[1].id, 30000, "photo 2");
     const ref = JSON.parse(app.map_geojson()).features.filter((f) => f.properties.kind === "triangule").pop().geometry.coordinates;
     const d = Math.hypot(...metres(ref, p1));
     log("point à " + d.toFixed(2) + " m de la photo, écart à la cible " + Math.hypot(...metres(ref, target)).toFixed(3) + " m");
