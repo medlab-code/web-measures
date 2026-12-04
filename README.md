@@ -7,7 +7,7 @@ vérifier depuis le bureau. Site : <https://mesures-panoramax-web.medlab-code.wo
 Ses calculs sont validés sur des photos de routes réelles, prises par une caméra 360° HD à
 position RTK.
 
-![Mesures Panoramax : hauteur d'un objet (1,10 m ± 0,04 m) sur une route réelle, visionneuse, carte et résultats](docs/demo.jpg)
+![Mesures Panoramax : hauteur d'un objet sur une route réelle, visionneuse, carte et résultats](docs/demo.jpg)
 
 ## Principe
 
@@ -64,12 +64,19 @@ d'emploi complet est dans [docs/GUIDE.md](docs/GUIDE.md).
 
 ## Précision
 
-Les mesures de hauteur sont validées sur des objets connus. Sur deux photos RTK distantes de 5 m :
+Contrôle automatique (`tests/essai-rtk.html`) : deux photos réelles à position RTK (±0,1 m), distantes de 5 m, et une
+cible fictive dont la position est connue ; les visées sont calculées par l'essai, non cliquées sur le terrain. Ce n'est donc
+pas une validation sur des objets mesurés sur place, mais un contrôle des calculs et de l'incertitude annoncée.
 
-| Mesure | Résultat | Attendu |
+| Contrôle | Résultat | Attendu |
 |---|---|---|
-| Hauteur | 3,46 m ± 0,11 m | 3,464 m |
-| Distance entre deux points | 3,60 m ± 0,24 m | 3,606 m |
+| Point de référence triangulé (visées croisées à 54°) | ± 0,17 m, à 1,1 cm de la cible | cible connue |
+| Incertitude avant la 2e visée / obtenue | ± 0,166 m / ± 0,175 m | accord à 30 % près |
+| Hauteur 1 | 3,78 m ± 0,12 m | 3,769 m |
+| Hauteur 2 | 3,17 m ± 0,10 m | 3,175 m |
+| Hauteur 3 | 3,47 m ± 0,11 m | 3,470 m |
+
+Les trois hauteurs sont comparées à la valeur géométrique calculée par l'essai (accord exigé à 2 cm près ; écarts de 0 à 1 cm).
 
 Les largeurs (bouton ↔ de la visionneuse), les chutes de pont, les dévers et l'analyse fine du LiDAR attendent encore une
 comparaison à des relevés sur place. Essais détaillés et limites : [docs/GUIDE.md](docs/GUIDE.md),
