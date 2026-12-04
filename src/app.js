@@ -653,7 +653,7 @@ import { Visionneuse } from "./visionneuse.js";
     scale.addEventListener("change", () => {
       store.set("echelle-ui", scale.value);
       document.documentElement.style.setProperty("--echelle-ui", scale.value);
-      etat.mapWindow?.document.documentElement.style.setProperty("--echelle-ui", scale.value);  // carte détachée : même échelle
+      echelleFenetreCarte();  // carte détachée : même échelle (au zoom du navigateur près)
       map.resize();
     });
   }
@@ -972,7 +972,7 @@ import { Visionneuse } from "./visionneuse.js";
   const {
     openNearest, checkPhoto, openPhoto, overlayObjectName, overlayFicheData, overlayEnds,
     proposeRecaledPhoto, reviewMeasure, endMoving, moveOverlayObject, placeOverlayObject, setPhoto, follow,
-    overlayPoints, setPlacing,
+    overlayPoints, setPlacing, echelleFenetreCarte,
   } = Choix.init({
     map, setStatus, etat, refresh, passesFilter, filterActive, viewer, notice, showOverViewer,
     setSwapped, mapBox, setFolded, grip, swapButton, measureButton, birdeyeButton, captureButton,

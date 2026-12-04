@@ -443,6 +443,17 @@ const Choix = {
 
     const detachButton = document.createElement("button");
 
+    // --echelle-ui est posée en ligne sur le <html> de la page : à recopier sur celui de la fenêtre détachée, sinon le « zoom » des
+    // étiquettes y retombe à 1. Chrome n'applique pas le zoom du navigateur de la page (80 %…) à cette fenêtre, qui reste à 100 % :
+    // l'échelle est multipliée par le rapport des devicePixelRatio (page / fenêtre détachée) pour que les étiquettes aient la même taille à l'écran.
+    function echelleFenetreCarte() {
+      const win = etat.mapWindow;
+      if (!win) return;
+      const echelle = parseFloat(document.documentElement.style.getPropertyValue("--echelle-ui")) || 1;
+      const rapport = (window.devicePixelRatio / win.devicePixelRatio) || 1;
+      win.document.documentElement.style.setProperty("--echelle-ui", String(echelle * rapport));
+    }
+
     async function toggleMapWindow() {
       setSwapped(false);  // carte et visionneuse échangées : remises en place d'abord
       if (etat.mapWindow) {
@@ -467,7 +478,7 @@ const Choix = {
         try {
           const style = win.document.createElement("style");
           // Règles du mode mobile (@media … max-width: 900px) laissées de côté : la fenêtre détachée est étroite (640 px au moins,
-          // parfois en portrait), elle les déclencherait et ses étiquettes différeraient de celles de la carte en grand
+          // parfois en portrait), elle passerait en mode mobile (bouton « Ici », boutons plus gros en portrait)
           style.textContent = [...sheet.cssRules].filter((rule) => !(rule instanceof CSSMediaRule && rule.conditionText.includes("max-width: 900px")))
             .map((rule) => rule.cssText).join("\n");
           win.document.head.append(style);
@@ -479,8 +490,8 @@ const Choix = {
       }
       win.document.title = "Carte · Mesures Panoramax";
       win.document.body.classList.add("fenetre-carte");
-      // --echelle-ui est posée en ligne sur le <html> de la page : à recopier, sinon le « zoom » des étiquettes y retombe à 1
-      win.document.documentElement.style.setProperty("--echelle-ui", document.documentElement.style.getPropertyValue("--echelle-ui"));
+      echelleFenetreCarte();
+      window.addEventListener("resize", echelleFenetreCarte);  // le changement de zoom du navigateur de la page déclenche « resize »
       win.document.body.append(mapBox);
       win.document.addEventListener("keydown", onNudgeKey, true);
       win.document.addEventListener("keydown", onNavKey, true);
@@ -495,8 +506,9 @@ const Choix = {
         win.document.addEventListener("mousemove", handlers.handleWindowEvent, { capture: true });
         win.document.addEventListener("mouseup", handlers.handleWindowEvent);
       }
-      win.addEventListener("resize", () => map.syncPixelRatio(true));
+      win.addEventListener("resize", () => { echelleFenetreCarte(); map.syncPixelRatio(true); });
       win.addEventListener("pagehide", () => {
+        window.removeEventListener("resize", echelleFenetreCarte);
         place.parent.insertBefore(mapBox, place.next);
         etat.mapWindow = null;
         showDetached(false);
@@ -771,7 +783,7 @@ const Choix = {
     return {
       openNearest, checkPhoto, openPhoto, overlayObjectName, overlayFicheData, overlayEnds,
       proposeRecaledPhoto, reviewMeasure, endMoving, moveOverlayObject, placeOverlayObject, setPhoto, follow, metresBetween,
-      overlayPoints, setPlacing,
+      overlayPoints, setPlacing, echelleFenetreCarte,
     };
   },
 };

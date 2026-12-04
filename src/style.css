@@ -279,7 +279,8 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
 /* Carte en grand (vues échangées) ou détachée dans sa fenêtre : étiquettes de la carte exactement de la taille de celles de la visionneuse (#lieu,
    #lecteur…) : mêmes variables de :root (--etiquette-ligne, --etiquette-element, --etiquette-icone, --etiquette-texte) et même « zoom » par
    --echelle-ui, sans valeur propre à la carte ; la mini-carte à droite a les mêmes. Dans la fenêtre détachée, --echelle-ui est recopiée sur son
-   <html> (choix.js, app.js) : sans cela, le « zoom » des étiquettes y retombait à 1 au lieu de 1,25 (« Normale »). */
+   <html> (choix.js, app.js), multipliée par le rapport des zooms du navigateur (page / fenêtre détachée), Chrome n'appliquant pas le zoom de la
+   page à cette fenêtre : sans cela, le « zoom » des étiquettes y retomberait à 1, ou à une autre taille à l'écran que dans la page. */
 :root { --etiquette-texte: 1; }
 /* Étiquettes de la carte : même transparence que celles de la visionneuse (0,55 au repos, 0,82 au survol, variables de :root) */
 .etiquette-carte, .maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur {
