@@ -43,8 +43,6 @@ objets verticaux.
 - **Carte** : fonds IGN (plan, orthophotos, modèle de hauteur…), filaire des photos, points de
   repère des routes, cadastre, couche importée (GeoJSON, Shapefile, GeoPackage, CSV), recherche de lieux et requêteur
   route + PR. Elle peut être agrandie ou détachée dans une autre fenêtre.
-- **Vidéo d'un itinéraire** : tracé sur la carte, photos choisies le long de la route, modes
-  Brouillon, Présentation et Revue détaillée, compteurs et effets en option.
 - **Résultats** : liste « Mesures » gardée dans le navigateur (dernière série reprise à la visite
   suivante), export CSV et GeoJSON, fiches PDF des points et des objets (enregistrées directement,
   sans boîte d'impression), import d'un export GeoJSON pour revoir les mesures sur leur photo.
