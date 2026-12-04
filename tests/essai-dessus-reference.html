@@ -29,9 +29,6 @@ const ONE = location.hash.match(/^#photo=([\w-]+)/)?.[1];
 // rapide sur les bords (capture déposée sous /capture/dessus-seule-<id>.png), la photo vue seule suffit entre ±5 m
 const ALONE = Boolean(ONE) && location.hash.includes("&seule");
 const REFERENCES = ONE ? [["photo", ONE]] : location.hash === "#rapide" ? ALL_REFERENCES.filter(([name]) => QUICK.has(name)) : ALL_REFERENCES;
-// Écart à l'orthophoto attendu (m) : position calée au-delà de 30 cm, GPS gardé en deçà
-const SHIFTS = { "D33": [0, 0.3], "D33 du 04/07": [0.5, 1.0] };
-const ONLY_SHIFT = new Set(["D33 du 04/07"]);
 const WAIT = 90000;  // ms par photo : photo, terrain, voisines et hauteur de caméra (une vingtaine de secondes d'ordinaire)
 const frame = document.getElementById("f");
 const number = (v, d = 2) => (v == null || Number.isNaN(v) ? "-" : v.toFixed(d).replace(".", ","));
@@ -43,7 +40,7 @@ const view = (w) => ({
 });
 
 /** Ouvre la page sur la photo et attend la vue du dessus prête (rien en cours) ; renvoie la fenêtre et l'image, ou null. */
-async function open(id, enough = () => false) {
+async function open(id) {
   frame.contentWindow.localStorage?.setItem("web-measures/photo", id);
   await new Promise((resolve) => { frame.onload = resolve; frame.src = `../index.html?essai=${Date.now()}`; });
   const w = frame.contentWindow, doc = w.document, $ = (s) => doc.querySelector(s);
@@ -56,13 +53,11 @@ async function open(id, enough = () => false) {
   if ($("#dessus").disabled) return null;
   const loaded = (Date.now() - start) / 1000;  // page et photo chargées
   $("#dessus").click();
-  $("#dessus-position")?.click();  // case retirée ; gardé sans erreur si absente
   if (!ALONE) $("#dessus-voisines").click();  // « Véhicule masqué » : voisines, raccords, tangage lu sur les raccords
   while (Date.now() - start < WAIT) {
     const state = $("#dessus-etat").textContent;
     const times = () => `page ${number(loaded, 0)} s, vue ${number((Date.now() - start) / 1000 - loaded, 0)} s`;
     if (/caméra à/.test(state) && !/en calcul|en cours|Lecture/.test(state)) return { w, state, ...view(w), times: times() };
-    if (enough(state)) return { w, state, ...view(w), partial: true, times: times() };
     await sleep(250);
   }
   return { w, state: $("#dessus-etat").textContent, ...view(w), late: true };
@@ -72,8 +67,7 @@ async function open(id, enough = () => false) {
   frame.src = "../index.html";
   await new Promise((resolve) => { frame.onload = resolve; });
   for (const [name, id] of REFERENCES) {
-    // Contrôle de position seul : les voisines peuvent attendre longtemps le calage de leur inclinaison
-    const shown = await open(id, (state) => ONLY_SHIFT.has(name) && /position (calée|GPS gardée)/.test(state));
+    const shown = await open(id);
     if (!shown) { await expect(`${name} : vue du dessus disponible`, false); continue; }
     if (ALONE) {
       await log(`${name} (${id}, ${shown.times || "délai dépassé"}) : ${shown.state}`);
@@ -92,11 +86,6 @@ async function open(id, enough = () => false) {
     await log(`${name} (${id}, ${shown.times || "délai dépassé"}) : ${state}`);
     await log(`  ${now.layers.length} photo(s), caméra ${number(pose.height)} m, décalage ${parallax ? parallax.map((v) => number(v)).join(" / ") : "-"} m, `
       + `inclinaison ${pose.groundTilt ? "de la route" : pose.up ? "des verticales" : "aucune"} (avant ${number(forward)}°, droite ${number(right)}°, ±${number(pose.sigma, 1)}°)`);
-    if (shown.partial) {
-      const shift = state.match(/(?:décalage|écart à l'orthophoto) (\d+,\d+) m\)/), metres = shift && Number(shift[1].replace(",", "."));
-      await expect(`${name} : écart à l'orthophoto attendu`, metres !== null && metres >= SHIFTS[name][0] && metres <= SHIFTS[name][1], shift ? `${shift[1]} m` : "non mesuré");
-      continue;
-    }
     await expect(`${name} : prête dans le délai`, !shown.late);
     await expect(`${name} : terrain LiDAR HD`, Boolean(now.terrain));
     await expect(`${name} : inclinaison connue`, Boolean(pose.up));
@@ -122,8 +111,6 @@ async function open(id, enough = () => false) {
     else if (read) await expect(`${name} : monture et hauteur lue entre photos d'accord à 5 %`, Math.abs(gap) < 0.05, detail);
     const joins = now.joins?.results || [], fixed = joins.filter((r) => r?.fix);
     await log(`  raccords (${number((now.joins?.ms || 0) / 1000, 1)} s) : ${joins.map((r) => (r ? `${number(100 * r.before, 1)} → ${number(100 * r.after, 1)} cm${r.fix ? "" : " (non gardé)"}, ${r.n} mesures` : "pas assez de sol commun")).join(" ; ") || "-"}`);
-    const shift = state.match(/(?:décalage|écart à l'orthophoto) (\d+,\d+) m\)/), metres = shift && Number(shift[1].replace(",", "."));
-    if (SHIFTS[name]) await expect(`${name} : écart à l'orthophoto attendu`, metres !== null && metres >= SHIFTS[name][0] && metres <= SHIFTS[name][1], shift ? `${shift[1]} m` : "non mesuré");
     if (name === "A38" || name === "ville") await expect(`${name} : raccords recalés, marche réduite`, fixed.length > 0 && fixed.every((r) => r.after < r.before));
     await expect(`${name} : contour du véhicule lu sur la séquence`, Array.isArray(now.outline), String(now.outline?.length ?? now.outline));
     if (Array.isArray(now.outline)) {  // forme d'un véhicule : symétrique, sans encoche (plus bas que ses deux voisins à 3°)
@@ -210,16 +197,16 @@ async function open(id, enough = () => false) {
       box.click();
       await expect(`${name} : sol plat décoché, relief relu`, await soon(() => !/\(option\)/.test(etat()) && !/en cours|en calcul/.test(etat()), 30000), etat());
     }
-    // « Véhicule masqué » éteint : rien de ce qui a été lu avec les voisines n'est appliqué (tangage, hauteur, contour, position)
+    // « Véhicule masqué » éteint : rien de ce qui a été lu avec les voisines n'est appliqué (tangage, hauteur, contour)
     // Croix bleue de la caméra sur la carte : absente avec « Véhicule masqué », de retour dès qu'il est décoché (sans recharger)
     const cross = () => w.document.querySelectorAll(".curseur-vue path[stroke='#ffffff']").length;
     await expect(`${name} : « Véhicule masqué » coché, pas de croix de la caméra sur la carte`, cross() === 0, `${cross()} croix`);
     w.document.querySelector("#dessus-voisines").click();
     await expect(`${name} : « Véhicule masqué » décoché, croix de la caméra de retour`, await soon(() => cross() === 1, 10000), `${cross()} croix`);
-    for (let t = 0; t < 60 && !/ 1 photo,.*position/.test(w.document.querySelector("#dessus-etat").textContent) || /en cours/.test(w.document.querySelector("#dessus-etat").textContent); t++) await sleep(250);  // position refaite
+    for (let t = 0; t < 60 && !/ 1 photo,/.test(w.document.querySelector("#dessus-etat").textContent) || /en cours/.test(w.document.querySelector("#dessus-etat").textContent); t++) await sleep(250);
     const alone = Dessus.layersNow().layers, off = w.document.querySelector("#dessus-etat").textContent;
-    await expect(`${name} : éteint, photo seule sans tangage, hauteur ni contour lus, position refaite`, alone.length === 1 && (!Array.isArray(now.outline) || alone[0].pose.outline !== now.outline)
-      && !/lu sur les raccords|lue entre photos|décalage entre photos/.test(off) && !alone[0].fix && !alone[0].bend && Dessus.layersNow().locatedWith === false, off);
+    await expect(`${name} : éteint, photo seule sans tangage, hauteur ni contour lus`, alone.length === 1 && (!Array.isArray(now.outline) || alone[0].pose.outline !== now.outline)
+      && !/lu sur les raccords|lue entre photos|décalage entre photos/.test(off) && !alone[0].fix && !alone[0].bend, off);
     // Sans raccords (photo seule), sur route : tangage lu sur les lignes et les bords, proche de celui des raccords
     if (name === "A38") {
       const joined = /tangage ([+-]?[\d,]+)° lu sur les raccords de la photo/.exec(state)?.[1], lined = /tangage ([+-]?[\d,]+)° lu sur (?:ses|les) lignes/.exec(off)?.[1];

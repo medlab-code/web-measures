@@ -18,8 +18,8 @@ const busy = (w) => { const state = w.document.querySelector("#dessus-etat").tex
 const KEYS = ["web-measures/dessus-tangages", "web-measures/dessus-tangages-lignes", "web-measures/dessus-reglages",
   "web-measures/dessus-hauteurs", "web-measures/dessus-parallaxes"];
 /** Ouvre la photo dans l'iframe et sa vue du dessus ; renvoie la fenêtre, ou null. options : voisines (défaut vrai : « Véhicule
- * masqué », raccords), vider (vide d'abord les clés ci-dessus), position (défaut vrai : recalage sur l'orthophoto). */
-async function open(frame, id, { voisines = true, vider = false, position = true } = {}) {
+ * masqué », raccords), vider (vide d'abord les clés ci-dessus) (la case Position, retirée en d9e27de, n'existe plus). */
+async function open(frame, id, { voisines = true, vider = false } = {}) {
   const store = frame.contentWindow.localStorage;
   if (vider) for (const k of KEYS) store?.removeItem(k);
   store?.setItem("web-measures/photo", id);
@@ -38,7 +38,6 @@ async function open(frame, id, { voisines = true, vider = false, position = true
   if ($("#dessus").disabled) { log(`  ouverture de ${id} : photo non prête après ${WAIT / 1000} s`); return null; }
   S.times.page = Date.now() - start;
   $("#dessus").click();
-  if (position) $("#dessus-position").click();  // recalage sur l'orthophoto : éteint par défaut, allumé pour garder les références
   if (voisines) $("#dessus-voisines").click();
   log(`  ouverture de ${id} : vue du dessus demandée (${((Date.now() - start) / 1000).toFixed(1)} s)`);
   const ok = await soon(() => !busy(w), WAIT);
