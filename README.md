@@ -1,12 +1,11 @@
 # Mesures Panoramax (web-measures)
 
-Application web de mesure sur les photos de rue [Panoramax](https://panoramax.fr), sans
-installer QGIS : hauteur d'un objet, longueur et surface sur la carte, à
-préparer ou vérifier depuis le bureau.
+Application web de mesure sur les photos de rue [Panoramax](https://panoramax.fr), utilisable
+dans un simple navigateur : hauteur d'un objet, longueur et surface sur la carte, à préparer ou
+vérifier depuis le bureau. Site : <https://mesures-panoramax-web.medlab-code.workers.dev/>.
 
-Ses calculs viennent du plugin QGIS
-[Visionneuse Panoramax](https://github.com/medlab-code/visionneuse_panoramax), et sont validés sur
-des photos imajbox 360 HD à position RTK (Pouilly-en-Auxois, Montbard, Semur-en-Auxois…).
+Ses calculs sont validés sur des photos imajbox 360 HD à position RTK (Pouilly-en-Auxois,
+Montbard, Semur-en-Auxois…).
 
 ![Mesures Panoramax : hauteur d'un objet (1,10 m ± 0,04 m) à Venarey-les-Laumes, visionneuse, carte et résultats](docs/demo.jpg)
 
@@ -35,7 +34,7 @@ possibles, mais la page prévient qu'elles seront probablement incohérentes.
   route + PR. Elle peut être agrandie ou détachée dans une autre fenêtre.
 - **Vidéo d'un itinéraire** : tracé sur la carte, photos choisies le long de la route, modes
   Brouillon, Présentation et Revue détaillée, compteurs et effets en option.
-- **Résultats** : gardés dans le navigateur, export CSV et GeoJSON, fiches PDF, mesure exportée
+- **Résultats** : gardés dans le navigateur, export CSV et GeoJSON, fiches PDF (enregistrées directement, sans boîte d'impression), mesure exportée
   rouvrable, points recalables, calage de l'inclinaison des photos.
 
 ## Démarrage
@@ -74,7 +73,7 @@ rubrique « Précision ».
 | [docs/GUIDE.md](docs/GUIDE.md) | Mode d'emploi détaillé, précision et essais, organisation du code, choix techniques |
 | [docs/CALCULS.md](docs/CALCULS.md) | Calcul de chaque mesure |
 | [docs/BIRDEYE.md](docs/BIRDEYE.md) | Construction de la vue Bird Eye et ses recalages |
-| [docs/MESURES.md](docs/MESURES.md) | Modèle de caméra et moteur de calcul repris du plugin |
+| [docs/MESURES.md](docs/MESURES.md) | Modèle de caméra et moteur de calcul |
 | [docs/VERSIONS.md](docs/VERSIONS.md) | Historique des versions |
 | [LICENCES-TIERCES.md](LICENCES-TIERCES.md) | Bibliothèques, données et services tiers |
 
@@ -85,7 +84,7 @@ fiche Vue du dessus avec calage sur l'orthophoto, bulles de message, filtre par 
 
 ## Licence
 
-GPL v2 ou ultérieure (fichier `LICENSE`), comme le plugin dont les calculs sont repris. Bibliothèques, données et
+GPL v2 ou ultérieure (fichier `LICENSE`). Bibliothèques, données et
 services tiers, avec leurs licences et les mentions à garder : `LICENCES-TIERCES.md`.
 
 Données hébergées avec le site : `donnees/fr_ign_RAF20.tif`, grille du géoïde RAF20 (altitudes NGF), « Dérivé d'un
