@@ -574,8 +574,9 @@ après.
   restantes se replacent comme s'il n'existait pas. Une case est grisée quand elle n'a rien à faire sur ce profil (pas de cours d'eau, pas
   d'analyse fine pour l'herbe, la végétation, la canopée et les peintures, pas de pont…) ; la carte garde la trace de la coupe et des bords. « PNG » en fait une image
   avec son titre et sa légende ; « PDF » met le graphique et la légende (en petits caractères, sur deux
-  colonnes) sur une page A4 paysage, en vectoriel, sous le lieu de la photo (route, PR, commune), à enregistrer en PDF
-  dans la boîte d'impression ; « Profil en long (2e page) » (choix retenu) y ajoute une page pour le profil en long ; la loupe agrandit le graphique (sans la légende) au mieux sur la
+  colonnes) sur une page A4 paysage, en vectoriel, sous le lieu de la photo (route, PR, commune), et enregistre le fichier
+  directement, sans boîte d'impression (boîte « Enregistrer sous » du navigateur, sinon téléchargement ; police Inter
+  intégrée ; jsPDF et svg2pdf.js ne sont chargés qu'au premier clic, bouton grisé pendant la préparation) ; « Profil en long (2e page) » (choix retenu) y ajoute une page pour le profil en long ; la loupe agrandit le graphique (sans la légende) au mieux sur la
   grande zone (que la visionneuse ou la carte y soit, la fenêtre s'y met toujours) ; la légende est repliée à chaque ouverture, « Déplier la légende » l'affiche (le PNG et le PDF la gardent). Le fond du
   graphique descend à 1 m sous le point le plus bas du terrain si le haut du terrain (sans la caméra ni la végétation) reste alors dans
   la moitié basse du cadre, sinon à 0,3 m ; la place libre est en haut, pour la végétation. Le graphique et la

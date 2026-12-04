@@ -6,6 +6,7 @@
 // les deux bords trouvés, chute et dévers à l'endroit où ils ont été mesurés. Les hauteurs sont
 // à l'échelle des distances (pas d'exagération des hauteurs).
 
+import { Pdf } from "./pdf.js";
 
 const Profil = (() => {
   const NS = "http://www.w3.org/2000/svg";
@@ -1287,13 +1288,6 @@ const Profil = (() => {
     return node;
   };
 
-  /** Copie du svg sans les poignées de recalage du talus (PDF). */
-  const withoutHandles = (node) => {
-    const copy = node.cloneNode(true);
-    copy.querySelector("g.poignees-talus")?.remove();
-    return copy;
-  };
-
   /** Image PNG (Blob) du graphique svg affiché, avec son titre et sa légende legend (élément rendu par draw, dans
    * la page) : styles calculés recopiés (le CSS de la page n'entre pas dans une image SVG), couleurs et graisses
    * de la légende reprises, sur le fond de la fenêtre, en double résolution. */
@@ -1718,60 +1712,191 @@ const Profil = (() => {
     }
   }
 
-  /** Page HTML A4 paysage (impression en PDF) : 1re page, graphique svg en vectoriel et légende legend en petits
-   * caractères sur deux colonnes ; 2e page, profil en long (long, ou null : pas de 2e page). En-tête : place (HTML du
-   * lieu, comme l'encart de la visionneuse : route, PR, commune) ; pied : sources, photo, date d'édition. Styles de la
-   * page repris (stylesheet : adresse de src/style.css), en thème clair ; title : titre de la fenêtre (nom du PDF proposé). */
-  function pdfPage(svg, legend, long, { stylesheet, fonts = "", photo = "", place = "", edited = "", title = "Profil en travers" }) {
-    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const head = (name) => `<header><div><h1>${name}</h1>${place ? `<div class="lieu">${place}</div>` : ""}</div>
-<div class="date">${esc(edited)}</div></header>`;
-    // légende du profil en long : avec lui, sur la 2e page (sinon, pas de profil en long du tout)
-    const first = legend.cloneNode(true), longText = first.querySelector(".legende-long")?.outerHTML || "";
-    first.querySelector(".legende-long")?.remove();
-    first.querySelectorAll(".survol").forEach((el) => el.classList.remove("survol"));  // pas d'encart de survol imprimé
-    const foot = `<footer><span>Mesures Panoramax — terrain IGN (MNT LiDAR HD ou RGE ALTI), tronçons BD TOPO</span><span>${
-      photo ? `Photo Panoramax ${esc(photo)}` : ""}</span></footer>`;
-    return `<!doctype html><html lang="fr" data-theme="light"><head><meta charset="utf-8"><title>${esc(title)}</title>
-${fonts}<link rel="stylesheet" href="${esc(stylesheet)}"><style>
-@page { size: A4 landscape; margin: 0; }
-html, body { background: #fff; height: auto; overflow: visible; }
-body { margin: 0; display: block; font-family: Inter, Arial, sans-serif; color: #1c1c1c; }
-.page { box-sizing: border-box; flex: none; width: 297mm; height: 210mm; padding: 9mm 11mm 7mm;
-  display: flex; flex-direction: column; overflow: hidden;
-  break-after: page; }
-.page:last-child { break-after: auto; }
-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 8mm;
-  border-bottom: 2.5px solid #e65100; padding-bottom: 2.5mm; }
-h1 { margin: 0; font-size: 20px; letter-spacing: -0.2px; }
-.lieu { font-size: 14px; color: #444; margin-top: 3px; } .lieu b { color: #1c1c1c; font-weight: 600; }
-.date { font-size: 11px; color: #555; text-align: right; white-space: nowrap; }
-/* aussi :not(:modal) : la règle de style.css (dialogue fixe avec ombre) l'emporterait dans le PDF */
-dialog.profil, dialog.profil:not(:modal) { position: static; z-index: auto; border-radius: 0; max-width: none; max-height: none; width: auto; height: auto; overflow: visible; margin: 0;
-  padding: 0; border: 0; box-shadow: none; background: #fff; color: #1c1c1c; display: block; }
-dialog.profil .graphique { flex: none; margin: 2.5mm 0 0; }
-dialog.profil .graphique svg { width: 100%; height: auto; max-height: var(--haut, 125mm); }
-dialog.profil.long { margin: auto 0; } .en-long svg { display: block; width: 100%; height: auto; max-height: 150mm; }
-dialog.profil.long .legende { columns: 1; font-size: 10px; margin-top: 3mm; }
-dialog.profil .legende { font-size: var(--legende, 8.5px); line-height: 1.35; columns: 2; column-gap: 7mm; margin-top: 2.5mm; }
-dialog.profil .legende ul { margin: 0 0 1mm; padding-left: 1.1em; }
-dialog.profil .legende li { margin: 0.4mm 0; break-inside: avoid; }
-dialog.profil .legende p.aide { font-size: 1em; margin: 0 0 0.8mm; break-inside: avoid; }
-footer { margin-top: auto; padding-top: 2mm; border-top: 1px solid #ddd; font-size: 8px; color: #666;
-  display: flex; justify-content: space-between; }
-</style></head><body><div class="page">${head("Profil en travers")}
-<dialog class="profil" open><div class="graphique">${withoutHandles(sansSurvol(svg)).outerHTML}</div>
-<div class="legende">${first.innerHTML}</div></dialog>${foot}</div>${long ? `
-<div class="page">${head("Profil en long")}<dialog class="profil long" open><div class="en-long">${long.outerHTML}</div>
-<div class="legende">${longText}</div></dialog>${foot}</div>` : ""}</body></html>`;
+  // Mise en page du PDF (A4 paysage, mm) : marges de la feuille, largeur utile, graphique et légende de la 1re page
+  const PDF_PAGE = { w: 297, h: 210, left: 11, top: 9, bottom: 7, column: 7, footer: 5.6 };
+  const PDF_TEXT = "#1c1c1c", PDF_ORANGE = "#e65100";
+
+  /** Lignes de légende du PDF (rows : éléments li et p) en éléments à poser : mots (police, couleur d'après les styles
+   * calculés en thème clair) et symboles (svg). */
+  function legendSpecs(rows) {
+    return Pdf.inLight(() => rows.map((row) => {
+      const bullet = row.tagName === "LI", own = getComputedStyle(row), items = [];
+      const add = (text, style) => {
+        for (const word of Pdf.clean(text).split(/( +)/)) {
+          if (word) items.push({ text: word, weight: style.fontWeight, italic: style.fontStyle === "italic", color: style.color });
+        }
+      };
+      for (const node of row.childNodes) {
+        if (node.nodeType === 3) add(node.textContent, own);
+        else if (node.nodeName.toLowerCase() === "svg") items.push({ symbol: node });
+        else if (node.nodeType === 1) add(node.textContent, getComputedStyle(node));
+      }
+      return { bullet, items, afterList: !bullet && row.previousElementSibling?.tagName === "UL" };
+    }));
   }
 
-  /** 1re page de pdfPage resserrée jusqu'à tenir sur sa page : graphique moins haut, puis légende plus petite. */
-  function fit(doc) {
-    const page = doc.querySelector(".page"), root = doc.documentElement.style;  // page : overflow caché, hauteur fixe
-    const over = () => page.scrollHeight > page.clientHeight + 1;
-    for (let h = 125; over() && h > 70; h -= 5) root.setProperty("--haut", `${h - 5}mm`);
-    for (let s = 8.5; over() && s > 6; s -= 0.5) root.setProperty("--legende", `${s - 0.5}px`);
+  /** Pose des specs (legendSpecs) en colonnes de largeur width à la taille size (px) : lignes coupées mot à mot, rien dessiné.
+   * Rend { rows: [{ lines, height, bullet }], height de chaque colonne si coupée en columns }. */
+  function legendLayout(doc, specs, { width, size, columns = 1 }) {
+    const fs = size * Pdf.MM, lh = fs * 1.35, indent = 1.1 * fs, gap = columns > 1 ? 0.8 : 1;
+    const rows = specs.map((spec) => {
+      const lines = [[]], start = spec.bullet ? indent : 0;
+      let x = start;
+      for (const item of spec.items) {
+        let w;
+        if (item.symbol) w = 22 * (size / 14) * Pdf.MM + 0.4 * fs;
+        else {
+          Pdf.font(doc, { weight: item.weight, italic: item.italic, size });
+          w = doc.getTextWidth(item.text);
+        }
+        const blank = !item.symbol && !item.text.trim();
+        if (!blank && x > start && x + w > width) {
+          lines.push([]);
+          x = start;
+        }
+        if (blank && x === start) continue;  // pas d'espace en début de ligne
+        lines.at(-1).push({ ...item, x, w });
+        x += w;
+      }
+      const top = spec.afterList ? 1 : 0;  // écart entre les puces et la lecture
+      return { lines, bullet: spec.bullet, top, height: lines.length * lh + (spec.bullet ? 0.8 : gap) + top };
+    });
+    const total = rows.reduce((s, r) => s + r.height, 0);
+    let split = rows.length, best = Infinity, head = 0;
+    if (columns > 1) {
+      for (let i = 0; i <= rows.length; head += rows[i]?.height || 0, i++) {  // coupure qui équilibre le mieux les deux colonnes
+        const worse = Math.max(head, total - head);
+        if (worse < best) [best, split] = [worse, i];
+      }
+    }
+    const first = rows.slice(0, split), second = rows.slice(split);
+    const sum = (list) => list.reduce((s, r) => s + r.height, 0);
+    return { columns: columns > 1 ? [first, second] : [rows], height: columns > 1 ? Math.max(sum(first), sum(second)) : total, fs, lh, indent };
+  }
+
+  /** Dessine la mise en page legendLayout, colonnes de largeur width à partir de (x, y) (mm). */
+  async function legendDraw(doc, layout, { x, y, width, column, size }) {
+    const { fs, lh, indent } = layout;
+    for (const [c, rows] of layout.columns.entries()) {
+      let top = y;
+      const left = x + c * (width + column);
+      for (const row of rows) {
+        top += row.top;
+        for (const line of row.lines) {
+          const base = top + (lh - 1.21 * fs) / 2 + 0.97 * fs;
+          for (const item of line) {
+            if (item.symbol) {
+              const wSym = 22 * (size / 14) * Pdf.MM, hSym = 10 * (size / 14) * Pdf.MM;
+              await Pdf.svg(doc, item.symbol, { x: left + item.x, y: base - 0.28 * fs - hSym / 2, width: wSym, height: hSym });
+              continue;
+            }
+            Pdf.font(doc, { weight: item.weight, italic: item.italic, size });
+            doc.setTextColor(...Pdf.rgb(item.color));
+            doc.text(item.text, left + item.x, base);
+          }
+          if (row.bullet && line === row.lines[0]) {
+            doc.setFillColor(...Pdf.rgb(PDF_TEXT));
+            doc.circle(left + indent - 0.55 * fs, base - 0.3 * fs, 0.11 * fs, "F");
+          }
+          top += lh;
+        }
+        top += row.bullet ? 0.8 : row.lines.length ? 0.8 : 0;
+      }
+    }
+  }
+
+  /** PDF A4 paysage (Blob) du profil : 1re page, graphique svg en vectoriel et légende legend en petits caractères sur deux
+   * colonnes ; 2e page, profil en long (long, ou null : pas de 2e page). En-tête : place (HTML du lieu, comme l'encart de la
+   * visionneuse : route, PR, commune ; les <b> en demi-gras) ; pied : sources, photo, date d'édition (edited). Thème clair,
+   * police Inter intégrée (Pdf). Le graphique est resserré, puis la légende, jusqu'à tenir sur la page. */
+  async function pdf(svg, legend, long, { photo = "", place = "", edited = "" } = {}) {
+    sansSurvol(svg);  // ni réticule ni mise en évidence du survol dans le PDF (avant les styles calculés)
+    if (long) sansSurvol(long);
+    const doc = await Pdf.create(), P = PDF_PAGE, width = P.w - 2 * P.left, MM = Pdf.MM;
+    const hold = document.createElement("div");
+    hold.innerHTML = place;
+    const runs = [...hold.childNodes].map((n) => ({ text: Pdf.clean(n.textContent), bold: n.nodeName === "B" })).filter((r) => r.text);
+    const longRows = [...legend.querySelectorAll(".legende-long")].flatMap((n) => (n.matches("li, p") ? [n] : [...n.querySelectorAll("li, p")]));
+    const rows = [...legend.querySelectorAll("li, p")].filter((n) => !n.closest(".legende-long"));
+    const specs = legendSpecs(rows), longSpecs = legendSpecs(longRows);
+    const ruleOf = (title) => {  // en-tête : titre, lieu, date d'édition, filet orange ; rend l'ordonnée du dessous
+      doc.setTextColor(...Pdf.rgb(PDF_TEXT));
+      Pdf.font(doc, { weight: 700, size: 20 });
+      let base = P.top + 18 * MM;
+      doc.text(title, P.left, base);
+      if (runs.length) {
+        base += 20 * MM;
+        let size = 14, total = 0;
+        const dateWidth = 45;  // la date d'édition garde sa place
+        for (; size >= 9; size -= 0.5) {  // lieu trop long : plus petit plutôt que coupé
+          total = runs.reduce((s, r) => (Pdf.font(doc, { weight: r.bold ? 600 : 400, size }), s + doc.getTextWidth(r.text)), 0);
+          if (total <= width - dateWidth) break;
+        }
+        let x = P.left;
+        for (const r of runs) {
+          Pdf.font(doc, { weight: r.bold ? 600 : 400, size });
+          doc.setTextColor(...Pdf.rgb(r.bold ? PDF_TEXT : "#444444"));
+          doc.text(r.text, x, base);
+          x += doc.getTextWidth(r.text);
+        }
+      }
+      Pdf.font(doc, { size: 11 });
+      doc.setTextColor(...Pdf.rgb("#555555"));
+      doc.text(edited, P.left + width, base, { align: "right" });
+      const rule = base + 4 * MM + 2.5;
+      doc.setDrawColor(...Pdf.rgb(PDF_ORANGE));
+      doc.setLineWidth(2.5 * MM);
+      doc.line(P.left, rule, P.left + width, rule);
+      return rule + 1.25 * MM;
+    };
+    const footer = () => {
+      const top = P.h - P.bottom - P.footer;
+      doc.setDrawColor(...Pdf.rgb("#dddddd"));
+      doc.setLineWidth(1 * MM);
+      doc.line(P.left, top, P.left + width, top);
+      Pdf.font(doc, { size: 8 });
+      doc.setTextColor(...Pdf.rgb("#666666"));
+      const base = top + 2 + 0.97 * 8 * MM + 0.1;
+      doc.text(Pdf.clean("Mesures Panoramax — terrain IGN (MNT LiDAR HD ou RGE ALTI), tronçons BD TOPO"), P.left, base);
+      if (photo) doc.text(`Photo Panoramax ${photo}`, P.left + width, base, { align: "right" });
+      return top;
+    };
+    const fitBox = (node, maxHeight) => {  // rectangle du svg dans sa boîte (largeur utile, hauteur au plus maxHeight), centré
+      const [, , vw, vh] = node.getAttribute("viewBox").split(/[ ,]+/).map(Number);
+      const k = Math.min(width / vw, maxHeight / vh);
+      return { width: vw * k, height: vh * k, x: P.left + (width - vw * k) / 2 };
+    };
+    const remove = ["g.poignees-talus", "g.reticule"];
+    // 1re page
+    const below = ruleOf("Profil en travers") + 2.5;
+    const footTop = P.h - P.bottom - P.footer, colWidth = (width - P.column) / 2;
+    let h = 125, size = 8.5, layout;
+    const place1 = () => {
+      const box = fitBox(svg, h), room = footTop - 1 - (below + box.height + 2.5);
+      layout = legendLayout(doc, specs, { width: colWidth, size, columns: 2 });
+      return { box, over: layout.height > room };
+    };
+    while (place1().over && h > 70) h -= 5;
+    while (place1().over && size > 6) size -= 0.5;
+    const { box } = place1();
+    await Pdf.svg(doc, svg, { ...box, y: below, remove });
+    await legendDraw(doc, layout, { x: P.left, y: below + box.height + 2.5, width: colWidth, column: P.column, size });
+    footer();
+    // 2e page : profil en long, centré entre l'en-tête et le pied
+    if (long) {
+      doc.addPage("a4", "landscape");
+      const start = ruleOf("Profil en long") + 2.5, end = P.h - P.bottom - P.footer;
+      const longBox = fitBox(long, 150);
+      let longSize = 10, longLayout;
+      do {
+        longLayout = legendLayout(doc, longSpecs, { width, size: longSize, columns: 1 });
+      } while (longBox.height + 3 + longLayout.height > end - start && (longSize -= 0.5) > 6);
+      const block = longBox.height + 3 + longLayout.height, y0 = start + Math.max(0, (end - start - block) / 2);
+      await Pdf.svg(doc, long, { ...longBox, y: y0, remove });
+      await legendDraw(doc, longLayout, { x: P.left, y: y0 + longBox.height + 3, width, column: 0, size: longSize });
+      footer();
+    }
+    return doc.output("blob");
   }
 
   /** Travers de la photo sur la carte (piste G5) : GeoJSON (voir Carte.showTravers) de la ligne du travers (de son bout gauche à son
@@ -1875,7 +2000,7 @@ footer { margin-top: auto; padding-top: 2mm; border-top: 1px solid #ddd; font-si
     return Math.round((left ? -kept : kept) * 100) / 100;
   }
 
-  return { draw, png, pdfPage, fit, mapTrace, recalage, limiteBord, accotementsX, largeurAccotement, limiteAccotement, etiquettes: ETIQ, cassure };
+  return { draw, png, pdf, mapTrace, recalage, limiteBord, accotementsX, largeurAccotement, limiteAccotement, etiquettes: ETIQ, cassure };
 })();
 
 export { Profil };

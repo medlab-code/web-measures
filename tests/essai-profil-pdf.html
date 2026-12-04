@@ -1,14 +1,16 @@
 <!doctype html><meta charset="utf-8"><title>Essai du profil en PDF</title>
 <!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-<!-- Profil en travers enregistré en PDF (bouton « PDF » du groupe « Enregistrer ») : la 1re feuille A4 paysage tient sur une page
-     (Profil.fit), le profil en long sur la 2e (case cochée), lieu de la photo en tête ; sa page HTML part dans le journal (ligne « PAGE », base64) pour en tirer le PDF. Photo D1074 Pommard
+<!-- Profil en travers enregistré en PDF (bouton « PDF » du groupe « Enregistrer ») : jsPDF et svg2pdf.js chargés au premier clic,
+     fichier remis à la page par la boîte « Enregistrer sous » (remplacée ici par un faux fichier : le Blob est intercepté) ;
+     une page sans le profil en long, deux avec ; %PDF, polices Inter intégrées, nom du fichier. Le PDF part dans le journal (ligne
+     « PDF », base64) pour en lire les polices et le texte (pdffonts, pdftotext). Photo D1074 Pommard
      (#photo=id : une autre). Lancer comme tests/navigateur.html. -->
 <script>try { localStorage.clear(); indexedDB.deleteDatabase("web-measures"); } catch {}</script>
 <iframe id="f" src="../index.html" style="width:1400px;height:900px;border:0"></iframe>
 <script src="commun.js"></script>
 <script>
-const { log, sleep, until, soon, ready, expect, fin } = Essai;
+const { log, until, soon, ready, expect, fin } = Essai;
 const ID = location.hash.startsWith("#photo=") ? location.hash.slice(7).split("#")[0] : "6d99cba2-2284-4215-a3fb-1fd390353005";
 (async () => {
   const w = document.getElementById("f").contentWindow;
@@ -23,44 +25,43 @@ const ID = location.hash.startsWith("#photo=") ? location.hash.slice(7).split("#
     doc.querySelector("#profil-visionneuse").click();  // calcul des bords, puis fenêtre du profil
     await until(() => doc.querySelector("#fenetre-profil").open, 60000, "profil des bords");
     await until(() => doc.querySelector("#profil-pdf")?.checkVisibility?.() && !doc.querySelector("#profil-pdf").disabled, 10000, "bouton PDF");
-    // Fenêtre d'impression remplacée par un cadre, sans impression : page lue après fit
-    let page = null, styled = null;
-    const realOpen = w.open;
-    w.open = (...args) => {  // #fenetre : vraie fenêtre surgissante (Chrome lancé avec --disable-popup-blocking) ; sinon, cadre d'une A4 paysage
-      if (location.hash.includes("fenetre")) {
-        page = realOpen.apply(w, args);
-        page.print = () => { const sol = page.document.querySelector(".profil-svg .sol"); styled = sol ? page.getComputedStyle(sol).fill : "pas de terrain"; };
-        return page;
-      }
-      const frame = Object.assign(document.createElement("iframe"), { style: "width:1123px;height:794px;border:0" });
-      document.body.append(frame);
-      page = frame.contentWindow;
-      // Au moment d'imprimer, les styles du site sont déjà appliqués (sinon : terrain et textes bruts dans le PDF)
-      page.print = () => { const sol = page.document.querySelector(".profil-svg .sol"); styled = sol ? page.getComputedStyle(sol).fill : "pas de terrain"; };
-      return page;
+    // Boîte « Enregistrer sous » remplacée par un faux fichier : le contenu écrit est gardé
+    let saved = null, picker = null;
+    w.showSaveFilePicker = async (options) => {
+      picker = options;
+      return { name: options.suggestedName, createWritable: async () => ({ write: async (blob) => { saved = blob; }, close: async () => {} }) };
     };
-    // Feuille de styles hors du cache, comme une fenêtre neuve après une mise à jour du site : son chargement prend du temps
-    const P = w.modules.Profil, pdfPage = P.pdfPage;
-    P.pdfPage = (svg, legend, long, options) => pdfPage(svg, legend, long, { ...options, stylesheet: `${options.stylesheet}?${Date.now()}` });
     const withLong = doc.querySelector("#profil-pdf-long");
-    if (!withLong.checked) withLong.click();  // 2e page : profil en long
-    doc.querySelector("#profil-pdf").click();
-    for (let t = Date.now(); !page?.document.querySelector(".page") && Date.now() - t < 45000;) await sleep(250);
-    await soon(() => styled !== null, 15000);  // styles, polices, fit, puis impression
-    const sheet = page?.document.querySelector(".page");
-    if (!sheet) throw new Error("pas de feuille : " + (page ? page.document.body?.textContent.slice(0, 200) : "fenêtre non ouverte"));
-    const pages = page.document.querySelectorAll(".page").length;
-    const fits = sheet.scrollHeight <= sheet.clientHeight + 1 && pages === 2;
-    log(`pages : ${pages} · lieu : ${page.document.querySelector(".lieu")?.textContent || "(aucun)"}`);
-    log(`titre : ${page.document.title}`);
-    log(`feuille : ${sheet.scrollHeight} / ${sheet.clientHeight} px, réglages ${page.document.documentElement.getAttribute("style") || "aucun"}`);
-    const html = "<!doctype html>" + page.document.documentElement.outerHTML;
-    await log("PAGE " + btoa(unescape(encodeURIComponent(html))));
-    await log(`terrain à l'impression : remplissage ${styled}`);
-    expect("styles appliqués au moment d'imprimer", styled === "none");
-    expect("feuille tenant sur une page, et 2e page", fits);
-    expect("nom du PDF proposé : Profil_<commune>_<route>_<PR>_<JJ-MM-AAAA>",
-      /^Profil_.*(?:Pommard|D1074).*_\d{2}-\d{2}-\d{4}$/.test(page.document.title), page.document.title);
+    const button = doc.querySelector("#profil-pdf");
+    const make = async (long) => {
+      if (withLong.checked !== long) withLong.click();
+      saved = picker = null;
+      button.click();
+      expect("bouton grisé pendant la génération", button.disabled);
+      await soon(() => saved !== null && !button.disabled, 90000);  // bibliothèques et polices du CDN au premier clic
+      const bytes = new Uint8Array(await saved.arrayBuffer());
+      const text = new TextDecoder("latin1").decode(bytes);
+      return { bytes, text, pages: (text.match(/\/Type\s*\/Page(?![a-z])/g) || []).length };
+    };
+    const b64 = (bytes) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
+    const one = await make(false);
+    log(`1 page attendue : ${one.pages} page(s), ${one.bytes.length} octets, nom ${picker?.suggestedName}`);
+    expect("fichier PDF (%PDF)", new TextDecoder().decode(one.bytes.slice(0, 4)) === "%PDF");
+    expect("une page sans le profil en long", one.pages === 1);
+    expect("police Inter intégrée", /\/BaseFont\s*\/[A-Z]{0,6}\+?Inter/.test(one.text));
+    expect("nom du PDF proposé : Profil_<commune>_<route>_<PR>_<JJ-MM-AAAA>.pdf",
+      /^Profil_.*(?:Pommard|D1074).*_\d{2}-\d{2}-\d{4}\.pdf$/.test(picker?.suggestedName || ""), picker?.suggestedName);
+    expect("type PDF demandé à la boîte d'enregistrement", Boolean(picker?.types?.[0]?.accept?.["application/pdf"]));
+    expect("bouton rendu après l'enregistrement", !button.disabled);
+    if (!withLong.disabled) {
+      const two = await make(true);
+      log(`2 pages attendues : ${two.pages} page(s), ${two.bytes.length} octets`);
+      expect("deux pages avec le profil en long", two.pages === 2);
+      await log("PDF " + b64(two.bytes));
+    } else {
+      log("pas de profil en long sur cette photo : essai à deux pages sauté");
+      await log("PDF " + b64(one.bytes));
+    }
     await fin();
   } catch (e) { log("ERREUR " + (e.stack || e)); }
 })();

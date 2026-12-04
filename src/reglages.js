@@ -17,7 +17,7 @@ const Reglages = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      store, map, etat, refresh, showOverViewer, mainZone, saveAs, photoFileName, setStatus, FICHE_FONTS, placeMarkup, escapeHtml,
+      store, map, etat, refresh, showOverViewer, mainZone, saveAs, photoFileName, setStatus, placeMarkup, escapeHtml,
     } = host;
 
     // Choix du fond de carte : dans le panneau du « i » (attributions), au-dessus du texte des attributions ; visible quand il est ouvert
@@ -567,42 +567,31 @@ const Reglages = {
     $("#profil-pdf-long").checked = store.get("profil-pdf-long") === "1";
     $("#profil-pdf-long").addEventListener("change", (event) => store.set("profil-pdf-long", event.target.checked ? "1" : "0"));
     $("#profil-pdf").addEventListener("click", async () => {
-      const dialog = $("#fenetre-profil"), meta = etat.psv?.getPictureMetadata?.(), feature = etat.photo;
-      const win = window.open("", "_blank", "popup,width=1120,height=800");  // au clic : pas bloquée
-      if (!win) {
-        setStatus("Profil en PDF : fenêtre bloquée par le navigateur (autorisez les fenêtres de cette page).", "echec");
-        return;
+      const button = $("#profil-pdf"), dialog = $("#fenetre-profil"), meta = etat.psv?.getPictureMetadata?.(), feature = etat.photo;
+      button.disabled = true;  // une seule génération à la fois
+      try {
+        const name = await photoFileName("Profil", "pdf", { road: etat.edgeProfile?.road });
+        const save = await saveAs(name, "application/pdf");  // au clic, avant les chargements (boîte « Enregistrer sous »)
+        if (!save) return;
+        setStatus("Profil en PDF : préparation…");
+        // Lieu de la photo comme l'encart de la visionneuse (route, PR, commune ; d'ordinaire déjà lu : sans requête)
+        const coords = feature?.geometry?.coordinates;
+        const { text, parts } = coords
+          ? await Lieu.describe(...coords.slice(0, 2), feature).catch(() => ({ text: "", parts: {} }))
+          : { text: "", parts: {} };
+        const long = $("#profil-pdf-long").checked ? dialog.querySelector("svg.profil-long") : null;
+        const blob = await Profil.pdf(dialog.querySelector("svg"), dialog.querySelector(".legende"), long, {
+          photo: meta?.id || "", place: text ? placeMarkup(text, parts) : escapeHtml(etat.edgeProfile?.road || ""),
+          edited: `Édité le ${new Date().toLocaleDateString("fr-FR")}`,
+        });
+        await save(blob);
+        setStatus(`Profil enregistré en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
+      } catch (error) {
+        console.error(error);
+        setStatus(`Profil en PDF impossible : ${error.message}`, "echec");
+      } finally {
+        button.disabled = false;
       }
-      win.document.write('<p style="font: 15px sans-serif; margin: 2rem">Préparation du PDF…</p>');
-      win.document.close();
-      // Lieu de la photo comme l'encart de la visionneuse (route, PR, commune ; d'ordinaire déjà lu : sans requête)
-      const coords = feature?.geometry?.coordinates;
-      const { text, parts } = coords
-        ? await Lieu.describe(...coords.slice(0, 2), feature).catch(() => ({ text: "", parts: {} }))
-        : { text: "", parts: {} };
-      const long = $("#profil-pdf-long").checked ? dialog.querySelector("svg.profil-long") : null;
-      const title = await photoFileName("Profil", null, { parts, road: etat.edgeProfile?.road, photo: feature });
-      win.document.open();
-      win.document.write(Profil.pdfPage(dialog.querySelector("svg"), dialog.querySelector(".legende"), long, {
-        stylesheet: new URL("src/style.css", location.href).href, fonts: FICHE_FONTS, photo: meta?.id || "",
-        place: text ? placeMarkup(text, parts) : escapeHtml(etat.edgeProfile?.road || ""),
-        edited: `Édité le ${new Date().toLocaleDateString("fr-FR")}`, title,
-      }));
-      win.document.close();
-      await new Promise((resolve) => (win.document.readyState === "complete" ? resolve() : win.addEventListener("load", resolve)));
-      // Styles du site chargés avant d'imprimer : « complete » ne les attend pas sur un document réécrit (délai de garde si CDN injoignable)
-      const waitLinks = Promise.race([
-        Promise.all([...win.document.querySelectorAll('link[rel="stylesheet"]')].map((link) => link.sheet || new Promise((resolve) => {
-          link.addEventListener("load", resolve);
-          link.addEventListener("error", resolve);
-        }))),
-        new Promise((resolve) => setTimeout(resolve, 4000)),
-      ]);
-      const waitFonts = Promise.race([win.document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 4000))]);
-      await Promise.all([waitLinks, waitFonts]);
-      Profil.fit(win.document);
-      win.focus();
-      win.print();
     });
     // Filtrage anisotrope 16x des textures du panorama (4x dans le plugin), contre le crénelage et
     // le scintillement des détails fins vus de loin. Photo Sphere Viewer crée ses textures sans

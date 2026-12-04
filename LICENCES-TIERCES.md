@@ -5,7 +5,7 @@
 
 Mesures Panoramax (web-measures) © 2026 Cédric COCHART, sous licence GPL v2 ou ultérieure (fichier `LICENSE`).
 
-L'application n'embarque aucun code tiers : les bibliothèques ci-dessous sont chargées par le navigateur depuis
+L'application n'embarque aucun code tiers, hormis les polices Inter du dossier `polices/` (SIL OFL 1.1, licence à côté, intégrées aux PDF) : les bibliothèques ci-dessous sont chargées par le navigateur depuis
 jsDelivr (`cdn.jsdelivr.net`), aux versions épinglées indiquées, et les données sont lues auprès de leurs services.
 Leurs licences s'appliquent à elles seules ; toutes autorisent l'usage commercial, à condition d'en garder les
 mentions. Relevé du 01/11/2026 (déclarations du registre npm et fichiers de licence des projets).
@@ -24,7 +24,9 @@ mentions. Relevé du 01/11/2026 (déclarations du registre npm et fichiers de li
 | [sql.js](https://github.com/sql-js/sql.js) | 1.13.0 | MIT (SQLite : domaine public) | contributeurs sql.js | lecture des GeoPackage |
 | [shpjs](https://github.com/calvinmetcalf/shapefile-js) | 6.1.0 | MIT | Calvin Metcalf | lecture des Shapefile |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | 1.4.4 | MIT | Kazuhiko Arase | codes QR |
-| [Inter](https://fontsource.org/fonts/inter) (Fontsource) | 5.3.0 | SIL OFL 1.1 | Rasmus Andersson | police |
+| [Inter](https://fontsource.org/fonts/inter) (Fontsource) | 5.3.0 | SIL OFL 1.1 | Rasmus Andersson | police ; TTF statiques latins (`polices/`, tirés des fichiers Fontsource) intégrés aux PDF |
+| [jsPDF](https://github.com/parallax/jsPDF) | 4.2.1 | MIT | contributeurs jsPDF | génération des PDF |
+| [svg2pdf.js](https://github.com/yWorks/svg2pdf.js) | 2.9.0 | MIT | yWorks GmbH | dessins SVG vectoriels dans les PDF |
 | [JetBrains Mono](https://fontsource.org/fonts/jetbrains-mono) (Fontsource) | 5.3.0 | SIL OFL 1.1 | JetBrains | police à chasse fixe |
 
 Inclus dans le paquet de la visionneuse Panoramax, sous leurs propres licences : Photo Sphere Viewer (MIT),
