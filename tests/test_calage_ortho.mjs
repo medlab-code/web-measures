@@ -91,11 +91,12 @@ assert.equal(railCurve(-5, 0.002, 10), -4.9);
   assert.equal(pitchDeltaFromDrag(0.5, 10, 0, 2), 0);
 }
 
-// clampAngle : bornes ±2,5° et arrondi à 0,01°
+// clampAngle : bornes ±3° et arrondi à 0,01°
 assert.equal(clampAngle(1.234), 1.23);
 assert.equal(clampAngle(-1.236), -1.24);
-assert.equal(clampAngle(3.8), 2.5);
-assert.equal(clampAngle(-4.2), -2.5);
+assert.equal(clampAngle(3.8), 3);
+assert.equal(clampAngle(-4.2), -3);
+assert.equal(clampAngle(2.8, 2.5), 2.5);
 assert.equal(clampAngle(-0.001), 0);
 assert.equal(Object.is(clampAngle(-0.001), -0), false);
 
