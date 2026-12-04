@@ -1531,6 +1531,69 @@ class Parcours(unittest.TestCase):
         colonne = lignes[0].index("incert_m")
         self.assertEqual([ligne[colonne] for ligne in lignes[1:] if "hauteur" in ligne], [""])
 
+    def hauteur_au_sommet(self, pitch):
+        """Point A visé de p1 et p2 à -0,14 rad, p2 affichée, sommet cliqué à l'élévation pitch (radians) : état de l'App."""
+        a = self.app
+        a.set_mode("height")
+        self.sighted(self.A, pitch=-0.14)
+        self.aim("p2", self.A, pitch=pitch)
+        return a
+
+    def test_sommet_trop_pres_de_la_verticale(self):
+        """Sommet à plus de 80° au-dessus de l'horizon : clic refusé (message dans la bulle), aucune mesure ni export."""
+        from core import measures
+        for pitch in (1.5, 1.5707):  # 85,9° et 90° : 83 m et 60 534 m avant le garde-fou
+            a = self.hauteur_au_sommet(pitch)
+            self.assertEqual([m for m in a.tool.measures() if m.result], [])
+            texte = a.take_refusal()
+            self.assertIn("Sommet trop près de la verticale : mesurez depuis une photo plus éloignée de l'objet.", texte)
+            self.assertNotIn("\"hauteur\"", a.export_geojson())
+            self.assertEqual(a.take_refusal(), "")
+        # juste sous la limite (79,9°) : pas refusé pour ce motif (peut l'être pour imprécision)
+        a = self.hauteur_au_sommet(math.radians(79.9))
+        self.assertNotIn("trop près de la verticale", a.status() + a.take_refusal())
+        self.assertEqual(measures.MAX_TOP_ELEVATION, 80.0)
+
+    def test_mesure_trop_imprecise(self):
+        """Incertitude calculable supérieure à la valeur : clic refusé ; le sommet reste à viser (pas de mesure gardée)."""
+        a = self.app
+        a.set_mode("height")
+        self.sighted(self.A, pitch=-0.14)  # pied à -8,0° ; sommet à -7,1°, de côté (loin de la croix du pied) : 6 cm, ±7 cm
+        a.click(math.atan2(5.0, -3.0) + 0.3, math.radians(-7.1))
+        self.assertEqual([m for m in a.tool.measures() if m.result], [])
+        texte = a.take_refusal()
+        self.assertRegex(texte, r"Mesure trop imprécise \(±\d+,\d\d m pour \d+,\d\d m\) : visez depuis une photo plus proche ou mieux placée\.")
+        incert, valeur = (float(x.replace(",", ".")) for x in re.search(r"±(\d+,\d+) m pour (\d+,\d+) m", texte).groups())
+        self.assertGreater(incert, valeur)
+
+    def test_incertitude_triangulee_non_calculable(self):
+        """Point triangulé d'incertitude infinie : None (non calculable), ni « inf » ni Infinity dans les textes et les exports."""
+        a = self.app
+        a.set_mode("height")
+        normal, appels = triangulation._normal, []
+
+        def singuliere(rays, weights):  # covariance finale singulière (la résolution se fait avant) : incertitude infinie
+            appels.append(1)
+            return (1.0, 0.0, 0.0, 0.0, 0.0) if len(appels) > triangulation.ITERATIONS else normal(rays, weights)
+
+        with mock.patch.object(triangulation, "_normal", singuliere):
+            texte = self.sighted(self.A, pitch=-0.35)
+            self.assertIsNone(a.ref_point["uncertainty"])
+            self.assertIn("incertitude non calculable", texte)
+            self.aim("p2", self.A, pitch=0.3)
+            m = a.tool.measures()[-1]
+            self.assertIsNone(m.reference["uncertainty"])
+            self.assertIsNone(m.result["uncertainty"])
+            self.assertRegex(a.status(), r"calée sur le point triangulé P?\w* ?\(incertitude non calculable\)")
+            a.validate_height()
+            sortie = [a.results(), a.export_geojson(), a.export_csv(), a.state(), a.status()]
+        self.assertNotRegex(" ".join(sortie).lower(), r"\binf|nan")
+
+        def interdit(constante):
+            raise AssertionError(constante)
+        for f in json.loads(a.export_geojson(), parse_constant=interdit)["features"]:
+            self.assertNotEqual(f["properties"].get("incert_m"), float("inf"))
+
     def test_hauteur_depuis_A(self):
         a = self.app
         a.set_mode("height")
@@ -1611,7 +1674,7 @@ class Parcours(unittest.TestCase):
     def test_hauteur_effacer_retire_la_hauteur_en_attente(self):
         a = self.height_p2()
         a.undo()
-        self.assertEqual(a.tool.measures(), [])
+        self.assertEqual([m for m in a.tool.measures() if m.result], [])
         self.assertIsNone(json.loads(a.state())["height"])
 
     def test_hauteur_arret_vide_point_reference(self):

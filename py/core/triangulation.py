@@ -147,6 +147,12 @@ def _inverse3(m):
     return [[v / det for v in row] for row in co]
 
 
+def _finite(uncertainty):
+    """L'incertitude, ou None quand elle n'est pas calculable (infinie : visées sans croisement mesurable) : aucun
+    « inf » dans les textes ni les exports."""
+    return uncertainty if math.isfinite(uncertainty) else None
+
+
 def _major_axis(c11, c12, c22):
     """Demi grand axe (racine de la plus grande valeur propre) d'une covariance 2 × 2."""
     half = (c11 + c22) / 2.0
@@ -240,7 +246,7 @@ def solve(sightings, ground=False, ground_z=None):
     "sequence" (erreurs communes aux photos d'une même séquence).
     Retourne un dict : lon, lat, distances (m, une par visée), angle (° de
     croisement le plus favorable), rms (écart moyen des visées au point, m),
-    uncertainty (rayon d'incertitude en m pour l'erreur de visée de chaque photo et la
+    uncertainty (rayon d'incertitude en m, ou None si elle n'est pas calculable, pour l'erreur de visée de chaque photo et la
     précision GPS), gps (précision GPS la moins bonne, m), gps_assumed (vrai si
     au moins une photo n'indique pas sa précision, GPS_ACCURACY est alors supposé).
     spread : plus grand écart d'une visée au point, rapporté à son erreur attendue (cap, GPS).
@@ -264,7 +270,7 @@ def solve(sightings, ground=False, ground_z=None):
             r = _result3d(sightings, found, angle)
             r["ground_source"] = ("lidar" if ground_z is not None else "photos") if ground else None
             r["common_tilt"] = _common_tilt(sightings, found, ground, ground_z)
-            r["uncertainty"] = math.hypot(r["uncertainty"], r["common_tilt"])
+            r["uncertainty"] = _finite(math.hypot(r["uncertainty"], r["common_tilt"]))
             return r
     if angle < MIN_ANGLE:
         raise TriangulationError(
@@ -342,7 +348,7 @@ def solve(sightings, ground=False, ground_z=None):
         "distances": distances,
         "angle": angle,
         "rms": math.sqrt(sum(r * r for r in residuals) / len(residuals)),
-        "uncertainty": uncertainty,
+        "uncertainty": _finite(uncertainty),
         "cov": cov,
         "gps": max(accuracies),
         "gps_assumed": gps_assumed,

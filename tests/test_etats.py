@@ -74,9 +74,6 @@ else:
     # Bugs probables de l'application trouvés par cet essai, gardés ici pour poursuivre la chasse : l'invariant ou la
     # règle concernés est alors sauté. ESSAIS_BUGS=1 les réactive tous (l'essai échoue : il montre les bugs).
     BUGS_CONNUS = {
-        # Aucune borne sur la valeur d'une hauteur : un sommet cliqué presque au zénith (87°-90°) donne 83 m (1,5 rad) ou
-        # 60 534 m (1,5707 rad), gardé, affiché et exporté tel quel (py/core/measures.py quantity / _value, web_app.py click).
-        "hauteur_aberrante",
         # « Tout effacer » (App.clear_all, web_app.py:757) laisse l'objet vertical du calage en cours (tilt_clicks) alors que
         # can_clear (web_app.py:~1285, _can_clear) le compte : bouton actif sans effet.
         "tout_effacer_objet_vertical",
@@ -123,12 +120,8 @@ else:
             for k, v in x.items():
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
                     if k in POSITIFS:
-                        if v >= 1000 and k in ("valeur_m", "incert_m", "horiz_m", "vert_m", "dist_photo_m") and not actif("hauteur_aberrante"):
-                            continue
                         assert 0 <= v < 1000, f"{nom} : {k} = {v} implausible"
                     elif k in SIGNES:
-                        if abs(v) >= 1000 and not actif("hauteur_aberrante"):
-                            continue
                         assert abs(v) < 1000, f"{nom} : {k} = {v} implausible"
                     elif k == "surface_m2":
                         assert 0 <= v < 1e8, f"{nom} : {k} = {v} implausible"
@@ -952,10 +945,9 @@ else:
             for m in a.tool.measures():
                 if m.result:
                     v = m.result["value"]
-                    assert math.isfinite(v) and (0 <= v < 1000 or not actif("hauteur_aberrante")), ("valeur de mesure implausible", m.label(), v)
+                    assert math.isfinite(v) and 0 <= v < 1000, ("valeur de mesure implausible", m.label(), v)
                     u = m.result["uncertainty"]
-                    assert u is None or (math.isfinite(u) and (
-                        0 <= u < 1000 or not actif("hauteur_aberrante"))), (
+                    assert u is None or (math.isfinite(u) and 0 <= u < 1000), (
                         "incertitude implausible", m.label(), u)
 
     Etats.TestCase.settings = settings(max_examples=EXEMPLES, stateful_step_count=PAS, deadline=None, database=None,

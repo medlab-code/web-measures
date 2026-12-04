@@ -292,6 +292,23 @@ photo, la visée des clics et la position du pied, déplacé d'un bloc avec le s
 infinie) : le texte dit « Hauteur : 3,92 m (incertitude non calculable) », l'étiquette donne la valeur seule (« ↕ 3,67 m »)
 et les exports laissent le champ vide (`null` en GeoJSON, case vide en CSV). La valeur, elle, reste donnée.
 
+**Deux refus** (clic refusé, le sommet est à viser de nouveau ; message dans la bulle de la visionneuse, `Session.refusal`) :
+
+- **sommet trop près de la verticale** : élévation du sommet (repère vrai, après calage de l'inclinaison) au-delà de
+  `measures.MAX_TOP_ELEVATION` (80° au-dessus de l'horizon). Passé 80°, `tan e` explose (86° : 83 m ± 85 m ; 89,99° : plus de
+  60 km) et 1° d'erreur de visée change tout : « Sommet trop près de la verticale : mesurez depuis une photo plus éloignée de
+  l'objet. » ;
+- **mesure trop imprécise** : quand l'incertitude calculable dépasse la valeur mesurée, la mesure n'est pas significative :
+  « Mesure trop imprécise (±85,39 m pour 83,05 m) : visez depuis une photo plus proche ou mieux placée. » Une incertitude non
+  calculable (`None`) n'entraîne pas ce refus. La hauteur est la seule mesure sur plan vertical ; le refus s'applique aussi à une
+  mesure recalée ou recalibrée (elle perd alors son résultat). Les très petites hauteurs (quelques centimètres, bien sous le
+  bruit de 10 à 15 cm de la hauteur de caméra et de la visée) sont donc refusées.
+
+**Point triangulé d'incertitude infinie** (covariance singulière, variante sans croisement) : `triangulation.solve` rend
+`uncertainty = None` (non calculable), jamais `inf`. Le texte du point dit « incertitude non calculable », sa hauteur calée dit
+« calée sur le point triangulé A (incertitude non calculable) » et la hauteur elle-même est « non calculable » ; les exports
+(`incert_m`) restent vides.
+
 ## 4. Largeur perpendiculaire à la chaussée (retirée)
 
 Mode retiré le 21/11/2026 (droite de mesure perpendiculaire à l'axe de la route, bord opposé cliqué ou

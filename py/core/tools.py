@@ -299,8 +299,9 @@ class Triangulator:
         if self.error:
             return "{} visées : {}".format(n, self.error)
         r = self.result
-        text = "{} visées : point à {} m · croisement {}° · incertitude ±{} m".format(
-            n, " / ".join(_num(d) for d in r["distances"]), _num(r["angle"], 0), _num(r["uncertainty"]))
+        text = "{} visées : point à {} m · croisement {}° · {}".format(
+            n, " / ".join(_num(d) for d in r["distances"]), _num(r["angle"], 0),
+            "incertitude non calculable" if r["uncertainty"] is None else "incertitude ±{} m".format(_num(r["uncertainty"])))
         if n > 2:
             text += " · écart des visées {} m".format(_num(r["rms"]))
             if r["spread"] > triangulation.SPREAD_WARNING:
@@ -332,7 +333,7 @@ class Triangulator:
         return {
             "nb_visees": len(self.sightings),
             "angle": round(r["angle"], 1),
-            "incert_m": round(r["uncertainty"], 2),
+            "incert_m": None if r["uncertainty"] is None else round(r["uncertainty"], 2),
             "ecart_m": round(r["rms"], 2),
             "dist_max_m": round(max(r["distances"]), 1),
             "gps_m": round(r["gps"], 1),

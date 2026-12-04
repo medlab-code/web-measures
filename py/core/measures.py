@@ -28,12 +28,18 @@ from .calibration import AIM_ERROR, MAP_ERROR, UNCALIBRATED
 DEFAULT_CAMERA_HEIGHT = 1.9  # hauteur de caméra par défaut (m)
 
 
+MAX_TOP_ELEVATION = 80.0  # sommet d'une hauteur : élévation maximale (degrés au-dessus de l'horizon, repère vrai après calage)
 UNC_UNKNOWN = "incertitude non calculable"  # texte d'une incertitude None (voir Measure._spread)
 
 
 def _num(value, digits=1):
     """Nombre à la française (virgule décimale)."""
     return "{:.{}f}".format(value, digits).replace(".", ",")
+
+
+def pm(uncertainty, digits=2):
+    """« ±x,xx m » d'une incertitude, ou « incertitude non calculable » quand elle est None (voir UNC_UNKNOWN)."""
+    return UNC_UNKNOWN if uncertainty is None else f"±{_num(uncertainty, digits)} m"
 
 
 class NullItem:
@@ -137,13 +143,22 @@ class Measure:
 
     def anchor(self, lon, lat, uncertainty, name=""):
         """Cale la mesure terminée sur un point triangulé au pied de l'objet (lon, lat ;
-        uncertainty : son incertitude en m) : le pied y est recalé comme sur la carte (pied et
+        uncertainty : son incertitude en m, ou None si elle n'est pas calculable) : le pied y est recalé comme sur la carte (pied et
         sommet ensemble pour une hauteur), mais l'incertitude de sa position est celle de la
         triangulation, commune à tous les points de la mesure."""
         self.relocate(0, lon, lat)
         if not self.error:
-            self.reference = {"lon": lon, "lat": lat, "uncertainty": float(uncertainty), "name": name}
+            self.reference = {"lon": lon, "lat": lat, "uncertainty": None if uncertainty is None else float(uncertainty), "name": name}
             self.compute()  # incertitude de la triangulation
+
+    def reject_last(self):
+        """Refuse le dernier clic d'une mesure que le calage sur le point triangulé (anchor) a rendue impossible : le clic
+        est retiré, le calage aussi (il se refait au prochain clic), l'erreur reste affichée."""
+        error = self.error
+        self.clicks.pop()
+        self.reference = None
+        self.compute()
+        self.error = error
 
     def _moved(self, index, lon, lat):
         """Points déplacés quand le point n° index est lâché en (lon, lat) : {n° : (lon, lat)}.
@@ -312,6 +327,8 @@ class Measure:
                 groups.append(variants)
         if self.reference is not None:  # tous les points calés ensemble sur le point triangulé
             sigma = self.reference["uncertainty"]
+            if sigma is None:
+                return None  # position du point triangulé non calculable : celle de la mesure aussi
             for dx, dy in ((1, 0), (0, 1)):
                 groups.append([{"overrides": {
                     k: triangulation._geographic(sign * dx * sigma, sign * dy * sigma, lon, lat) + (azimuth,)
@@ -365,16 +382,24 @@ class Measure:
         try:
             if self.kind == "height" and len(self.clicks) == 2 and self.clicks[0].get("pic") != self.clicks[1].get("pic"):
                 raise geometry.GeometryError("Le pied et le sommet doivent être cliqués sur la même photo.")
+            if self.kind == "height" and len(self.clicks) == 2 and self.clicks[1]["elev"] > MAX_TOP_ELEVATION:
+                # sommet presque au zénith : la hauteur tend vers l'infini (tangente de l'élévation), 1° d'erreur change tout
+                raise geometry.GeometryError("Sommet trop près de la verticale : mesurez depuis une photo plus éloignée "
+                                             "de l'objet.")
             pts, self.incidence, origin, sources = self.points()
             if len(pts) == 2 and len(self.clicks) == self.needed():
                 d = geometry.decompose(pts[0], pts[1], self.axis)
                 value = self.quantity(d)
+                uncertainty = self._spread()
+                if uncertainty is not None and uncertainty > value:  # mesure non significative : refusée
+                    raise geometry.GeometryError(f"Mesure trop imprécise (±{_num(uncertainty, 2)} m pour {_num(value, 2)} m) : "
+                                                 "visez depuis une photo plus proche ou mieux placée.")
                 lonlat = [geometry.to_geographic(p, origin)[:2] for p in pts]
                 ranges = []
                 for p, c in zip(pts, sources):
                     cx, cy = triangulation._local(c["lon"], c["lat"], origin[0], origin[1])
                     ranges.append(math.hypot(p[0] - cx, p[1] - cy))
-                self.result = {"value": value, "decomposition": d, "uncertainty": self._spread(),
+                self.result = {"value": value, "decomposition": d, "uncertainty": uncertainty,
                                "ranges": ranges, "points": lonlat, "extra": None, "picks": lonlat,
                                "shifts": self._shifts(pts, origin)}
                 if self.kind == "height":
@@ -464,12 +489,12 @@ class Measure:
         """Résultat (mesure complète) ; les consignes de clic sont dans MeasureTool.status."""
         r = self.result
         value = _num(r["value"], 2)
-        unc = UNC_UNKNOWN if r["uncertainty"] is None else "±{} m".format(_num(r["uncertainty"], 2))
+        unc = pm(r["uncertainty"])
         if self.kind == "height":
             text = "Hauteur : {} m ({}) · objet à {} m".format(value, unc, _num(r["ranges"][0]))
         if self.reference is not None:
-            text += " · calée sur le point triangulé {}(±{} m)".format(
-                self.reference["name"] + " " if self.reference["name"] else "", _num(self.reference["uncertainty"], 2))
+            text += " · calée sur le point triangulé {}({})".format(
+                self.reference["name"] + " " if self.reference["name"] else "", pm(self.reference["uncertainty"]))
         elif self.overrides:
             text += " · {} point{} recalé{} sur la carte".format(
                 len(self.overrides), *(("s", "s") if len(self.overrides) > 1 else ("", "")))

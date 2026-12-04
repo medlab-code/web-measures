@@ -487,6 +487,9 @@ class Session:
         if reaimed:
             self._sync_ref_foot(*selected)
         self._anchor_height()
+        if not reaimed and tool.current is not None and tool.current.error and tool.current.reference is not None:
+            tool.current.reject_last()  # refusé seulement une fois calé sur le point triangulé (incertitude de celui-ci)
+            self.message, self.refusal = "", True
         return self.status()
 
     def _sync_ref_foot(self, m, index):
@@ -880,11 +883,11 @@ class Session:
                               "sequences": sequences, "sightings": list(sightings),
                               "ground_z": ground_z}  # sol LiDAR au point, s'il est lu
             self._ref_ground()  # sinon demandé maintenant
-            self.message = ("Point de référence {} validé (±{} m) : c'est le pied. Cliquez maintenant le sommet "
+            self.message = ("Point de référence {} validé ({}) : c'est le pied. Cliquez maintenant le sommet "
                             "de l'objet, depuis cette photo ou une autre de la triangulation (à choisir sur la "
-                            "carte).").format(name, measures._num(r["uncertainty"])) + warning
+                            "carte).").format(name, measures.pm(r["uncertainty"], 1)) + warning
             return self.status()
-        self.message = "Point {} gardé (±{} m).".format(name, measures._num(r["uncertainty"])) + warning
+        self.message = "Point {} gardé ({}).".format(name, measures.pm(r["uncertainty"], 1)) + warning
         return self.status()
 
     def move_handle(self, index, lon, lat):
@@ -1377,8 +1380,8 @@ class Session:
         """Mesures terminées et points gardés, pour la liste des résultats de l'hôte."""
         out = [{"id": id(m), "kind": "mesure", "text": m.label(), "comment": getattr(m, "comment", "")}
                for m in self.tool.measures() if m.result]
-        out += [{"id": i, "kind": "point", "text": "Point {} ±{} m".format(
-                    v["nom"], measures._num(v["incert_m"], 2)), "comment": v.get("commentaire", "")}
+        out += [{"id": i, "kind": "point", "text": "Point {} {}".format(
+                    v["nom"], measures.pm(v["incert_m"])), "comment": v.get("commentaire", "")}
                 for i, (_, _, v) in enumerate(self.points)]
         return out
 

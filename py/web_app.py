@@ -556,7 +556,7 @@ class App(Pose, Chutes, Nez, session.Session):
             name = values["nom"]
             if "releve" in values:  # objet relevé : son nom, sa précision et son premier champ
                 first = next((v for v in values["releve"].values() if v not in (None, "")), None)
-                where = "sur la carte" if values["nb_visees"] == 0 else "±{} m".format(measures._num(values["incert_m"], 2))
+                where = "sur la carte" if values["nb_visees"] == 0 else measures.pm(values["incert_m"])
                 r = dict(r, releve=True, lonlat=[lon, lat], text="Objet {} {}{}".format(
                     name, where, "" if first is None else " — {}".format(_field_text(first))))
                 out.append(r)
@@ -588,7 +588,7 @@ class App(Pose, Chutes, Nez, session.Session):
         # Le point de référence (triangulé), puis pour chaque mesure son sommet (cliqué sur la photo)
         # et, dessous, la mesure elle-même
         rows = [{"kind": "point", "point": name, "mesure": "Point de référence, triangulé", "valeur": "",
-                 "incert": "± {} m".format(measures._num(values["incert_m"], 2)),
+                 "incert": "" if values["incert_m"] is None else "± {} m".format(measures._num(values["incert_m"], 2)),
                  "commentaire": values.get("commentaire", "")}]
         texts, lonlats = [], [(lon, lat)]
         for m in found:
@@ -655,7 +655,7 @@ class App(Pose, Chutes, Nez, session.Session):
         self._releve_name(values)
         values["z_ngf"] = None if z is None else round(z, 2)
         values["releve"] = {}
-        how = "posé sur la carte" if values["nb_visees"] == 0 else "gardé (±{} m)".format(measures._num(values["incert_m"], 2))
+        how = "posé sur la carte" if values["nb_visees"] == 0 else "gardé ({})".format(measures.pm(values["incert_m"]))
         self.message = "Objet {} {} : renseignez ses champs, puis visez l'objet suivant.".format(values["nom"], how)
 
     def _no_auto_tilt(self):
