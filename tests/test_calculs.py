@@ -1556,8 +1556,8 @@ class Parcours(unittest.TestCase):
 
     def clic_hauteur_incertitude(self, facteur=None):
         """Hauteur de 6 cm au sommet cliqué de côté ; facteur : incertitude forcée à facteur fois la valeur (None : réelle)."""
-
         from unittest import mock
+
         from core import geometry, measures
         a = self.app
         a.set_mode("height")
