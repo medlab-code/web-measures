@@ -311,7 +311,9 @@ class CameraHeight(unittest.TestCase):
             yaw, elev = seen(up, 0.0, math.degrees(math.atan2(-h, d)))
             clicks.append(dict(self.click(elev, yaw), raw=[yaw, elev], sequence="s"))
         cal = calibration.Calibration()
-        cal.add_camera_height("s", "ground", clicks, 3.0)
+        keep = ("pic", "sequence", "lon", "lat", "gps", "raw", "yaw", "elev", "profile")  # forme des calages gardés
+        obs = {"kind": "ground", "known": 3.0, "clicks": [{k: c[k] for k in keep if c.get(k) is not None} for c in clicks]}
+        cal.load({"format": cal.FORMAT, "heights": {"s": [obs]}})
         biased = cal.camera("s")["height"]
         self.assertGreater(abs(biased - h), 0.05)
         cal.add_vertical("p1", *vertical_object(up, 90, 8))  # inclinaison calée ensuite
@@ -343,28 +345,25 @@ class Landmarks(unittest.TestCase):
 
     def setUp(self):
         self.cal = calibration.Calibration()
-        self.notified = 0
-        self.cal.changed = self._changed
-
-    def _changed(self):
-        self.notified += 1
+        self.marks = []
 
     def add(self, mark, true_photo=(0.0, 0.0), gps=(0.0, 0.0), heading_bias=0.0, survey=False, accuracy=3.0):
         """Repère (est, nord) vu depuis la photo réellement en true_photo, enregistrée en gps,
-        avec une caméra dont le cap est faux de heading_bias."""
+        avec une caméra dont le cap est faux de heading_bias. Chargé au format gardé (load)."""
         photo = point(*gps)
         yaw = (bearing(point(*true_photo), point(*mark)) - heading_bias) % 360
-        return self.cal.add_landmark("seq", "p1", photo[0], photo[1], yaw, -2.0, *point(*mark), accuracy, survey)
+        mlon, mlat = point(*mark)
+        self.marks.append({"pic": "p1", "lon": photo[0], "lat": photo[1], "yaw": yaw, "elev": -2.0,
+                           "mlon": mlon, "mlat": mlat, "accuracy": accuracy, "prior": 0.5 if survey else 3.0})
+        self.cal.load({"format": self.cal.FORMAT, "landmarks": {"seq": self.marks}})
 
     def test_single_landmark_heading(self):
-        result = self.add((0, 80), heading_bias=2.0)
-        self.assertAlmostEqual(result["offset"], 2.0, places=6)
+        self.add((0, 80), heading_bias=2.0)
         pose = self.cal.pose("seq")
         self.assertGreater(pose["offset"], 1.0)  # rapproché du décalage, freiné par l'a priori
         self.assertLess(pose["offset"], 2.0)
         self.assertFalse(pose["positioned"])
         self.assertIsNone(self.cal.position("seq", *point(0, 0)))
-        self.assertEqual(self.notified, 1)
 
     def test_uncorrect_inverts_correct(self):
         # Inclinaison calée et cap recalé : uncorrect ramène la direction vraie dans la photo
@@ -400,17 +399,6 @@ class Landmarks(unittest.TestCase):
         self.assertIsNone(self.cal.pose("seq", *far))
         self.assertEqual(self.cal.correct("p1", "seq", 100.0, 0.0, *far), (100.0, 0.0))
 
-    def test_rejected_landmarks(self):
-        with self.assertRaises(CalibrationError):  # trop proche
-            self.add((0, 3))
-        with self.assertRaises(CalibrationError):  # écart de cap invraisemblable
-            self.add((0, 80), heading_bias=35.0)
-        for mark in ((40, 30), (-35, 40), (-30, -45)):
-            self.add(mark, heading_bias=1.0)
-        with self.assertRaises(CalibrationError):  # contredit les trois premiers
-            self.add((45, -35), heading_bias=6.0)
-        self.assertEqual(len(self.cal.landmarks["seq"]), 3)
-
 
 class Storage(unittest.TestCase):
     def test_round_trip(self):
@@ -420,7 +408,8 @@ class Storage(unittest.TestCase):
         cal.add_vertical("p1", *vertical_object(up, 100, 8))
         cal.heights["s"] = [(2.1, 0.05)]
         mark = point(0, 80)
-        cal.add_landmark("s", "p1", LON0, LAT0, 1.0, -2.0, mark[0], mark[1], None, True)
+        cal.landmarks["s"] = [{"pic": "p1", "lon": LON0, "lat": LAT0, "yaw": 1.0, "elev": -2.0,
+                               "mlon": mark[0], "mlat": mark[1], "accuracy": 3.0, "prior": 0.5}]
         other = calibration.Calibration()
         other.load(cal.to_dict())
         self.assertEqual(other.to_dict(), cal.to_dict())

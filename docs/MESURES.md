@@ -108,7 +108,7 @@ La mesure est ensuite un simple calcul sur deux points 3D : distance, composante
 |---|---|---|
 | Hauteur d'un objet | pied au sol, sommet dans le plan vertical face à la caméra | composante verticale |
 | Triangulation d'un objet | aucune : visées depuis plusieurs photos | position sur la carte |
-| Calage : inclinaison (à la main sur des objets verticaux, ou automatique) | — | corrections appliquées ensuite à toutes les mesures (le calage du cap et de la position par repères et celui de la hauteur de caméra n'ont plus d'entrée dans la page : sections 6.2 et 6.3, comme référence de calcul) |
+| Calage : inclinaison (à la main sur des objets verticaux, ou automatique) | — | corrections appliquées ensuite à toutes les mesures (le calage du cap et de la position par repères et celui de la hauteur de caméra n'ont plus d'entrée dans la page : sections 6.2 et 6.3, comme référence de calcul ; calage par clics retiré le 16/10/2026, seuls les calages gardés ou importés sont relus) |
 
 Les modes de mesure au sol ou en plan partagent le même moteur de calcul : un point est le même quel que soit le mode. La **mesure libre 3D** (points sur une façade définie à la main, un plan horizontal, ou triangulés entre deux photos) a été retirée le 15/10/2026 : elle donnait des résultats trop incohérents.
 
@@ -467,6 +467,8 @@ Le calage à la main sur deux objets ou plus l'emporte sur l'inclinaison automat
 
 **But.** Mesurer la hauteur réelle de la caméra, dont les mesures au sol dépendent proportionnellement.
 
+*Calage par clics retiré de la page le 16/10/2026 ; seuls les calages gardés ou importés sont relus.*
+
 **Référence.** « au sol » (deux extrémités : place de stationnement de 2,30 à 2,50 m, bande de passage piéton de 0,50 m, trait de marquage, longueur mesurée sur l'orthophoto) ou « en hauteur » (pied puis sommet d'un objet de hauteur connue), avec sa longueur réelle.
 
 **Calcul.** Recherche par dichotomie, entre 0,3 et 6 m, de la hauteur qui redonne la longueur connue, avec le vrai profil de terrain et les clics corrigés de l'inclinaison. Incertitude : inclinaison de la photo (commune aux deux clics, voir 3.5) et visée de chaque clic (±0,1°), en somme quadratique. Plusieurs références se combinent (moyenne pondérée par `1/σ²`).
@@ -480,6 +482,8 @@ Le calage à la main sur deux objets ou plus l'emporte sur l'inclinaison automat
 ### 6.3 Cap et position (repères sur la carte), par séquence
 
 **But.** Corriger le cap de la séquence et, avec assez de repères, la position GPS des photos, par **relèvement**.
+
+*Calage par clics retiré de la page le 16/10/2026 ; seuls les calages gardés ou importés sont relus.*
 
 **Clics.** Un repère net (poteau, angle de bâtiment, borne) cliqué dans la photo, puis sur la carte (glisser pour déplacer la carte, Échap pour annuler). Ce calage n'a plus d'entrée dans la page depuis le 16/10/2026 (`CALIBRATION_MODES`, `py/core/session.py:32`) : la section reste comme référence de calcul.
 
@@ -498,12 +502,12 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 - À partir du quatrième, un repère incohérent avec ce que prévoient les autres (plus de quatre écarts-types et de 1°) est refusé.
 - Le recalage ne vaut que pour les photos à **moins de 300 m** de celles qui l'ont servi (le GPS dérive au fil d'une séquence). Il part toujours de la position GPS d'origine.
 
-**Ordre de grandeur (simulation).** GPS faussé de 1,7 m et cap de 1°, cinq repères à 30–120 m pointés à ±0,5 m : erreur de position médiane ramenée de 1,70 m à 0,29 m sur 200 tirages, aucun bon repère refusé. Un objet triangulé ensuite depuis deux photos passe de 1,40 m à 0,44 m d'erreur.
+**Ordre de grandeur (simulation).** GPS faussé de 1,7 m et cap de 1°, cinq repères à 30–120 m pointés à ±0,5 m : erreur de position médiane ramenée de 1,70 m à 0,29 m sur 200 tirages, aucun bon repère refusé. Un objet triangulé ensuite depuis deux photos passe de 1,40 m à 0,44 m d'erreur. (calage par clics retiré de la page le 16/10/2026 ; seuls les calages gardés ou importés sont relus)
 
 ### 6.4 Ordre conseillé
 
 1. **Inclinaison**, qui intervient dans tous les autres calculs : automatique en général (6.1 bis) ; à caler à la main quand la liste « Position » l'indique non calée.
-2. Hauteur de caméra : connue par la monture du véhicule ou l'écart RTK − sol (section 2.5), sinon à régler à la main (le calage de la hauteur par longueur connue, 6.2, et celui du cap et de la position par repères, 6.3, n'ont plus d'entrée dans la page).
+2. Hauteur de caméra : connue par la monture du véhicule ou l'écart RTK − sol (section 2.5), sinon à régler à la main (le calage de la hauteur par longueur connue, 6.2, et celui du cap et de la position par repères, 6.3, n'ont plus d'entrée dans la page ; calage par clics retiré le 16/10/2026, seuls les calages gardés ou importés sont relus).
 3. Puis mesurer, et **recaler sur la carte** les mesures qui le demandent (section 5).
 
 ---
@@ -636,6 +640,5 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 | `MIN_SEGMENTS`, `MAX_SIGMA` | 40, 0,25° | conditions pour retenir l'inclinaison des verticales | `core/autotilt.py` |
 | `LIDAR_ALONG`, `LIDAR_ACROSS` | 1,5 m, 0,8 m | grille LiDAR sous le véhicule | `core/calibration.py` |
 | `LIDAR_MIN_PHOTOS`, `LIDAR_MAX_SIGMA` | 3, 0,8° | validation du modèle LiDAR d'une séquence | `core/calibration.py` |
-| `SURVEY_PRIOR`, `PRIOR` | 0,5°, 3° | précision a priori du cap | `core/calibration.py` |
-| `REACH`, `OUTLIER` | 300 m, 4 | portée du recalage, seuil de refus d'un repère | `core/calibration.py` |
+| `REACH` | 300 m | portée du recalage | `core/calibration.py` |
 | `CAMERA_MIN`, `CAMERA_MAX` | 0,3 m, 6 m | plage de recherche de la hauteur de caméra | `core/calibration.py` |

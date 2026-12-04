@@ -38,15 +38,9 @@ UNCALIBRATED = 2.0  # inclinaison d'une photo non calée (degrés) : 1 à 3° me
 MAX_TILT = 10.0  # au-delà, les clics sont sûrement faux (objet penché, pied/sommet inversés)
 MIN_SPAN = 3.0  # écart d'élévation minimal entre pied et sommet (degrés)
 MAX_LEAN = 30.0  # écart de cap maximal entre pied et sommet d'un même objet vertical
-MAX_OFFSET = 20.0  # au-delà, le repère cliqué sur la carte n'est sûrement pas le bon
-MIN_LANDMARK = 5.0  # distance minimale du repère (m)
 AIM_ERROR = 0.1  # précision d'un clic dans la photo zoomée (degrés)
 MAP_ERROR = 0.5  # précision de position du repère sur la carte (m)
-DEFAULT_ACCURACY = 3.0  # précision GPS supposée quand la photo ne l'indique pas (m)
-SURVEY_PRIOR = 0.5  # précision du cap d'origine, matériel de relevé (degrés)
-PRIOR = 3.0  # précision du cap d'origine, autres appareils (boussole, trajectoire GPS)
 REACH = 300.0  # portée du recalage (m) autour des photos qui l'ont servi : le GPS dérive au-delà
-OUTLIER = 4.0  # un repère qui s'écarte de plus de OUTLIER écarts-types des autres est refusé
 # Inclinaison estimée par le LiDAR HD : plan du sol ajusté sous le véhicule, sur une grille de
 # LIDAR_ALONG m devant et derrière la caméra et LIDAR_ACROSS m à droite et à gauche (sous les
 # roues) ; la grille atténue l'arrondi au centimètre des altitudes du service. Validé à
@@ -83,10 +77,6 @@ MAD_SCALE = 1.4826
 
 
 CAMERA_MIN, CAMERA_MAX = 0.3, 6.0  # plage de hauteurs de caméra admises (m)
-
-
-def _fr(value, digits=1):
-    return "{:.{}f}".format(value, digits).replace(".", ",")
 
 
 class CalibrationError(ValueError):
@@ -833,19 +823,6 @@ class Calibration:
         return untilt(t["up"], yaw, elev) if t else (yaw % 360, elev)
 
     # Hauteur de caméra --------------------------------------------------------
-    def add_camera_height(self, sequence, kind, clicks, known):
-        """Calage de la hauteur de caméra sur une longueur connue (clics corrigés du calage
-        actuel). Les clics bruts sont conservés : la hauteur est recalculée si l'inclinaison ou
-        le cap de la photo changent ensuite (voir camera). Plus appelé par la page depuis le 16/10/2026 (calage de la
-        hauteur retiré) : décrit la forme des hauteurs gardées, et sert aux essais."""
-        h, sigma = camera_height(kind, clicks, known, self._tilt_sigma(clicks[0].get("pic")))
-        keep = ("pic", "sequence", "lon", "lat", "gps", "raw", "yaw", "elev", "profile")
-        obs = {"kind": kind, "known": float(known),
-               "clicks": [{k: c[k] for k in keep if c.get(k) is not None} for c in clicks]}
-        self.heights.setdefault(sequence, []).append(obs)
-        self._notify()
-        return {"height": h, "sigma": sigma}
-
     def _height_of(self, sequence, obs):
         """(hauteur, incertitude) d'un calage de la hauteur de caméra, avec le calage actuel."""
         if not isinstance(obs, dict):
@@ -890,47 +867,6 @@ class Calibration:
         return res
 
     # Cap -------------------------------------------------------------------
-    def add_landmark(self, sequence, pic, lon, lat, yaw, elev, mlon, mlat, accuracy, survey):
-        """Repère : clic (cap, élév. bruts) depuis la photo en (lon, lat), repère en (mlon, mlat). Plus appelé par la
-        page depuis le 16/10/2026 (calage du cap retiré) : décrit la forme des repères gardés, et sert aux essais."""
-        obs = {"pic": pic, "lon": lon, "lat": lat, "yaw": yaw, "elev": elev, "mlon": mlon, "mlat": mlat,
-               "accuracy": DEFAULT_ACCURACY if accuracy is None else float(accuracy),
-               "prior": SURVEY_PRIOR if survey else PRIOR}
-        offset, sigma, dist = self._landmark_offset(obs)
-        if dist < MIN_LANDMARK:
-            raise CalibrationError("Repère à {} m de la photo : choisissez un repère plus éloigné.".format(_fr(dist)))
-        # L'écart toléré tient compte du décalage de position GPS possible (repère proche)
-        if abs(offset) > MAX_OFFSET + math.degrees(math.atan2(2 * obs["accuracy"], dist)):
-            raise CalibrationError("Écart de cap de {:.0f}° : ce n'est sûrement pas le même repère sur la "
-                                   "carte et dans la photo.".format(offset))
-        others = self.landmarks.get(sequence, [])
-        if len(others) >= 3:
-            # Contrôle : direction du repère prédite par les autres repères seuls
-            pose = self._solve_pose(others)
-            yaw, _ = self.untilted(obs["pic"], obs["yaw"], obs["elev"])
-            x, y = _local(obs["mlon"], obs["mlat"], obs["lon"], obs["lat"])
-            x, y = x - pose["shift"][0], y - pose["shift"][1]
-            r = abs((math.degrees(math.atan2(x, y)) - yaw - pose["offset"] + 540) % 360 - 180)
-            spread = math.hypot(AIM_ERROR, math.degrees(math.atan2(MAP_ERROR, dist)), pose["sigma"],
-                                math.degrees(math.atan2(pose["shift_sigma"], dist)))
-            if r > max(1.0, OUTLIER * spread):
-                raise CalibrationError("Ce repère s'écarte de {}° de ce que prévoient les précédents : repère "
-                                       "mal pointé sur la carte ou dans la photo ?".format(_fr(r)))
-        self.landmarks.setdefault(sequence, []).append(obs)
-        self._notify()
-        return {"offset": offset, "sigma": sigma, "distance": dist}
-
-    def _landmark_offset(self, obs):
-        """(décalage de cap, précision, distance) d'un repère seul, avec l'inclinaison actuelle
-        et sans recalage de position."""
-        yaw, _ = self.untilted(obs["pic"], obs["yaw"], obs["elev"])
-        x, y = _local(obs["mlon"], obs["mlat"], obs["lon"], obs["lat"])
-        dist = math.hypot(x, y)
-        bearing = math.degrees(math.atan2(x, y))
-        offset = (bearing - yaw + 540) % 360 - 180
-        position = math.degrees(math.atan2(math.hypot(obs["accuracy"], MAP_ERROR), max(dist, 1e-6)))
-        return offset, math.hypot(position, AIM_ERROR), dist
-
     def _solve_pose(self, obs):
         """Relèvement : décalage de cap et de position communs aux photos des repères.
 
