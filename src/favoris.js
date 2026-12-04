@@ -141,7 +141,11 @@ const Favoris = {
           type: "button", className: "aller-favori",
           title: etat.photo?.id === f.id ? "Photo affichée" : `Aller à la photo ${f.id}`,
         });
-        go.append(...favoriteName(f));
+        if (f.titre) {  // titre choisi dessus, lieu automatique dessous
+          go.append(Object.assign(document.createElement("span"), { className: "titre-favori", textContent: f.titre }),
+            Object.assign(document.createElement("small"), { className: "lieu-favori" }));
+          go.lastChild.append(...favoriteName(f));
+        } else go.append(...favoriteName(f));
         go.addEventListener("click", async () => {
           try {
             const feature = await Carte.photoById(f.id);
@@ -157,7 +161,35 @@ const Favoris = {
         });
         remove.setAttribute("aria-label", `Retirer le favori : ${f.name}`);
         remove.addEventListener("click", () => removeFavorite(f.id));
-        li.append(go, remove);
+        const rename = Object.assign(document.createElement("button"), {
+          type: "button", className: "effacer-resultat renommer-favori", textContent: "✎", title: "Renommer ce favori",
+        });
+        rename.setAttribute("aria-label", `Renommer le favori : ${f.name}`);
+        rename.addEventListener("click", () => {
+          // Le nom est remplacé par un champ : Entrée ou perte du focus enregistre, Échap annule
+          const input = Object.assign(document.createElement("input"), {
+            type: "text", maxLength: 200, value: f.titre || "", placeholder: f.name, title: "Titre du favori (vide : lieu automatique)",
+          });
+          input.setAttribute("aria-label", "Titre du favori");
+          input.className = "titre-saisie";
+          let done = false;  // une seule fin : le réaffichage de la liste provoque un blur
+          const finish = (save) => {
+            if (done) return;
+            done = true;
+            if (save) renameFavorite(f.id, input.value);
+            else showFavorites();
+          };
+          input.addEventListener("keydown", (event) => {
+            event.stopPropagation();  // pas de raccourcis de la page pendant la saisie
+            if (event.key === "Enter") { event.preventDefault(); finish(true); }
+            else if (event.key === "Escape") { event.preventDefault(); finish(false); }
+          });
+          input.addEventListener("blur", () => finish(true));
+          go.replaceWith(input);
+          input.focus();
+          input.select();
+        });
+        li.append(go, rename, remove);
         return li;
       }));
       $("#favoris-exporter").disabled = !favorites().length;
@@ -171,25 +203,37 @@ const Favoris = {
       $("#ajouter-favori").title = on ? "Photo déjà en favori (la croix de sa ligne, dans la liste, la retire)" : "Ajouter cette photo aux favoris";
     }
 
+    /** Titre d'un favori (200 caractères au plus) ; vide : retiré, retour au nom automatique. `name` n'est jamais modifié. */
+    function renameFavorite(id, titre) {
+      const clean = titre.trim().slice(0, 200);
+      store.set("favoris", JSON.stringify(favorites().map((f) => {
+        if (f.id !== id) return f;
+        const { titre: _ancien, ...rest } = f;
+        return clean ? { ...rest, titre: clean } : rest;
+      })));
+      showFavorites();
+    }
+
     function removeFavorite(id) {
       store.set("favoris", JSON.stringify(favorites().filter((x) => x.id !== id)));
       showFavorites();
     }
 
     $("#ajouter-favori").addEventListener("click", () => addFavorite());
-    // Export et import des favoris (autre poste, autre navigateur) : fichier JSON [{ id, name }]
+    // Export et import des favoris (autre poste, autre navigateur) : fichier JSON [{ id, name, titre }]
     $("#favoris-exporter").addEventListener("click", async () => download(JSON.stringify(favorites(), null, 1),
       await exportName("favoris", "json"), "application/json"));
 
     $("#favoris-importer").addEventListener("click", () => $("#favoris-fichier").click());
-    /** Favoris lus d'un fichier (JSON [{ id, name }]), ajoutés à ceux gardés. */
+    /** Favoris lus d'un fichier (JSON [{ id, name, titre }]), ajoutés à ceux gardés. */
     function importFavorites(read) {
       if (!Array.isArray(read)) return notice("Fichier de favoris illisible.");
       const known = new Set(favorites().map((f) => f.id));
       const added = read  // fichier venu d'ailleurs : seulement des identifiants de photo et des noms courts
         .filter((f) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(f?.id) && !known.has(f.id) && known.add(f.id))
         .map((f) => ({ id: f.id.toLowerCase(), name: String(f.name || f.id).slice(0, 200),
-          commune: String(f.commune || "").slice(0, 100), voie: String(f.voie || "").slice(0, 100) }));
+          commune: String(f.commune || "").slice(0, 100), voie: String(f.voie || "").slice(0, 100),
+          ...(typeof f.titre === "string" && f.titre.trim() ? { titre: f.titre.trim().slice(0, 200) } : {}) }));
       store.set("favoris", JSON.stringify([...favorites(), ...added]));
       showFavorites();
       notice(added.length ? `${added.length} favori${added.length > 1 ? "s" : ""} importé${added.length > 1 ? "s" : ""}.`

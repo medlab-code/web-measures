@@ -517,6 +517,9 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #favoris li .aller-favori { flex: 1; padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; cursor: pointer; }
 #favoris li .aller-favori:hover { text-decoration: underline; }
+#favoris li .titre-favori, #favoris li .lieu-favori { display: block; }
+#favoris li .lieu-favori { font-size: 0.8em; color: var(--discret); }
+#favoris li .titre-saisie { flex: 1; min-width: 0; }
 
 /* Résultats : un bloc par point de référence (pastille bordeaux, comme sur la photo), ses mesures dessous */
 #resultats ol { list-style: none; margin: 0.8rem 0 0; padding: 0; }

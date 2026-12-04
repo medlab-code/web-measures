@@ -190,7 +190,7 @@ async function feature(id) {
     add.click();
     await until(() => doc.querySelectorAll("#favoris li").length === 2, 15000, "favori ajouté");
     expect("favori ajouté, « Ajouter » grisé", add.disabled && add.classList.contains("en-favori"));
-    doc.querySelectorAll("#favoris .effacer-resultat")[1].click();
+    doc.querySelectorAll("#favoris .effacer-resultat:not(.renommer-favori)")[1].click();
     expect("favori retiré par sa croix, « Ajouter » de nouveau actif", doc.querySelectorAll("#favoris li").length === 1 && !add.disabled);
     {  // export puis import : fichier JSON, doublons et entrées invalides ignorés
       const exported = w.localStorage.getItem("web-measures/favoris");
@@ -205,9 +205,32 @@ async function feature(id) {
       log("après import : " + [...doc.querySelectorAll("#favoris .aller-favori")].map((b) => b.textContent).join(" | ") + " · " + doc.querySelector("#avis").textContent);
       expect("import : un seul favori nouveau, id en minuscules", JSON.parse(w.localStorage.getItem("web-measures/favoris"))[1]?.id === "998651e7-083a-458c-84d6-a5d849e2d371"
         && doc.querySelector("#avis").textContent === "1 favori importé." && !doc.querySelector("#favoris-exporter").disabled);
-      doc.querySelectorAll("#favoris .effacer-resultat")[1].click();
+      doc.querySelectorAll("#favoris .effacer-resultat:not(.renommer-favori)")[1].click();
     }
-    doc.querySelector("#favoris .effacer-resultat").click();
+    {  // titre : ✎ puis Entrée, lieu dessous ; champ vidé, retour au nom automatique ; import d'un favori avec titre
+      const cle = "web-measures/favoris";
+      const nom = JSON.parse(w.localStorage.getItem(cle))[0].name;
+      doc.querySelector("#favoris .renommer-favori").click();
+      const saisie = doc.querySelector("#favoris .titre-saisie");
+      saisie.value = "  Mon pont  ";
+      saisie.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect("favori renommé : titre gardé, lieu dessous, name intact", JSON.parse(w.localStorage.getItem(cle))[0].titre === "Mon pont"
+        && JSON.parse(w.localStorage.getItem(cle))[0].name === nom
+        && doc.querySelector("#favoris .titre-favori")?.textContent === "Mon pont" && doc.querySelector("#favoris .lieu-favori")?.textContent === nom);
+      doc.querySelector("#favoris .renommer-favori").click();
+      doc.querySelector("#favoris .titre-saisie").value = "";
+      doc.querySelector("#favoris .titre-saisie").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect("titre vidé : nom automatique", !("titre" in JSON.parse(w.localStorage.getItem(cle))[0]) && !doc.querySelector("#favoris .titre-favori"));
+      const liste = new w.DataTransfer();
+      liste.items.add(new w.File([JSON.stringify([{ id: "11111111-2222-4333-8444-555555555555", name: "Lieu", titre: "Titre importé" }])],
+        "favoris.json", { type: "application/json" }));
+      doc.querySelector("#favoris-fichier").files = liste.files;
+      doc.querySelector("#favoris-fichier").dispatchEvent(new w.Event("change"));
+      await until(() => doc.querySelectorAll("#favoris li").length === 2, 10000, "favori avec titre importé");
+      expect("import : titre repris", JSON.parse(w.localStorage.getItem(cle))[1].titre === "Titre importé");
+      doc.querySelectorAll("#favoris .effacer-resultat:not(.renommer-favori)")[1].click();
+    }
+    doc.querySelector("#favoris .effacer-resultat:not(.renommer-favori)").click();
     expect("favori retiré, aide de retour", !doc.querySelector("#favoris li") && getComputedStyle(doc.querySelector("#favoris > .aide")).display !== "none"
       && doc.querySelector("#favoris-exporter").disabled);
   }

@@ -34,7 +34,7 @@ GeoJSON ; chaque point de référence avec ses mesures dessous, fiche PDF, comme
 producteur et caméra, bouton « Ajouter » aux favoris, identifiant à copier ; position : précision GPS, sol, inclinaison
 et calage, chacun avec son voyant ; détails ; « Photo aléatoire » (photo tirée au hasard de l'instance choisie parmi celles qui passent le filtre : producteur, date, type, précision GPS ; une séquence au hasard, puis une photo au hasard dans sa durée) ; « Aller à une photo » par son identifiant ou un lien ; export et
 import du calage), **Couche**, **Vidéo** et **Parcours** (parcours gardés), avec le nombre de
-résultats et de parcours sur l'onglet ; en bas, les boutons **Favoris** (photos favorites, export et import ; nombre de favoris sur le bouton, comme un onglet mémorisé « Favoris » s'ouvre toujours), **Filtre** (instance Panoramax, filtre des photos ; point orange quand un filtre est actif),
+résultats et de parcours sur l'onglet ; en bas, les boutons **Favoris** (photos favorites, renommables par ✎, export et import ; nombre de favoris sur le bouton, comme un onglet mémorisé « Favoris » s'ouvre toujours), **Filtre** (instance Panoramax, filtre des photos ; point orange quand un filtre est actif),
 **Réglages** (hauteur de caméra, thème, options) et **Services**. Dans **Filtre**, le champ **Séquence** (UUID d'une séquence Panoramax, d'un lien qui le contient ou d'une photo) ne garde sur la carte (normale, en grand ou détachée) que les lignes et les photos de cette séquence et la cadre ; « Retirer » (grisé sans filtre) rend tout le filaire, et ce filtre n'est pas gardé d'une visite à l'autre. La consigne de
 mesure est dans la fiche « Action en cours » de l'onglet Informations. Thème jour ou nuit : comme le système par défaut, ou choisi
 dans Réglages. « Taille des boutons et étiquettes » (Réglages › Affichage : normale, grande ×1,25 par défaut, très grande ×1,5 ; gardée dans le navigateur, effet
@@ -914,6 +914,11 @@ pas utilisé (talus et murs pris pour la route).
   distance à la photo, hauteur de caméra, axe de la route, photos, date, commentaire, photo
   d'où la mesure a été prise et repères vus dessus (pour la revoir), et attributs des points
   triangulés (visées, croisement, précision GPS).
+
+**Renommer un favori** : le bouton ✎ de sa ligne remplace le nom par un champ (200 caractères au plus) ; Entrée ou un
+clic ailleurs enregistre, Échap annule. Le titre s'affiche sur la première ligne et le lieu automatique reste dessous, en
+plus petit ; champ vidé, le favori reprend son nom automatique. Le titre est le champ `titre` du fichier exporté (`name`,
+le lieu, n'est jamais modifié) ; à l'import, un favori déjà présent garde le sien.
 
 Fichiers exportés (mesures, captures, favoris, calage, couche) : boîte d'enregistrement du système sous
 Chrome et Edge (emplacement et nom au choix, demandés dès le clic pour une capture). Firefox n'en donne
