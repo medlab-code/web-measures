@@ -1456,7 +1456,7 @@ const Profil = (() => {
    * place du côté extérieur et se coupe en lignes plus courtes si la place manque, pour ne pas sembler être à la photo. */
   function drawLong(long, camera = 1.9, show = SHOW, profile = null) {
     if (!long?.points?.length) return null;
-    const LW = 760, L = 52, R = 16, B = 56, pw = LW - L - R;
+    const LW = 760, L = 52, R = 26, B = 56, pw = LW - L - R;
     const [d0, d1] = [-50, 50];  // axe fixe (App.LONG_REACH) ; au-delà du bout du tronçon, pas de terrain : vide
     const pxm = LONG_EXAGERATION * pw / (d1 - d0);  // échelle verticale en px/m : toujours la même (jamais ajustée au relief)
     // Travers du graphique du dessus (profile.profils : coupes retenues, App.set_edge_along), à leur distance dans le sens de la photo
@@ -1714,7 +1714,7 @@ const Profil = (() => {
 
   // Mise en page du PDF (A4 paysage, mm) : marges de la feuille, largeur utile, graphique et légende de la 1re page
   const PDF_PAGE = { w: 297, h: 210, left: 11, top: 9, bottom: 7, column: 7, footer: 5.6 };
-  const PDF_QR = 13;  // côté du QR code du pied (mm)
+  const PDF_QR_MIN = 25, PDF_QR_GAP = 2;  // QR code vers la photo, sous la dernière légende : côté minimal (mm) et marge
   const PDF_TEXT = "#1c1c1c", PDF_ORANGE = "#e65100";
 
   /** Lignes de légende du PDF (rows : éléments li et p) en éléments à poser : mots (police, couleur d'après les styles
@@ -1814,7 +1814,7 @@ const Profil = (() => {
     sansSurvol(svg);  // ni réticule ni mise en évidence du survol dans le PDF (avant les styles calculés)
     if (long) sansSurvol(long);
     const doc = await Pdf.create(), P = PDF_PAGE, width = P.w - 2 * P.left, MM = Pdf.MM;
-    const qr = link ? await Pdf.qr(link) : null, foot = qr ? PDF_QR + 2.4 : P.footer;  // pied plus haut de la place du QR code
+    const qr = link ? await Pdf.qr(link) : null, foot = P.footer;
     const hold = document.createElement("div");
     hold.innerHTML = place;
     const runs = [...hold.childNodes].map((n) => ({ text: Pdf.clean(n.textContent), bold: n.nodeName === "B" })).filter((r) => r.text);
@@ -1858,12 +1858,21 @@ const Profil = (() => {
       doc.line(P.left, top, P.left + width, top);
       Pdf.font(doc, { size: 8 });
       doc.setTextColor(...Pdf.rgb("#666666"));
-      const base = qr ? top + 1.2 + PDF_QR / 2 + 0.97 * 8 * MM / 2 : top + 2 + 0.97 * 8 * MM + 0.1;  // texte centré sur le QR code
+      const base = top + 2 + 0.97 * 8 * MM + 0.1;
       doc.text(Pdf.clean("Mesures Panoramax — terrain IGN (MNT LiDAR HD ou RGE ALTI), tronçons BD TOPO"), P.left, base);
-      if (photo) doc.text(`Photo Panoramax ${photo}`, P.left + width - (qr ? PDF_QR + 2 : 0), base, { align: "right" });
-      if (qr) Pdf.drawQr(doc, qr, P.left + width - PDF_QR, top + 1.2, PDF_QR);  // lien vers la photo, à droite de son identifiant
+      if (photo) doc.text(`Photo Panoramax ${photo}`, P.left + width, base, { align: "right" });
       return top;
     };
+    /** QR code vers la photo, carré collé à la marge droite : de bottom (bas de la dernière légende) + marge au filet du bas, moins une marge. */
+    const drawQrBelow = (bottom, footTop) => {
+      if (!qr) return;
+      const top = bottom + PDF_QR_GAP, side = footTop - PDF_QR_GAP - top, x = P.left + width - side;
+      Pdf.drawQr(doc, qr, x, top, side);
+      Pdf.font(doc, { size: 8 });
+      doc.setTextColor(...Pdf.rgb("#666666"));
+      doc.text("Photo Panoramax", x - 2, top + side - 0.5, { align: "right" });
+    };
+    const qrRoom = qr ? PDF_QR_MIN + 2 * PDF_QR_GAP : 0;  // place à garder sous la dernière légende
     const fitBox = (node, maxHeight) => {  // rectangle du svg dans sa boîte (largeur utile, hauteur au plus maxHeight), centré
       const [, , vw, vh] = node.getAttribute("viewBox").split(/[ ,]+/).map(Number);
       const k = Math.min(width / vw, maxHeight / vh);
@@ -1875,7 +1884,7 @@ const Profil = (() => {
     const footTop = P.h - P.bottom - foot, colWidth = (width - P.column) / 2;
     let h = 125, size = 8.5, layout;
     const place1 = () => {
-      const box = fitBox(svg, h), room = footTop - 1 - (below + box.height + 2.5);
+      const box = fitBox(svg, h), room = footTop - 1 - (below + box.height + 2.5) - (long ? 0 : qrRoom);  // sans 2e page, le QR est sous cette légende
       layout = legendLayout(doc, specs, { width: colWidth, size, columns: 2 });
       return { box, over: layout.height > room };
     };
@@ -1884,19 +1893,23 @@ const Profil = (() => {
     const { box } = place1();
     await Pdf.svg(doc, svg, { ...box, y: below, remove });
     await legendDraw(doc, layout, { x: P.left, y: below + box.height + 2.5, width: colWidth, column: P.column, size });
+    if (!long) drawQrBelow(below + box.height + 2.5 + layout.height, footTop);
     footer();
-    // 2e page : profil en long, centré entre l'en-tête et le pied
+    // 2e page : profil en long en haut, sa légende dessous, le QR code dans la place restante (25 mm de côté au moins : graphique réduit si besoin)
     if (long) {
       doc.addPage("a4", "landscape");
-      const start = ruleOf("Profil en long") + 2.5, end = P.h - P.bottom - foot;
-      const longBox = fitBox(long, 150);
-      let longSize = 10, longLayout;
-      do {
+      const start = ruleOf("Profil en long") + 2.5, end = footTop;
+      let longH = 150, longBox, longSize = 10, longLayout;
+      const fitLong = () => {
+        longBox = fitBox(long, longH);
         longLayout = legendLayout(doc, longSpecs, { width, size: longSize, columns: 1 });
-      } while (longBox.height + 3 + longLayout.height > end - start && (longSize -= 0.5) > 6);
-      const block = longBox.height + 3 + longLayout.height, y0 = start + Math.max(0, (end - start - block) / 2);
-      await Pdf.svg(doc, long, { ...longBox, y: y0, remove });
-      await legendDraw(doc, longLayout, { x: P.left, y: y0 + longBox.height + 3, width, column: 0, size: longSize });
+        return longBox.height + 3 + longLayout.height > end - start - qrRoom;
+      };
+      while (fitLong() && longH > 60) longH -= 5;
+      while (fitLong() && longSize > 6) longSize -= 0.5;
+      await Pdf.svg(doc, long, { ...longBox, y: start, remove });
+      await legendDraw(doc, longLayout, { x: P.left, y: start + longBox.height + 3, width, column: 0, size: longSize });
+      drawQrBelow(start + longBox.height + 3 + longLayout.height, end);
       footer();
     }
     return doc.output("blob");

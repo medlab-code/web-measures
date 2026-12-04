@@ -45,6 +45,7 @@ const ID = location.hash.startsWith("#photo=") ? location.hash.slice(7).split("#
     };
     const b64 = (bytes) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
     const one = await make(false);
+    await log("PDF-COURT " + b64(one.bytes));  // la page sans le profil en long (QR code sous la légende), à regarder
     log(`1 page attendue : ${one.pages} page(s), ${one.bytes.length} octets, nom ${picker?.suggestedName}`);
     expect("fichier PDF (%PDF)", new TextDecoder().decode(one.bytes.slice(0, 4)) === "%PDF");
     expect("une page sans le profil en long", one.pages === 1);
