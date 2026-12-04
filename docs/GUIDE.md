@@ -779,7 +779,7 @@ tourné vers lui avec le même décalage de cap qu'au réglage ; l'image de chaq
 puis clic à sa place vue dans la photo, qui le pose et finit le recalage (le clic suivant ne le bouge plus) ; pour
 l'ajuster, clic sur l'objet, molette de la souris (0,05° par cran, partout sur la page ; Maj + molette pour le sens horizontal), Entrée pour finir ; un second clic sur l'objet choisi le désélectionne ; Suppr pour le remettre à sa place calculée ; décalage propre à cette photo, la carte n'est pas modifiée. Gardé
 avec la couche ; « Exporter » écrit un GeoJSON (WGS 84) où chaque objet porte ses
-recalages (membre `recalages` du Feature, hors attributs, ignoré par QGIS : décalage, position et
+recalages (membre `recalages` du Feature, hors attributs, ignoré par les SIG : décalage, position et
 séquence de la photo) : importé sur un autre poste, les objets y reviennent à leur place. À l'import,
 ou en ouvrant une photo à moins de 30 m d'une photo recalée d'une autre séquence (même voie, autre
 sens ou autre passage) sans recalage sur la sienne, une fenêtre propose d'aller sur la photo recalée
@@ -828,8 +828,7 @@ soit le zoom ; ailleurs, le clic est un point de mesure), puis :
 **Caler les photos** (bouton équerre « Calage de l'inclinaison » de la visionneuse, qui entre en mesure en mode calage) : inclinaison calculée automatiquement
 d'après les verticales de la photo (en arrière-plan), ou calée à la main : pied puis sommet de
 deux objets verticaux, à environ 90° l'un de l'autre. Le calage du cap et de la position
-(repères sur la carte) n'est pas proposé : le cap n'entre presque pas dans les hauteurs, et le cap EXIF des photos de relevé est déjà juste à 0,3° près. Un calage importé
-du plugin QGIS qui en contient reste appliqué.
+(repères sur la carte) n'est pas proposé : le cap n'entre presque pas dans les hauteurs, et le cap EXIF des photos de relevé est déjà juste à 0,3° près. Un calage de cap et de position contenu dans un fichier importé reste appliqué.
 
 Les consignes de chaque calage disent l'étape en cours et ce qui est déjà fait.
 
@@ -953,7 +952,7 @@ photo se rouvre. Les mesures n'y sont pas : elles ne pourraient revenir qu'en le
 bord d'une largeur s'affichait seul) ; elles s'exportent à part (Mesures), et viendront dans le dossier quand elles
 pourront être reprises modifiables. Les réglages personnels (thème, fond de carte…) ne sont pas repris.
 
-Les calculs (cœur Python repris du plugin Visionneuse Panoramax) sont exécutés dans le navigateur par Pyodide (environ 10 Mo au
+Les calculs (cœur Python) sont exécutés dans le navigateur par Pyodide (environ 10 Mo au
 premier chargement, puis en cache) ; les calculs lourds (inclinaison automatique, capture
 Full HD) tournent dans un second Pyodide en arrière-plan. La page vérifie aussi l'accès aux
 services depuis le poste (bouton « Services » en bas du panneau).
@@ -1192,7 +1191,7 @@ Avec un GPS grand public
 | `py/web_host.py` | accès réseau du cœur par le `fetch` du navigateur |
 | `py/web_worker.py` | calculs lourds dans le Pyodide d'arrière-plan |
 | `py/geoid.py` | altitude NGF (grille RAF20 de l'IGN) |
-| `py/core/` | cœur de calcul (repris du plugin) : triangulation, calage, précision, mesures |
+| `py/core/` | cœur de calcul : triangulation, calage, précision, mesures |
 | `tests/coeur/` | tests du cœur de calcul : scènes synthétiques à réponse connue (lancés avec `tests/test_calculs.py`) |
 | `tests/essai-cadastre.html` | cadastre sur la mini-carte (PNG dans le journal) |
 | `tests/essai-profil-pdf.html` | profil en travers en PDF : la feuille tient sur une page (sa page HTML dans le journal) |
@@ -1211,16 +1210,16 @@ Un fichier Python ajouté sous `py/` s'ajoute à `PY_FILES` (`src/calcul.js`) : 
 
 ## Choix
 
-D'après la feuille de route du plugin (`docs/feuille-de-route.md`, 12/10/2026) :
+D'après la feuille de route du 12/10/2026 :
 
 - **Site statique** : pas d'installation sur des postes verrouillés ; les services publics
   sont appelés directement depuis le navigateur.
 - Usage **au bureau** : poste fixe, grand écran, souris, connexion filaire. Pas de tablette
   ni de 4G à prévoir.
-- Carte **MapLibre** : filaire Panoramax (mêmes tuiles vectorielles que le plugin), fonds de
+- Carte **MapLibre** : filaire Panoramax (tuiles vectorielles), fonds de
   la Géoplateforme IGN, sans clé.
 - Visionneuse officielle **`@panoramax/web-viewer`** (licence MIT) intégrée à la page.
-- **Cœur de calcul en Python dans le navigateur (Pyodide)** : le même code que le plugin,
+- **Cœur de calcul en Python dans le navigateur (Pyodide)** : le code de calcul tel quel,
   sans portage, et ses tests restent la référence. Le téléchargement initial de Pyodide est
   acceptable au bureau.
 - Interface réduite : hauteur, largeur, distance sur la carte ; calage seulement si
@@ -1248,10 +1247,9 @@ CORS). Vérifié le 13/10/2026 depuis un poste personnel, avec Chrome :
 
 ## Étapes
 
-1. ~~Séparer le cœur de calcul de QGIS~~, dans le plugin : paquet `core/` sans import QGIS,
+1. ~~Séparer le cœur de calcul de l'hôte~~ : paquet `core/` sans dépendance à l'hôte,
    services de l'hôte (réseau, altitude NGF, décodage d'image) installés par l'application. Le
-   29/10/2026, le cœur et ses tests sont repris ici : le plugin ne garde que la visionneuse (et
-   reçoit la recherche de lieu et le requêteur route + PR de l'application).
+   29/10/2026, le cœur et ses tests vivent ici.
 2. ~~Maquette~~ : visionneuse officielle, cœur dans Pyodide, largeur, longueur et hauteur,
    recalage sur la carte, export CSV et GeoJSON.
 3. ~~Indicateur de fiabilité, inclinaison automatique, triangulation~~ : voyants RTK, LiDAR
@@ -1267,8 +1265,8 @@ CORS). Vérifié le 13/10/2026 depuis un poste personnel, avec Chrome :
 ### Pour plus tard
 
 - **Export pour un inventaire** : tableur, une ligne par mesure (route, PR + abscisse, type,
-  valeur ± incertitude, lien vers la photo Panoramax, date), à partager avec des collègues sans QGIS ni
-  l'application. Second bouton CSV, l'export complet (`export_csv`, `py/web_app.py`) restant pour QGIS et les
+  valeur ± incertitude, lien vers la photo Panoramax, date), à partager avec des collègues sans SIG ni
+  l'application. Second bouton CSV, l'export complet (`export_csv`, `py/web_app.py`) restant pour les SIG et les
   réimports. Revu le 15/11/2026, ce qui manque à l'export actuel :
   - route et PR + abscisse : absents. La page les lit à l'ouverture d'une photo (`Lieu.describe`) ; pour une
     mesure prise plus tôt, à garder au moment de la mesure ou à relire à l'export ;

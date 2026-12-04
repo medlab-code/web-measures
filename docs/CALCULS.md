@@ -6,8 +6,8 @@
 Ce document explique, mode par mode, comment l'application calcule ce qu'elle affiche, avec
 les seuils retenus et ce qui limite la précision. Le mode d'emploi est dans le
 [guide](GUIDE.md) (« Utilisation »), et les essais chiffrés dans sa partie « Précision ».
-Les calculs communs avec le plugin QGIS (triangulation, inclinaison, vérification RTK) sont
-détaillés dans [`MESURES.md`](MESURES.md) (repris du plugin Visionneuse Panoramax), sections 0, 2.7,
+Les calculs de base (triangulation, inclinaison, vérification RTK) sont
+détaillés dans [`MESURES.md`](MESURES.md), sections 0, 2.7,
 4.4 et 6.1 bis. Ici, ils sont résumés. Les calculs propres à l'application (pont, « Profils »,
 analyse fine, relevé, compteurs de la vidéo) sont décrits en entier.
 
@@ -156,7 +156,7 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
 
 **Convention du roulis** : dans l'application (`src/dessus.js`, profils de campagne, panneau de calage, lignes d'état, encart de la droite), le roulis du
 véhicule est positif quand il est penché à **droite** (côté droit plus bas, vu dans le sens de la marche), négatif à gauche. Le cœur
-(`Calibration.tilt_components`, `up_from_components`, `d_roll`, repris du plugin QGIS) a la convention d'une rotation de caméra, opposée :
+(`Calibration.tilt_components`, `up_from_components`, `d_roll`) a la convention d'une rotation de caméra, opposée :
 positif quand la verticale vraie paraît penchée vers la droite, soit la caméra penchée à gauche. Le signe est changé en un seul endroit,
 `roulis_vehicule_depuis_camera` (`py/web_pose.py`, sa propre inverse), appliqué aux frontières : roulis rendu au panneau de calage et
 écart `d_roll` de la confiance (cœur vers véhicule), défaut de la campagne donné au cœur par le rang 6 (véhicule vers cœur). Le calcul
