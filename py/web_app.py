@@ -506,7 +506,7 @@ class App(Pose, Chutes, Nez, session.Session):
                 "nom": end["name"] if end else "", "validee": self._kept(m)}
 
     def validate_height(self):
-        """« Valider la mesure » (hauteur) : envoie la hauteur en attente dans la liste Mesures et les exports. Sans hauteur en
+        """« Valider la mesure » (hauteur) : envoie la hauteur en attente dans l'onglet Mesures (liste) et les exports. Sans hauteur en
         attente (rien de terminé, ou déjà validée), sans effet."""
         m = self._pending()
         if m is None:

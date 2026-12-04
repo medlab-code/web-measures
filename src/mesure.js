@@ -215,8 +215,10 @@ const Mesure = {
           ? "Relevé d'objets : visez l'objet depuis plusieurs photos puis « Valider le point triangulé », ou gardez-le sur une seule photo"
         : mode === "height" && etat.aiming
           ? "Hauteur, étape 1 : visez le pied depuis plusieurs photos (lecteur, carte), puis « Valider le point triangulé »"
+        : mode === "height" && etat.newMeasure && etat.height?.validee
+          ? `Mesure envoyée dans l'onglet Mesures. Autre hauteur depuis ce point : « Nouvelle mesure depuis ${etat.newMeasure} » ; autre objet : « Nouveau point de référence ».`
         : mode === "height" && etat.newMeasure
-          ? `Hauteur faite : « Valider la mesure » l'envoie dans Mesures (sans validation, elle est abandonnée) ; cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`
+          ? `Hauteur faite : « Valider la mesure » l'envoie dans l'onglet Mesures (sans validation, elle est abandonnée) ; cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`
         : mode === "height" ? "Hauteur, étape 2 : cliquez le sommet (le pied est le point visé) ; autre photo : par la carte"
         : mode === "carte" && Dessus.tool() === "surface"
           ? "Surface sur la carte : cliquez les sommets, puis le dernier (ou le premier) pour fermer ; Échap : tout retirer, Effacer : le dernier"
@@ -605,7 +607,7 @@ const Mesure = {
       card.hidden = !etat.measuring || mode !== "height" || !height || viewer.hidden;
       if (height) {
         card.querySelector("strong").textContent = height.texte;
-        card.querySelector("span").textContent = `Hauteur${height.nom ? ` jusqu'au point ${height.nom}` : ""}${height.validee ? " · gardée dans Mesures" : " · en attente de validation"}`;
+        card.querySelector("span").textContent = `Hauteur${height.nom ? ` jusqu'au point ${height.nom}` : ""}${height.validee ? " · gardée dans l'onglet Mesures" : " · en attente de validation"}`;
         $("#hauteur-valider").disabled = height.validee;
       }
     }

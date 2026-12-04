@@ -911,8 +911,9 @@ import { Visionneuse } from "./visionneuse.js";
     etat.singleM = state.single_m;
     etat.tiltReady = state.tilt_ready;
     etat.pointSelected = state.point_sel;
+    const keptBefore = Boolean(etat.height?.validee);
     etat.height = state.height;  // hauteur terminée à valider (fiche d'action, src/mesure.js)
-    if (etat.aiming !== state.aiming || etat.newMeasure !== state.new_measure) {
+    if (keptBefore !== Boolean(state.height?.validee) || etat.aiming !== state.aiming || etat.newMeasure !== state.new_measure) {
       etat.aiming = state.aiming;  // point validé ou à trianguler, hauteur faite
       etat.newMeasure = state.new_measure;
       applyMeasureUi();
