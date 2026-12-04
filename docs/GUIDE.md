@@ -142,8 +142,10 @@ après.
      de séquence ou carte pour changer de photo), puis « Valider le point triangulé » : c'est le point de référence,
      et le pied de la hauteur.
   2. Cliquer seulement le **sommet**, depuis une photo qui a servi à la visée : le pied est la
-     visée faite depuis elle, à la profondeur du point triangulé. Depuis une autre photo,
-     cliquer le pied puis le sommet.
+     visée faite depuis elle, à la profondeur du point triangulé : le point triangulé peut être
+     au-delà de 60 m (portée du sol), la hauteur ne dépend pas du terrain. Depuis une autre photo,
+     cliquer le pied puis le sommet. Un clic refusé (hors de portée du sol, derrière le plan de mesure…)
+     affiche sa raison et la consigne de l'étape dans la bulle de la visionneuse (7 s).
 
   3. **« Valider la mesure »** : une hauteur terminée (sommet posé) est d'abord **en attente** : dessinée dans la visionneuse et sur la
      carte, affichée en grand dans la fiche « Action en cours » (onglet Informations) avec, à sa droite, le bouton « Valider la mesure »,

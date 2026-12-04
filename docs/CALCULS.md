@@ -283,7 +283,9 @@ hauteur = d · (tan e_sommet − tan e_pied)
 ```
 
 où `d` est la distance horizontale de la caméra au pied et `e` l'élévation de chaque clic. Ni
-le terrain ni la hauteur de caméra n'interviennent. L'incertitude combine l'inclinaison de la
+le terrain ni la hauteur de caméra n'interviennent : le pied est posé sur le point triangulé
+avant tout calcul (`Measure.add_click(…, anchor=…)`), sans intersection avec le sol, donc sans la
+limite de 60 m du terrain (`ground.MAX_DISTANCE`) quand le point triangulé est plus loin. L'incertitude combine l'inclinaison de la
 photo, la visée des clics et la position du pied, déplacé d'un bloc avec le sommet. Les flèches
 ↑ ↓ recalent le sommet par pas de 1 cm sur la verticale.
 

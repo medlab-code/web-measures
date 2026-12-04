@@ -104,6 +104,7 @@ class Session:
         # Hauteur faite depuis le point de référence : seuls ses points s'ajustent (sur la verticale)
         # jusqu'à « Nouvelle mesure depuis A » (new_measure)
         self.measure_done = False
+        self.refusal = None  # texte du dernier clic refusé (take_refusal)
         self.point_views = {}  # nom d'un point gardé -> {photo : [cap, élévation] de sa visée (radians)}
         self._handles = []  # clés des poignées de la carte, dans l'ordre de handles()
         self.calibration_version = 0  # augmente à chaque changement du calage (à enregistrer)
@@ -413,6 +414,7 @@ class Session:
     def click(self, yaw, pitch):
         """Clic dans la photo affichée : direction dans le repère de la photo (radians, cap
         relatif au centre de l'image, comme le donne la visionneuse)."""
+        self.refusal = None
         if not self.active:
             return self.status()
         if not self.item:
@@ -456,7 +458,13 @@ class Session:
             return self._height_click(click)
         tool.add_click(click)  # calage de l'inclinaison ou du cap
         self._after_calibration(tool)
+        self.refusal = bool(tool.error)
         return self.status()
+
+    def take_refusal(self):
+        """Texte du dernier clic refusé (raison et consigne de l'étape), une seule fois ; "" sinon."""
+        refused, self.refusal = self.refusal, None
+        return self.status() if refused else ""
 
     def _height_click(self, click):
         """Hauteur, étape 2 : le sommet (le pied est la visée du point de référence faite
@@ -469,9 +477,13 @@ class Session:
         if not reaimed and (tool.current is None or len(tool.current.clicks) >= tool.current.needed()):
             foot = self._reference_foot()
             if foot is not None:
-                tool.add_click(foot)
+                # Pied posé sur le point triangulé avant tout calcul : ni lui ni le sommet ne
+                # cherchent le sol (portée limitée), la hauteur n'en dépend pas
+                tool.add_click(foot, anchor=self._foot_anchor(foot, self.ref_point))
         text = tool.add_click(click)
         self.message = text if reaimed else ""  # point recalé : son résultat ; sinon la suite (status)
+        if not reaimed and tool.current is not None and tool.current.error:
+            self.refusal = True  # clic refusé : sa raison et la consigne de l'étape sont dans status()
         if reaimed:
             self._sync_ref_foot(*selected)
         self._anchor_height()
@@ -796,13 +808,18 @@ class Session:
         triangulé. Avec trois visées ou plus, le point triangulé est un compromis qui s'écarte un
         peu de chacune : le pied reste là où on l'a mis sur la photo de la mesure, la hauteur ne
         dépendant que de sa distance."""
-        c = m.clicks[0]
+        m.anchor(*self._foot_anchor(m.clicks[0], ref))
+
+    @staticmethod
+    def _foot_anchor(c, ref):
+        """(lon, lat, incertitude, nom) du pied de clic c calé sur le point de référence ref :
+        sur la visée du pied, à la profondeur du point triangulé."""
         x, y = triangulation._local(ref["lon"], ref["lat"], c["lon"], c["lat"])
         a = math.radians(c["yaw"])
         t = x * math.sin(a) + y * math.cos(a)  # profondeur du point le long de la visée du pied
         lon, lat = (ref["lon"], ref["lat"]) if t < 0.5 else \
             triangulation._geographic(t * math.sin(a), t * math.cos(a), c["lon"], c["lat"])
-        m.anchor(lon, lat, ref["uncertainty"], ref["name"])
+        return lon, lat, ref["uncertainty"], ref["name"]
 
     def _after_calibration(self, tool):
         if tool is not self.calibrator:
@@ -1014,11 +1031,13 @@ class Session:
             sequences = self.ref_point["sequences"]
         elif self.mode == "height":
             current = self.tool.current
-            if (current is None or len(current.clicks) >= current.needed()) and self._reference_foot() is not None:
-                text = ("Cliquez le sommet de l'objet : le pied est le point {} visé depuis cette photo.").format(
+            fresh = current is None or not current.clicks or len(current.clicks) >= current.needed()
+            refused = (current.error + " ") if current is not None and current.error and not current.clicks else ""
+            if fresh and self._reference_foot() is not None:  # clic refusé : sa raison, puis la consigne de l'étape
+                text = refused + ("Cliquez le sommet de l'objet : le pied est le point {} visé depuis cette photo.").format(
                     self.ref_point["name"])
-            elif current is None or len(current.clicks) >= current.needed():
-                text = ("Cette photo n'a pas servi à viser le point : cliquez le pied puis le sommet, ou passez sur "
+            elif fresh:
+                text = refused + ("Cette photo n'a pas servi à viser le point : cliquez le pied puis le sommet, ou passez sur "
                         "une photo de la triangulation (seul le sommet y est à cliquer).")
             text = "Hauteur, étape 2/2 (point {}) : {}".format(self.ref_point["name"], text)
             current = self.tool.current

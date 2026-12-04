@@ -186,6 +186,39 @@ class Guided(Base):
         self.assertIsNone(self.s.state()["guide"])
 
 class Height(Base):
+    def test_far_reference_top_not_refused(self):
+        # Point de référence triangulé à plus de 60 m (portée du sol) : le pied est le point
+        # triangulé, la hauteur n'en dépend pas ; le sommet n'est pas refusé
+        far = linked(("f1", 0.0), ("f2", 60.0))
+        foot, top = (60.0, 90.0, 0.0), (60.0, 90.0, 4.0)
+        self.s.set_mode("height")
+        self.aim(far[0], 0.0, foot)
+        self.aim(far[1], 60.0, foot)
+        self.s.keep_point()
+        self.assertGreater(math.hypot(60.0, 30.0), 60.0)
+        text = self.s.click(*direction(60.0, top))
+        self.assertTrue(text.startswith("Hauteur : "), text)
+        self.assertAlmostEqual(self.s._heights()[0].result["value"], 4.0, delta=0.3)
+
+    def test_refused_top_gives_step_message(self):
+        # Sommet cliqué derrière la photo : refusé ; take_refusal donne la raison et la consigne
+        # de l'étape du sommet (pas celle du pied), une seule fois
+        foot = (5.0, 3.0, 0.0)
+        self.s.set_mode("height")
+        self.aim(self.p1, 0.0, foot)
+        self.aim(self.p2, 6.0, foot)
+        self.s.keep_point()
+        yaw, pitch = direction(6.0, (5.0, 3.0, 4.0))
+        self.assertEqual(self.s.take_refusal(), "")
+        self.s.click(yaw + math.pi, 0.3)
+        text = self.s.take_refusal()
+        self.assertIn("sommet", text)
+        self.assertNotIn("au pied de l'objet", text)
+        self.assertEqual(self.s.take_refusal(), "")
+        text = self.s.click(yaw, pitch)  # clic valable : plus de refus
+        self.assertTrue(text.startswith("Hauteur : 4,00 m"), text)
+        self.assertEqual(self.s.take_refusal(), "")
+
     def test_reference_then_top(self):
         foot, top = (5.0, 3.0, 0.0), (5.0, 3.0, 4.0)
         self.s.set_mode("height")

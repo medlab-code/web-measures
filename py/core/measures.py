@@ -96,10 +96,16 @@ class Measure:
     def needed(self):
         return 2
 
-    def add_click(self, click, notice=None):
+    def add_click(self, click, notice=None, anchor=None):
+        """anchor : (lon, lat, …) d'un point triangulé où poser ce clic avant le calcul : il n'a
+        pas à toucher le sol (hors de portée). La mesure terminée est ensuite calée par anchor."""
         if notice:
             self.notice = notice
         self.clicks.append(click)
+        if anchor:
+            lon, lat = anchor[:2]
+            x, y = triangulation._local(lon, lat, click["lon"], click["lat"])
+            self.overrides[len(self.clicks) - 1] = (lon, lat, math.degrees(math.atan2(x, y)))
         self.compute()
         if self.error:
             error = self.error
@@ -235,7 +241,9 @@ class Measure:
                 pts.append(fixed(k, None if recaled(k) else geometry.on_ground(c, h(c), origin, zof(c))[0], c))
                 sources.append(c)
         else:  # plan vertical face à la caméra
-            first = fixed(0, geometry.on_ground(clicks[0], h(clicks[0]), origin, zof(clicks[0]))[0], clicks[0])
+            # pied posé à la main ou sur le point triangulé : le sol n'intervient pas (portée)
+            first = fixed(0, None if 0 in anchors or recaled(0) else
+                          geometry.on_ground(clicks[0], h(clicks[0]), origin, zof(clicks[0]))[0], clicks[0])
             cam = geometry.camera(clicks[0], h(clicks[0]), origin, zof(clicks[0]))[0]
             plane = geometry.facing_plane(cam, first)
             planar, pts, sources = clicks[1:], [first], [clicks[0]]
@@ -539,7 +547,9 @@ class MeasureTool:
         self.selected = None
         return True
 
-    def add_click(self, click, notice=None):
+    def add_click(self, click, notice=None, anchor=None):
+        """anchor : (lon, lat, incertitude, nom) du point triangulé sur lequel le clic est posé
+        d'emblée (voir Measure.add_click)."""
         self.error = None
         if self.selected is not None:  # visée à nouveau du point sélectionné
             measure, index = self.selected
@@ -553,7 +563,7 @@ class MeasureTool:
         if self.current is None or len(self.current.clicks) >= self.current.needed():
             self.finish()  # nouvelle mesure, la précédente reste affichée
             self.current = Measure(self, self.mode, PRESET_SURFACES[self.mode])
-        self.current.add_click(click, notice)
+        self.current.add_click(click, notice, anchor)
         return self.status()
 
     def finish(self):

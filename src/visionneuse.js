@@ -172,6 +172,8 @@ const Visionneuse = {
             } else if (etat.app) {
               if (host.photoReady()) remindZoom();
               refresh(host.photoReady() ? etat.app.click(event.data.yaw, event.data.pitch, onCross) : host.LOADING);
+              const refus = host.photoReady() ? etat.app.take_refusal() : "";  // clic refusé : sa raison dans la bulle de la visionneuse
+              if (refus) host.setStatus(refus, "echec");
             }
             return true;
           }

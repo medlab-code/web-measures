@@ -1035,7 +1035,7 @@ import { Visionneuse } from "./visionneuse.js";
     slideOnGuide, coneHeading, viewCross, viewFov, attachViewer, viewHeading,
   } = Visionneuse.init({
     etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, refresh, remindZoom,
-    passesFilter, setPhoto, notice, get LOADING() { return LOADING; }, get applyMeasureUi() { return applyMeasureUi; },
+    passesFilter, setPhoto, notice, setStatus, get LOADING() { return LOADING; }, get applyMeasureUi() { return applyMeasureUi; },
     get attachPlayer() { return attachPlayer; }, get onArrow() { return onArrow; },
     get photoReady() { return photoReady; }, get reticleColor() { return reticleColor; },
     get scheduleDeclutter() { return scheduleDeclutter; }, get showGuide() { return showGuide; },
