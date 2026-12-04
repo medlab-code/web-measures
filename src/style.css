@@ -243,6 +243,11 @@ aside[hidden] { display: none; }
 .carte-en-grand #vue { left: var(--place-carte-left); top: var(--place-carte-top); width: var(--place-carte-width); height: var(--place-carte-height); }
 .carte-en-grand #carte { left: var(--place-vue-left); top: var(--place-vue-top); width: var(--place-vue-width); height: var(--place-vue-height) !important; }
 .carte-en-grand #poignee-carte { pointer-events: none; }
+.carte-en-grand #replier-carte { pointer-events: auto; }  /* replie la petite visionneuse */
+/* Colonne repliée, carte en grand : la carte (fixe, dans la colonne) reste affichée, le reste de la colonne disparaît avec la petite visionneuse */
+.carte-en-grand aside[hidden] { display: contents; }
+.carte-en-grand aside[hidden] > :not(#carte) { display: none; }
+.visionneuse-masquee #vue, .visionneuse-masquee #place-carte { display: none; }
 /* Visionneuse à la petite place (carte en grand) : RIEN ne se superpose à la photo sauf la localisation (#lieu) ; tout revient avec la carte à sa
    place. Règle générale : tout enfant de #vue sauf la visionneuse et le bas (#lieu), et dans le bas tout sauf #lieu ; un élément ajouté plus tard
    (encart de la largeur ↔, par exemple) est donc masqué sans autre règle. Les tracés (droites, poignées) sont dans la toile et restent ; leurs

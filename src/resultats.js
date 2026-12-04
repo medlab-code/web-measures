@@ -15,7 +15,7 @@ const Resultats = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, fold, columnFold, notice, nez, saveAs, photoFileName,
+      etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, notice, nez, saveAs, photoFileName,
     } = host;
 
     // Résultats ------------------------------------------------------------------------------
@@ -220,7 +220,13 @@ const Resultats = {
       map.syncPixelRatio(true);
       window.dispatchEvent(new Event("resize"));  // visionneuse à la nouvelle taille
     }
-    const swapWatch = new ResizeObserver(placeSwapped);
+    // Gabarits redimensionnés : positions relues à l'image suivante (relues dans l'observateur même, elles redimensionnent la carte observée par
+    // MapLibre : « ResizeObserver loop completed with undelivered notifications »)
+    let swapFrame = 0;
+    const swapWatch = new ResizeObserver(() => {
+      cancelAnimationFrame(swapFrame);
+      swapFrame = requestAnimationFrame(placeSwapped);
+    });
     let userSwap = false, measureSwap = false;  // échange en cours ; demandé par le bouton ; par la mesure
     function setSwapped(on) {
       if (on === etat.swapped || (on && etat.mapWindow)) return;
@@ -238,14 +244,15 @@ const Resultats = {
         mapSlot.style.height = `${mapBox.getBoundingClientRect().height}px`;
       }
       viewerSlot.hidden = mapSlot.hidden = !on;
-      fold.disabled = columnFold.disabled = on;
       document.body.classList.toggle("carte-en-grand", on);
+      syncSwap();  // boutons de repli : la carte en grand les garde (colonne, petite visionneuse)
       if (on) {
         placeSwapped();
         swapWatch.observe(viewerSlot);
         swapWatch.observe(mapSlot);
       } else {
         swapWatch.disconnect();
+        cancelAnimationFrame(swapFrame);
         map.resize();
         window.dispatchEvent(new Event("resize"));
       }

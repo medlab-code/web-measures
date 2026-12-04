@@ -99,14 +99,46 @@ const Disposition = {
       map.resize();
     }
 
+    // Carte en grand (échange carte/visionneuse) : le même bouton replie la petite visionneuse, à la place de la carte, pour laisser toute la
+    // hauteur de la colonne aux onglets. Cet état n'est pas mémorisé : remis à déplié à chaque échange (syncSwap).
+    const swapped = () => document.body.classList.contains("carte-en-grand");
+    let viewerFolded = false;
+
+    /** Petite visionneuse masquée : repliée à la main, ou colonne repliée (carte en grand seulement) ; voir style.css. */
+    function syncSmallViewer() {
+      document.body.classList.toggle("visionneuse-masquee", swapped() && (viewerFolded || $("aside").hidden));
+    }
+
+    /** Titre, flèche et aria-expanded du bouton, selon la disposition (carte ou petite visionneuse). */
+    function refreshFold() {
+      const swap = swapped(), folded = swap ? viewerFolded : mapBox.hidden;
+      const what = swap ? "la visionneuse" : "la carte";
+      fold.textContent = folded ? "▾" : "▴";
+      fold.title = `${folded ? "Afficher" : "Masquer"} ${what}`;
+      fold.setAttribute("aria-label", fold.title);
+      fold.setAttribute("aria-expanded", String(!folded));
+      grip.classList.toggle("repliee", mapBox.hidden);
+    }
+
     function setFolded(folded) {
       mapBox.hidden = folded;
-      grip.classList.toggle("repliee", folded);
-      fold.textContent = folded ? "▾" : "▴";
-      fold.title = folded ? "Afficher la carte" : "Masquer la carte";
-      fold.setAttribute("aria-expanded", String(!folded));
       store.set("carte-repliee", folded ? "1" : "");
+      refreshFold();
       if (!folded) map.resize();
+    }
+
+    function setViewerFolded(folded) {
+      viewerFolded = folded;
+      refreshFold();
+      syncSmallViewer();
+      window.dispatchEvent(new Event("resize"));  // photo à sa nouvelle taille (la carte suit par son ResizeObserver)
+    }
+
+    /** Échange carte/visionneuse fait (dans un sens ou l'autre) : la petite visionneuse repart dépliée. */
+    function syncSwap() {
+      viewerFolded = false;
+      refreshFold();
+      syncSmallViewer();
     }
 
     const applySavedHeight = () => setMapHeight(Number(store.get(heightKey())) || null);
@@ -114,7 +146,7 @@ const Disposition = {
     narrow.addEventListener("change", applySavedHeight);  // chaque disposition garde sa hauteur
     setFolded(store.get("carte-repliee") === "1");
 
-    fold.addEventListener("click", () => setFolded(!mapBox.hidden));
+    fold.addEventListener("click", () => (swapped() ? setViewerFolded(!viewerFolded) : setFolded(!mapBox.hidden)));
     fold.addEventListener("pointerdown", (event) => event.stopPropagation());  // pas de glisser
     grip.addEventListener("dblclick", (event) => {
       if (event.target === fold || mapBox.hidden) return;
@@ -202,6 +234,7 @@ const Disposition = {
       columnFold.title = folded ? "Afficher la carte et le panneau" : "Masquer la carte et le panneau";
       columnFold.setAttribute("aria-expanded", String(!folded));
       store.set("colonne-masquee", folded ? "1" : "");
+      syncSmallViewer();  // carte en grand : la colonne repliée emporte la petite visionneuse
       if (!folded) map.resize();
       window.dispatchEvent(new Event("resize"));  // visionneuse à la nouvelle taille
     }
@@ -243,7 +276,7 @@ const Disposition = {
     });
 
 
-    return { mapBox, grip, fold, setFolded, columnFold, setColumnFolded };
+    return { mapBox, grip, fold, setFolded, columnFold, setColumnFolded, syncSwap };
   },
 };
 

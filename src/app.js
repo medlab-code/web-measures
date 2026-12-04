@@ -519,7 +519,7 @@ import { Visionneuse } from "./visionneuse.js";
   });
 
   // Hauteur de la carte, plein écran de la visionneuse, largeur de la colonne : src/disposition.js
-  const { mapBox, grip, fold, setFolded, columnFold, setColumnFolded } = Disposition.init({
+  const { mapBox, grip, setFolded, setColumnFolded, syncSwap } = Disposition.init({
     map, store, setStatus,
     setSwapped: (on) => setSwapped(on),  // résultats : déclaré plus bas
     wantSwap: () => wantSwap(),  // déclaré plus bas
@@ -964,7 +964,7 @@ import { Visionneuse } from "./visionneuse.js";
     setSwapped, wantSwap, updateBirdeye, showResults, swapButton, measureButton, birdeyeButton,
     captureButton, exportButton, showMapMeasureButton, syncMapMeasure, showResultsInfo,
   } = Resultats.init({
-    etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, fold, columnFold, notice, nez, saveAs, photoFileName,
+    etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, notice, nez, saveAs, photoFileName,
     get coneHeading() { return coneHeading; }, get viewCross() { return viewCross; }, get editReleve() { return editReleve; },
     get saveResults() { return saveResults; }, get viewFov() { return viewFov; }, get applyMeasureUi() { return applyMeasureUi; },
   });
