@@ -805,6 +805,10 @@ couches ; croix avec le message d'échec)
 
 ## Précision
 
+**Incertitude non calculable** : si l'un des calculs de variante de la mesure échoue, l'incertitude n'est pas affichée en chiffres :
+le texte dit « (incertitude non calculable) », l'étiquette sur la photo ne donne que la valeur (« ↕ 3,67 m »), et les exports CSV et
+GeoJSON laissent le champ d'incertitude vide. La valeur mesurée reste donnée.
+
 **Inclinaison « fragile »** : le panneau de calage (voyant « A ») et le message disent « fragile » quand l'inclinaison
 calculée par les verticales de la photo repose sur de mauvaises bases, même si elle est acceptée : arêtes toutes du même côté
 (plus grand secteur sans verticale au-delà de 150°), moins de 8 arêtes distinctes, ou incertitude au-delà de 0,15° sur le

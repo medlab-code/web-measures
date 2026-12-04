@@ -386,11 +386,12 @@ const Releve = {
      * où les points et distances sont hors de la liste), dessin gris sur la carte, exports ; origin(date) : leur origine. */
     function showPrevious(previous, origin) {
       const num = (v) => (v == null ? "?" : Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 }));
+      const pm = (v) => (v == null ? "" : ` ± ${num(v)} m`);  // incertitude non calculable (null) : rien
       const geojson = JSON.parse(previous.geojson);
       $("#precedents ol").replaceChildren(...geojson.features.map(({ properties: p }) => {
-        const text = p.type === "point triangulé" ? `Point ${p.nom} ±${num(p.incert_m)} m`
-          : p.type.startsWith("distance") ? `${p.points} ${num(p.valeur_m)} m ± ${num(p.incert_m)} m`
-          : `${p.type[0].toUpperCase()}${p.type.slice(1)} : ${num(p.valeur_m)} m ± ${num(p.incert_m)} m`;
+        const text = p.type === "point triangulé" ? `Point ${p.nom}${p.incert_m == null ? "" : ` ±${num(p.incert_m)} m`}`
+          : p.type.startsWith("distance") ? `${p.points} ${num(p.valeur_m)} m${pm(p.incert_m)}`
+          : `${p.type[0].toUpperCase()}${p.type.slice(1)} : ${num(p.valeur_m)} m${pm(p.incert_m)}`;
         return Object.assign(document.createElement("li"), { textContent: text + (p.commentaire ? ` — ${p.commentaire}` : "") });
       }));
       Carte.showPrevious(map, geojson);

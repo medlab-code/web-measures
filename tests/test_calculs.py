@@ -1496,6 +1496,41 @@ class Parcours(unittest.TestCase):
     def metres(self, text):
         return float(re.search(r"(\d+,\d+) m", text).group(1).replace(",", "."))
 
+    def test_incertitude_non_calculable(self):
+        """Une variante de la mesure qui échoue : incertitude non calculable (None), jamais « inf » : texte, étiquette, résultats,
+        exports (GeoJSON strict : null, CSV : case vide)."""
+        from core import geometry, measures
+        valeur = measures.Measure._value
+
+        def echoue(m, **variante):
+            if variante:
+                raise geometry.GeometryError("variante impossible")
+            return valeur(m)
+
+        a = self.app
+        a.set_mode("height")
+        self.sighted(self.A, pitch=-0.35)
+        with mock.patch.object(measures.Measure, "_value", echoue):
+            status = self.aim("p2", self.A, pitch=0.3)
+            self.assertIsNone(a.tool.measures()[-1].result["uncertainty"])
+            self.assertRegex(status, r"^Hauteur : \d+,\d\d m \(incertitude non calculable\) · ")
+            self.assertRegex(json.loads(a.state())["height"]["texte"], r"^\d+,\d\d m \(incertitude non calculable\)$")
+            a.validate_height()
+            sortie = [a.results(), a.export_geojson(), a.export_csv(), a.state()]
+        self.assertNotRegex(" ".join(sortie).lower(), r"\binf|nan")
+        etiquette = next(r["text"] for r in json.loads(a.results()) if r["kind"] == "mesure")
+        self.assertRegex(etiquette, r"^↕ [A-Z]? ?\d+,\d\d m$")
+
+        def interdit(constante):
+            raise AssertionError(constante)
+        features = json.loads(a.export_geojson(), parse_constant=interdit)["features"]
+        hauteur = next(f["properties"] for f in features if f["properties"]["type"] == "hauteur")
+        self.assertIsNone(hauteur["incert_m"])
+        self.assertNotIn("±", hauteur["etiquette"])
+        lignes = [ligne.split(";") for ligne in a.export_csv().splitlines()]
+        colonne = lignes[0].index("incert_m")
+        self.assertEqual([ligne[colonne] for ligne in lignes[1:] if "hauteur" in ligne], [""])
+
     def test_hauteur_depuis_A(self):
         a = self.app
         a.set_mode("height")

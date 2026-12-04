@@ -28,6 +28,9 @@ from .calibration import AIM_ERROR, MAP_ERROR, UNCALIBRATED
 DEFAULT_CAMERA_HEIGHT = 1.9  # hauteur de caméra par défaut (m)
 
 
+UNC_UNKNOWN = "incertitude non calculable"  # texte d'une incertitude None (voir Measure._spread)
+
+
 def _num(value, digits=1):
     """Nombre à la française (virgule décimale)."""
     return "{:.{}f}".format(value, digits).replace(".", ",")
@@ -282,7 +285,8 @@ class Measure:
         return self.quantity(geometry.decompose(pts[0], pts[1], self.axis))
 
     def _spread(self):
-        """Incertitude de la mesure (m) : somme quadratique des écarts dus à chaque source
+        """Incertitude de la mesure (m), ou None quand elle n'est pas calculable (l'une des variantes de la mesure échoue :
+        affichée « incertitude non calculable », exportée vide) : somme quadratique des écarts dus à chaque source
         d'erreur indépendante, chacune prise à ±1 écart-type :
         - inclinaison de chaque photo, commune à tous ses clics (tangage et roulis) : celle du
           calage appliqué, ou UNCALIBRATED sans calage ;
@@ -328,7 +332,7 @@ class Measure:
                 try:
                     worst = max(worst, abs(self._value(**variant) - ref))
                 except ERRORS:
-                    return float("inf")
+                    return None  # incertitude non calculable (une variante échoue)
             total += worst * worst
         return math.sqrt(total)
 
@@ -413,7 +417,9 @@ class Measure:
         if not self.result:
             return ""
         symbol = "↕ " if self._vertical() else "↔ "
-        return "{}{} m ± {} m".format(symbol, _num(self.result["value"], 2), _num(self.result["uncertainty"], 2))
+        unc = self.result["uncertainty"]
+        value = f"{symbol}{_num(self.result['value'], 2)} m"
+        return value if unc is None else f"{value} ± {_num(unc, 2)} m"
 
     def _vertical(self):
         return True  # hauteur
@@ -457,9 +463,10 @@ class Measure:
     def status(self):
         """Résultat (mesure complète) ; les consignes de clic sont dans MeasureTool.status."""
         r = self.result
-        value, unc = _num(r["value"], 2), _num(r["uncertainty"], 2)
+        value = _num(r["value"], 2)
+        unc = UNC_UNKNOWN if r["uncertainty"] is None else "±{} m".format(_num(r["uncertainty"], 2))
         if self.kind == "height":
-            text = "Hauteur : {} m (±{} m) · objet à {} m".format(value, unc, _num(r["ranges"][0]))
+            text = "Hauteur : {} m ({}) · objet à {} m".format(value, unc, _num(r["ranges"][0]))
         if self.reference is not None:
             text += " · calée sur le point triangulé {}(±{} m)".format(
                 self.reference["name"] + " " if self.reference["name"] else "", _num(self.reference["uncertainty"], 2))

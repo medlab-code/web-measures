@@ -502,7 +502,9 @@ class App(Pose, Chutes, Nez, session.Session):
         if m is None:
             return None
         end = self._end_name(m)
-        return {"texte": "{} m ± {} m".format(measures._num(m.result["value"], 2), measures._num(m.result["uncertainty"], 2)),
+        unc = m.result["uncertainty"]
+        shown = f"({measures.UNC_UNKNOWN})" if unc is None else f"± {measures._num(unc, 2)} m"
+        return {"texte": f"{measures._num(m.result['value'], 2)} m {shown}",
                 "nom": end["name"] if end else "", "validee": self._kept(m)}
 
     def validate_height(self):
@@ -597,7 +599,7 @@ class App(Pose, Chutes, Nez, session.Session):
             rows.append({"kind": "mesure", "point": "{} ↕ {}".format(name, end_name),
                          "mesure": "Hauteur entre {} et {}".format(name, end_name),
                          "valeur": "{} m".format(measures._num(r["value"], 2)),
-                         "incert": "± {} m".format(measures._num(r["uncertainty"], 2)),
+                         "incert": "non calculable" if r["uncertainty"] is None else f"± {measures._num(r['uncertainty'], 2)} m",
                          "commentaire": getattr(m, "comment", "")})
             texts.append(self._fiche_note(m, rows[-1]["point"]))
             lonlats += [tuple(p) for p in r["points"]]

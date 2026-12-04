@@ -74,9 +74,6 @@ else:
     # Bugs probables de l'application trouvés par cet essai, gardés ici pour poursuivre la chasse : l'invariant ou la
     # règle concernés est alors sauté. ESSAIS_BUGS=1 les réactive tous (l'essai échoue : il montre les bugs).
     BUGS_CONNUS = {
-        # Incertitude infinie quand une variante de la mesure échoue (py/core/measures.py:322 « return float("inf") ») :
-        # « ± inf m » dans le texte (measures.py:408, web_app.py results) et Infinity dans l'export GeoJSON (_records, num()).
-        "incert_infinie",
         # Aucune borne sur la valeur d'une hauteur : un sommet cliqué presque au zénith (87°-90°) donne 83 m (1,5 rad) ou
         # 60 534 m (1,5707 rad), gardé, affiché et exporté tel quel (py/core/measures.py quantity / _value, web_app.py click).
         "hauteur_aberrante",
@@ -106,8 +103,6 @@ else:
         assert isinstance(texte, str), (nom, type(texte))
 
         def interdit(c):
-            if c == "Infinity" and not actif("incert_infinie"):
-                return math.inf
             raise AssertionError(f"{nom} : {c} dans le JSON")
 
         def flottant(t):
@@ -128,8 +123,6 @@ else:
             for k, v in x.items():
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
                     if k in POSITIFS:
-                        if v == math.inf and not actif("incert_infinie"):
-                            continue
                         if v >= 1000 and k in ("valeur_m", "incert_m", "horiz_m", "vert_m", "dist_photo_m") and not actif("hauteur_aberrante"):
                             continue
                         assert 0 <= v < 1000, f"{nom} : {k} = {v} implausible"
@@ -899,7 +892,7 @@ else:
                 assert all(len(ligne) == len(lignes[0]) for ligne in lignes), "CSV : colonnes inégales"
             low = a.export_csv().lower()
             for mot in (";nan;", ";inf;", ";-inf;"):
-                assert mot not in low or not actif("incert_infinie"), "CSV : " + mot
+                assert mot not in low, "CSV : " + mot
 
         @invariant()
         def noms_et_numeros_uniques(self):
@@ -913,7 +906,7 @@ else:
         def etat_numerique(self):
             """Hauteur en attente : texte « n,nn m ± n,nn m » fini."""
             carte = strict(self.app.state(), "state")["height"]
-            if carte and actif("incert_infinie"):
+            if carte:
                 assert "nan" not in carte["texte"].lower() and "inf" not in carte["texte"].lower(), carte
 
         @invariant()
@@ -961,7 +954,7 @@ else:
                     v = m.result["value"]
                     assert math.isfinite(v) and (0 <= v < 1000 or not actif("hauteur_aberrante")), ("valeur de mesure implausible", m.label(), v)
                     u = m.result["uncertainty"]
-                    assert (u == math.inf and not actif("incert_infinie")) or (math.isfinite(u) and (
+                    assert u is None or (math.isfinite(u) and (
                         0 <= u < 1000 or not actif("hauteur_aberrante"))), (
                         "incertitude implausible", m.label(), u)
 

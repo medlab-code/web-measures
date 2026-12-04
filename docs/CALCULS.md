@@ -287,7 +287,10 @@ le terrain ni la hauteur de caméra n'interviennent : le pied est posé sur le p
 avant tout calcul (`Measure.add_click(…, anchor=…)`), sans intersection avec le sol, donc sans la
 limite de 60 m du terrain (`ground.MAX_DISTANCE`) quand le point triangulé est plus loin. L'incertitude combine l'inclinaison de la
 photo, la visée des clics et la position du pied, déplacé d'un bloc avec le sommet. Les flèches
-↑ ↓ recalent le sommet par pas de 1 cm sur la verticale.
+↑ ↓ recalent le sommet par pas de 1 cm sur la verticale. Quand l'une des variantes du calcul de l'incertitude échoue
+(une visée déplacée qui ne coupe plus le sol, par exemple), l'incertitude est « non calculable » (`None` dans le cœur, jamais
+infinie) : le texte dit « Hauteur : 3,92 m (incertitude non calculable) », l'étiquette donne la valeur seule (« ↕ 3,67 m »)
+et les exports laissent le champ vide (`null` en GeoJSON, case vide en CSV). La valeur, elle, reste donnée.
 
 ## 4. Largeur perpendiculaire à la chaussée (retirée)
 
