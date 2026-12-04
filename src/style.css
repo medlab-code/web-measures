@@ -289,13 +289,13 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
    page à cette fenêtre : sans cela, le « zoom » des étiquettes y retomberait à 1, ou à une autre taille à l'écran que dans la page. */
 :root { --etiquette-texte: 1; }
 /* Étiquettes de la carte : même transparence que celles de la visionneuse (0,55 au repos, 0,82 au survol, variables de :root) */
-.etiquette-carte, .maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur {
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur {
   background: var(--etiquette-fond); border-radius: var(--etiquette-rayon); box-shadow: none; transition: background 0.2s; }
 /* Échelle de la carte au style unifié (maplibre la fait blanche) */
 .maplibregl-ctrl-scale { background: var(--etiquette-fond); color: #fff; border: 1px solid #fff; border-top: 0; border-radius: 0 0 4px 4px; font-size: calc(11px * var(--etiquette-texte)); line-height: 1.5; transition: background 0.2s; }
 .maplibregl-ctrl-scale:hover { background: var(--etiquette-fond-survol); }
 .maplibregl-ctrl-top-left .maplibregl-ctrl-group { overflow: hidden; padding: var(--etiquette-marge) 0; }
-:is(.etiquette-carte, .maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur):hover { background: var(--etiquette-fond-survol); }
+:is(.maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur):hover { background: var(--etiquette-fond-survol); }
 .maplibregl-ctrl-top-left .maplibregl-ctrl-group button { border-radius: 0; }
 .maplibregl-ctrl-top-left .maplibregl-ctrl-group button + button { border-top: none; }
 .maplibregl-ctrl-top-left button, .maplibregl-ctrl-top-left select.outil-carte {
@@ -378,8 +378,7 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
   mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z'/><path d='M9 4v14M15 6v14'/></svg>"); }
 
 /* Recherche de lieux et requêteur de route (route, PR, distance dans une seule étiquette), en haut à droite de la carte (voir
-   recherche.js, requeteur.js) : étiquettes au gabarit commun ci-dessus, champs sans fond ni bordure, grossis avec --echelle-ui.
-   Dans l'onglet Parcours (.champs-route), champs en pastilles aux couleurs de la page */
+   recherche.js, requeteur.js) : étiquettes au gabarit commun ci-dessus, champs sans fond ni bordure, grossis avec --echelle-ui. */
 .recherche, .requeteur {
   --champ-fond: transparent;
   --champ-texte: #fff;
@@ -392,11 +391,6 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
   font: calc(13px * var(--etiquette-texte)) Inter, system-ui, sans-serif;  /* et non la police de MapLibre, propre à la carte */
   line-height: calc(var(--etiquette-ligne) - 2 * var(--etiquette-marge));
   color: #fff;
-}
-.champs-route {
-  --champ-fond: var(--fond);
-  --champ-texte: inherit;
-  --champ-liste: var(--fond);
 }
 .recherche, .requeteur { position: absolute; right: 10px; width: min(18rem, calc(100% - 70px)); }
 .recherche { top: 10px; z-index: 3; }
@@ -707,7 +701,6 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 #informations p { margin: 0; }
 #informations [hidden] { display: none !important; }
 #informations h3.intertitre { margin: 0.9rem 0 0; font-size: 0.9rem; }
-#informations .secondaire { color: var(--discret); font-size: 0.9em; font-weight: 400; }
 #informations .fiche-couche { flex-wrap: wrap; padding: 0.35rem 0.4rem; transition: border-color 0.15s; }
 #informations .fiche-couche .nom-couche p:first-child, #informations .fiche-couche .titre-fiche { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #informations .fiche-couche .nom-couche p + p { color: var(--discret); font-size: 0.85em; }
@@ -832,7 +825,6 @@ body.carte-detachee #fiche-action .corps-fiche > * + * { margin-top: 0.75rem; }
 body.carte-detachee #fiche-action button:not([hidden]) { padding: 0.45rem 0.85rem; font-size: 15px; }
 body.carte-detachee #nez-lecture .valeur-forte, body.carte-detachee #hauteur-lecture .valeur-forte { font-size: 2.3rem; }
 body.carte-detachee #informations .bird .corps { font-size: 14px; }
-body.carte-detachee #informations .bird .grille-bascules .bascule { white-space: normal; }
 
 /* Consigne courte pendant une mesure, au-dessus du lecteur (le détail est dans l'onglet Informations) */
 #consigne-vue { grid-row: 1; grid-column: 1 / -1; justify-self: center; min-width: 0; max-width: 100%; box-sizing: border-box;  /* dans la grille de .bas-vue : toujours au-dessus de la rangée du bas */
