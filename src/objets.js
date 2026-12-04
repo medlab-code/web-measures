@@ -375,6 +375,7 @@ const Objets = {
 
     /** Statut ou commentaire de l'objet du parcours ; la colonne est ajoutée à la couche à sa première valeur. */
     function setObjectCheck(column, text) {
+      if (!etat.overlay?.features[etat.objectCurrent]) return;  // aucun objet ouvert (couche ou objet retiré entre-temps) : saisie ignorée
       etat.overlay.features[etat.objectCurrent].properties[column] = text;
       if (text && !etat.overlay.columns.includes(column)) {
         etat.overlay.columns.push(column);
