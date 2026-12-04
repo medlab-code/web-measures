@@ -918,8 +918,8 @@ pas utilisé (talus et murs pris pour la route).
 **Ajouter depuis l'onglet Favoris** : l'étoile du titre ajoute la photo affichée aux favoris ; grisée quand aucune photo
 n'est affichée ou que la photo est déjà en favori (étoile alors pleine).
 
-**Réordonner les favoris** : glisser une ligne et la déposer au-dessus ou au-dessous d'une autre (trait repère de
-l'insertion) ; l'ordre est gardé dans le navigateur, suivi par l'export, et un nouveau favori s'ajoute à la fin.
+**Réordonner les favoris** : glisser une ligne et la déposer entre deux autres, au-dessus de la première ou sous la dernière (trait
+repère dessiné à l'endroit de l'insertion) ; l'ordre est gardé dans le navigateur, suivi par l'export, et un nouveau favori s'ajoute à la fin.
 
 **Renommer un favori** : le bouton ✎ de sa ligne remplace le nom par un champ (200 caractères au plus) ; Entrée ou un
 clic ailleurs enregistre, Échap annule. Le titre s'affiche sur la première ligne et le lieu automatique reste dessous, en

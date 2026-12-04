@@ -527,8 +527,10 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #favoris li[draggable="true"] { cursor: grab; }
 #favoris li[draggable="true"]:active { cursor: grabbing; }
 #favoris li.deplace { opacity: 0.4; }
-#favoris li.insere-avant { box-shadow: 0 -3px 0 -1px var(--panoramax); }
-#favoris li.insere-apres { box-shadow: 0 3px 0 -1px var(--panoramax); }
+/* Trait d'insertion dessiné entre deux lignes (enfant de la section, positionné par favoris.js) */
+#favoris { position: relative; }
+#favoris .repere-insertion { position: absolute; height: 3px; margin-top: -1.5px; border-radius: 2px;
+  background: var(--panoramax); pointer-events: none; }
 #favoris li .titre-saisie { flex: 1; min-width: 0; }
 
 /* Résultats : un bloc par point de référence (pastille bordeaux, comme sur la photo), ses mesures dessous */

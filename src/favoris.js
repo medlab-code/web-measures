@@ -133,22 +133,86 @@ const Favoris = {
         strong.has(p) ? Object.assign(document.createElement("strong"), { textContent: p }) : p]);
     }
 
-    /** Déplace le favori `id` avant ou après le favori `cible` (ordre du tableau gardé = ordre affiché). */
-    function moveFavorite(id, cible, apres) {
+    /** Déplace le favori `id` à l'index d'insertion `index` (0 à n, compté dans la liste avant le retrait). */
+    function moveFavorite(id, index) {
       const list = favorites();
       const from = list.findIndex((f) => f.id === id);
-      if (from < 0 || id === cible) return;
+      if (from < 0 || index === from || index === from + 1) return;
       const [item] = list.splice(from, 1);
-      const to = list.findIndex((f) => f.id === cible);
-      if (to < 0) return;
-      list.splice(apres ? to + 1 : to, 0, item);
+      list.splice(index > from ? index - 1 : index, 0, item);
       store.set("favoris", JSON.stringify(list));
       showFavorites();
     }
 
     let dragged = null;  // id du favori en cours de déplacement
+    let repere = null;   // trait d'insertion : enfant de la section #favoris (hors de l'<ol>, que showFavorites vide)
+
+    /** Index d'insertion (0 à n) sous le pointeur : avant la première ligne dont le milieu est au-dessous de `clientY`. */
+    function insertionIndex(clientY) {
+      const lis = [...$("#favoris ol").children];
+      const k = lis.findIndex((li) => {
+        const r = li.getBoundingClientRect();
+        return clientY < r.top + r.height / 2;
+      });
+      return k < 0 ? lis.length : k;
+    }
+
+    /** Masque le trait d'insertion. */
+    function hideMarker() { repere?.remove(); repere = null; }
+
+    /** Dessine le trait d'insertion à l'index `index` : au milieu de l'intervalle entre deux lignes (« après i » et
+     *  « avant i+1 » donnent la même position), à une demi-marge au-dessus de la première ou au-dessous de la dernière. */
+    function showMarker(index) {
+      const section = $("#favoris");
+      const ol = $("#favoris ol");
+      const lis = [...ol.children];
+      if (!lis.length) return hideMarker();
+      const gap = parseFloat(getComputedStyle(lis[0]).marginTop) || 6;
+      const top = index > 0 ? lis[index - 1].getBoundingClientRect().bottom : lis[0].getBoundingClientRect().top - gap;
+      const bottom = index < lis.length ? lis[index].getBoundingClientRect().top : lis[lis.length - 1].getBoundingClientRect().bottom + gap;
+      const sectionRect = section.getBoundingClientRect();
+      const olRect = ol.getBoundingClientRect();
+      if (!repere) {
+        repere = Object.assign(document.createElement("div"), { className: "repere-insertion" });
+        repere.setAttribute("aria-hidden", "true");
+        section.append(repere);
+      }
+      repere.style.top = `${(top + bottom) / 2 - sectionRect.top + section.scrollTop}px`;
+      repere.style.left = `${olRect.left - sectionRect.left + section.scrollLeft}px`;
+      repere.style.width = `${olRect.width}px`;
+    }
+
+    /** Écouteurs de glisser-déposer de la liste entière (posés une fois) : le dépôt est déduit de la position du
+     *  pointeur, donc valable aussi dans l'intervalle entre deux lignes. */
+    function initDragList() {
+      const ol = $("#favoris ol");
+      if (ol.dataset.glisser) return;
+      ol.dataset.glisser = "1";
+      ol.addEventListener("dragover", (event) => {
+        if (!dragged) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        const index = insertionIndex(event.clientY);
+        const from = favorites().findIndex((f) => f.id === dragged);
+        // Juste avant ou juste après la ligne glissée : rien ne changerait, pas de trait
+        if (index === from || index === from + 1) hideMarker();
+        else showMarker(index);
+      });
+      ol.addEventListener("dragleave", (event) => {
+        if (!ol.contains(event.relatedTarget)) hideMarker();  // passer sur un enfant déclenche aussi dragleave
+      });
+      ol.addEventListener("drop", (event) => {
+        if (!dragged) return;
+        event.preventDefault();
+        const id = dragged;
+        dragged = null;
+        hideMarker();
+        moveFavorite(id, insertionIndex(event.clientY));
+      });
+    }
 
     function showFavorites() {
+      initDragList();
       $("#favoris ol").replaceChildren(...favorites().map((f) => {
         // photo affichée : entourée
         const li = Object.assign(document.createElement("li"), { className: etat.photo?.id === f.id ? "actuelle" : "" });
@@ -207,11 +271,6 @@ const Favoris = {
         // Glisser-déposer d'une ligne pour changer l'ordre ; pas de glisser pendant la saisie d'un titre
         li.draggable = true;
         li.title = "Glisser la ligne pour changer l'ordre";
-        const clearMarks = () => li.classList.remove("insere-avant", "insere-apres");
-        const isAfter = (event) => {
-          const r = li.getBoundingClientRect();
-          return event.clientY > r.top + r.height / 2;
-        };
         li.addEventListener("dragstart", (event) => {
           if (li.querySelector("input")) return event.preventDefault();
           dragged = f.id;
@@ -219,25 +278,10 @@ const Favoris = {
           event.dataTransfer.setData("text/plain", f.id);
           li.classList.add("deplace");
         });
-        li.addEventListener("dragover", (event) => {
-          if (!dragged || dragged === f.id) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          const after = isAfter(event);
-          li.classList.toggle("insere-apres", after);
-          li.classList.toggle("insere-avant", !after);
-        });
-        li.addEventListener("dragleave", clearMarks);
-        li.addEventListener("drop", (event) => {
-          if (!dragged) return;
-          event.preventDefault();
-          const id = dragged;
-          dragged = null;
-          moveFavorite(id, f.id, isAfter(event));
-        });
         li.addEventListener("dragend", () => {
           dragged = null;
-          $("#favoris ol").querySelectorAll("li").forEach((x) => x.classList.remove("deplace", "insere-avant", "insere-apres"));
+          hideMarker();
+          $("#favoris ol").querySelectorAll("li").forEach((x) => x.classList.remove("deplace"));
         });
         rename.addEventListener("click", () => { li.draggable = false; });
         li.append(go, rename, remove);
