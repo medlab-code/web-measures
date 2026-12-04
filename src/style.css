@@ -94,8 +94,9 @@ body { display: flex; flex-direction: column; }
 input.interrupteur:disabled { opacity: 0.45; cursor: default; }
 .espace { flex: 1; }
 .dessus-etiquette { padding: 0 0.35em; border-radius: 4px; background: #fff; color: #111; font: 600 12px sans-serif; white-space: nowrap; }
-/* Barre et poignées du calage visuel sur l'orthophoto (src/calage-ortho.js) : même gabarit d'étiquette que la carte (.etiquette-mesure) */
-#calage-ortho-barre { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 3;
+/* Barre et poignées du calage visuel sur l'orthophoto (src/calage-ortho.js) : même gabarit d'étiquette que la carte (.etiquette-mesure) ;
+   barre en bas, centrée, au-dessus de l'échelle et de l'attribution (le haut porte les outils et la mention de version) */
+#calage-ortho-barre { position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); z-index: 3;
   display: flex; flex-direction: column; gap: 0.35rem; max-width: calc(100% - 24px); padding: 0.45rem 0.7rem;
   border-radius: var(--etiquette-rayon); background: var(--etiquette-fond); color: #fff; font-size: 13px;
   box-shadow: none; transition: background 0.2s; }
