@@ -298,11 +298,13 @@ et les exports laissent le champ vide (`null` en GeoJSON, case vide en CSV). La 
   `measures.MAX_TOP_ELEVATION` (80° au-dessus de l'horizon). Passé 80°, `tan e` explose (86° : 83 m ± 85 m ; 89,99° : plus de
   60 km) et 1° d'erreur de visée change tout : « Sommet trop près de la verticale : mesurez depuis une photo plus éloignée de
   l'objet. » ;
-- **mesure trop imprécise** : quand l'incertitude calculable dépasse la valeur mesurée, la mesure n'est pas significative :
+- **mesure trop imprécise** : quand l'incertitude calculable dépasse 1,5 fois la valeur mesurée (`measures.MAX_RELATIVE_UNCERTAINTY`), la mesure n'est pas
+  significative (un seuil à 1 refuserait des hauteurs normales : dans la scène d'essai, un objet à 5 m sans calage a déjà une
+  incertitude d'environ 0,8 fois sa valeur) :
   « Mesure trop imprécise (±85,39 m pour 83,05 m) : visez depuis une photo plus proche ou mieux placée. » Une incertitude non
   calculable (`None`) n'entraîne pas ce refus. La hauteur est la seule mesure sur plan vertical ; le refus s'applique aussi à une
   mesure recalée ou recalibrée (elle perd alors son résultat). Les très petites hauteurs (quelques centimètres, bien sous le
-  bruit de 10 à 15 cm de la hauteur de caméra et de la visée) sont donc refusées.
+  bruit de 10 à 15 cm de la hauteur de caméra et de la visée) sont donc refusées dès que l'incertitude dépasse 1,5 fois la valeur.
 
 **Point triangulé d'incertitude infinie** (covariance singulière, variante sans croisement) : `triangulation.solve` rend
 `uncertainty = None` (non calculable), jamais `inf`. Le texte du point dit « incertitude non calculable », sa hauteur calée dit

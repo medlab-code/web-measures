@@ -1554,17 +1554,45 @@ class Parcours(unittest.TestCase):
         self.assertNotIn("trop près de la verticale", a.status() + a.take_refusal())
         self.assertEqual(measures.MAX_TOP_ELEVATION, 80.0)
 
-    def test_mesure_trop_imprecise(self):
-        """Incertitude calculable supérieure à la valeur : clic refusé ; le sommet reste à viser (pas de mesure gardée)."""
+    def clic_hauteur_incertitude(self, facteur=None):
+        """Hauteur de 6 cm au sommet cliqué de côté ; facteur : incertitude forcée à facteur fois la valeur (None : réelle)."""
+
+        from unittest import mock
+        from core import geometry, measures
         a = self.app
         a.set_mode("height")
-        self.sighted(self.A, pitch=-0.14)  # pied à -8,0° ; sommet à -7,1°, de côté (loin de la croix du pied) : 6 cm, ±7 cm
-        a.click(math.atan2(5.0, -3.0) + 0.3, math.radians(-7.1))
+        self.sighted(self.A, pitch=-0.14)  # pied à -8,0° ; sommet à -7,1° : 6 cm, ±7 cm (1,1 fois la valeur)
+        if facteur is None:
+            a.click(math.atan2(5.0, -3.0) + 0.3, math.radians(-7.1))
+        else:
+            with mock.patch.object(measures.Measure, "_spread", lambda m: facteur * m.quantity(
+                    geometry.decompose(*m.points()[0], m.axis))):
+                a.click(math.atan2(5.0, -3.0) + 0.3, math.radians(-7.1))
+        return a
+
+    def test_mesure_trop_imprecise(self):
+        """Incertitude au-delà de 1,5 fois la valeur : clic refusé, le sommet reste à viser (pas de mesure gardée) ;
+        entre 1 et 1,5 fois : acceptée (un objet à 5 m sans calage a déjà environ 0,8 fois)."""
+        from core import measures
+        self.assertEqual(measures.MAX_RELATIVE_UNCERTAINTY, 1.5)
+        a = self.clic_hauteur_incertitude(1.6)
         self.assertEqual([m for m in a.tool.measures() if m.result], [])
         texte = a.take_refusal()
         self.assertRegex(texte, r"Mesure trop imprécise \(±\d+,\d\d m pour \d+,\d\d m\) : visez depuis une photo plus proche ou mieux placée\.")
         incert, valeur = (float(x.replace(",", ".")) for x in re.search(r"±(\d+,\d+) m pour (\d+,\d+) m", texte).groups())
-        self.assertGreater(incert, valeur)
+        self.assertGreater(incert, 1.5 * valeur - 0.01)
+
+    def test_mesure_imprecise_entre_une_et_une_et_demie_fois(self):
+        """Incertitude réelle (environ 1,1 fois la valeur) puis forcée à 1,4 fois : mesure gardée, sans refus."""
+        for facteur in (None, 1.4):
+            a = self.clic_hauteur_incertitude(facteur)
+            self.assertEqual(a.take_refusal(), "")
+            mesures = [m for m in a.tool.measures() if m.result]
+            self.assertEqual(len(mesures), 1)
+            r = mesures[0].result
+            self.assertGreater(r["uncertainty"], r["value"])
+            self.assertLess(r["uncertainty"], 1.5 * r["value"])
+            self.tearDown(), self.setUp()
 
     def test_incertitude_triangulee_non_calculable(self):
         """Point triangulé d'incertitude infinie : None (non calculable), ni « inf » ni Infinity dans les textes et les exports."""

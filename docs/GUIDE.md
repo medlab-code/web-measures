@@ -812,9 +812,9 @@ GeoJSON laissent le champ d'incertitude vide. La valeur mesurée reste donnée. 
 
 **Hauteur : deux clics refusés** (message dans la bulle de la visionneuse, le sommet est à viser de nouveau) : un sommet à plus de
 80° au-dessus de l'horizon (« Sommet trop près de la verticale : mesurez depuis une photo plus éloignée de l'objet. »), où la
-hauteur devient démesurée et 1° d'erreur de visée change tout ; et une mesure dont l'incertitude dépasse la valeur (« Mesure trop
+hauteur devient démesurée et 1° d'erreur de visée change tout ; et une mesure dont l'incertitude dépasse 1,5 fois la valeur (« Mesure trop
 imprécise (±85,39 m pour 83,05 m) : visez depuis une photo plus proche ou mieux placée. »). Une incertitude non calculable ne
-provoque pas ce second refus. Les très petites hauteurs (quelques centimètres) sont donc refusées : elles sont sous le bruit de la mesure.
+provoque pas ce second refus. Le seuil est à 1,5 et non à 1 : à 5 m sans calage, l'incertitude d'une hauteur normale atteint déjà environ 0,8 fois sa valeur. Les très petites hauteurs (quelques centimètres) sont refusées : elles sont sous le bruit de la mesure.
 
 **Inclinaison « fragile »** : le panneau de calage (voyant « A ») et le message disent « fragile » quand l'inclinaison
 calculée par les verticales de la photo repose sur de mauvaises bases, même si elle est acceptée : arêtes toutes du même côté

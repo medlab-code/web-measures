@@ -28,6 +28,9 @@ from .calibration import AIM_ERROR, MAP_ERROR, UNCALIBRATED
 DEFAULT_CAMERA_HEIGHT = 1.9  # hauteur de caméra par défaut (m)
 
 
+MAX_RELATIVE_UNCERTAINTY = 1.5  # incertitude maximale d'une mesure, en fraction de sa valeur : au-delà, refusée. Pas 1 : dans la
+# scène d'essai, un objet à 5 m sans calage a déjà une incertitude d'environ 0,8 fois sa valeur, et un seuil à 1 refuserait
+# des hauteurs normales ; 1,5 écarte seulement les mesures sans signification.
 MAX_TOP_ELEVATION = 80.0  # sommet d'une hauteur : élévation maximale (degrés au-dessus de l'horizon, repère vrai après calage)
 UNC_UNKNOWN = "incertitude non calculable"  # texte d'une incertitude None (voir Measure._spread)
 
@@ -391,7 +394,7 @@ class Measure:
                 d = geometry.decompose(pts[0], pts[1], self.axis)
                 value = self.quantity(d)
                 uncertainty = self._spread()
-                if uncertainty is not None and uncertainty > value:  # mesure non significative : refusée
+                if uncertainty is not None and uncertainty > MAX_RELATIVE_UNCERTAINTY * value:  # non significative : refusée
                     raise geometry.GeometryError(f"Mesure trop imprécise (±{_num(uncertainty, 2)} m pour {_num(value, 2)} m) : "
                                                  "visez depuis une photo plus proche ou mieux placée.")
                 lonlat = [geometry.to_geographic(p, origin)[:2] for p in pts]
