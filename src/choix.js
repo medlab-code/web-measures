@@ -466,7 +466,10 @@ const Choix = {
       for (const sheet of document.styleSheets) {
         try {
           const style = win.document.createElement("style");
-          style.textContent = [...sheet.cssRules].map((rule) => rule.cssText).join("\n");
+          // Règles du mode mobile (@media … max-width: 900px) laissées de côté : la fenêtre détachée est étroite (640 px au moins,
+          // parfois en portrait), elle les déclencherait et ses étiquettes différeraient de celles de la carte en grand
+          style.textContent = [...sheet.cssRules].filter((rule) => !(rule instanceof CSSMediaRule && rule.conditionText.includes("max-width: 900px")))
+            .map((rule) => rule.cssText).join("\n");
           win.document.head.append(style);
         } catch {
           if (sheet.href) {
