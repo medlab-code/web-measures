@@ -133,6 +133,21 @@ const Favoris = {
         strong.has(p) ? Object.assign(document.createElement("strong"), { textContent: p }) : p]);
     }
 
+    /** Déplace le favori `id` avant ou après le favori `cible` (ordre du tableau gardé = ordre affiché). */
+    function moveFavorite(id, cible, apres) {
+      const list = favorites();
+      const from = list.findIndex((f) => f.id === id);
+      if (from < 0 || id === cible) return;
+      const [item] = list.splice(from, 1);
+      const to = list.findIndex((f) => f.id === cible);
+      if (to < 0) return;
+      list.splice(apres ? to + 1 : to, 0, item);
+      store.set("favoris", JSON.stringify(list));
+      showFavorites();
+    }
+
+    let dragged = null;  // id du favori en cours de déplacement
+
     function showFavorites() {
       $("#favoris ol").replaceChildren(...favorites().map((f) => {
         // photo affichée : entourée
@@ -189,6 +204,42 @@ const Favoris = {
           input.focus();
           input.select();
         });
+        // Glisser-déposer d'une ligne pour changer l'ordre ; pas de glisser pendant la saisie d'un titre
+        li.draggable = true;
+        li.title = "Glisser la ligne pour changer l'ordre";
+        const clearMarks = () => li.classList.remove("insere-avant", "insere-apres");
+        const isAfter = (event) => {
+          const r = li.getBoundingClientRect();
+          return event.clientY > r.top + r.height / 2;
+        };
+        li.addEventListener("dragstart", (event) => {
+          if (li.querySelector("input")) return event.preventDefault();
+          dragged = f.id;
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", f.id);
+          li.classList.add("deplace");
+        });
+        li.addEventListener("dragover", (event) => {
+          if (!dragged || dragged === f.id) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const after = isAfter(event);
+          li.classList.toggle("insere-apres", after);
+          li.classList.toggle("insere-avant", !after);
+        });
+        li.addEventListener("dragleave", clearMarks);
+        li.addEventListener("drop", (event) => {
+          if (!dragged) return;
+          event.preventDefault();
+          const id = dragged;
+          dragged = null;
+          moveFavorite(id, f.id, isAfter(event));
+        });
+        li.addEventListener("dragend", () => {
+          dragged = null;
+          $("#favoris ol").querySelectorAll("li").forEach((x) => x.classList.remove("deplace", "insere-avant", "insere-apres"));
+        });
+        rename.addEventListener("click", () => { li.draggable = false; });
         li.append(go, rename, remove);
         return li;
       }));

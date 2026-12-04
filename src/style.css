@@ -524,6 +524,11 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 #favoris li .aller-favori:hover { text-decoration: underline; }
 #favoris li .titre-favori, #favoris li .lieu-favori { display: block; }
 #favoris li .lieu-favori { font-size: 0.8em; color: var(--discret); }
+#favoris li[draggable="true"] { cursor: grab; }
+#favoris li[draggable="true"]:active { cursor: grabbing; }
+#favoris li.deplace { opacity: 0.4; }
+#favoris li.insere-avant { box-shadow: 0 -3px 0 -1px var(--panoramax); }
+#favoris li.insere-apres { box-shadow: 0 3px 0 -1px var(--panoramax); }
 #favoris li .titre-saisie { flex: 1; min-width: 0; }
 
 /* Résultats : un bloc par point de référence (pastille bordeaux, comme sur la photo), ses mesures dessous */
