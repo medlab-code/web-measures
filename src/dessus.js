@@ -78,6 +78,7 @@ const Dessus = (() => {
   const NEAR_LIMIT = 6144;  // px : largeur des photos voisines, qui ne servent que près de leur caméra (mémoire graphique)
   // m : zone idéale d'une largeur, en face de la caméra (essai du 08/11 : écart à l'orthophoto ≤ 1,5 % jusqu'à 4 m en long, 2 % au-delà)
   const BEST = { along: 4, wide: 8 };
+  const MIN_LENGTH = 0.05;  // m : longueur (ou aire, m²) en deçà de laquelle une mesure sur la carte est nulle
   const MEASURED = 0.05;  // part de la longueur : incertitude affichée au moins égale à l'écart à l'orthophoto (voir docs/CALCULS.md)
   const HEIGHT_SIGMA = 0.05;  // m : hauteur de caméra lue sur le décalage entre photos voisines (essai de 28 paires)
   // m : hauteur par l'altitude RTK moins le sol, au moins : 12 cm d'écart avec le décalage entre photos sur le giratoire
@@ -2459,6 +2460,9 @@ const Dessus = (() => {
     // Liseré jaune de la vue qui reçoit les clics de mesure (règle partagée avec la visionneuse, style.css) ; pas de message
     // « Navigation désactivée » : le glisser-déplacer et la molette restent actifs sur la carte
     map.getContainer().classList.toggle("mesure-carte-liseree", on);
+    // Double clic de la mesure = fin de tracé, pas zoom ; rétabli à la fin sauf si la droite ↔ (nez.js) le tient coupé (survol)
+    if (on) map.doubleClickZoom.disable();
+    else if (!map.getContainer().classList.contains("nez-droite-survol")) map.doubleClickZoom.enable();
     swapViews(on);  // carte en grand ; son cadrage et son zoom ne bougent pas
     drawTrace();
   }
@@ -2503,8 +2507,8 @@ const Dessus = (() => {
       map.getSource(LINE_ID).setData(data);
     }
     const found = !trace.length || !hover ? null
-      : area ? (trace.length > 1 ? { text: `${number(areaOf([...trace, hover]), 1)} m²` } : null)
-        : { text: lengthText(lengthTo(hover)) };
+      : area ? (trace.length > 1 && areaOf([...trace, hover]) >= MIN_LENGTH ? { text: `${number(areaOf([...trace, hover]), 1)} m²` } : null)
+        : lengthTo(hover).length >= MIN_LENGTH ? { text: lengthText(lengthTo(hover)) } : null;
     if (!found) {
       live?.remove();
       live = null;
@@ -2744,7 +2748,7 @@ const Dessus = (() => {
       return null;
     }
     const done = { kind: "longueur", a: trace[0], b: point, ...lengthTo(point) };
-    if (done.length < 0.05) return null;  // second clic au même endroit : départ gardé
+    if (done.length < MIN_LENGTH) return null;  // second clic au même endroit : départ gardé
     trace = [];
     drawTrace();
     return done;

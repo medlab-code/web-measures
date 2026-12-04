@@ -1059,8 +1059,9 @@ const Nez = {
       if (map.getLayer("nez-droite")) {
         map.setPaintProperty("nez-droite", "line-width", ["case", ["boolean", ["get", "prolongement"], false], 1.5, on ? LINE_WIDTH_HOVER : LINE_WIDTH]);
       }
+      map.getContainer().classList.toggle("nez-droite-survol", on);  // lu par la mesure sur la carte (dessus.js) à sa fin
       if (on) map.doubleClickZoom.disable();
-      else map.doubleClickZoom.enable();
+      else if (!map.getContainer().classList.contains("mesure-carte-liseree")) map.doubleClickZoom.enable();  // mesure sur la carte en cours : zoom resté coupé
     }
 
     function mapDown(event) {
@@ -1314,7 +1315,8 @@ const Nez = {
       ghost = null;
       if (map) {
         map.dragPan.enable();
-        map.doubleClickZoom.enable();
+        map.getContainer().classList.remove("nez-droite-survol");
+        if (!map.getContainer().classList.contains("mesure-carte-liseree")) map.doubleClickZoom.enable();  // mesure sur la carte en cours : zoom resté coupé
         map.getCanvas().style.cursor = "";
       }
       unbind();
