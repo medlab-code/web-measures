@@ -907,7 +907,10 @@ const Profil = (() => {
       // nom vers l'extérieur ; vers l'intérieur si l'extérieur sortirait du graphique
       const sub = b.manuel ? "" : b.relief ? "rupture de pente" : b.voisins ? "travers voisins" : "largeur type";
       const wide = Math.max(textWidth(b.relief || b.manuel ? "bord" : "bord supposé", 13, 500), textWidth(sub, 12)) + 8;
-      const out = side === "gauche" ? X(b.x) - wide > 2 : X(b.x) + wide < W - 2, toward = (side === "gauche" ? -1 : 1) * (out ? 1 : -1);
+      // le titre (source des altitudes, en haut à gauche) et le bord du SVG : l'étiquette du bord gauche ne le touche pas, elle passe du côté du centre
+      const titleRight = 4 + Math.max(textWidth(`Mesure ${profile.source}`, 13, 500), textWidth(`altitudes à ±${num(profile.erreur)} m`, 12)) + 6;
+      const clashTitle = side === "gauche" && TOP - 39 < 36 && X(b.x) - wide < titleRight;
+      const out = side === "gauche" ? X(b.x) - wide > 2 && !clashTitle : X(b.x) + wide < W - 2, toward = (side === "gauche" ? -1 : 1) * (out ? 1 : -1);
       const anchor = toward < 0 ? "end" : "start", dx = 4 * toward;
       // Bord mesuré (rupture de pente de ce travers, ou recalé) : trait plein (style.css) ; bord supposé (largeur type, ou
       // médiane des travers voisins) : tirets longs et pâles, et l'étiquette le dit
@@ -1032,8 +1035,10 @@ const Profil = (() => {
           const layout = (low, stack = false) => {
             const [min, max] = low ? [LEFT, LEFT + plotW] : [2, W - 2];
             const out = sign < 0 ? X(x) - nameW > min : X(x) + nameW < max, toward = sign * (out ? 1 : -1);
-            const centered = stack && nameW <= gap, xs = centered ? [X(b.x), X(x)] : [X(b.x), X(x), X(x) + toward * (4 + nameW)];
-            return { toward, stack, centered, yText: low ? TOP + 14 : TOP - 50, ya: low ? TOP + 24 : TOP - 42, yTop: low ? TOP + 2 : TOP - 62,
+            // nom au-dessus de la flèche, en taille de graduation (l'espace est étroit ; Inter, dans le PDF, est plus large : 10 % de marge) : collé au bord de chaussée à 6 px du trait s'il tient dans l'espace, sinon centré dessus
+            const stackW = textWidth(name, 12) * 1.1 + 4, attached = stack && stackW + 12 <= gap, middle = (X(b.x) + X(x)) / 2, centered = stack && !attached;
+            const xs = attached ? [X(b.x), X(x)] : centered ? [X(b.x), X(x), middle - stackW / 2, middle + stackW / 2] : [X(b.x), X(x), X(x) + toward * (4 + nameW)];
+            return { toward, stack, centered, attached, yText: low ? TOP + 14 : TOP - 50, ya: low ? TOP + 24 : TOP - 42, yTop: low ? TOP + 2 : TOP - 62,
               box: [Math.min(...xs) - 2, low ? TOP + 2 : TOP - 62, Math.max(...xs) + 2, low ? TOP + (stack ? 46 : 30) : TOP - 38],
               inside: Math.min(...xs) >= min && Math.max(...xs) <= max };
           };
@@ -1060,8 +1065,9 @@ const Profil = (() => {
           ...(low ? [] : [el("line", { x1: X(b.x), x2: X(b.x), y1: lay.yTop, y2: TOP - 4, class: "ecart-accotement" })]),
           el("line", { x1: X(b.x), x2: X(x), y1: lay.ya, y2: lay.ya, class: "ecart-accotement", "marker-start": "url(#fleche-accotement)", "marker-end": "url(#fleche-accotement)" }),
           ...(fits ? [el("text", { x: (X(b.x) + X(x)) / 2, y: lay.stack ? lay.ya + 14 : lay.yText, class: `graduation accotement-texte${halo}`, "text-anchor": "middle" }, label)] : []),
-          lay.centered
-            ? el("text", { x: (X(b.x) + X(x)) / 2, y: lay.yText, class: `etiquette-profil accotement-texte${halo}`, "text-anchor": "middle" }, name)
+          lay.stack
+            ? el("text", { x: lay.attached ? X(b.x) + sign * 6 : (X(b.x) + X(x)) / 2, y: lay.yText, class: `graduation accotement-texte${halo}`,
+              "text-anchor": lay.attached ? (sign < 0 ? "end" : "start") : "middle" }, name)
             : el("text", { x: X(x) + lay.toward * 4, y: lay.yText, class: `etiquette-profil accotement-texte${halo}`, "text-anchor": lay.toward < 0 ? "end" : "start" }, name));
         if (!low) for (const t of bordTexts[side]) t.classList.add("halo-bord");  // le trait vert croise leurs noms
       }
