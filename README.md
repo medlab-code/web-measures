@@ -11,31 +11,43 @@ position RTK.
 
 ## Principe
 
-Les mesures s'appuient sur des **points triangulés** : un même point est visé depuis au moins
-deux photos, et sa position est l'intersection des visées. La profondeur vient de la
-triangulation, et non du terrain ni de la hauteur de caméra.
+Une **hauteur** s'appuie sur un point de référence triangulé : le pied de l'objet est visé depuis
+au moins deux photos, sa position est l'intersection des visées, puis le sommet est visé sur une
+photo. La profondeur vient de la triangulation, et ni le terrain ni la hauteur de caméra n'y
+interviennent. La **largeur** d'une chaussée et les **profils** (chute et dévers des bords, pente
+en long) lisent au contraire le sol : intersection du rayon de visée avec le terrain LiDAR HD
+(RGE ALTI à défaut), à la hauteur de caméra connue.
 
-La précision dépend donc de la position et du cap des photos : les mesures sont fiables sur
-des photos à **position GPS RTK vérifiée** (voyant RTK vert). Ailleurs, elles restent
-possibles, mais la page prévient qu'elles seront probablement incohérentes.
+La précision dépend de la position et du cap des photos : les mesures sont fiables sur des photos
+à **position GPS RTK vérifiée** et avec le LiDAR HD sous la photo (l'état est dans la liste « Position »
+de l'onglet Informations). Ailleurs, elles restent possibles, mais la page prévient qu'elles
+seront probablement incohérentes. L'inclinaison de la photo (tangage, roulis) est calée
+automatiquement (verticales de la photo, sinon pente et dévers de la route), ou à la main sur deux
+objets verticaux.
 
 ## Grandes fonctions
 
-- **Mesures sur les photos**, guidées pas à pas : hauteur d'un objet, longueur et surface sur la
-  carte, relevé d'objets en couche SIG. Chaque résultat porte son
-  incertitude.
+- **Hauteur d'un objet**, guidée pas à pas depuis la visionneuse : pied triangulé, puis sommet.
+  Chaque résultat porte son incertitude, et ses points se recalent en glissant leurs poignées sur
+  la carte.
+- **Longueur et surface sur la carte**, avec incertitude sur la vue Bird Eye (sinon sur le fond de
+  carte), et **relevé d'objets** en couche SIG (points triangulés depuis plusieurs photos, ou
+  gardés sur une seule).
+- **Largeur dans la visionneuse** (expérimental, bouton ↔) : droite au sol devant le véhicule,
+  dont on glisse les extrémités jusqu'aux bords de la route.
 - **Mesures automatiques** : hauteur de chute sur un pont (nuage LiDAR HD), chute et dévers des
   bords de route (bouton « Profil en travers »), pente en long, analyse fine du nuage LiDAR.
 - **Bird Eye** (essai) : la photo 360° reprojetée au sol sur la carte, pour mesurer des longueurs
-  vues du dessus. Le véhicule peut être masqué par les photos voisines, l'inclinaison est calée
-  automatiquement, et la carte se capture en PNG.
+  vues du dessus. Le véhicule peut être masqué par les photos voisines, l'inclinaison est lue sur
+  les raccords, la vue peut être calée sur l'orthophoto, et la carte se capture en PNG.
 - **Carte** : fonds IGN (plan, orthophotos, modèle de hauteur…), filaire des photos, points de
   repère des routes, cadastre, couche importée (GeoJSON, Shapefile, GeoPackage, CSV), recherche de lieux et requêteur
   route + PR. Elle peut être agrandie ou détachée dans une autre fenêtre.
 - **Vidéo d'un itinéraire** : tracé sur la carte, photos choisies le long de la route, modes
   Brouillon, Présentation et Revue détaillée, compteurs et effets en option.
-- **Résultats** : gardés dans le navigateur, export CSV et GeoJSON, fiches PDF (enregistrées directement, sans boîte d'impression), mesure exportée
-  rouvrable, points recalables, calage de l'inclinaison des photos.
+- **Résultats** : liste « Mesures » gardée dans le navigateur (dernière série reprise à la visite
+  suivante), export CSV et GeoJSON, fiches PDF des points et des objets (enregistrées directement,
+  sans boîte d'impression), import d'un export GeoJSON pour revoir les mesures sur leur photo.
 
 ## Démarrage
 
