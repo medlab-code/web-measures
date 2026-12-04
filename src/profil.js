@@ -845,9 +845,6 @@ const Profil = (() => {
         el("text", { x: LEFT - 6, y: Z(z + ref) + 4, class: "graduation", "text-anchor": "end" },
           `${z > 0 ? "+" : ""}${num(z, zStep < 1 ? 2 : 0)}`));
     }
-    // Source des altitudes, en haut à gauche : l'image enregistrée la garde
-    svg.append(el("text", { x: 4, y: 16, class: "etiquette-profil" }, `Mesure ${profile.source}`),
-      el("text", { x: 4, y: 32, class: "graduation" }, `altitudes à ±${num(profile.erreur)} m`));
     svg.append(el("text", { x: LEFT, y: H - 6, class: "graduation" }, "← gauche"),
       el("text", { x: LEFT + plotW, y: H - 6, class: "graduation", "text-anchor": "end" }, "droite →"),
       el("text", { x: LEFT + plotW / 2, y: H - 6, class: "graduation", "text-anchor": "middle" },
@@ -907,10 +904,7 @@ const Profil = (() => {
       // nom vers l'extérieur ; vers l'intérieur si l'extérieur sortirait du graphique
       const sub = b.manuel ? "" : b.relief ? "rupture de pente" : b.voisins ? "travers voisins" : "largeur type";
       const wide = Math.max(textWidth(b.relief || b.manuel ? "bord" : "bord supposé", 13, 500), textWidth(sub, 12)) + 8;
-      // le titre (source des altitudes, en haut à gauche) et le bord du SVG : l'étiquette du bord gauche ne le touche pas, elle passe du côté du centre
-      const titleRight = 4 + Math.max(textWidth(`Mesure ${profile.source}`, 13, 500), textWidth(`altitudes à ±${num(profile.erreur)} m`, 12)) + 6;
-      const clashTitle = side === "gauche" && TOP - 39 < 36 && X(b.x) - wide < titleRight;
-      const out = side === "gauche" ? X(b.x) - wide > 2 && !clashTitle : X(b.x) + wide < W - 2, toward = (side === "gauche" ? -1 : 1) * (out ? 1 : -1);
+      const out = side === "gauche" ? X(b.x) - wide > 2 : X(b.x) + wide < W - 2, toward = (side === "gauche" ? -1 : 1) * (out ? 1 : -1);
       const anchor = toward < 0 ? "end" : "start", dx = 4 * toward;
       // Bord mesuré (rupture de pente de ce travers, ou recalé) : trait plein (style.css) ; bord supposé (largeur type, ou
       // médiane des travers voisins) : tirets longs et pâles, et l'étiquette le dit
@@ -1073,6 +1067,28 @@ const Profil = (() => {
       }
       if (up.length) return draw(profile, fine, plants, camera, imposed, { ...options, bande: true });  // 2e passage, avec la bande
     }
+    // Source des altitudes, en haut, centrée entre les traits des bords (au milieu du graphique sans bords) : dans l'espace vide, à la
+    // place libre la plus proche du centre (ni les noms des bords, ni l'accotement, ni les mentions) ; en dernier recours, en haut à gauche.
+    // L'image enregistrée la garde.
+    const sourceLines = [[`Mesure ${profile.source}`, 16, "etiquette-profil", 13, 500], [`altitudes à ±${num(profile.erreur)} m`, 32, "graduation", 12, 400]];
+    const sourceW = Math.max(...sourceLines.map(([t, , , size, weight]) => textWidth(t, size, weight))) + 8;
+    const edges = ["gauche", "droit"].map((side) => main.bords[side]).filter(Boolean).map((b) => X(b.x));
+    const middle = edges.length === 2 ? (edges[0] + edges[1]) / 2 : LEFT + plotW / 2;
+    const bordBoxes = [...svg.querySelectorAll("text")].map((t) => {  // noms des bords et textes déjà posés au-dessus du cadre
+      const size = t.classList.contains("graduation") ? 12 : 13, w = textWidth(t.textContent, size, size === 12 ? 400 : 500), x = +t.getAttribute("x"), y = +t.getAttribute("y");
+      const anchor = t.getAttribute("text-anchor"), l = anchor === "end" ? x - w : anchor === "middle" ? x - w / 2 : x;
+      return [l - 2, y - size, l + w + 2, y + 3];
+    }).filter((box) => box[1] < 40);
+    const obstacles = [...bordBoxes, ...banners.map((b) => b.box), ...shoulderBoxes].filter((box) => box[1] < 40);
+    const clear = (c) => !obstacles.some((o) => o[0] < c + sourceW / 2 && o[2] > c - sourceW / 2 && o[1] < 38 && o[3] > 2);
+    let centre = null;
+    for (let d = 0; d <= W && centre === null; d += 10) {
+      for (const c of d ? [middle - d, middle + d] : [middle]) if (c - sourceW / 2 >= 2 && c + sourceW / 2 <= W - 2 && clear(c)) { centre = c; break; }
+    }
+    for (const [text, y, cls] of sourceLines) {
+      svg.append(el("text", centre === null ? { x: 4, y, class: cls } : { x: centre, y, class: cls, "text-anchor": "middle" }, text));
+    }
+    if (centre !== null) shoulderBoxes.push([centre - sourceW / 2, 2, centre + sourceW / 2, 38]);
     declutter(svg, { top: TOP, bottom: TOP + plotH, left: LEFT, right: LEFT + plotW }, [...banners.map((b) => b.box), ...shoulderBoxes],
       { mode: ETIQ.mode, ceiling: f.ceiling });
     for (const { text, width, box } of banners) {
