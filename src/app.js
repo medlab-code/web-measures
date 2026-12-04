@@ -947,15 +947,28 @@ import { Visionneuse } from "./visionneuse.js";
 
   /**
    * Carte cadrée sur la mesure en cours (photo, visées, point de référence, mesure : voir
-   * App.focus), seulement quand ces points changent : la carte reste libre entre-temps.
+   * App.focus), seulement quand ces points changent : la carte reste libre entre-temps. Au lancement de l'outil, elle ne bouge pas si la
+   * photo y est visible (sinon recentrée sur elle, zoom gardé) : les mesures plus anciennes, parfois lointaines, ne la dézooment plus.
    */
+  const FRAME_RADIUS = 500;  // m : distance maximale à la photo des points pris en compte pour cadrer la carte
   let framed = "[]";
   function frame(focus) {
     if (focus === framed) return;
+    const launch = framed === "[]";  // premier cadrage depuis l'arrêt de l'outil : lancement de la mesure
     framed = focus;
     const points = JSON.parse(focus);
-    if (points.length < 2 || mapBox.hidden) return;
-    const bounds = points.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(points[0], points[0]));
+    if (!points.length || mapBox.hidden) return;
+    if (launch) {  // au lancement, la carte ne bouge pas si la photo y est visible, sinon elle se recentre dessus (zoom gardé)
+      if (!map.getBounds().contains(points[0])) map.easeTo({ center: points[0], duration: 400 });
+      return;
+    }
+    // Seuls les points proches de la photo comptent : une mesure plus ancienne et lointaine ne dézoome pas la carte
+    const near = points.filter((p) => new maplibregl.LngLat(...p).distanceTo(new maplibregl.LngLat(...points[0])) <= FRAME_RADIUS);
+    if (near.length < 2) {  // rien à cadrer : la carte se recentre seulement si la photo en est sortie
+      if (!map.getBounds().contains(points[0])) map.easeTo({ center: points[0], duration: 400 });
+      return;
+    }
+    const bounds = near.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(near[0], near[0]));
     map.fitBounds(bounds, { padding: 40, maxZoom: 20, duration: 400 });
   }
 
