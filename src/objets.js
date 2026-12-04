@@ -172,6 +172,7 @@ const Objets = {
       Carte.showOverlay(map, $("#couche-visible").checked ? { type: "FeatureCollection", features: shown } : null);
       $("#couche-filtre-bilan").hidden = !etat.overlay.filtre;
       $("#couche-filtre-bilan").textContent = `${shown.length} objet${shown.length > 1 ? "s" : ""} sur ${etat.overlay.features.length}`;
+      $("#compte-couche").textContent = shown.length || "";
       refresh();
       showObjectTable();
     }
@@ -761,6 +762,7 @@ const Objets = {
       $("#couche-reglages").hidden = true;
       for (const id of ["#couche-accueil", "#couche-formats", "#couche-crs"]) $(id).hidden = false;
       $("#couche-retirer").disabled = true;
+      $("#compte-couche").textContent = "";
       $("#couche-exporter").disabled = true;
       $("#couche-csv").disabled = true;
       $("#couche-modele").disabled = true;
