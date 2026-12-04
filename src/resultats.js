@@ -335,25 +335,27 @@ const Resultats = {
       innerHTML: SIZED(Attente.icones.tif),
       title: "Vue Bird Eye géoréférencée pour un SIG (QGIS…) : GeoTIFF en Lambert 93, la vue seule, sans fond de carte ni mesures",
       ariaLabel: "Export géoréférencé de la vue Bird Eye" });
+    // Comme la capture : boîte « Enregistrer sous » demandée au clic (avant le calcul, pour garder le geste de l'utilisateur), annulation silencieuse ;
+    // grisé pendant l'export, son état revient avec showMapMeasureButton
     exportButton.addEventListener("click", async () => {
       exportButton.disabled = true;
-      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.tif, message: "Export GeoTIFF…" });
+      let attente = null;
       try {
+        const save = await saveAs(await photoFileName("Dessus", "tif"), "image/tiff");  // au clic
+        if (!save) return;
+        attente = Attente.start(map.getContainer(), { icone: Attente.icones.tif, message: "Export GeoTIFF…" });
         const file = await Dessus.exportView();
         if (!file) {
           notice("Vue Bird Eye pas encore prête : export géoréférencé impossible pour l'instant.");
           attente.echec("Vue pas encore prête");
           return;
         }
-        const url = URL.createObjectURL(file.blob);
-        const name = await photoFileName("Dessus", "tif", { photo: file.photo });  // mêmes règles que les autres exports photo
-        Object.assign(document.createElement("a"), { href: url, download: name }).click();
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        await save(file.blob);
         attente.ok();
       } catch (error) {
         console.warn("Export géoréférencé :", error);
         notice(`Export géoréférencé impossible : ${error.message}`);
-        attente.echec("Export impossible");
+        attente?.echec("Export impossible");
       } finally {
         showMapMeasureButton();
       }
