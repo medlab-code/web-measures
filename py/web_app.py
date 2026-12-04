@@ -762,6 +762,7 @@ class App(Pose, Chutes, Nez, session.Session):
         views, named = {p[2]["nom"]: self.point_views.get(p[2]["nom"], {}) for p in kept}, self.named
         super().clear_all()
         self.map_lengths = []
+        self.tilt_clicks, self.tilt_sel = [], None  # objet vertical en cours (calages validés : gardés)
         if kept:
             self.points, self.point_views, self.named = kept, views, named
         return self.status()
@@ -1261,8 +1262,9 @@ class App(Pose, Chutes, Nez, session.Session):
         return bool(self.points) if self.mode == "tri" else self.ref_point is not None
 
     def _can_clear(self):
-        """« Tout effacer » aurait-il un effet ?"""
-        return bool(self.points or self.map_lengths or self.tool.measures() or self.triangulator.sightings
+        """« Tout effacer » aurait-il un effet ? Hors du mode relevé, les objets relevés restent : ils ne comptent pas."""
+        points = self.points if self.releve else [p for p in self.points if "releve" not in p[2]]
+        return bool(points or self.map_lengths or self.tool.measures() or self.triangulator.sightings
                     or self.ref_point is not None or self.tilt_clicks or self.calibrator.clicks)
 
     def _undo(self):

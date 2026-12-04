@@ -73,14 +73,7 @@ else:
 
     # Bugs probables de l'application trouvés par cet essai, gardés ici pour poursuivre la chasse : l'invariant ou la
     # règle concernés est alors sauté. ESSAIS_BUGS=1 les réactive tous (l'essai échoue : il montre les bugs).
-    BUGS_CONNUS = {
-        # « Tout effacer » (App.clear_all, web_app.py:757) laisse l'objet vertical du calage en cours (tilt_clicks) alors que
-        # can_clear (web_app.py:~1285, _can_clear) le compte : bouton actif sans effet.
-        "tout_effacer_objet_vertical",
-        # Idem pour les objets relevés hors du mode relevé : clear_all les garde (web_app.py:757-765), _can_clear les compte
-        # (web_app.py:~1287, self.points) : « Tout effacer » actif sans effet.
-        "tout_effacer_releve",
-    }
+    BUGS_CONNUS = set()
 
     def actif(nom):
         return os.environ.get("ESSAIS_BUGS") == "1" or nom not in BUGS_CONNUS
@@ -933,7 +926,7 @@ else:
                 if a.has_results():
                     assert etat["can_clear"], "résultats à effacer, « Tout effacer » grisé"
                 if not etat["can_clear"]:
-                    assert not a.has_results() and not a.has_releve()
+                    assert not a.has_results() and (not a.has_releve() or not a.releve)  # relevé gardé hors du mode relevé
             assert etat["can_redo"] == (bool(a.redo_stack) and a._redo_state() == a.redo_key)
 
         @invariant()

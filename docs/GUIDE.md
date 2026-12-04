@@ -468,7 +468,7 @@ après.
   (couleurs et étiquettes selon ses champs, recalage, export GeoJSON ou CSV : colonnes `id`, champs,
   `voie`, `pr`, `commune`, `commentaire`, puis le reste, dont `z_ngf`) ; une couche déjà chargée
   peut être enregistrée avant d'être remplacée. Le relevé reste dans le navigateur d'une séance à
-  l'autre jusqu'à « Vider » ; « Tout effacer » (corbeille, en haut de la visionneuse) ne le retire que depuis ce mode.
+  l'autre jusqu'à « Vider » ; « Tout effacer » (corbeille, en haut de la visionneuse) ne le retire que depuis ce mode ; hors de ce mode, s'il n'y a rien d'autre à effacer, il est grisé. Il efface aussi l'objet vertical du calage en cours (clics non validés), pas les calages déjà validés.
   Chaque objet se voit sur toutes les photos à 100 m au plus : là où il a été visé, sinon à son
   altitude (photos RTK : `z_ngf`, exportée), et projeté au sol seulement sans elle.
 

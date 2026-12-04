@@ -1758,6 +1758,31 @@ class Parcours(unittest.TestCase):
         a.clear_all()  # « Tout effacer » hors relevé : objets relevés gardés
         self.assertEqual(len(json.loads(a.export_geojson(True))["features"]), 2)
 
+    def test_tout_effacer_objet_vertical_en_cours(self):
+        """« Tout effacer » efface les clics non validés de l'objet vertical, sans toucher aux calages validés."""
+        a = self.app
+        a.set_mode("tilt")
+        self.show("p1")
+        a.click(0.62, -0.12)
+        a.click(0.64, 0.35)
+        self.assertTrue(json.loads(a.state())["can_clear"])
+        a.clear_all()
+        self.assertEqual(a.tilt_clicks, [])
+        self.assertFalse(json.loads(a.state())["can_clear"])
+
+    def test_tout_effacer_grise_sans_effet_hors_releve(self):
+        """Un objet relevé reste hors du mode relevé : « Tout effacer » y est grisé, et actif dans le mode relevé."""
+        a = self.app
+        a.set_mode("releve")
+        self.sighted(self.A)
+        self.assertTrue(json.loads(a.state())["can_clear"])
+        a.set_mode("height")
+        self.assertFalse(json.loads(a.state())["can_clear"])
+        a.clear_all()
+        self.assertTrue(a.has_releve())
+        a.set_mode("releve")
+        self.assertTrue(json.loads(a.state())["can_clear"])
+
     def test_couche(self):
         """Couche importée : point et ligne proches projetés dans la photo (à plat, sans LiDAR HD), point lointain écarté."""
         a = self.app
