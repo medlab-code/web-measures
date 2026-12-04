@@ -10,7 +10,7 @@ dessus »).
 
 ## 1. Principe
 
-Une photo 360° (caméra 360° HD de relevé, 12 288 × 6 144 px) voit tout le sol autour du véhicule. Si l'on connaît
+Une photo 360° (imajbox 360 HD, 12 288 × 6 144 px) voit tout le sol autour du véhicule. Si l'on connaît
 exactement où est la caméra (position, hauteur) et comment elle est tournée (cap, inclinaison), chaque point du sol
 correspond à une direction de visée, donc à un pixel de la photo. La vue se construit à l'envers de la prise de vue :
 pour chaque point du sol, on calcule la direction depuis la caméra et on va chercher la couleur dans la photo.
@@ -263,7 +263,7 @@ c'est ce que corrigent les raccords (§ 4.3).
    caméras distantes de `b` se décale de `b (1 − k)`. Ce décalage, cherché par corrélation dans le grain de la
    chaussée entre la photo et ses voisines, donne la hauteur sans orthophoto ni peinture. Gardée si la mesure se
    stabilise (corrélation d'au moins 0,2, hauteur entre 1,5 et 2,6 m) ; médiane de la séquence dans la session.
-   **Photos de relevé** (caméra 360° sur sangle, trois véhicules ; la caméra ne bouge plus une fois montée) : la **hauteur du véhicule**
+   **Photos de relevé** (imajbox sur sangle, trois véhicules ; la caméra ne bouge plus une fois montée) : la **hauteur du véhicule**
    d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,93 m pour la Renault Clio 5 blanche jusqu'au 23/06/2025, 2,07 m pour les Renault Captur bleu (24/06 → 08/07/2025) et bicolore (dès le 10/07/2025), ±4 cm) ; hors de ces
    dates, la plus proche de la hauteur lue, même avec l'inclinaison de la route quand les photos n'ont pas de verticales
    (les deux concordent au cm près là où elles existent). La date d'abord depuis le 13/11/2026 : la hauteur lue se joue à

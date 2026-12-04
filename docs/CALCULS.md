@@ -9,12 +9,11 @@ les seuils retenus et ce qui limite la précision. Le mode d'emploi est dans le
 Les calculs de base (triangulation, inclinaison, vérification RTK) sont
 détaillés dans [`MESURES.md`](MESURES.md), sections 0, 2.7,
 4.4 et 6.1 bis. Ici, ils sont résumés. Les calculs propres à l'application (pont, « Profils »,
-analyse fine, relevé, compteurs de la vidéo) sont décrits en entier.
+analyse fine, relevé) sont décrits en entier.
 
 Code : cœur de calcul dans `py/core/` (tests : `tests/coeur/`), calculs propres à
 l'application dans `py/web_app.py` (chutes et dévers : `py/web_chutes.py`), analyse fine du nuage dans `src/nuage.js`, dessin du profil
-dans `src/profil.js`, vidéo du parcours dans `src/video.js` (dévers de la vidéo : `readDevers` dans
-`src/parcours.js`).
+dans `src/profil.js`.
 
 ## 1. Ce qui sert à tous les modes
 
@@ -235,12 +234,12 @@ exécuté à l'import du module : une table invalide empêche le chargement. San
 (« Profil : … (du 24/06/2025 au 09/07/2025) »), dans le panneau de calage (« Profil : … ») et dans la colonne `profil` de l'export.
 Quatre fiches aujourd'hui, une par véhicule (#75 : la hauteur de la caméra suit le véhicule, pas un montage ; une seule sangle, le
 « dispositif large » du 16/06/2025 était une paire de chaussures calant la sangle, sans effet mesuré sur la hauteur ; étude des véhicules
-du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-renault-clio5-blanche` « 2025, Renault Clio 5 blanche »
-(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « 2025, Renault Captur bleu »
+du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-renault-clio5-blanche` « CD21 2025, Renault Clio 5 blanche »
+(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « CD21 2025, Renault Captur bleu »
 (du 24/06 au 09/07/2025, aucune prise de vue le 09/07 ; 2,07 m ±0,04, roulis +1,0° ±1,0, tangage +0,2° ±0,3),
-`cd21-2025-renault-captur-bicolore` « 2025, Renault Captur bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
+`cd21-2025-renault-captur-bicolore` « CD21 2025, Renault Captur bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
 du véhicule, tangage décalé d'environ −0,6° d'après 9 photos de 4 flèches de rabattement, donc incertain ce jour-là, noté dans la
-provenance) et `cd21-2026-renault-clio5-blanche` « 2026, Renault Clio 5 blanche » (du 01/01 au 11/06/2026, fin
+provenance) et `cd21-2026-renault-clio5-blanche` « CD21 2026, Renault Clio 5 blanche » (du 01/01 au 11/06/2026, fin
 exclue au 12/06 : seul le 11/06/2026 est observé, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 ; 1,93 m ±0,05, roulis +1,0° ±1,0
 repris de 2025, non mesuré en 2026 ; à étendre quand d'autres séquences 2026 seront publiées). Les hauteurs possibles de relevé hors campagne connue (`pose.mounts`) sont les hauteurs distinctes des fiches du producteur
 (1,93 et 2,07 m, sans doublon) ; l'incertitude de la hauteur (`pose.mount_sigma`) est celle de la fiche de la photo (±0,04 m en 2025, ±0,05 m en 2026) ; hors campagne connue, `fleet_height_sigma`, la plus grande des fiches du producteur (±0,05 m).
@@ -830,154 +829,27 @@ Précision : celle du nuage (±0,1 m en altitude) et des cases (0,25 m en traver
 (option « Bord d'enrobé (expérimental) » retirée : bords d'enrobé et bordures trouvés souvent trop loin, accotements et trottoirs
 en enrobé comptés dans la chaussée) ; les bords sont ceux du relief (§ 8.2), recalables à la main sur la carte.
 
-## 11. Vidéo : accélération latérale et vitesse max ARP
+## 11. Accélération latérale et vitesse max ARP (fonction retirée)
 
-Deux options de la vidéo du parcours (onglet « Vidéo »), indépendantes du compteur de vitesse :
-« Accélération latérale » (cadre « Accél. ressentie », en mG, à gauche du compteur de vitesse) et
-« Vitesse max ARP » (cadre « V max ARP », en km/h, au-dessus du compteur de vitesse). Les deux utilisent la même courbure, le même dévers et les mêmes seuils.
-Code : `laterals`, `insideDevers`, `lateralColor`, `arpSpeeds` et `drawOverlay` dans `src/video.js`.
+*Fonction retirée le 03/12/2026 avec la vidéo du parcours (#44) ; méthode conservée pour référence, plus aucun code dans l'application.*
+Elle donnait, image par image d'une vidéo, l'accélération latérale ressentie (en mG) et la vitesse maximale « verte » au sens de
+l'ARP (*Aménagement des Routes Principales*, guide technique du SETRA, août 1994, chapitre 3, § 3.1 a et d).
 
-### 11.1 Vitesse
-
-La vitesse est celle de la **vidéo**, image par image (`speeds`) : vitesse choisie, rampe de
-vitesse, ralentissements aux carrefours et au point d'intérêt, arrêts du tour d'horizon, lissée
-sur ±4 images comme une aiguille. Ce n'est **pas** la vitesse du véhicule de prise de vue : la
-question posée est « que ressentirait-on à cette vitesse dans ce virage ? ».
-
-### 11.2 Courbure
-
-- **Trajectoire** : positions GPS des photos, reliées en ligne brisée ; abscisse curviligne `x`.
-- **Cap lissé** `course(x)` : direction de la corde de `x - 15 m` à `x + 15 m`. Sur un cercle,
-  cette corde est exactement parallèle à la tangente en `x` : le cap n'est pas biaisé.
-  Au raccord de deux séquences, la corde passe à ±40 m jusqu'à 40 m du raccord, puis revient à
-  ±15 m sur les 40 m suivants (les deux trajectoires sont décalées de quelques décimètres à
-  quelques mètres).
-- **Courbure** κ = |cap(x + 5 m) − cap(x − 5 m)| / 10 m, en radians par mètre (1/R). Le
-  sens du virage est le signe de cette différence (positif : à droite).
-
-Conséquence du lissage sur 30 m de corde : les virages de moins de **30 m** de rayon environ
-(épingles, giratoires) sont sous-estimés. Sur une trajectoire RTK (±2 cm), la courbure d'un
-virage de 200 m est juste à 4 % près environ. Hors RTK (±4 m, mais erreur commune aux photos
-voisines), elle varie davantage d'une image à l'autre : ce n'est pas vérifié sur une vraie séquence.
-
-### 11.3 Dévers
-
-- **Lecture** (`readDevers`, quand l'une des deux options est cochée, à la préparation ou au
-  calcul) : MNT **LiDAR HD** du service d'altimétrie de la Géoplateforme
-  (`ign_lidar_hd_mnt_mono_wld`, 50 cm, ±0,08 m), **jamais le RGE ALTI** (7,7° d'écart quadratique
-  sur le dévers, voir ticket #29). Une couche WMTS n'aurait servi à rien : c'est une image colorée,
-  pas des altitudes.
-- **Débit** : le calcul altimétrique de la Géoplateforme accepte 5 requêtes par seconde et par
-  adresse IP ; au-delà, il répond HTTP 429 et bloque 5 s. Toutes les requêtes à ce service passent par
-  une file unique (`altiFetch`, `src/app.js` : au plus une requête toutes les 220 ms, et un refus bloque
-  la file pendant `Retry-After`, 5 s si l'en-tête n'est pas lisible : CORS ne l'expose pas). Les altitudes sont demandées par
-  150 points (10 photos) à **2,5 requêtes par seconde au plus**, et après un refus on attend la fin
-  du blocage (5,5 s) avant de redemander, jusqu'à 12 fois. (Le terrain de la vue du dessus, lui, se lit en
-  **une seule requête POST** de 2 601 points : 1 à 2 s ; voir `docs/BIRDEYE.md` § 2.) C'est **lent** : 1 min environ pour
-  5 km de parcours (une photo tous les 5 m), avec l'avancement dans l'aide de l'option et dans la
-  ligne d'état pendant la préparation. Sans cette limite, l'essai de la D115D perdait le dévers de
-  156 photos sur 226 (refus en rafale).
-- **Grille** : 15 points autour de la caméra, à −1,5, −0,75, 0, +0,75 et +1,5 m en travers et à
-  −1,5, 0 et +1,5 m le long du cap lissé. C'est la voie où roule le véhicule (3 m environ).
-- **Pente en travers** : plan des moindres carrés, `pente = Σ c·z / Σ c²` (c : décalage en
-  travers ; la grille est symétrique). Elle est gardée en fraction, **positive si la droite est
-  plus basse** (`photo.devers`). Si une seule des 15 altitudes manque, le dévers de la photo est
-  inconnu.
-- **Vers l'intérieur** (`insideDevers`) : dévers de la photo interpolé entre les deux photos qui
-  encadrent l'image, puis signé selon le virage : tel quel dans un virage à droite, opposé dans un
-  virage à gauche. Positif, il aide à tourner ; négatif (chaussée en toit, dévers à contre-sens),
-  il gêne.
-- **Aide de l'option** : « Conforme au classement de l'ARP » si le dévers est lu sous toutes les
-  photos ; sinon le nombre de photos où il manque (dévers compté nul là, « approché ») ; « non
-  conforme à l'ARP » s'il n'a pas pu être lu du tout.
-
-Limites : sur un **pont**, le MNT donne le terrain sous le tablier (dévers faux, à écarter si des
-viaducs en virage comptent) ; un véhicule garé ou un mur bas est retiré du MNT et interpolé.
-
-### 11.4 Accélération latérale ressentie
-
-- **Accélération** : `a = v² · κ` (v en m/s), en millièmes de g : `mg = 1000 · a / 9,81`.
-- **Ressentie** (chiffre affiché) : `|a / g − d|` en mG, `d` étant le dévers vers l'intérieur.
-  En ligne droite (`a = 0`), c'est la pente en travers : une chaussée en toit à 2,5 % donne
-  25 mG. Sans dévers lu, `d = 0` : le chiffre est l'accélération brute.
-- **Couleur** : selon le frottement transversal mobilisé `f = a / g − d` (même grandeur, avec son
-  signe), comparé aux seuils de l'ARP à la vitesse de l'image (§ 11.5).
-- **Affichage sans battement, pics gardés** : accélération et dévers moyennés sur ±8 images (±0,27 s) avant le calcul du chiffre et de sa couleur. Le chiffre **monte aussitôt**
-  jusqu'au pic, à l'unité près, et ne redescend que d'au moins **20 mG** à la fois : il ne bat pas
-  entre deux valeurs voisines, et la valeur la plus forte du virage s'affiche telle quelle.
-
-Exemples à 90 km/h (25 m/s) : virage de 200 m, `a = 3,1 m/s²`, 319 mG ; déversé à 5 % vers
-l'intérieur, 269 mG ressentis, `f = 0,269`, rouge (seuil du rayon minimal à 90 km/h : 0,128).
-Virage de 800 m déversé à 5 % : 80 mG d'accélération, 30 mG ressentis, `f = 0,030`, vert.
-
-### 11.5 Seuils de l'ARP
-
-Source : *Aménagement des Routes Principales*, guide technique du SETRA, août 1994, chapitre 3,
-§ 3.1 a (p. 63, rayons minimal et non déversé) et § 3.1 d (p. 66, rayon au dévers minimal). L'ARP
-ne donne **pas de coefficient de frottement** : il donne des **rayons** par catégorie de route.
-
-| Catégorie | R 60 | T 80 et R 80 | T 100 |
-|---|---|---|---|
-| Rayon minimal Rm (dévers 7 %) | 120 m | 240 m | 425 m |
-| Rayon au dévers minimal Rdm (dévers 2,5 %) | 450 m | 650 m | 900 m |
-| Rayon non déversé Rnd (chaussée en toit, 2,5 % vers l'extérieur) | 600 m | 900 m | 1 300 m |
-
-Entre Rdm et Rm, le dévers varie linéairement en 1/R de 2,5 % à 7 % (note de la p. 66). En
-dessous de Rnd, la courbe est obligatoirement déversée vers l'intérieur (note de la p. 63).
-
-Le **frottement transversal mobilisé** se tire de l'équilibre d'un véhicule dans un virage de
-rayon R à la vitesse V (km/h) sur un dévers d : `V² / (127 · R) = f + d`, soit
-`f = V² / (127 · R) − d` (127 = 3,6² × 9,81). On le calcule à la vitesse de chaque catégorie :
-
-| Vitesse | 60 km/h | 80 km/h | 100 km/h |
-|---|---|---|---|
-| f au rayon non déversé (`d = −0,025`) | 0,072 | 0,081 | 0,086 |
-| f au rayon minimal (`d = 0,07`) | 0,166 | 0,140 | 0,115 |
-
-Classement de chaque image (`lateralColor`) :
-
-- **vert** : `f` ne dépasse pas celui du rayon non déversé. Le virage se prend à cette vitesse
-  sans demander plus au pneu qu'un virage que l'ARP admet sans dévers : confortable ;
-- **jaune** : `f` entre les deux. L'ARP l'admet à condition que le virage soit bien déversé :
-  pas très bon ;
-- **rouge** : `f` dépasse celui du rayon minimal. Plus serré que ce que l'ARP admet à cette
-  vitesse, même avec 7 % de dévers : hors limites.
-
-Entre 60 et 100 km/h, les seuils sont interpolés linéairement en vitesse. En dessous de 60 km/h
-et au-dessus de 100 km/h, ils restent ceux de 60 et de 100 km/h : l'ARP ne va pas plus bas
-(R 60 est sa plus petite catégorie) ni plus haut (autoroutes et routes express à deux chaussées
-exclues ; elles relèvent de l'ICTAAL, non repris ici). À 130 km/h, ce sont donc les seuils de
-100 km/h.
-
-### 11.6 Vitesse max ARP
-
-Pour chaque image (`arpSpeeds`) : la plus haute vitesse entière V (km/h) pour laquelle l'image
-serait **verte**, avec la même courbure κ et le même dévers d. On essaie V = 1, 2, 3… tant que
-`1000 · (V / 3,6)² · κ / 9,81` reste vert à la vitesse V (les seuils dépendent eux aussi de V).
-Ce calcul est fait mètre par mètre le long du parcours ; l'image affiche **la plus basse sur
-30 m** (±15 m autour d'elle) : le point critique du virage s'annonce 15 m avant et reste affiché
-15 m après. Le chiffre **descend aussitôt** jusqu'à ce creux, au km/h près, et ne remonte que d'au
-moins **5 km/h** à la fois (pas de battement). À 150 km/h ou plus (ligne droite, grande courbe), le
-cadre affiche « — ». Le dévers inconnu compte pour nul. Le cadre « V max ARP » est au-dessus du
-compteur de vitesse.
-
-| Rayon | sans dévers | 2,5 % | 5 % | 7 % |
-|---|---|---|---|---|
-| 100 m | 30 km/h | 35 | 39 | 42 |
-| 200 m | 42 km/h | 49 | 55 | 60 |
-| 400 m | 60 km/h | 72 | 81 | 88 |
-| 800 m | 93 km/h | 107 | 118 | 127 |
-
-Le vert est exigeant : un virage de 200 m déversé à 7 % (au-dessus du rayon minimal de R 60,
-120 m) n'est vert que jusqu'à 60 km/h, jaune de 61 à 74 km/h, rouge dès 75 km/h. La vitesse max
-ARP n'est donc **pas** une vitesse limite réglementaire ni une vitesse conseillée : c'est la
-vitesse de confort au sens des rayons non déversés de l'ARP.
-
-Vérifié sans réseau sur des virages synthétiques (`tests/essai-video.html` : 665 mG dans un
-virage de 200 m à 130 km/h, dévers vers l'intérieur selon le sens du virage, couleurs à
-90 km/h, vitesse max de 42 km/h sans dévers dans le virage de 200 m). Lecture du dévers essayée
-sur la D115D dans un village (`tests/essai-video.html#long` : dévers lu sous toutes les photos,
-moins de 10 %, vers l'intérieur dans les virages marqués).
+- **Courbure** : trajectoire = positions GPS des photos en ligne brisée, abscisse curviligne `x` ; cap lissé `course(x)` = direction de
+  la corde de `x − 15 m` à `x + 15 m` ; κ = |cap(x + 5 m) − cap(x − 5 m)| / 10 m (1/R), signe = sens du virage. Le lissage sous-estime
+  les virages de moins de 30 m de rayon ; en RTK (±2 cm), la courbure d'un virage de 200 m est juste à 4 % près.
+- **Dévers** : MNT LiDAR HD (jamais le RGE ALTI : 7,7° d'écart quadratique sur le dévers, ticket #29), 15 points autour de la caméra
+  (−1,5 à +1,5 m en travers, −1,5, 0, +1,5 m le long du cap lissé), plan des moindres carrés, `pente = Σ c·z / Σ c²`, positive si la
+  droite est plus basse ; vers l'intérieur du virage : tel quel à droite, opposé à gauche. Faux sur un pont (terrain sous le tablier).
+- **Accélération** `a = v² · κ`, en mG : `1000 · a / 9,81` ; ressentie : `|a / g − d|`, `d` = dévers vers l'intérieur (0 sans dévers lu).
+  Exemple à 90 km/h : virage de 200 m, 319 mG ; déversé à 5 %, 269 mG ressentis.
+- **Classement ARP** : frottement transversal mobilisé `f = V² / (127 · R) − d` (127 = 3,6² × 9,81), comparé à celui du rayon non
+  déversé (`d = −0,025` : 0,072 à 60 km/h, 0,081 à 80, 0,086 à 100) et du rayon minimal (`d = 0,07` : 0,166, 0,140, 0,115) ; seuils
+  interpolés entre 60 et 100 km/h, constants au-delà. Vert : `f` sous le premier ; jaune : entre les deux ; rouge : au-dessus du second.
+  Rayons de l'ARP : minimal 120 / 240 / 425 m (R 60 / T 80 et R 80 / T 100), au dévers minimal 450 / 650 / 900 m, non déversé
+  600 / 900 / 1 300 m.
+- **Vitesse max ARP** : la plus haute vitesse entière (km/h) pour laquelle l'image serait verte. Exemple : virage de 200 m, vert
+  jusqu'à 42 km/h sans dévers, 60 km/h à 7 % ; ce n'est pas une vitesse limite, mais une vitesse de confort.
 
 ## 12. Récapitulatif de la précision
 
@@ -991,7 +863,7 @@ moins de 10 %, vers l'intérieur dans les virages marqués).
 | Dévers | pas des points (0,5 m près du bord, 0,6 m à 10 m, 1,9 m à 30 m) | talus court, MNT interpolé sous arbres et murs |
 | Pente en long | MNT ±0,1 m sur 100 m | tablier des ponts interpolé en droite, creux sans pont BD TOPO ni plongée de 20 % non comblés, ponts de plus de 40 m en pente douce |
 | Bord, séparateur (nuage) | 0,25 m | cases du nuage, marquage effacé |
-| Accélération latérale (vidéo) | courbure à 4 % près en RTK sur un virage de 200 m ; dévers ±2 % au plus (MNT ±0,08 m par point, 15 points sur 3 m ; moins si ses erreurs sont liées) | lissage sur 30 m (virages de moins de 30 m sous-estimés), GPS hors RTK, ponts |
+| Accélération latérale (fonction retirée, § 11) | courbure à 4 % près en RTK sur un virage de 200 m ; dévers ±2 % au plus (MNT ±0,08 m par point, 15 points sur 3 m ; moins si ses erreurs sont liées) | lissage sur 30 m (virages de moins de 30 m sous-estimés), GPS hors RTK, ponts |
 
 Avec un GPS grand public (±4 m), le point de référence est à plusieurs mètres près, et une
 hauteur à ±2 à 3 m. Les essais et leurs valeurs attendues sont dans le guide (docs/GUIDE.md, « Précision »).

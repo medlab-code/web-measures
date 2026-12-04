@@ -855,7 +855,7 @@ dans la vue du dessus (±0,8°) », « inclinaison non calée : route (LiDAR HD)
 `docs/CALCULS.md` § 1.3. Les mesures déjà faites sur une photo se recalculent quand son inclinaison change (arrivée des
 verticales, du tangage lu sur les raccords, réglage de la vue du dessus).
 
-Essais sur deux photos caméra 360° à position RTK (±0,10 m) du cas de validation n° 1, distantes de
+Essais sur deux photos imajbox à position RTK (±0,10 m) du cas de validation n° 1, distantes de
 5 m, sur des cibles connues (`tests/essai-rtk.html`) :
 
 | Mesure | Résultat | Attendu |
