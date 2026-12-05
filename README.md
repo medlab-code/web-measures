@@ -95,8 +95,8 @@ rubrique « Précision ».
 
 ## Version
 
-**0.7.11** (03/12/2026) : onglet « Informations », « Valider la mesure » dans la visionneuse,
-fiche Vue du dessus avec calage sur l'orthophoto, bulles de message, filtre par séquence. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
+**0.8.0** (05/12/2026) : PDF des fiches et du profil enregistrés directement, favoris renommables et
+réordonnables, mesures trop imprécises refusées, relecture complète de la documentation, essais élargis. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
 
 ## Licence
 
