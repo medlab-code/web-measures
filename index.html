@@ -31,10 +31,11 @@
   <!-- Visionneuse officielle Panoramax : paquet autonome au format CommonJS, dont la dernière
        ligne écrit dans `exports` -->
   <script>window.exports = {};</script>
-  <script>  /* thème choisi (Réglages), posé avant l'affichage : pas d'éclair clair en mode nuit */
+  <script>  /* thème choisi (Réglages) ou thème sombre du système, posé avant l'affichage : pas d'éclair clair en mode nuit */
     try {
       const t = localStorage.getItem("web-measures/theme");
       if (t) document.documentElement.dataset.theme = t;
+      else if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
     } catch { /* sans stockage */ }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@panoramax/web-viewer@5.3.1/build/cjs/index_photoviewer.js" defer></script>

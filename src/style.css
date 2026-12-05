@@ -31,29 +31,7 @@
   --carrefour-fond: #fef7e0;
 }
 
-/* Nuit : comme le système, sauf thème forcé dans les Réglages (data-theme sur <html>) */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --fond: #1e1f22;
-    --texte: #e8eaed;
-    --discret: #9aa0a6;
-    --bord: #3c4043;
-    --ok: #81c995;
-    --echec: #f28b82;
-    --attente: #fdd663;
-    --encart: #2a2b2e;
-    --visee: #7cc4f5;
-    --chute-texte: #e8710a;
-    --devers-texte: #f28b82;
-    --herbe: #aed581;
-    --vegetation: #81c995;
-    --eau-texte: #7cc4f5;
-    --chaussee: #80868b;
-    --raide: #ce93d8;
-    --carrefour-fond: #3a3000;
-    color-scheme: dark;
-  }
-}
+/* Nuit : data-theme="dark" sur <html> (posé par le <head> et app.js selon Réglages ou prefers-color-scheme) */
 :root[data-theme="dark"] {
   --fond: #1e1f22;
   --texte: #e8eaed;
@@ -368,14 +346,11 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button, .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
   width: var(--etiquette-element); height: var(--etiquette-element); border-radius: 50%; background: none; background-image: none; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center; padding: 0; margin: 0; line-height: 0; }
-.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button::before { content: ""; display: block; flex: none; width: calc(var(--etiquette-element) - 6px); height: calc(var(--etiquette-element) - 6px); margin: 0; background: #fff;
-  -webkit-mask: center / 100% 100% no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='M12 11v6M12 7h.01'/></svg>");
-  mask: center / 100% 100% no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='M12 11v6M12 7h.01'/></svg>"); }
-.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:hover { background: rgba(255, 255, 255, 0.2); }
 /* page principale : bouton du fond de plan en carte pliée (l'ancienne icône de l'export GeoTIFF) */
-.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button::before {
-  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z'/><path d='M9 4v14M15 6v14'/></svg>");
-  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z'/><path d='M9 4v14M15 6v14'/></svg>"); }
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button::before { content: ""; display: block; flex: none; width: calc(var(--etiquette-element) - 6px); height: calc(var(--etiquette-element) - 6px); margin: 0; background: #fff;
+  -webkit-mask: center / 100% 100% no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z'/><path d='M9 4v14M15 6v14'/></svg>");
+  mask: center / 100% 100% no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z'/><path d='M9 4v14M15 6v14'/></svg>"); }
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:hover { background: rgba(255, 255, 255, 0.2); }
 
 /* Recherche de lieux et requêteur de route (route, PR, distance dans une seule étiquette), en haut à droite de la carte (voir
    recherche.js, requeteur.js) : étiquettes au gabarit commun ci-dessus, champs sans fond ni bordure, grossis avec --echelle-ui. */
@@ -696,7 +671,6 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
    et à la carte. Carte détachée (body.carte-detachee, posée par choix.js) : le panneau a toute la hauteur, l'action en cours est plus grande. */
 #informations { --rythme: 0.55rem; --pont: #1e8e3e; --dessus: #0b6fb6; }  /* teintes plus foncées sur fond clair */
 :root[data-theme="dark"] #informations { --pont: #2ecc40; --dessus: #00bce6; }  /* vert des voyants, bleu des visées */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #informations { --pont: #2ecc40; --dessus: #00bce6; } }
 #contenu-panneau > section#informations > * + * { margin-top: var(--rythme); }
 #informations p { margin: 0; }
 #informations [hidden] { display: none !important; }
