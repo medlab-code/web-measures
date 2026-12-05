@@ -386,7 +386,7 @@ const Reglages = {
     function startWaiting(id, delai, zone = $("#vue")) {
       stopWaiting("fin");
       waiting = id;
-      waitingAnimation = Attente.start(zone, { icone: profileButton.querySelector("svg")?.outerHTML, message: "Profil en travers…", delai });
+      waitingAnimation = Attente.start(zone, { icone: profileButton.querySelector("svg")?.outerHTML, message: "", delai });
     }
     /** Fin de l'attente : « ok » (profil rendu), « fin » (abandon, photo changée), ou le texte de l'échec. */
     function stopWaiting(issue) {

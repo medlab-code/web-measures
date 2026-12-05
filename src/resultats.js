@@ -324,7 +324,7 @@ const Resultats = {
       try {
         const save = await saveAs(await photoFileName("Carte", "png"), "image/png");  // au clic
         if (!save) return;
-        attente = Attente.start(map.getContainer(), { icone: Attente.icones.appareil, message: "Capture de la carte…" });
+        attente = Attente.start(map.getContainer(), { icone: Attente.icones.appareil, message: "" });
         const blob = await Carte.capture(map, { nue: true });
         await save(blob);
         attente.ok();
@@ -351,7 +351,7 @@ const Resultats = {
       try {
         const save = await saveAs(await photoFileName("Dessus", "tif"), "image/tiff");  // au clic
         if (!save) return;
-        attente = Attente.start(map.getContainer(), { icone: Attente.icones.tif, message: "Export GeoTIFF…" });
+        attente = Attente.start(map.getContainer(), { icone: Attente.icones.tif, message: "" });
         const file = await Dessus.exportView();
         if (!file) {
           notice("Vue Bird Eye pas encore prête : export géoréférencé impossible pour l'instant.");

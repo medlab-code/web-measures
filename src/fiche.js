@@ -40,7 +40,7 @@ const Fiche = (() => {
   }
   document.addEventListener("calcul-worker", updateCaptureButton);  // calcul prêt après l'ouverture de la photo : bouton réveillé
 
-  /** Suit un export : bouton grisé pendant l'export (non relançable, infobulle « Capture en cours… »), animation d'attente « Capture… »
+  /** Suit un export : bouton grisé pendant l'export (non relançable, infobulle « Capture en cours… »), animation d'attente (icône seule)
    * au centre de la visionneuse (Attente : coche en cas de réussite, croix et message en cas d'échec). task rend le nom du fichier
    * écrit, ou null si l'utilisateur renonce (rien à signaler) ; elle reçoit `commencer`, à appeler quand le calcul démarre (après la
    * boîte « Enregistrer sous », que l'animation ne doit pas accompagner). refresh recalcule l'état grisé du bouton une fois fini. */
@@ -54,7 +54,7 @@ const Fiche = (() => {
     button.setAttribute("aria-busy", "true");
     running++;
     let attente = null;
-    const commencer = () => { attente ??= Attente.start($("#vue"), { icone: button.querySelector("svg")?.outerHTML, message: "Capture…" }); };
+    const commencer = () => { attente ??= Attente.start($("#vue"), { icone: button.querySelector("svg")?.outerHTML, message: "" }); };
     try {
       const file = await task(commencer);
       if (file) {
@@ -513,32 +513,19 @@ const Fiche = (() => {
   /** Prépare puis enregistre un PDF : name() donne son nom, build(step) rend le modèle de la fiche (ou la liste des modèles : un
    * PDF, une fiche à la suite de l'autre). La boîte « Enregistrer sous » est demandée tout de suite, au clic de l'utilisateur
    * (après une attente, elle serait refusée) ; fermée sans enregistrer : rien d'autre. Animation d'attente au centre de la
-   * visionneuse, boutons de fiche grisés ; counted : pourcentage donné par build seul, sans décompte fictif (fiches de
-   * plusieurs objets : part des fiches déjà faites). Échec (bibliothèques du PDF non chargées, photo introuvable…) : dit en français. */
-  async function generate(name, build, counted = false) {
+   * visionneuse, boutons de fiche grisés ; l'étape en cours est la ligne principale (pas de titre, pas de pourcentage). Échec (bibliothèques du PDF non chargées, photo introuvable…) : dit en français. */
+  async function generate(name, build) {
     if (!host.app || !host.psv) return;
     if (busy) return host.setStatus("Une fiche est déjà en préparation.");
     setBusy(true);
-    let attente = null, tick = null;
+    let attente = null;
     try {
       const save = await host.saveAs(await name(), "application/pdf");
       if (!save) return;  // boîte fermée : rien à signaler
-      attente = Attente.start($("#vue"), { icone: Attente.icones.document, message: "Préparation de la fiche…" });
-      // Pourcentage : décompte fictif de 5 % toutes les 2 s (95 % au plus), remonté sur chaque étape
-      // atteinte en avance sur lui (jamais redescendu)
-      let percent = 0, step = "Ouverture de la photo de la mesure";
-      const show = (value) => {
-        percent = value;
-        attente.etape(`${step} · ${percent} %`);
-      };
-      show(0);
-      if (!counted) tick = setInterval(() => show(Math.min(95, percent + 5)), 2000);
-      const models = [].concat(await build((text, value) => {
-        step = text;
-        show(Math.max(percent, value));
-      }));
-      clearInterval(tick);
-      attente.etape("Mise en page du PDF");
+      attente = Attente.start($("#vue"), { icone: Attente.icones.document, message: "" });
+      attente.etape("Ouverture de la photo");
+      const models = [].concat(await build((text) => attente.etape(text)));
+      attente.etape("Mise en page");
       const several = models.length > 1;
       const { blob } = await FichePdf.make(models, { titre: models[0].titreDocument || `Fiche ${models[0].nom} — Mesures Panoramax` });
       await save(blob);
@@ -549,7 +536,6 @@ const Fiche = (() => {
       attente?.echec("Fiche impossible");
       host.setStatus(`Fiche impossible : ${error.message}`, "echec");
     } finally {
-      clearInterval(tick);
       setBusy(false);
     }
   }
@@ -561,7 +547,7 @@ const Fiche = (() => {
    * l'est de celle du 1er objet. */
   function makeFiches(ids, champs, title, view = true) {
     return generate(async () => fichesFileName(ids.length), async (step) => {  // lu ici : la boîte d'enregistrement s'ouvre d'abord, au clic
-      step("Séquence des photos", 0);
+      step("Photos des objets");
       const read = (id) => (id ? Carte.photoById(id).catch(() => null) : null);
       const rank = (f) => Number(f?.properties?.["geovisio:rank_in_collection"]);
       // Rangs relus dans l'API : la fiche d'une photo atteinte par les flèches de la visionneuse peut ne pas les avoir
@@ -577,12 +563,12 @@ const Fiche = (() => {
         try {
           // own : la photo de chaque objet, pas celle affichée (où des objets proches seraient tous dessinés)
           models.push(await buildFiche({ objet: id, champs, own: true, seq }, view, `${title || host.overlay.name}, objet ${name}`,
-            (text) => step(`Objet ${name} (${i + 1} / ${n}) : ${text.toLowerCase()}`, Math.round(i / n * 100))));
+            (text) => step(`Objet ${name} (${i + 1} / ${n}) : ${text.toLowerCase()}`)));
         } catch (error) {  // objet sans fiche : les suivants quand même, puis la liste
           console.warn(`Fiche de l'objet ${name} :`, error);
           missed.push(`${name} (${error.message})`);
         }
-        step(`${i + 1} fiche${i ? "s" : ""} sur ${n}`, Math.round((i + 1) / n * 100));
+        step(`Fiche ${i + 1} sur ${n} terminée`);
       }
       if (missed.length) {
         host.setStatus(`Fiches : ${missed.length} objet${missed.length > 1 ? "s" : ""} sans fiche : ${missed.join(" ; ")}.`, "echec");
@@ -590,7 +576,7 @@ const Fiche = (() => {
       if (!models.length) throw new Error(`aucun objet n'a pu avoir sa fiche (${missed[0] || "couche vide"})`);
       models[0].titreDocument = `${title || host.overlay.name} : fiches de ${models.length} objet${models.length > 1 ? "s" : ""} — Mesures Panoramax`;
       return models;
-    }, true);
+    });
   }
 
   /** Vue de la visionneuse immobile (cap, élévation, zoom) depuis 400 ms, ses tuiles chargées, et redessinée : la
@@ -619,14 +605,14 @@ const Fiche = (() => {
    * cadrée, puis capturée avec la mini-carte. */
   // auto : photo de la mesure, cadrée dessus ; { pitch, zoom, offset } (makeFiches) : de même, mais cadrage type (élévation et zoom
   // donnés, cap tourné vers l'objet, photo offset rangs plus loin dans la séquence) ; sinon la vue actuelle telle qu'affichée.
-  // step(texte, %) : étape en cours, pour l'animation d'attente
+  // step(texte) : étape en cours, pour l'animation d'attente
   async function buildFiche(k, auto = true, title = "", step = () => {}) {  // title : après « Fiche de mesure — »
     const layered = typeof k === "object";  // objet de la couche (voir askFiche)
     const data = layered ? await host.overlayFicheData(k.objet, k.champs, k.own, k.seq) : JSON.parse(host.app.fiche(k));
     data.title = title || `point de référence ${data.name}`;
     if (!auto) data.photo = host.photo?.id || data.photo;  // pied de la fiche : la photo capturée
     if (auto?.offset) data.photo = await photoAtOffset(data.photo, auto.offset);  // cadrage type : même décalage dans la séquence
-    step(auto ? "Ouverture de la photo de la mesure" : "Capture de la vue actuelle", 0);
+    step(auto ? "Ouverture de la photo" : "Capture de la vue actuelle");
     // Photo d'où la plus grande mesure a été prise (objet : la sienne) ; comparée à celle de la visionneuse, pas à la fiche
     // gardée (photo), qui peut retarder sur elle
     const shown = () => host.psv.getPictureMetadata?.()?.id;
@@ -634,7 +620,7 @@ const Fiche = (() => {
     if (k.own && (!data.photo || shown() !== data.photo)) {  // fiches de tous les objets : jamais sur la photo d'un autre
       throw new Error(data.photo ? `photo ${data.photo} non ouverte` : "aucune photo trouvée près de l'objet (filtre, instance ?)");
     }
-    step(auto ? "Cadrage de la photo sur la mesure" : "Capture de la vue actuelle", 40);
+    step(auto ? "Cadrage sur la mesure" : "Capture de la vue actuelle");
     const ends = !auto ? [] : layered ? host.overlayEnds(k.objet) : JSON.parse(host.app.fiche_frame(k));
     // Hauteur : la mesure sur 75 % de la hauteur de l'image ; largeur : 10 % de marge de chaque côté ;
     // objet de la couche : centré, champ de vue d'un point seul
@@ -662,7 +648,7 @@ const Fiche = (() => {
     const picture = cropCenter(view, aspect, Infinity, center);
     // place de l'objet dans l'image (fractions de sa largeur et de sa hauteur depuis le coin haut gauche), pour les essais
     data.repere = at ? [(at[0] - crop.left) / crop.w, (at[1] - crop.top) / crop.h] : null;
-    step("Capture de la mini-carte", 75);
+    step("Mini-carte");
     if (layered && host.photo) {  // l'objet et la photo de la fiche
       const [lon, lat] = host.photo.geometry.coordinates;
       data.bounds = [[Math.min(lon, data.lon), Math.min(lat, data.lat)], [Math.max(lon, data.lon), Math.max(lat, data.lat)]];
@@ -672,7 +658,7 @@ const Fiche = (() => {
     const snap = await mapSnapshot(data.bounds, !auto, typed ? { ...auto.carte, lon: data.lon, lat: data.lat } : null);
     const mapImage = typed ? snap?.image ?? null : snap;  // vue actuelle : la carte telle que recadrée
     data.repereCarte = typed && snap ? { repere: snap.repere, zoom: snap.zoom } : null;
-    step("Mise en page", 95);
+    step("Mise en page");
     // déjà lu : sans requête
     if (host.photo) data.place = (await Lieu.describe(...host.photo.geometry.coordinates.slice(0, 2), host.photo).catch(() => ({}))).parts;
     // Sur un pont : son nom (sans la route, déjà écrite) et ce qu'il franchit, sans la hauteur de chute

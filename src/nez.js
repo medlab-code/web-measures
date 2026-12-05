@@ -9,7 +9,7 @@
 // la droite et ses deux bords sont aussi tracés sur la carte (Carte.showNez) pour juger qu'elle est perpendiculaire à la route.
 // Dès l'ouverture, la photo est calée comme le fait la vue Bird Eye (inclinaison tirée de la route, verticales,
 // tangage lu sur les lignes ; Dessus.update en mode silencieux, sans rien afficher sur la carte) : tant que le calage n'est pas fait,
-// l'encart dit « Calage Bird Eye en cours… », aucune largeur n'est affichée et la droite n'est pas tracée (seule l'animation d'attente « Calage de la largeur… »
+// l'encart dit « Calage Bird Eye en cours… », aucune largeur n'est affichée et la droite n'est pas tracée (seule l'animation d'attente, sans titre
 // est montrée au centre de la visionneuse, Attente ; poignées sans effet, aucun geste) ; le calage part dès l'ouverture de l'outil et à chaque nouvelle photo, sans attendre un déplacement ; une fois fait, la largeur est recalculée sur
 // la photo calée (les poignées gardent leur place dans l'image, pas leur distance en mètres) ; le calage est gardé par photo, partagé
 // avec la vue Bird Eye (rallumée sur la photo, elle est prête plus vite).
@@ -494,8 +494,8 @@ const Nez = {
     function syncWaiting() {
       const waitingNow = active && Boolean(line) && !line.error && !usable();
       if (waitingNow) {
-        waitAnimation ??= Attente.start($("#vue"), { icone: Attente.icones.largeur, message: "Calage de la largeur…" });
-        waitAnimation.etape(!shown() ? "position de la droite" : "calage Bird Eye");
+        waitAnimation ??= Attente.start($("#vue"), { icone: Attente.icones.largeur, message: "" });
+        waitAnimation.etape(!shown() ? "Repérage des bords de la route" : "Calage sur la vue du dessus");
       } else if (waitAnimation) {
         if (!active || !line || line.error) waitAnimation.fin();
         else if (calage.pic === photoId && calage.state === "impossible") waitAnimation.echec("Calage impossible");

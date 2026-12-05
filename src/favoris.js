@@ -95,7 +95,7 @@ const Favoris = {
       const help = $("#photo-hasard .aide");
       button.disabled = true;  // grisé pendant le tirage
       help.hidden = true;
-      const attente = Attente.start($("#vue"), { icone: Attente.icones.de, message: "Tirage d'une photo…" });  // au centre de la visionneuse
+      const attente = Attente.start($("#vue"), { icone: Attente.icones.de, message: "" });  // au centre de la visionneuse
       try {
         const { since, producer } = currentFilter();
         const feature = await Carte.randomPhoto(passesFilter, { since, producer: producer ? producer[0] : null });

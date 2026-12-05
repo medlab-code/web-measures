@@ -739,7 +739,7 @@ import { Visionneuse } from "./visionneuse.js";
     // Calcul en cours : animation d'attente au centre de la visionneuse (Attente) ; coche s'il aboutit, croix s'il ne donne rien
     const waitingTilt = shown && tilt === "attente";
     if (waitingTilt && !etat.tiltAnimation) {
-      etat.tiltAnimation = Attente.start($("#vue"), { icone: Attente.icones.niveau, message: "Calcul de l'inclinaison…" });
+      etat.tiltAnimation = Attente.start($("#vue"), { icone: Attente.icones.niveau, message: "Inclinaison de la photo…" });
     } else if (!waitingTilt && etat.tiltAnimation) {
       if (tilt === "ok") etat.tiltAnimation.ok();
       else if (tilt === "non") etat.tiltAnimation.echec("Inclinaison non calée");
