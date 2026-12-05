@@ -101,6 +101,18 @@ const { sleep, until, expect, expectSoon, fail, fin } = Essai;
       const cv2 = click(button);
       await expectSoon(`après l'échange, ${c.nom} : un second clic rouvre`, () => !p.hidden && button.getAttribute("aria-expanded") === "true", cv2);
     }
+    // Mode mobile (portrait étroit) : le bouton ne fait que permuter haut et bas (classe « vues-permutees »), sans carte en grand
+    step = "mobile";
+    const frame = document.getElementById("f");
+    frame.style.width = "420px"; frame.style.height = "900px";
+    const vue = doc.querySelector("#vue"), carte = doc.querySelector("#carte");
+    await expectSoon("mobile : visionneuse en haut, carte en bas", () => rect(vue).top < rect(carte).top && rect(carte).height > 100 && rect(vue).height > 100);
+    const m1 = click(swapButton);
+    await expectSoon("mobile : un clic permute (carte en haut, visionneuse en bas), sans carte en grand",
+      () => doc.body.classList.contains("vues-permutees") && !doc.body.classList.contains("carte-en-grand") && rect(carte).top < rect(vue).top, m1);
+    expect("mobile : la visionneuse garde ses outils", shown(doc.querySelector("#reglage-image")));
+    const m2 = click(swapButton);
+    await expectSoon("mobile : un second clic remet la visionneuse en haut", () => !doc.body.classList.contains("vues-permutees") && rect(vue).top < rect(carte).top, m2);
     expect("aucune erreur JavaScript pendant les clics", errors.length === 0, errors.join(" | "));
   } catch (e) { fail("exception : " + (e.stack || e)); }
   await fin();

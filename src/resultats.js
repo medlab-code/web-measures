@@ -259,21 +259,37 @@ const Resultats = {
         window.dispatchEvent(new Event("resize"));
       }
     }
-    const wantSwap = () => setSwapped(!document.fullscreenElement && (userSwap || measureSwap));
+    // Téléphone en portrait (mêmes conditions que style.css) : pas de carte en grand ; le bouton ne fait que permuter haut et bas (classe
+    // « vues-permutees », mise en page dans style.css), la carte et la visionneuse gardent leurs outils
+    const portraitSwap = window.matchMedia("(orientation: portrait) and (max-width: 900px)");
+    const wantSwap = () => setSwapped(!document.fullscreenElement && !portraitSwap.matches && (userSwap || measureSwap));
     const swapButton = Object.assign(document.createElement("button"), { type: "button", className: "echanger-vues",
       innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>', ariaLabel: "Échanger la carte et la visionneuse" });
     swapButton.setAttribute("aria-pressed", "false");
-    // Téléphone en portrait (mêmes conditions que style.css) : le bouton inverse le haut et le bas ; infobulle et aria-label disent l'action
-    const portraitSwap = window.matchMedia("(orientation: portrait) and (max-width: 900px)");
+    // Portrait : infobulle et aria-label disent l'action
+    const permuted = () => document.body.classList.contains("vues-permutees");
     function swapLabel() {
-      const on = etat.swapped;
+      const on = portraitSwap.matches ? permuted() : etat.swapped;
       swapButton.title = portraitSwap.matches ? (on ? "Visionneuse en haut, carte en bas" : "Carte en haut, visionneuse en bas")
         : on ? "Remettre la carte et la visionneuse à leur place" : "Échanger la carte et la visionneuse (place et taille)";
       swapButton.setAttribute("aria-label", portraitSwap.matches ? swapButton.title : "Échanger la carte et la visionneuse");
     }
-    portraitSwap.addEventListener("change", swapLabel);
+    portraitSwap.addEventListener("change", () => {
+      if (portraitSwap.matches) userSwap = false;  // carte en grand quittée en entrant dans le mode mobile
+      wantSwap();
+      swapButton.setAttribute("aria-pressed", String(portraitSwap.matches ? permuted() : etat.swapped));
+      swapLabel();
+    });
     swapLabel();
     swapButton.addEventListener("click", () => {
+      if (portraitSwap.matches) {
+        document.body.classList.toggle("vues-permutees");
+        swapButton.setAttribute("aria-pressed", String(permuted()));
+        swapLabel();
+        map.resize();
+        window.dispatchEvent(new Event("resize"));  // visionneuse à sa nouvelle place
+        return;
+      }
       userSwap = !etat.swapped;
       if (!userSwap) measureSwap = false;  // remis en place à la main, même pendant la mesure
       wantSwap();

@@ -243,11 +243,8 @@ aside[hidden] { display: none; }
 .carte-en-grand #vue, .carte-en-grand #carte { position: fixed; min-width: 0; min-height: 0; }
 .carte-en-grand #vue { left: var(--place-carte-left); top: var(--place-carte-top); width: var(--place-carte-width); height: var(--place-carte-height); }
 .carte-en-grand #carte { left: var(--place-vue-left); top: var(--place-vue-top); width: var(--place-vue-width); height: var(--place-vue-height) !important; }
-/* Hors mode mobile : la barre ne sert plus (carte fixe au-dessus) ; en mode mobile elle porte le bouton des onglets */
-@media not all and (orientation: portrait) and (max-width: 900px) {
-  .carte-en-grand #poignee-carte { pointer-events: none; }
-  .carte-en-grand #replier-carte { pointer-events: auto; }  /* replie la petite visionneuse */
-}
+.carte-en-grand #poignee-carte { pointer-events: none; }
+.carte-en-grand #replier-carte { pointer-events: auto; }  /* replie la petite visionneuse */
 /* Colonne repliée, carte en grand : la carte (fixe, dans la colonne) reste affichée, le reste de la colonne disparaît avec la petite visionneuse */
 .carte-en-grand aside[hidden] { display: contents; }
 .carte-en-grand aside[hidden] > :not(#carte) { display: none; }
@@ -255,11 +252,8 @@ aside[hidden] { display: none; }
 /* Visionneuse à la petite place (carte en grand) : RIEN ne se superpose à la photo sauf la localisation (#lieu) ; tout revient avec la carte à sa
    place. Règle générale : tout enfant de #vue sauf la visionneuse et le bas (#lieu), et dans le bas tout sauf #lieu ; un élément ajouté plus tard
    (encart de la largeur ↔, par exemple) est donc masqué sans autre règle. Les tracés (droites, poignées) sont dans la toile et restent ; leurs
-   étiquettes textuelles, dans la toile aussi, sont omises par traits.js. Affichage seulement : l'état de la mesure ne change pas.
-   Pas en mode mobile : l'échange n'y fait que permuter haut et bas, les deux moitiés gardent la même taille et la visionneuse reste complète. */
-@media not all and (orientation: portrait) and (max-width: 900px) {
-  .carte-en-grand #vue > :not(pnx-photo-viewer, .bas-vue), .carte-en-grand #vue .bas-vue > :not(#lieu) { display: none !important; }
-}
+   étiquettes textuelles, dans la toile aussi, sont omises par traits.js. Affichage seulement : l'état de la mesure ne change pas. */
+.carte-en-grand #vue > :not(pnx-photo-viewer, .bas-vue), .carte-en-grand #vue .bas-vue > :not(#lieu) { display: none !important; }
 #carte[hidden] { display: none; }
 
 /* Carte détachée (voir app.js) : sa place dans la colonne, et la fenêtre à part qu'elle remplit */
@@ -1419,23 +1413,27 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
    PORTRAIT, mêmes conditions). */
 #bouton-onglets { display: none; }
 @media (orientation: portrait) and (max-width: 900px) {
-  main { overflow: hidden; }
-  #vue, #place-vue, aside, html:not(:fullscreen) aside[hidden] { flex: 1 1 0; min-height: 0; }
-  html:not(:fullscreen) aside[hidden] { display: flex; }  /* colonne masquée au grand écran : ici toujours affichée */
-  aside { position: relative; }
-  /* Échange : la visionneuse (fixe, en bas) passe au-dessus du gabarit vide d'aside (positionné, plus loin dans le DOM), sous le panneau ouvert */
-  .carte-en-grand #vue { z-index: 1; }
+  /* Pas de carte en grand : la bascule ne fait que permuter les deux moitiés (classe « vues-permutees » sur body, posée par resultats.js).
+     Grille : deux moitiés égales, puis la barre de 30 px. `aside` disparaît de la mise en page (display: contents) pour que la carte, la barre
+     et le panneau se placent directement ; le panneau recouvre la moitié du bas (rangée 2), jamais celle du haut */
+  main { overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) 30px; }
+  #vue, #place-vue { min-height: 0; }
+  aside, html:not(:fullscreen) aside[hidden] { display: contents; }  /* colonne masquée au grand écran : ici toujours affichée */
+  #vue { grid-row: 1; grid-column: 1; }
+  #carte, #carte-detachee { grid-row: 2; grid-column: 1; min-height: 0; }
+  body.vues-permutees #vue { grid-row: 2; }
+  body.vues-permutees #carte, body.vues-permutees #carte-detachee { grid-row: 1; }
+  #poignee-carte { grid-row: 3; grid-column: 1; }
   #poignee-colonne { display: none; }
-  /* Carte : toute la place de la moitié basse, hauteur réglée ignorée ; la carte en grand garde ses gabarits */
-  body:not(.carte-en-grand):not(.fenetre-carte) #carte, body:not(.fenetre-carte) #carte[hidden] { display: block; flex: 1 1 0; height: auto !important; min-height: 0; }
-  #place-carte { flex: 1 1 0; height: auto !important; min-height: 0; }
+  /* Carte : toute la place de sa moitié, hauteur réglée ignorée */
+  body:not(.fenetre-carte) #carte, body:not(.fenetre-carte) #carte[hidden] { display: block; height: auto !important; }
   #poignee-carte { height: 30px; box-sizing: border-box; cursor: default; }  /* hauteur voulue par l'auteur : 30 px */
   #replier-carte { display: none; }
   #bouton-onglets { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; height: 100%; padding: 0; border: 0;
     background: none; color: var(--texte); font-weight: 600; font-size: 0.85rem; line-height: 1; cursor: pointer; }
   /* Panneau : feuille par-dessus l'élément du bas (carte, ou visionneuse si la carte est en haut), de la hauteur exacte de cette zone
      (le bloc `aside`, jusqu'à la barre) ; l'élément du haut reste visible. La barre « Onglets » reste dessous pour le refermer */
-  #panneau { display: none; position: absolute; left: 0; right: 0; top: 0; bottom: 30px; z-index: 30; background: var(--fond);
+  #panneau { display: none; grid-row: 2; grid-column: 1; min-height: 0; position: relative; z-index: 30; background: var(--fond);
     border-top: 1px solid var(--bord); box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35); }
   body.onglets-ouverts #panneau { display: flex; }
   /* Barre d'outils sur toute la largeur ; captures et plein écran passent dessous, à droite, puis la mention de version (jamais en doublon :
@@ -1460,9 +1458,9 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   #lieu { position: absolute; left: 0.8rem; top: calc(0.6rem + var(--etiquette-element) + 5px); max-width: calc(100% - 6rem); box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
   #vue:has(#reglage-image.reglettes-ouvertes) #lieu { top: 4.6rem; }
   /* Carte : recherche et requêteur de route sur une seule ligne (la colonne de boutons reste à gauche), liste de suggestions plus large */
-  body:not(.carte-en-grand):not(.fenetre-carte) .requeteur { top: 10px; right: 10px; width: calc(56% - 10px); }
-  body:not(.carte-en-grand):not(.fenetre-carte) .recherche { right: calc(56% + 4px); width: calc(44% - 56px); }
-  body:not(.carte-en-grand):not(.fenetre-carte) .recherche ul { right: auto; width: calc(100vw - 80px); }
+  body:not(.fenetre-carte) .requeteur { top: 10px; right: 10px; width: calc(56% - 10px); }
+  body:not(.fenetre-carte) .recherche { right: calc(56% + 4px); width: calc(44% - 56px); }
+  body:not(.fenetre-carte) .recherche ul { right: auto; width: calc(100vw - 80px); }
   .maplibregl-ctrl-top-left .place-mesurer { left: 38px; }  /* à droite de la colonne de boutons (30 px) */
   /* Zones tactiles : onglets et boutons de la carte 44 px ; barres de la visionneuse, surface élargie sans changer le dessin */
   #onglets button { min-height: 44px; }
