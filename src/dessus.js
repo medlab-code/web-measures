@@ -605,16 +605,25 @@ const Dessus = (() => {
         jobs.push(fetchImage(url, signal).then((bitmap) => ({ bitmap, c, r })));
       }
     }
-    const parts = await Promise.all(jobs), { width, height } = parts[0].bitmap;
+    const settled = await Promise.allSettled(jobs);
+    const failed = settled.find((r) => r.status === "rejected");
+    if (failed) {
+      for (const r of settled) if (r.status === "fulfilled") r.value.bitmap.close();
+      throw failed.reason;
+    }
+    const parts = settled.map((r) => r.value), { width, height } = parts[0].bitmap;
     const scale = Math.min(1, limit / (cols * width));
     const canvas = document.createElement("canvas");
     const top = image ? 0.5 : first / rows;  // image entière : sa moitié haute reste hors du canevas
     canvas.width = Math.round(cols * width * scale);
     canvas.height = Math.round(rows * height * (1 - top) * scale);
     const context = canvas.getContext("2d");
-    for (const { bitmap, c, r } of parts) {
-      context.drawImage(bitmap, c * width * scale, (r * height - top * rows * height) * scale, width * scale, height * scale);
-      bitmap.close();
+    try {
+      for (const { bitmap, c, r } of parts) {
+        context.drawImage(bitmap, c * width * scale, (r * height - top * rows * height) * scale, width * scale, height * scale);
+      }
+    } finally {
+      for (const { bitmap } of parts) bitmap.close();
     }
     return { canvas, top };
   }
@@ -632,15 +641,18 @@ const Dessus = (() => {
     const picked = urls.length < OUTLINE_PHOTOS ? urls : [...Array(OUTLINE_PHOTOS)].map((_, i) => urls[Math.floor(i * step)]);
     const bitmaps = (await Promise.allSettled(picked.map((url) => fetchImage(url, signal))))
       .filter((r) => r.status === "fulfilled").map((r) => r.value);
-    if (signal.aborted) throw new DOMException("Interrompu", "AbortError");
     const W = 1024, H = 512, canvas = new OffscreenCanvas(W, H), context = canvas.getContext("2d");
     let n = 0;
-    for (const bitmap of bitmaps) {
-      if (bitmap.width === 2 * bitmap.height) {  // panorama entier seulement
-        context.globalAlpha = 1 / ++n;  // moyenne au fil des photos (dessin par la carte graphique)
-        context.drawImage(bitmap, 0, 0, W, H);
+    try {
+      if (signal.aborted) throw new DOMException("Interrompu", "AbortError");
+      for (const bitmap of bitmaps) {
+        if (bitmap.width === 2 * bitmap.height) {  // panorama entier seulement
+          context.globalAlpha = 1 / ++n;  // moyenne au fil des photos (dessin par la carte graphique)
+          context.drawImage(bitmap, 0, 0, W, H);
+        }
       }
-      bitmap.close();
+    } finally {
+      for (const bitmap of bitmaps) bitmap.close();
     }
     if (n < OUTLINE_PHOTOS / 2) return null;
     const { data } = context.getImageData(0, 0, W, H), rowOf = (e) => -e * H / 180 - 0.5 + H / 2;
@@ -883,18 +895,28 @@ const Dessus = (() => {
     return g.canvas;
   }
 
-  const bendTextures = new WeakMap();  // champ (bendField) -> texture, faite une fois
+  const bendTextures = new Map(), BEND_TEXTURES_MAX = 32;  // champ (bendField) -> texture, cache LRU borné
   function bendTexture(field) {
-    if (!bendTextures.has(field)) {
-      const g = context(), texture = g.createTexture();
-      g.bindTexture(g.TEXTURE_2D, texture);
-      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA16F, BEND, BEND, 0, g.RGBA, g.FLOAT, field);  // filtrable : bilinéaire
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+    const g = context();
+    if (bendTextures.has(field)) {
+      const texture = bendTextures.get(field);
+      bendTextures.delete(field);
       bendTextures.set(field, texture);
+      return texture;
     }
-    return bendTextures.get(field);
+    const texture = g.createTexture();
+    g.bindTexture(g.TEXTURE_2D, texture);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA16F, BEND, BEND, 0, g.RGBA, g.FLOAT, field);  // filtrable : bilinéaire
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+    bendTextures.set(field, texture);
+    if (bendTextures.size > BEND_TEXTURES_MAX) {
+      const oldest = bendTextures.keys().next().value;
+      g.deleteTexture(bendTextures.get(oldest));
+      bendTextures.delete(oldest);
+    }
+    return texture;
   }
 
   /** Cible de dessin hors du canevas : texture RGBA de size px (avec ses niveaux réduits si levels), profondeur. */
@@ -1002,6 +1024,8 @@ const Dessus = (() => {
   }
 
   let blendPx = null, blendIn = null, blendTmpA = null, blendTmpB = null, blendMask = null, blendW = null, blendV = null, blendGrid = null;
+  let blendReadFb = null, blendAlone = null, blendBoth = null;
+  const blendShiftTex = [];
   /** Comme render, raccords fondus : tout par la carte graphique, sauf les bandes basses (LOW x LOW), lues et floutées ici.
    * shortcut: deux voisines au plus (précédente et suivante), à étendre si la vue en prend davantage */
   function renderBlended(layers, terrain, frame = layers[0].pose, band = null, size = SIZE, zone = null) {
@@ -1023,12 +1047,18 @@ const Dessus = (() => {
     };
     const px = blendPx, inp = blendIn, mask = blendMask;
     // Bande basse de chaque photo seule (hors de son véhicule) : rendue à 512 px puis réduite à LOW px par mipmap
-    const read = g.createFramebuffer(), alone = target(lowRender, lowLevel + 1), rLow = radius(LOW_SIGMA), rFill = radius(FILL_SIGMA);
+    blendReadFb ??= g.createFramebuffer();
+    if (!blendAlone || blendAlone.size !== lowRender || blendAlone.levels !== lowLevel + 1) {
+      blendAlone?.target.free();
+      blendAlone = { size: lowRender, levels: lowLevel + 1, target: target(lowRender, lowLevel + 1) };
+    }
+    const read = blendReadFb, alone = blendAlone.target, rLow = radius(LOW_SIGMA), rFill = radius(FILL_SIGMA);
     const low = layers.map((layer) => {
       render([layer], terrain, frame, band, lowRender, 2, alone);
       if (lowLevel > 0) {
         g.bindTexture(g.TEXTURE_2D, alone.texture);
         g.generateMipmap(g.TEXTURE_2D);
+        g.bindTexture(g.TEXTURE_2D, null);
       }
       g.bindFramebuffer(g.FRAMEBUFFER, read);
       g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, alone.texture, lowLevel);
@@ -1042,11 +1072,10 @@ const Dessus = (() => {
         return v;
       });
     });
-    alone.free();
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, null, 0);
     g.bindFramebuffer(g.FRAMEBUFFER, null);
-    g.deleteFramebuffer(read);
     // Écart de chaque voisine à la photo affichée, étendu sous le véhicule (un seul flou du masque par voisine : identique sur R, V, B)
-    const shifts = low.slice(1).map((color) => {
+    const shifts = low.slice(1).map((color, idx) => {
       const grid = blendGrid;
       grid.fill(0);
       for (let q = 0; q < L2; q++) inp[q] = !Number.isNaN(low[0][0][q]) && !Number.isNaN(color[0][q]) ? 1 : 0;
@@ -1059,14 +1088,24 @@ const Dessus = (() => {
         const v = blur(inp, rFill, blendV);
         for (let q = 0; q < L2; q++) grid[4 * q + c] = w[q] > 1e-3 ? v[q] / w[q] : 0;
       }
-      const texture = g.createTexture();
-      g.bindTexture(g.TEXTURE_2D, texture);
-      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, LOW, LOW, 0, g.RGBA, g.FLOAT, grid);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
-      return texture;
+      if (!blendShiftTex[idx]) {
+        const texture = g.createTexture();
+        g.bindTexture(g.TEXTURE_2D, texture);
+        g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, LOW, LOW, 0, g.RGBA, g.FLOAT, grid);
+        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
+        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
+        blendShiftTex[idx] = texture;
+      } else {
+        g.bindTexture(g.TEXTURE_2D, blendShiftTex[idx]);
+        g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, LOW, LOW, g.RGBA, g.FLOAT, grid);
+      }
+      return blendShiftTex[idx];
     });
-    const both = dualTarget(size);
+    if (!blendBoth || blendBoth.size !== size) {
+      blendBoth?.target.free();
+      blendBoth = { size, target: dualTarget(size) };
+    }
+    const both = blendBoth.target;
     render(layers, terrain, frame, band, size, 0, both, REACH, zone);
     // Mélange sur le canevas
     if (g.canvas.width !== size) g.canvas.width = g.canvas.height = size;
@@ -1087,9 +1126,11 @@ const Dessus = (() => {
     g.uniform1i(BL.shift2, 3);
     g.uniform1f(BL.scale, k);
     g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+    for (let unit = 0; unit < 4; unit++) {
+      g.activeTexture(g.TEXTURE0 + unit);
+      g.bindTexture(g.TEXTURE_2D, null);
+    }
     g.activeTexture(g.TEXTURE0);
-    both.free();
-    shifts.forEach((texture) => g.deleteTexture(texture));
     return g.canvas;
   }
 
@@ -2792,7 +2833,14 @@ const Dessus = (() => {
   /** Vue jetée : image et photos libérées (mémoire graphique). */
   function forget(view) {
     stopWait(view);
-    view?.panos.forEach((pano) => gl.deleteTexture(pano.texture));
+    if (!gl || !view) return;
+    view.panos.forEach((pano) => gl.deleteTexture(pano.texture));
+    for (const r of view.joins?.results || []) {
+      if (r?.bend && bendTextures.has(r.bend)) {
+        gl.deleteTexture(bendTextures.get(r.bend));
+        bendTextures.delete(r.bend);
+      }
+    }
   }
   // Bird Eye éteinte : la dernière vue gardée (photos, terrain, hauteur, raccords, position) pour la rallumer sur la même
   // photo sans rien refaire, le temps de la session ; jetée dès qu'une autre photo est montrée
@@ -2809,6 +2857,7 @@ const Dessus = (() => {
     } catch { /* sans stockage : rien à vider */ }
     outlines.clear();
     computed.clear();
+    forget(parked);
     parked = null;
   }
   function remember(view) {
@@ -2932,7 +2981,7 @@ const Dessus = (() => {
       : render(layers, shown.terrain, layers[0].pose, band, size, 0, null, REACH, zone);
     // Image copiée dans le canevas d'affichage (un seul, réutilisé), source « canvas » de la carte : aucun encodage PNG
     if (displayed.width !== canvas.width || displayed.height !== canvas.height) [displayed.width, displayed.height] = [canvas.width, canvas.height];
-    const g = displayed.getContext("2d", { willReadFrequently: true });
+    const g = displayed.getContext("2d");
     g.clearRect(0, 0, displayed.width, displayed.height);
     g.drawImage(canvas, 0, 0);
   }
