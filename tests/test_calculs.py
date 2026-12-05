@@ -2046,6 +2046,12 @@ class Parcours(unittest.TestCase):
             self.assertEqual(first["points"], flat["points"])  # en attendant : sol plat
             waiting.pop()()
             line = json.loads(self.app.nose_line(5.0))
+            pending_far = json.loads(self.app.nose_line(7.0))
+            self.assertTrue(pending_far["sol_en_lecture"])
+            self.assertEqual(pending_far["sol_dz"], line["sol_dz"])  # relief précédent gardé en attendant la réponse
+            waiting.pop()()
+            done_far = json.loads(self.app.nose_line(7.0))
+            self.assertFalse(done_far["sol_en_lecture"])
         finally:
             web_app.precision.fetch_terrain = old
         self.assertEqual((line["sol"], line["sol_sigma"], line["sol_en_lecture"]), ("LiDAR HD", 0.08, False))
@@ -2121,6 +2127,19 @@ class Parcours(unittest.TestCase):
         dz = {x: v for x, v in line["sol_dz"]}
         self.assertAlmostEqual(dz[3.0] - dz[-3.0], 0.12 * abs(math.sin(math.radians(self.app._nose_axis() + 90))), delta=0.02)
         self.assertEqual(json.loads(self.app.nose_line(5.0))["inclinaison_source"], before["inclinaison_source"])  # up absent : pas de route
+        called = []
+        old_fetch = web_app.precision.fetch_terrain
+        web_app.precision.fetch_terrain = lambda *args: called.append(args)
+        try:
+            self.app.nose_ground.clear()
+            flat_tilt = {"up": None, "sigma": 0.5, "manual": False, "height": 1.93, "height_sigma": 0.04, "ground": None, "flat": True}
+            self.assertTrue(self.app.birdeye_tilt_set("p1", json.dumps(flat_tilt)))
+            flat_line = json.loads(self.app.nose_line(5.0))
+            self.assertEqual((flat_line["sol"], flat_line["sol_en_lecture"]), ("plat (vue du dessus)", False))
+            self.assertNotIn("sol_dz", flat_line)
+            self.assertEqual(called, [])
+        finally:
+            web_app.precision.fetch_terrain = old_fetch
         self.assertTrue(self.app.birdeye_tilt_set("p1", "null"))
         self.assertEqual(json.loads(self.app.nose_line(5.0))["hauteur"], before["hauteur"])
         host.install(**HOST)

@@ -64,7 +64,8 @@ class Nez:
             tilt = {"up": [round(float(v), 6) for v in tilt["up"]] if tilt.get("up") else None,
                     "sigma": round(float(tilt.get("sigma") or 0.0), 2), "manual": bool(tilt.get("manual")),
                     "height": round(float(height), 3) if height else None,
-                    "height_sigma": round(float(tilt.get("height_sigma") or 0.0), 3), "ground": ground}
+                    "height_sigma": round(float(tilt.get("height_sigma") or 0.0), 3), "ground": ground,
+                    "flat": bool(tilt.get("flat"))}
             changed = self._set_pitch_read(pic, tilt_pitch)
             old = self.birdeye_ground.get(pic)
             changed = changed or {k: v for k, v in (old or {}).items() if k != "route"} != tilt
@@ -181,7 +182,12 @@ class Nez:
             ground = self.nose_ground[key]
             if ground:
                 self.nose_ground_last = (base, ground)
-            return (ground or None), ground == {}
+                return ground, False
+            if ground == {}:
+                last = getattr(self, "nose_ground_last", None)
+                if last and last[0][:3] == base[:3]:
+                    return last[1], True
+            return None, ground == {}
         if not read:
             # glissement de la rotation : pas de nouvelle lecture, relief déjà lu pour cette caméra à l'angle précédent
             # (ou à la distance précédente : glissement de la droite en profondeur, relief approché en attendant)
@@ -210,7 +216,12 @@ class Nez:
         ground = self.nose_ground.get(key)
         if ground:
             self.nose_ground_last = (base, ground)
-        return (ground or None), ground == {}
+            return ground, False
+        if ground == {}:
+            last = getattr(self, "nose_ground_last", None)
+            if last and last[0][:3] == base[:3]:
+                return last[1], True
+        return None, ground == {}
 
     def _neighbours_here(self):
         """Vrai si la précédente et la suivante de la photo affichée (celles qui existent) sont chargées : l'axe est alors définitif."""
@@ -291,9 +302,13 @@ class Nez:
         fixed = self.calibration.position(item.get("collection"), lon, lat)  # position recalée de la séquence, si elle l'est
         if fixed:
             lon, lat = fixed[0], fixed[1]
+        bird = self.birdeye_ground.get(item.get("id"))
+        flat_bird = bool(bird and bird.get("flat"))
         smooth = self._birdeye_ground_dz(item.get("id"), lon, lat, axis, along, d)
         if smooth:  # terrain lissé de la vue du dessus : sans lecture, sans attente
             ground, reading = ("LiDAR HD (vue du dessus)", triangulation.LIDAR_ERROR, smooth), False
+        elif flat_bird:
+            ground, reading = None, False
         else:
             ground, reading = self._nose_ground(lon, lat, axis, along + rot - round(rot * 2) / 2, d, relief)
         dzs = ground[2] if ground else None
@@ -318,7 +333,7 @@ class Nez:
                "roulis_campagne": roll, "roulis_libelle": self._roll_label(item), "tangage_libelle": self._pitch_label(item), "inclinaison_source": tilt_source, "inclinaison_sigma": tilt_sigma,
                "inclinaison_confiance": self._nose_confidence(item),
                "inclinaison_en_calcul": self.tilts.pending(item.get("id")), "points": points, "lonlat": ends, "reach": NOSE_REACH,
-               "voisines": self._neighbours_here(), "sol": ground[0] if ground else NOSE_FLAT,
+               "voisines": self._neighbours_here(), "sol": ground[0] if ground else ("plat (vue du dessus)" if flat_bird else NOSE_FLAT),
                "sol_sigma": ground[1] if ground else None, "sol_en_lecture": reading}
         if ground:
             out["sol_dz"] = [[x, round(z, 3)] for x, z in ground[2]]

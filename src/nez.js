@@ -389,7 +389,7 @@ const Nez = {
 
     /** Source du sol et écart de sol aux deux poignées (« sol LiDAR HD : −8 cm à gauche, +3 cm à droite »). */
     function groundText() {
-      if (line.sol_en_lecture) return rotation === 0 ? "sol plat (relief non arrivé)" : "relief en lecture";
+      if (line.sol_en_lecture) return line.sol_dz || rotation !== 0 ? "relief en lecture" : "sol plat (relief non arrivé)";
       if (!line.sol_dz) return `sol ${line.sol}`;
       return `sol ${line.sol} : ${signed(groundAt(handles.gauche) * 100)} à gauche, ${signed(groundAt(handles.droit) * 100)} à droite`;
     }

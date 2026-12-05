@@ -2909,7 +2909,7 @@ const Dessus = (() => {
     const read = withNeighbours() && !pitchManual && terrain ? photoPitch(shown.sequence, main.pic) : undefined;
     const tilt = {
       up: main.groundTilt ? main.up : null, sigma: main.sigma, manual: Boolean(main.groundTilt) && (pitchManual || rollOffset !== DEFAULT_ROLL),
-      height: main.height, height_sigma: main.height_sigma, ground, route,
+      height: main.height, height_sigma: main.height_sigma, ground, flat: flatGround(shown.pose), route,
       route_manual: pitchManual || rollOffset !== DEFAULT_ROLL,
       pitch_read: read === undefined ? null : Math.round(read * 20) / 20,
     };
