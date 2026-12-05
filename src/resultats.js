@@ -239,7 +239,7 @@ const Resultats = {
       // carte en grand ou détachée : mesure et Bird Eye d'un clic
       measureButton.hidden = exportButton.hidden = !on && !etat.mapWindow;  // faucon et capture : toujours là (showMapMeasureButton)
       showMapMeasureButton();  // outil de la mesure : avec le bouton
-      swapButton.title = on ? "Remettre la carte et la visionneuse à leur place" : "Échanger la carte et la visionneuse (place et taille)";
+      swapLabel();
       if (on) {
         setColumnFolded(false);
         setFolded(false);
@@ -263,7 +263,16 @@ const Resultats = {
     const swapButton = Object.assign(document.createElement("button"), { type: "button", className: "echanger-vues",
       innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>', ariaLabel: "Échanger la carte et la visionneuse" });
     swapButton.setAttribute("aria-pressed", "false");
-    swapButton.title = "Échanger la carte et la visionneuse (place et taille)";
+    // Téléphone en portrait (mêmes conditions que style.css) : le bouton inverse le haut et le bas ; infobulle et aria-label disent l'action
+    const portraitSwap = window.matchMedia("(orientation: portrait) and (max-width: 900px)");
+    function swapLabel() {
+      const on = etat.swapped;
+      swapButton.title = portraitSwap.matches ? (on ? "Visionneuse en haut, carte en bas" : "Carte en haut, visionneuse en bas")
+        : on ? "Remettre la carte et la visionneuse à leur place" : "Échanger la carte et la visionneuse (place et taille)";
+      swapButton.setAttribute("aria-label", portraitSwap.matches ? swapButton.title : "Échanger la carte et la visionneuse");
+    }
+    portraitSwap.addEventListener("change", swapLabel);
+    swapLabel();
     swapButton.addEventListener("click", () => {
       userSwap = !etat.swapped;
       if (!userSwap) measureSwap = false;  // remis en place à la main, même pendant la mesure
