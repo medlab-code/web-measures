@@ -495,7 +495,7 @@ const Nez = {
       const waitingNow = active && Boolean(line) && !line.error && !usable();
       if (waitingNow) {
         waitAnimation ??= Attente.start($("#vue"), { icone: Attente.icones.largeur, message: "" });
-        waitAnimation.etape(!shown() ? "Repérage des bords de la route" : "Calage sur la vue du dessus");
+        waitAnimation.etape(!shown() ? "Ligne de mesure" : "Calage sur la vue du dessus");
       } else if (waitAnimation) {
         if (!active || !line || line.error) waitAnimation.fin();
         else if (calage.pic === photoId && calage.state === "impossible") waitAnimation.echec("Calage impossible");
