@@ -376,6 +376,8 @@ import { Visionneuse } from "./visionneuse.js";
   Recherche.attach(map);
   Requeteur.attach(map, (...args) => openNearest(...args));  // choix de la photo : déclaré plus bas
   Carte.showMilestones(map);
+  // Style vectoriel du fond (ou des noms) non téléchargé : bulle de la carte (celle de la carte détachée aussi : même carte)
+  map.on("fondindisponible", () => setStatus("Fond de carte indisponible", "echec"));
 
   // Services : bilan dans la section, point rouge sur son bouton du pied s'il en manque ; vérifiés une fois le calcul
   // prêt (ou en échec) : leurs requêtes ne retardent pas Pyodide

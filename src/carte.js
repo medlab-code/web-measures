@@ -727,6 +727,7 @@ const Carte = (() => {
       } catch (error) {
         console.warn(`Fond vectoriel ${key} indisponible :`, error);
         base.loading = null;  // nouvel essai au prochain choix du fond
+        map.fire("fondindisponible");  // l'application prévient l'utilisateur (une fois par échec : un seul chargement à la fois)
       }
     })();
   }
@@ -769,6 +770,7 @@ const Carte = (() => {
       } catch (error) {
         console.warn("Noms du Plan IGN indisponibles :", error);
         namesLoading = null;  // nouvel essai au prochain choix du fond
+        map.fire("fondindisponible");
       }
     })();
   }
