@@ -559,13 +559,20 @@ const Reglages = {
       }
     });
     $("#profil-png").addEventListener("click", async () => {
-      const dialog = $("#fenetre-profil"), title = dialog.querySelector("h2").textContent;
-      const name = await photoFileName("Profil", "png", { road: etat.edgeProfile?.road });
-      const save = await saveAs(name, "image/png");  // au clic
-      if (!save) return;
-      await save(await Profil.png(dialog.querySelector("svg"), title, dialog.querySelector(".legende"),
-        dialog.querySelector("svg.profil-long")));
-      setStatus("Profil enregistré en PNG.");
+      const button = $("#profil-png"), dialog = $("#fenetre-profil"), title = dialog.querySelector("h2").textContent;
+      button.disabled = true;
+      try {
+        const name = await photoFileName("Profil", "png", { road: etat.edgeProfile?.road });
+        const save = await saveAs(name, "image/png");  // au clic
+        if (!save) return;
+        await save(await Profil.png(dialog.querySelector("svg"), title, dialog.querySelector(".legende"),
+          dialog.querySelector("svg.profil-long")));
+        setStatus("Profil enregistré en PNG.");
+      } catch (error) {
+        setStatus(echec("Profil PNG impossible", error, "Export PNG du profil :"), "echec");
+      } finally {
+        button.disabled = false;
+      }
     });
     $("#profil-pdf-long").checked = store.get("profil-pdf-long") === "1";
     $("#profil-pdf-long").addEventListener("change", (event) => store.set("profil-pdf-long", event.target.checked ? "1" : "0"));
@@ -600,6 +607,7 @@ const Reglages = {
     // le scintillement des détails fins vus de loin. Photo Sphere Viewer crée ses textures sans
     // mipmaps, sans lesquels l'anisotropie n'a guère d'effet : on les active (trilinéaire).
     // Chaque texture n'est traitée qu'une fois ; décoché, le filtre d'origine revient.
+    const THREE_LINEAR_FILTER = 1006, THREE_LINEAR_MIPMAP_LINEAR = 1008;
     function anisotropic(on) {
       const r = etat.psv?.renderer;
       if (!r?.scene?.traverse) return;
@@ -614,7 +622,7 @@ const Reglages = {
             t.webAniso = on;
             t.anisotropy = on ? Math.min(16, max) : 1;  // limité par la carte graphique
             t.generateMipmaps = on;
-            t.minFilter = on ? 1008 : 1006;  // THREE.LinearMipmapLinearFilter : THREE.LinearFilter
+            t.minFilter = on ? THREE_LINEAR_MIPMAP_LINEAR : THREE_LINEAR_FILTER;
             t.needsUpdate = true;
             changed = true;
           }
@@ -646,13 +654,18 @@ const Reglages = {
       host.applyMeasureUi();
       host.showParcelMark();
     });
+    let anisoTimer = 0;
+    const syncAnisoTimer = (on) => {
+      clearInterval(anisoTimer);
+      anisoTimer = on ? setInterval(() => anisotropic(true), 1000) : 0;
+    };
     $("#anisotrope").checked = store.get("anisotrope") === "1";
+    syncAnisoTimer($("#anisotrope").checked);
     $("#anisotrope").addEventListener("change", (event) => {
       store.set("anisotrope", event.target.checked ? "1" : "0");
       anisotropic(event.target.checked);
+      syncAnisoTimer(event.target.checked);
     });
-    // Toutes les secondes, pour les tuiles chargées au fil de la navigation
-    setInterval(() => { if ($("#anisotrope").checked) anisotropic(true); }, 1000);
     return { updateProfile };
   },
 };

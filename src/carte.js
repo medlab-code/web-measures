@@ -932,6 +932,7 @@ const Carte = (() => {
    * la zone vue (élargie) est demandée au WFS si aucune zone déjà chargée ne la contient ;
    * entités gardées par jeu de données (petite échelle ou précis) et par identifiant. */
   const adminCache = new Map();  // "jeu:couche" -> { boxes: [[o, s, e, n]], features: Map }
+  const ADMIN_BOXES_MAX = 64, ADMIN_FEATURES_MAX = 4000;
   let adminNames = false, adminTimer = null;  // adminNames : fond « orthophoto avec noms » (limites des communes)
 
   function showAdmin(map) {
@@ -978,6 +979,7 @@ const Carte = (() => {
       const w = view[2] - view[0], h = view[3] - view[1];
       const box = [view[0] - w / 2, view[1] - h / 2, view[2] + w / 2, view[3] + h / 2];
       entry.boxes.push(box);
+      if (entry.boxes.length > ADMIN_BOXES_MAX) entry.boxes.shift();
       const params = new URLSearchParams({
         SERVICE: "WFS", VERSION: "2.0.0", REQUEST: "GetFeature", TYPENAMES: key,
         OUTPUTFORMAT: "application/json", SRSNAME: "EPSG:4326", COUNT: "1000", PROPERTYNAME: properties,
@@ -989,7 +991,14 @@ const Carte = (() => {
           return response.json();
         })
         .then((data) => {
-          for (const f of data.features || []) entry.features.set(f.properties?.cleabs ?? f.id, f);
+          for (const f of data.features || []) {
+            const id = f.properties?.cleabs ?? f.id;
+            entry.features.delete(id);
+            entry.features.set(id, f);
+          }
+          while (entry.features.size > ADMIN_FEATURES_MAX) {
+            entry.features.delete(entry.features.keys().next().value);
+          }
           all();
         })
         .catch((error) => {
@@ -1412,12 +1421,19 @@ const Carte = (() => {
    * OVERLAY_MAX_LIFT fois sa hauteur (comme dans la visionneuse, voir mesure.js declutterLabels). */
   function declutterOverlayLabels(map) {
     const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom + 2 && a.bottom + 2 > b.top;
-    const placed = labels.map((m) => m.getElement().getBoundingClientRect()).filter((r) => r.width);
+    // Écritures groupées avant les lectures pour éviter les recalculs de mise en page en boucle
     for (const marker of overlayLabels) {
       const label = marker.getElement().firstChild;
       label.style.transform = "";
       label.style.visibility = "";
-      const rect = label.getBoundingClientRect(), limit = OVERLAY_MAX_LIFT * rect.height;
+    }
+    const placed = labels.map((m) => m.getElement().getBoundingClientRect()).filter((r) => r.width);
+    const rects = overlayLabels.map((m) => {
+      const label = m.getElement().firstChild;
+      return { label, rect: label.getBoundingClientRect() };
+    });
+    for (const { label, rect } of rects) {
+      const limit = OVERLAY_MAX_LIFT * rect.height;
       let shift = 0, r = rect;
       for (let other = placed.find((p) => hit(r, p)); other && -shift <= limit; other = placed.find((p) => hit(r, p))) {
         shift -= r.bottom + 2 - other.top;
@@ -1653,17 +1669,19 @@ const Carte = (() => {
   const labelOffset = (element) => [0, labelSide(element) * LABEL_OFFSET];
 
   function declutter() {
+    const items = stacked.map((marker) => ({ marker, element: marker.getElement(), ...besideLine(marker) }));
+    for (const item of items) item.marker.setOffset([item.dir[0] * item.gap, item.dir[1] * item.gap]);
+    for (const item of items) item.rect = item.element.getBoundingClientRect();
     const placed = [];
-    for (const marker of stacked) {
-      const element = marker.getElement();
-      const { dir, gap } = besideLine(marker);
-      marker.setOffset([dir[0] * gap, dir[1] * gap]);
-      let rect = element.getBoundingClientRect();
-      for (let k = 1; k <= 10 && placed.some((p) => overlaps(p, rect)); k++) {
-        const d = gap + k * (rect.height + 2);
-        marker.setOffset([dir[0] * d, dir[1] * d]);
-        rect = element.getBoundingClientRect();
+    for (const { marker, dir, gap, rect: base } of items) {
+      let rect = base, d = gap, k = 0;
+      for (let step = 1; step <= 10 && placed.some((p) => overlaps(p, rect)); step++) {
+        k = step;
+        d = gap + step * (base.height + 2);
+        const dx = dir[0] * (d - gap), dy = dir[1] * (d - gap);
+        rect = { left: base.left + dx, right: base.right + dx, top: base.top + dy, bottom: base.bottom + dy, height: base.height };
       }
+      if (k > 0) marker.setOffset([dir[0] * d, dir[1] * d]);
       placed.push(rect);
     }
   }
@@ -1678,14 +1696,16 @@ const Carte = (() => {
   let sublabelsBound = false;
 
   function placeSublabels(map) {
-    for (const { marker, text, a, b } of sublabels) {
+    const items = sublabels.map(({ marker, text, a, b }) => {
       const pa = map.project(a), pb = map.project(b);
       let angle = Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180 / Math.PI;
       if (angle > 90) angle -= 180;
       if (angle < -90) angle += 180;
+      return { marker, text, angle, length: Math.hypot(pb.x - pa.x, pb.y - pa.y), width: text.offsetWidth };
+    });
+    for (const { marker, text, angle, length, width } of items) {
       marker.setRotation(angle);
-      const length = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-      text.style.visibility = length >= 2 * text.offsetWidth ? "visible" : "hidden";
+      text.style.visibility = length >= 2 * width ? "visible" : "hidden";
     }
   }
 

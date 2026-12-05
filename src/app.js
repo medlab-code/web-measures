@@ -12,6 +12,7 @@ import { Choix } from "./choix.js";
 import { Couche } from "./couche.js";
 import { Dessus } from "./dessus.js";
 import { Disposition } from "./disposition.js";
+import { echec } from "./erreurs.js";
 import { Favoris } from "./favoris.js";
 import { Fiche } from "./fiche.js";
 import { FichePdf } from "./fiche-pdf.js";
@@ -231,32 +232,31 @@ import { pourUtilisateur } from "./erreurs.js";
     }
     return `${a.toString(16)}${b.toString(16)}-${text.length}`;
   }
-  function emptyAnswer(text) {  // rien à cet endroit : pas de tronçon, de commune ni d'altitude
+  function parseJson(text) {
     try {
-      const data = JSON.parse(text);
-      if (Array.isArray(data)) return !data.length;
-      if (Array.isArray(data.features)) return !data.features.length;
-      if (Array.isArray(data.elevations)) return data.elevations.every((z) => !(Number(z?.z ?? z) > -9999));
-    } catch { /* pas du JSON */ }
+      return { ok: true, data: JSON.parse(text) };
+    } catch {
+      return { ok: false, data: null };
+    }
+  }
+  function emptyData(data) {  // rien à cet endroit : pas de tronçon, de commune ni d'altitude
+    if (Array.isArray(data)) return !data.length;
+    if (data && Array.isArray(data.features)) return !data.features.length;
+    if (data && Array.isArray(data.elevations)) return data.elevations.every((z) => !(Number(z?.z ?? z) > -9999));
     return false;
   }
   /** Réponse JSON lisible : les services gardés n'en rendent pas d'autre. La Géoplateforme renvoie parfois, avec un statut 200,
    * sa page de statistiques (« # HELP jmx… », 20/11/2026) : gardée 90 jours, elle était resservie à chaque essai
    * (« Analyse fine impossible : Unexpected token '#' », 5331221f-7a1f-4ace-b4de-9cf94a57e4d2). */
-  function readable(text) {
-    try {
-      JSON.parse(text);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  async function storeGeo(cache, url, response) {
-    const text = await response.text();
-    if (!readable(text)) return;  // pas gardée : le prochain appel redemande au service
+  const readable = (text) => parseJson(text).ok;
+  const geoParsed = new WeakMap();  // Response -> { text, data } déjà analysé par geoFetch (évite de relire/parser)
+  async function storeGeo(cache, url, response, parsed = geoParsed.get(response)) {
+    const text = parsed ? parsed.text : await response.text();
+    const checked = parsed ? { ok: true, data: parsed.data } : parseJson(text);
+    if (!checked.ok) return;  // pas gardée : le prochain appel redemande au service
     const headers = new Headers(response.headers);
     headers.set("x-mis-en-cache", String(Date.now()));
-    headers.set("x-vide", emptyAnswer(text) ? "1" : "0");
+    headers.set("x-vide", emptyData(checked.data) ? "1" : "0");
     headers.set("x-taille", String(new Blob([text]).size));
     headers.set("x-json-ok", "1");
     await cache.put(url, new Response(text, { status: response.status, statusText: response.statusText, headers }));
@@ -314,8 +314,20 @@ import { pourUtilisateur } from "./erreurs.js";
    * (storeGeo ne la garde pas). */
   async function geoFetch(input, init) {
     const response = await trackedFetch(input, init);
-    if (!response.ok || readable(await response.clone().text().catch(() => ""))) return response;
-    return trackedFetch(input, { ...init, cache: "reload" });
+    if (!response.ok) return response;
+    const text = await response.clone().text().catch(() => "");
+    const parsed = parseJson(text);
+    if (parsed.ok) {
+      geoParsed.set(response, { text, data: parsed.data });
+      return response;
+    }
+    const retried = await trackedFetch(input, { ...init, cache: "reload" });
+    if (retried.ok) {
+      const retriedText = await retried.clone().text().catch(() => "");
+      const retriedParsed = parseJson(retriedText);
+      if (retriedParsed.ok) geoParsed.set(retried, { text: retriedText, data: retriedParsed.data });
+    }
+    return retried;
   }
   window.fetch = async (input, init) => {
     const url = input?.url ?? String(input);
@@ -331,7 +343,10 @@ import { pourUtilisateur } from "./erreurs.js";
     if (hit && age < (hit.headers.get("x-vide") === "1" ? CACHE_EMPTY_LIFE : CACHE_LIFE)) return hit;
     try {
       const response = await geoFetch(input, init);
-      if (response.ok) storeGeo(cache, key, response.clone()).catch((error) => console.warn("Cache :", error));
+      if (response.ok) {
+        const parsed = geoParsed.get(response);
+        storeGeo(cache, key, parsed ? response : response.clone(), parsed).catch((error) => console.warn("Cache :", error));
+      }
       return !response.ok && hit ? hit : response;  // refus ou erreur : la réponse plus ancienne
     } catch (error) {
       if (hit && error?.name !== "AbortError") return hit;  // service muet ou en panne : idem
@@ -649,11 +664,21 @@ import { pourUtilisateur } from "./erreurs.js";
 
   // Thème : comme le système (prefers-color-scheme), ou jour / nuit forcé (data-theme, posé dès le
   // <head> pour éviter un éclair)
+  const darkScheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+  function applyTheme() {
+    const chosen = $("#theme").value;
+    if (chosen) document.documentElement.dataset.theme = chosen;
+    else if (darkScheme?.matches) document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+  }
   $("#theme").value = store.get("theme", "");
+  applyTheme();
   $("#theme").addEventListener("change", () => {
     store.set("theme", $("#theme").value);
-    if ($("#theme").value) document.documentElement.dataset.theme = $("#theme").value;
-    else delete document.documentElement.dataset.theme;
+    applyTheme();
+  });
+  darkScheme?.addEventListener("change", () => {
+    if (!$("#theme").value) applyTheme();
   });
 
   // Taille des boutons et étiquettes au style commun (variable CSS --echelle-ui, lue par style.css : 1, 1,25 ou 1,5) ; gardée, effet immédiat
@@ -1207,16 +1232,24 @@ import { pourUtilisateur } from "./erreurs.js";
 
 
   $("#csv").addEventListener("click", async () => {
-    const geojson = etat.app.export_geojson();
-    if (await download("\ufeff" + etat.app.export_csv(), await exportName("mesures", "csv", true), "text/csv")) etat.exported = geojson;
-    saveResults();
-    showResultsInfo();
+    try {
+      const geojson = etat.app.export_geojson();
+      if (await download("\ufeff" + etat.app.export_csv(), await exportName("mesures", "csv", true), "text/csv")) etat.exported = geojson;
+      saveResults();
+      showResultsInfo();
+    } catch (error) {
+      setStatus(echec("Export CSV impossible", error, "Export CSV :"), "echec");
+    }
   });
   $("#geojson").addEventListener("click", async () => {
-    const geojson = etat.app.export_geojson();
-    if (await download(geojson, await exportName("mesures", "geojson", true), "application/geo+json")) etat.exported = geojson;
-    saveResults();
-    showResultsInfo();
+    try {
+      const geojson = etat.app.export_geojson();
+      if (await download(geojson, await exportName("mesures", "geojson", true), "application/geo+json")) etat.exported = geojson;
+      saveResults();
+      showResultsInfo();
+    } catch (error) {
+      setStatus(echec("Export GeoJSON impossible", error, "Export GeoJSON :"), "echec");
+    }
   });
 
   // Relevé d'objets, dossier de travail, modèles de champs, import des calages : src/releve.js

@@ -187,6 +187,44 @@ const Mesure = {
       actionShown = on;
     }
 
+    function measureCard(mode) {
+      if (mode === "height") return ["Hauteur", ["Pied", "Sommet"], etat.aiming ? 0 : etat.newMeasure ? 2 : 1];
+      if (mode === "releve") return ["Relevé d'objets", ["Objet visé", "Ses champs"], 0];
+      if (mode === "carte") {
+        return Dessus.tool() === "surface"
+          ? ["Surface sur la carte", ["Sommets", "Fermeture"], Dessus.hasStart() ? 1 : 0]
+          : ["Longueur sur la carte", ["Départ", "Arrivée"], Dessus.hasStart() ? 1 : 0];
+      }
+      return ["Calage de l'inclinaison", ["Deux objets verticaux"], 0];
+    }
+
+    function measureHint(mode) {
+      if (mode === "releve") {
+        return "Relevé d'objets : visez l'objet depuis plusieurs photos puis « Valider le point triangulé », ou gardez-le sur une seule photo";
+      }
+      if (mode === "height") {
+        if (etat.aiming) return "Hauteur, étape 1 : visez le pied depuis plusieurs photos (lecteur, carte), puis « Valider le point triangulé »";
+        if (etat.newMeasure && etat.height?.validee) {
+          return `Mesure envoyée dans l'onglet Mesures. Autre hauteur depuis ce point : « Nouvelle mesure depuis ${etat.newMeasure} » ; autre objet : « Nouveau point de référence ».`;
+        }
+        if (etat.newMeasure) {
+          return `Hauteur faite : « Valider la mesure » l'envoie dans l'onglet Mesures (sans validation, elle est abandonnée) ; cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`;
+        }
+        return "Hauteur, étape 2 : cliquez le sommet (le pied est le point visé) ; autre photo : par la carte";
+      }
+      if (mode === "carte") {
+        if (Dessus.tool() === "surface") {
+          return "Surface sur la carte : cliquez les sommets, puis le dernier (ou le premier) pour fermer ; Échap : tout retirer, Effacer : le dernier";
+        }
+        return `Longueur sur la carte : cliquez ${Dessus.hasStart() ? "l'arrivée" : "le départ"}, `
+          + "de préférence sur la vue Bird Eye (allumée : avec incertitude), en face de la caméra ; Échap : retirer le départ";
+      }
+      if (mode === "tilt") {
+        return "Choisissez des objets verticaux pour effectuer un calage de l'image. Visez d'abord le pied puis le sommet de l'objet vertical pour le valider. Essayez de caler au moins deux objets à 90° l'un de l'autre. La précision augmente avec le nombre d'objets calés.";
+      }
+      return "Navigation désactivée dans la visionneuse pendant une mesure";
+    }
+
     /** Navigation, flèches, curseur au sol et pointeur de la visionneuse selon le bouton « Mesure ». */
     function applyMeasureUi() {
       $("#mesure").setAttribute("aria-pressed", String(etat.measuring));
@@ -203,11 +241,7 @@ const Mesure = {
       // Même état en toutes lettres, sous le rappel du mode (comme les voyants)
       // Carte d'étape (en bas, en mesure) : nom de la mesure et ses étapes, la courante en couleur
       $("#vue").classList.toggle("en-mesure", etat.measuring && mode !== "carte");  // mesure sur la carte : la visionneuse reste libre
-      const [title, steps, current] = mode === "height" ? ["Hauteur", ["Pied", "Sommet"], etat.aiming ? 0 : etat.newMeasure ? 2 : 1]
-        : mode === "releve" ? ["Relevé d'objets", ["Objet visé", "Ses champs"], 0]
-        : mode === "carte" ? Dessus.tool() === "surface" ? ["Surface sur la carte", ["Sommets", "Fermeture"], Dessus.hasStart() ? 1 : 0]
-          : ["Longueur sur la carte", ["Départ", "Arrivée"], Dessus.hasStart() ? 1 : 0]
-        : ["Calage de l'inclinaison", ["Deux objets verticaux"], 0];
+      const [title, steps, current] = measureCard(mode);
       $("#nom-mesure").textContent = title;
       $("#etapes").replaceChildren(...steps.map((step, k) => Object.assign(document.createElement("li"), {
         textContent: steps.length > 1 ? `${k + 1} · ${step}` : step, className: k < current ? "faite" : k === current ? "courante" : "" })));
@@ -215,24 +249,9 @@ const Mesure = {
       state.hidden = !sighting && !taking;
       state.className = sighting ? "visee" : taking ? "prise" : "";
       state.textContent = sighting ? "Triangulation en cours" : taking ? "Mesure en cours" : "";
-      $("#mode-mesure").textContent = mode === "releve"
-          ? "Relevé d'objets : visez l'objet depuis plusieurs photos puis « Valider le point triangulé », ou gardez-le sur une seule photo"
-        : mode === "height" && etat.aiming
-          ? "Hauteur, étape 1 : visez le pied depuis plusieurs photos (lecteur, carte), puis « Valider le point triangulé »"
-        : mode === "height" && etat.newMeasure && etat.height?.validee
-          ? `Mesure envoyée dans l'onglet Mesures. Autre hauteur depuis ce point : « Nouvelle mesure depuis ${etat.newMeasure} » ; autre objet : « Nouveau point de référence ».`
-        : mode === "height" && etat.newMeasure
-          ? `Hauteur faite : « Valider la mesure » l'envoie dans l'onglet Mesures (sans validation, elle est abandonnée) ; cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`
-        : mode === "height" ? "Hauteur, étape 2 : cliquez le sommet (le pied est le point visé) ; autre photo : par la carte"
-        : mode === "carte" && Dessus.tool() === "surface"
-          ? "Surface sur la carte : cliquez les sommets, puis le dernier (ou le premier) pour fermer ; Échap : tout retirer, Effacer : le dernier"
-        : mode === "carte" ? `Longueur sur la carte : cliquez ${Dessus.hasStart() ? "l'arrivée" : "le départ"}, `
-          + "de préférence sur la vue Bird Eye (allumée : avec incertitude), en face de la caméra ; Échap : retirer le départ"
-        : mode === "tilt" ? "Choisissez des objets verticaux pour effectuer un calage de l'image. Visez d'abord le pied puis le sommet de l'objet vertical pour le valider. Essayez de caler au moins deux objets à 90° l'un de l'autre. La précision augmente avec le nombre d'objets calés."
-        : "Navigation désactivée dans la visionneuse pendant une mesure";
       // Nom de la mesure et étape déjà dans l'en-tête de la carte d'étape (« Hauteur, étape 1 : »…) : retirés
       const MODE_NAMES = /^(?:Hauteur|Largeur|Relevé d'objets|Longueur sur la carte|Surface sur la carte|Calage de l'inclinaison)[^:]*: /;
-      const tip = $("#mode-mesure").textContent.replace(MODE_NAMES, "");
+      const tip = measureHint(mode).replace(MODE_NAMES, "");
       $("#mode-mesure").textContent = tip[0].toUpperCase() + tip.slice(1);
       showModeOptions();
       showModeButtons();

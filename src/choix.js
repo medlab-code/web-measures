@@ -787,7 +787,7 @@ const Choix = {
           if (etat.photo !== feature) return;  // photo déjà quittée
           $carte("#fond option[value=express]").textContent = used == null ? "Ortho-express (aucune ici)"
             : `Ortho-express ${used}` + (used === year ? "" : ` (photo de ${year})`);
-        });
+        }).catch((error) => console.warn("Ortho-express :", error));
       }
       showPlace(feature);
     }

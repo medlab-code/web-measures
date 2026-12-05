@@ -103,9 +103,9 @@ const Nuage = (() => {
   }
   async function download(url, start, length) {
     for (let attempt = 0; ; attempt++) {
-      const wait = last + 1100 - Date.now();
-      if (wait > 0) await sleep(wait);
-      last = Date.now();
+      const now = Date.now(), slot = Math.max(now, last + 1100);
+      last = slot;
+      if (slot > now) await sleep(slot - now);
       count.requests++;
       const r = await fetch(url, { headers: { Range: `bytes=${start}-${start + length - 1}` } });
       if (r.status === 429 && attempt < 5) { await sleep(2000); continue; }
@@ -117,19 +117,33 @@ const Nuage = (() => {
   }
 
   // Lecteur COPC minimal : en-tête LAS 1.4, VLR « copc » (info), pages de la hiérarchie, morceaux LAZ
-  const tiles = new Map();
+  const LAS_HEADER_VLR_COPC_BYTES = 589;  // en-tête LAS 1.4 (375) + en-tête VLR (54) + info COPC (160)
+  const LAS_POINT_FORMAT_OFF = 104, LAS_POINT_LENGTH_OFF = 105;
+  const LAS_SCALE_OFFS = [131, 139, 147], LAS_OFFSET_OFFS = [155, 163, 171];
+  const COPC_VLR_USER_OFF = 377, COPC_VLR_USER_LEN = 16;
+  const COPC_CENTER_OFFS = [429, 437, 445], COPC_HALF_OFF = 453, COPC_ROOT_OFFS = [469, 477];
+  const COPC_ENTRY_BYTES = 32, COPC_ENTRY_AT_OFF = 16, COPC_ENTRY_LEN_OFF = 24, COPC_ENTRY_COUNT_OFF = 28;
+  const LAS_PT_INTENSITY_OFF = 12, LAS_PT_FLAGS_OFF = 14, LAS_PT_CLASS_LEGACY_OFF = 15, LAS_PT_CLASS_EXT_OFF = 16;
+
+  const tiles = new Map(), TILES_MAX = 24;
   async function openTile(url) {
-    if (tiles.has(url)) return tiles.get(url);
-    const h = await range(url, 0, 589);  // en-tête (375 octets), en-tête de VLR (54), info COPC (160)
+    if (tiles.has(url)) {
+      const tile = tiles.get(url);
+      tiles.delete(url);
+      tiles.set(url, tile);
+      return tile;
+    }
+    const h = await range(url, 0, LAS_HEADER_VLR_COPC_BYTES);
     const f64 = (o) => h.getFloat64(o, true), u64 = (o) => Number(h.getBigUint64(o, true));
-    const user = new TextDecoder().decode(new Uint8Array(h.buffer, 377, 16)).replace(/\0.*/, "");
+    const user = new TextDecoder().decode(new Uint8Array(h.buffer, COPC_VLR_USER_OFF, COPC_VLR_USER_LEN)).replace(/\0.*/, "");
     if (user !== "copc") throw new Error("nuage LiDAR : dalle illisible (pas au format COPC)");
     const tile = {
-      url, format: h.getUint8(104) & 0x3f, length: h.getUint16(105, true),
-      scale: [f64(131), f64(139), f64(147)], offset: [f64(155), f64(163), f64(171)],
-      center: [f64(429), f64(437), f64(445)], half: f64(453), root: [u64(469), u64(477)], pages: new Map(),
+      url, format: h.getUint8(LAS_POINT_FORMAT_OFF) & 0x3f, length: h.getUint16(LAS_POINT_LENGTH_OFF, true),
+      scale: LAS_SCALE_OFFS.map(f64), offset: LAS_OFFSET_OFFS.map(f64),
+      center: COPC_CENTER_OFFS.map(f64), half: f64(COPC_HALF_OFF), root: COPC_ROOT_OFFS.map(u64), pages: new Map(),
     };
     tiles.set(url, tile);
+    if (tiles.size > TILES_MAX) tiles.delete(tiles.keys().next().value);
     return tile;
   }
 
@@ -145,9 +159,10 @@ const Nuage = (() => {
       const key = offset + ":" + size;
       if (!tile.pages.has(key)) tile.pages.set(key, await range(tile.url, offset, size));
       const v = tile.pages.get(key);
-      for (let o = 0; o < v.byteLength; o += 32) {
+      for (let o = 0; o < v.byteLength; o += COPC_ENTRY_BYTES) {
         const [d, x, y, z] = [0, 4, 8, 12].map((k) => v.getInt32(o + k, true));
-        const at = Number(v.getBigUint64(o + 16, true)), length = v.getInt32(o + 24, true), n = v.getInt32(o + 28, true);
+        const at = Number(v.getBigUint64(o + COPC_ENTRY_AT_OFF, true));
+        const length = v.getInt32(o + COPC_ENTRY_LEN_OFF, true), n = v.getInt32(o + COPC_ENTRY_COUNT_OFF, true);
         if (!touches(d, x, y)) continue;
         if (n === -1) await page(at, length);  // page de hiérarchie fille
         else if (n > 0) out.push({ d, x, y, z, at, length, count: n });
@@ -165,15 +180,18 @@ const Nuage = (() => {
       && Math.abs(cy * ux - cx * uy) <= along + half * (Math.abs(ux) + Math.abs(uy));
   };
 
-  let lazPerf = null;
-  async function laz() {
-    if (lazPerf) return lazPerf;
-    if (typeof createLazPerf === "undefined") {
-      await new Promise((resolve, reject) => document.head.append(Object.assign(document.createElement("script"),
-        { src: LAZ, onload: resolve, onerror: () => reject(new ErreurClaire("nuage LiDAR : décodeur injoignable (réseau ?)")) })));
+  let lazPromise = null;
+  function laz() {
+    if (!lazPromise) {
+      lazPromise = (async () => {
+        if (typeof createLazPerf === "undefined") {
+          await new Promise((resolve, reject) => document.head.append(Object.assign(document.createElement("script"),
+            { src: LAZ, onload: resolve, onerror: () => reject(new ErreurClaire("nuage LiDAR : décodeur injoignable (réseau ?)")) })));
+        }
+        return createLazPerf();  // eslint-disable-line no-undef
+      })().catch((error) => { lazPromise = null; throw error; });
     }
-    lazPerf = await createLazPerf();  // eslint-disable-line no-undef
-    return lazPerf;
+    return lazPromise;
   }
 
   /** Points du sol (classe 2), de la végétation (3 basse, 4 moyenne, 5 haute) et de l'eau (9) d'un nœud : [x, y, z, intensité, classe, nombre de retours]
@@ -188,15 +206,20 @@ const Nuage = (() => {
       lib.HEAPU8.set(new Uint8Array(data.buffer), input);
       decoder.open(tile.format, tile.length, input);
       const [sx, sy, sz] = tile.scale, [ox, oy, oz] = tile.offset;
+      let heapBuf = lib.HEAPU8.buffer, v = new DataView(heapBuf, output, tile.length);
       for (let i = 0; i < node.count; i++) {
         decoder.getPoint(output);
-        const v = new DataView(lib.HEAPU8.buffer, output, tile.length);  // HEAPU8 peut changer en grandissant
-        const cls = tile.format >= 6 ? v.getUint8(16) : v.getUint8(15) & 31;
+        if (lib.HEAPU8.buffer !== heapBuf) {  // HEAPU8 peut changer en grandissant
+          heapBuf = lib.HEAPU8.buffer;
+          v = new DataView(heapBuf, output, tile.length);
+        }
+        const cls = tile.format >= 6 ? v.getUint8(LAS_PT_CLASS_EXT_OFF) : v.getUint8(LAS_PT_CLASS_LEGACY_OFF) & 31;
         // nombre de retours du pulse : octet 14, bits 4-7 (formats 6 et plus) ou 3-5 (formats 0 à 5)
-        const returns = tile.format >= 6 ? v.getUint8(14) >> 4 : (v.getUint8(14) >> 3) & 7;
+        const flags = v.getUint8(LAS_PT_FLAGS_OFF);
+        const returns = tile.format >= 6 ? flags >> 4 : (flags >> 3) & 7;
         if (keep(cls)) {
           out.push([v.getInt32(0, true) * sx + ox, v.getInt32(4, true) * sy + oy, v.getInt32(8, true) * sz + oz,
-            v.getUint16(12, true), cls, returns]);
+            v.getUint16(LAS_PT_INTENSITY_OFF, true), cls, returns]);
         }
       }
     } finally {
@@ -454,7 +477,7 @@ const Nuage = (() => {
     return { ...best, keys };
   }
 
-  const bridges = [], reads = new Map();  // ponts déjà calculés ; points des nœuds déjà lus (dalle:adresse)
+  const bridges = [], reads = new Map(), READS_MAX = 200, BRIDGES_MAX = 100;  // ponts déjà calculés ; points des nœuds déjà lus (dalle:adresse)
   /** Hauteur de chute du pont sous la photo (lon, lat), tronçon BD TOPO chain [[lon, lat]…] : { height, below } (m ; « sol »
    * ou « eau »), une fois par pont : même réponse sur toutes ses photos, quel que soit le tronçon ; null sans points classés
    * pont ici (la hauteur se calcule alors autrement). */
@@ -479,7 +502,12 @@ const Nuage = (() => {
           const id = `${tile.url}:${n.at}`;
           if (near && !reads.has(id)) {
             reads.set(id, await ground(tile, n, (cls) => cls === 2 || cls === 9 || cls === 17));
+            if (reads.size > READS_MAX) reads.delete(reads.keys().next().value);
             added = true;
+          } else if (reads.has(id)) {
+            const pts = reads.get(id);
+            reads.delete(id);
+            reads.set(id, pts);
           }
           if (reads.has(id)) points.push(...reads.get(id));
         }
@@ -491,6 +519,7 @@ const Nuage = (() => {
     const same = bridges.find((b) => [...found.keys].some((k) => b.keys.has(k)));
     if (same) return { height: same.height, below: same.below };
     bridges.push(found);
+    if (bridges.length > BRIDGES_MAX) bridges.shift();
     return { height: found.height, below: found.below };
   }
 

@@ -170,7 +170,7 @@ const Resultats = {
           etat.app.birdeye_far(JSON.stringify(far));
           etat.app.birdeye_neighbours(JSON.stringify(near));
           updateBirdeye();
-        });
+        }).catch((error) => console.warn("Voisines vue du dessus :", error));
       }
       Dessus.update(on || silent ? etat.photo : null, on || silent ? JSON.parse(etat.app.birdeye_pose()) : null, birdeyeNear, silent);
     }
@@ -441,29 +441,38 @@ const Resultats = {
       measureLabel.classList.remove("deux-lignes");
       placeBar.style.maxWidth = placeBar.style.top = "";
       const box = placeBar.getBoundingClientRect(), left = box.left, scale = box.width / (placeBar.offsetWidth || 1) || 1;
+      const containerRect = container.getBoundingClientRect();
       const searchLeft = search.getBoundingClientRect().left, margin = 8 * scale;
-      const markLeft = searchLeft - (mark ? mark.getBoundingClientRect().width + 6 * scale : 0);
+      const markRect = mark ? mark.getBoundingClientRect() : null;
+      const markLeft = searchLeft - (markRect ? markRect.width + 6 * scale : 0);
       const one = measureLabel.getBoundingClientRect().width;
-      measureLabel.classList.add("deux-lignes");
-      const two = measureLabel.getBoundingClientRect().width;
-      measureLabel.classList.remove("deux-lignes");
       // [filigrane dessous, largeur libre, ligne sous le requêteur] par configuration, dans l'ordre de préférence
       const configs = [[false, markLeft - left - margin, false], [true, searchLeft - left - margin, false],
-        [true, container.getBoundingClientRect().right - left - 10 * scale, true]];
-      let choice = configs.find(([, width]) => one <= width) || configs.find(([, width]) => two <= width) || configs[2];
+        [true, containerRect.right - left - 10 * scale, true]];
+      let choice = configs.find(([, width]) => one <= width);
+      if (!choice) {
+        measureLabel.classList.add("deux-lignes");
+        const two = measureLabel.getBoundingClientRect().width;
+        measureLabel.classList.remove("deux-lignes");
+        choice = configs.find(([, width]) => two <= width) || configs[2];
+      }
       const [below, width, under] = choice;
       container.classList.toggle("filigrane-dessous", below);
       measureLabel.classList.toggle("deux-lignes", one > width);
       if (under) {
-        const bottom = Math.max(request.getBoundingClientRect().bottom, mark ? mark.getBoundingClientRect().bottom : 0);
-        placeBar.style.top = `${(bottom + 4 * scale - placeBar.getBoundingClientRect().top) / scale}px`;
+        const bottom = Math.max(request.getBoundingClientRect().bottom, markRect ? markRect.bottom : 0);
+        placeBar.style.top = `${(bottom + 4 * scale - box.top) / scale}px`;
       }
       placeBar.style.maxWidth = `${Math.max(width, 0) / scale}px`;
     }
-    new ResizeObserver(placeMesure).observe(map.getContainer());
-    new ResizeObserver(placeMesure).observe(measureLabel);
-    new ResizeObserver(placeMesure).observe(birdeyeButton);
-    window.addEventListener("resize", placeMesure);
+    let placeRaf = 0;
+    const schedulePlaceMesure = () => {
+      if (!placeRaf) placeRaf = requestAnimationFrame(() => { placeRaf = 0; placeMesure(); });
+    };
+    new ResizeObserver(schedulePlaceMesure).observe(map.getContainer());
+    new ResizeObserver(schedulePlaceMesure).observe(measureLabel);
+    new ResizeObserver(schedulePlaceMesure).observe(birdeyeButton);
+    window.addEventListener("resize", schedulePlaceMesure);
 
     /** Bouton de la carte en grand : enfoncé pendant la mesure, grisé sans photo 360° (pas de vue du dessus). */
     function showMapMeasureButton() {

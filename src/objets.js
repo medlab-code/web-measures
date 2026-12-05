@@ -71,10 +71,17 @@ const Objets = {
       showOverlayStyle();
       saveOverlay();
     }
+    const debounce = (fn, ms = 180) => {
+      let timer = 0;
+      return (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn(...args), ms);
+      };
+    };
     const readFilter = () => ({ colonne: $("#couche-filtre").value, op: $("#couche-filtre-op").value,
       valeur: $("#couche-filtre-valeur").value });
     for (const id of ["#couche-filtre", "#couche-filtre-op"]) $(id).addEventListener("change", () => setOverlayFilter(readFilter()));
-    $("#couche-filtre-valeur").addEventListener("input", () => setOverlayFilter(readFilter()));  // à chaque lettre
+    $("#couche-filtre-valeur").addEventListener("input", debounce(() => setOverlayFilter(readFilter())));
     $("#couche-filtre-effacer").addEventListener("click", () => setOverlayFilter({}));
 
     const EYE_OPEN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
@@ -610,11 +617,13 @@ const Objets = {
         attente.echec("Couche non importée");
       }
     }
-    // à chaque lettre : étiquettes à jour en tapant
-    for (const id of ["#couche-suffixe", "#couche-suffixe2"]) $(id).addEventListener("input", () => {
-      showOverlayStyle();
-      saveOverlay();
-    });
+    // étiquettes à jour en tapant (regroupé sur la frappe)
+    for (const id of ["#couche-suffixe", "#couche-suffixe2"]) {
+      $(id).addEventListener("input", debounce(() => {
+        showOverlayStyle();
+        saveOverlay();
+      }));
+    }
     for (const id of ["#couche-couleur", "#couche-etiquette", "#couche-etiquette2", "#couche-etiquette-carte", "#couche-intitule",
       "#couche-intitule2", "#couche-visible"]) {
       $(id).addEventListener("change", () => {
@@ -649,16 +658,31 @@ const Objets = {
     // « Enregistrer » : recalages réécrits dans le fichier importé (poignée gardée dans le navigateur, IndexedDB,
     // pour l'ouverture suivante) ; sans fichier modifiable (Firefox, Shapefile, GeoPackage, relevé), « Enregistrer
     // sous » en GeoJSON, puis ce fichier-là. Grisé tant que rien n'a changé depuis.
-    const fileStore = (mode, write) => new Promise((resolve, reject) => {
-      const open = indexedDB.open("web-measures", 1);
-      open.onupgradeneeded = () => open.result.createObjectStore("fichiers");
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const request = write(open.result.transaction("fichiers", mode).objectStore("fichiers"));
+    let dbPromise = null;
+    const openFileDb = () => {
+      if (!dbPromise) {
+        dbPromise = new Promise((resolve, reject) => {
+          const open = indexedDB.open("web-measures", 1);
+          open.onupgradeneeded = () => open.result.createObjectStore("fichiers");
+          open.onerror = () => { dbPromise = null; reject(open.error); };
+          open.onsuccess = () => {
+            const db = open.result;
+            db.onclose = () => { dbPromise = null; };
+            db.onversionchange = () => { db.close(); dbPromise = null; };
+            resolve(db);
+          };
+        });
+      }
+      return dbPromise;
+    };
+    const fileStore = async (mode, write) => {
+      const db = await openFileDb();
+      return new Promise((resolve, reject) => {
+        const request = write(db.transaction("fichiers", mode).objectStore("fichiers"));
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
-      };
-    });
+      });
+    };
     // date : dernière modification du fichier connue (import, enregistrement), pour voir s'il a changé depuis
     function setOverlayFile(handle, date = null) {
       etat.overlay.fichier = handle;
