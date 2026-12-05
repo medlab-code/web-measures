@@ -394,8 +394,8 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       asked.length = 0;
       all.click();
       await until(() => choice.open, 5000, "fenêtre des fiches de tous les objets");
-      expect("fiches de tous les objets : nombre dans le bouton, « Cadrage type… » au lieu de « Vue actuelle »", !all.disabled && count > 1
-        && choice.querySelector("h2").textContent.startsWith(`Fiches des ${count} objets`) && choice.querySelector(".vue-actuelle").textContent === "Cadrage type…");
+      expect("fiches de tous les objets : nombre dans le bouton, « Cadrage type » au lieu de « Vue actuelle »", !all.disabled && count > 1
+        && choice.querySelector("h2").textContent.startsWith(`Fiches des ${count} objets`) && choice.querySelector(".vue-actuelle").textContent === "Cadrage type");
       choice.querySelector('button[value="auto"]').click();
       const t0 = Date.now();
       await expectSoon("fiches de tous les objets : bouton grisé pendant la préparation", () => all.disabled, "", 3000);

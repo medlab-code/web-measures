@@ -251,7 +251,7 @@ const Fiche = (() => {
       : layered ? "Fiche de l'objet " : "Fiche du point ";
     dialog.querySelector("h2 span").textContent = name;
     // tous les objets : « Cadrage type », réglé sur le 1er (zoom, élévation) puis repris pour chacun
-    dialog.querySelector(".vue-actuelle").textContent = all ? "Cadrage type…" : "Vue actuelle";
+    dialog.querySelector(".vue-actuelle").textContent = all ? "Cadrage type" : "Vue actuelle";
     dialog.querySelector(".fiche-point").hidden = layered;
     for (const el of dialog.querySelectorAll(".fiche-objet")) el.hidden = !layered;
     // texte libre, laissé tel quel ou modifié
