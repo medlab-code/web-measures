@@ -161,7 +161,7 @@ const Calcul = (() => {
     });
   }
 
-  /** Capture HD (voir web_worker.capture) : JPEG en base64 ("" si la photo est illisible). */
+  /** Capture HD (voir web_worker.capture) : JPEG en Uint8Array (vide si la photo est illisible). */
   function capture(params, bytes) {
     const p = params;
     return request({

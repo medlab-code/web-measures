@@ -95,11 +95,16 @@ const Fiche = (() => {
       const response = await fetch(params.href);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const jpeg = await Calcul.capture(params, new Uint8Array(await response.arrayBuffer()));
-      if (!jpeg) throw new Error("format d'image non reconnu");
+      if (!jpeg?.length) throw new Error("format d'image non reconnu");
       // Cartouches (attribution, localisation) dessinés ici : polices du navigateur, accents compris
       const image = new Image();
-      image.src = `data:image/jpeg;base64,${jpeg}`;
-      await image.decode();
+      const url = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+      try {
+        image.src = url;
+        await image.decode();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
       const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
       const ctx = canvas.getContext("2d");
       ctx.filter = filtrePhoto();  // luminosité et contraste de l'écran, sur la photo seule (pas sur les cartouches)

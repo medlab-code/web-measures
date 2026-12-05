@@ -130,7 +130,7 @@ async function feature(id) {
   const bytes = new Uint8Array(await (await fetch(params.href)).arrayBuffer());
   const t0 = Date.now();
   const jpeg = await Calcul.capture(params, bytes);
-  log("capture HD : " + Math.round(jpeg.length * 0.75 / 1024) + " Ko en " + (Date.now() - t0) + " ms · " + params.caption);
+  log("capture HD : " + Math.round((jpeg?.byteLength ?? jpeg?.length ?? 0) / 1024) + " Ko en " + (Date.now() - t0) + " ms · " + params.caption);
 
   // Montbard (imajbox) : inclinaison automatique, calculée en arrière-plan
   await open(MONTBARD);

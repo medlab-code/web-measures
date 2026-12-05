@@ -12,7 +12,6 @@ Les photos sont décodées par Pillow : réduites dès le décodage (mise à l'�
 comme QImageReader dans le plugin.
 """
 
-import base64
 import importlib
 import io
 import json
@@ -88,7 +87,7 @@ def call(module, name, args):
 
 
 def capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up):
-    """Capture HD de la vue (voir core/capture.py) : JPEG en base64, ou "" si la photo est
+    """Capture HD de la vue (voir core/capture.py) : octets JPEG, ou b"" si la photo est
     illisible. Les cartouches (attribution, localisation) sont ajoutés par la page, avec les
     polices du navigateur (accents compris)."""
     import numpy as np
@@ -99,7 +98,7 @@ def capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up):
     try:
         img = _open(data, CAPTURE_WIDTH).convert("RGB")
     except Exception:
-        return ""
+        return b""
     is360 = bool(is360) or img.size[0] >= 1.9 * img.size[1]
     up = list(_python(up)) if up else None
     out = calc.render_view(np.asarray(img), azimuth, is360, heading, pitch, vfov,
@@ -107,7 +106,7 @@ def capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up):
     view = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
     buf = io.BytesIO()
     view.save(buf, "JPEG", quality=92)
-    return base64.b64encode(buf.getvalue()).decode("ascii")
+    return buf.getvalue()
 
 
 host.install(decode_band=decode_band)
