@@ -86,12 +86,15 @@ const Mesure = {
       const button = $(selector);
       const isOn = () => etat.measuring && $("#mode").value === mode;
       let was = false;
+      const titreNormal = button.title;
       const show = () => {
         const on = isOn();
         button.setAttribute("aria-pressed", String(on));
         button.classList.toggle("actif", on);
         button.classList.toggle("mesure-en-cours", on);  // pulse tant que sa mesure est en cours
         button.disabled = !on && ($("#mesure").disabled || !etat.photo);  // comme « Mesure », et une photo à mesurer
+        // grisé faute de calcul : infobulle d'attente (ou d'échec), l'infobulle normale revient quand le calcul est prêt
+        button.title = $("#mesure").disabled ? ($("#mesure").dataset.echec ? "Mesure indisponible" : "Démarrage…") : titreNormal;
         if (on && !was) document.dispatchEvent(new CustomEvent("outil-visionneuse", { detail: name }));
         was = on;
       };
@@ -116,7 +119,7 @@ const Mesure = {
       if (etat.measuring && ["largeur", "profil"].includes(event.detail) && !["height", "releve", "tilt"].includes($("#mode").value)) $("#mesure").click();
     });
     const showModeButtons = () => modeButtons.forEach((show) => show());
-    new MutationObserver(showModeButtons).observe($("#mesure"), { attributes: true, attributeFilter: ["disabled"] });
+    new MutationObserver(showModeButtons).observe($("#mesure"), { attributes: true, attributeFilter: ["disabled", "data-echec"] });
 
     /** Liseré de la vue où les clics font une mesure (la navigation y est désactivée) et message « Navigation désactivée dans la visionneuse pendant une
      * mesure » : une seule règle, une seule couleur (jaune). Visionneuse : visées de triangulation (hauteur, relevé), prise de mesure

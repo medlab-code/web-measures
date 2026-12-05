@@ -5,7 +5,7 @@
 // l'action en jaune, deux ondes qui s'étendent et s'effacent, une étiquette avec un court message et, dessous, l'étape en cours.
 // À la fin, une coche verte (succès) ou une croix rouge et un message court (échec, 6 s), puis fondu.
 //
-//   const a = Attente.start(zone, { icone: Attente.icones.equerre, message: "Chargement…" });   // delai : 300 ms par défaut
+//   const a = Attente.start(zone, { icone: Attente.icones.equerre, message: "Capture…" });   // delai : 300 ms par défaut
 //   a.etape("photos voisines");      // sous-ligne, « … » ajouté ; texte libre sinon (« 40 % »)
 //   a.ok();  a.ok("Vue du dessus prête");   // coche tracée, puis fondu (message facultatif)
 //   a.echec("Bird Eye impossible : terrain injoignable");   // croix et message, 6 s

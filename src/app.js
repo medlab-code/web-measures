@@ -672,7 +672,7 @@ import { Visionneuse } from "./visionneuse.js";
     $("#calage-purger-tout").disabled = !Object.keys(c.verticals || {}).length;  // rien à purger sans verticale gardée
   }
 
-  const attenteCalcul = Attente.start($("#vue"), { icone: Attente.icones.equerre, message: "Chargement…" });
+  // Démarrage : ni pastille ni blocage, la carte reste libre ; les outils de mesure (grisés, infobulle « Démarrage… ») attendent le calcul
   Calcul.startCalcul(() => refresh(), etat.apiUrl).then((created) => {
     etat.app = created;
     // Relevé gardé : relu avant tout rafraîchissement, qui écrirait par-dessus un relevé vide
@@ -695,10 +695,9 @@ import { Visionneuse } from "./visionneuse.js";
     restoreOverlay();  // couche importée gardée de la session précédente
     showModeOptions();
     refresh();
-    attenteCalcul.ok();
   }).catch((error) => {
     console.error(error);
-    attenteCalcul.echec("Calcul indisponible");
+    $("#mesure").dataset.echec = "1";  // infobulle des outils grisés : « Mesure indisponible » (src/mesure.js)
     setStatus(`Calcul indisponible : ${error.message}`, "echec");
   }).finally(checkServices);
 
