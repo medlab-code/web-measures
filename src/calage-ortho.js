@@ -170,6 +170,8 @@ const CalageOrtho = (() => {
   let dragState = null;
   let hoveredRail = null;
   let rafId = 0;
+  let moveRafId = 0;
+  let pendingMoveEvent = null;
   let wheelTimer = 0;
   let markers = {};
   let mapCanvas = null;
@@ -617,7 +619,7 @@ const CalageOrtho = (() => {
     previewNow(false);
   }
 
-  function onPointerMove(event) {
+  function applyPointerMove(event) {
     if (!isActive) return;
     if (!dragState) {
       if (step === 1) setHoveredRail(event.target === mapCanvas ? hitRailAt(event) : null);
@@ -678,6 +680,18 @@ const CalageOrtho = (() => {
     }
   }
 
+  function onPointerMove(event) {
+    if (!isActive) return;
+    pendingMoveEvent = event;
+    if (moveRafId || !activeWin) return;
+    moveRafId = activeWin.requestAnimationFrame(() => {
+      moveRafId = 0;
+      const ev = pendingMoveEvent;
+      pendingMoveEvent = null;
+      if (ev && isActive) applyPointerMove(ev);
+    });
+  }
+
   function onPointerUp() {
     if (!isActive || !dragState) return;
     const { kind } = dragState;
@@ -689,6 +703,11 @@ const CalageOrtho = (() => {
     if (rafId && activeWin) {
       activeWin.cancelAnimationFrame(rafId);
       rafId = 0;
+    }
+    if (moveRafId && activeWin) {
+      activeWin.cancelAnimationFrame(moveRafId);
+      moveRafId = 0;
+      pendingMoveEvent = null;
     }
     if (wheelTimer && activeWin) {
       activeWin.clearTimeout(wheelTimer);
@@ -813,6 +832,11 @@ const CalageOrtho = (() => {
     if (rafId && activeWin) {
       activeWin.cancelAnimationFrame(rafId);
       rafId = 0;
+    }
+    if (moveRafId && activeWin) {
+      activeWin.cancelAnimationFrame(moveRafId);
+      moveRafId = 0;
+      pendingMoveEvent = null;
     }
     if (wheelTimer && activeWin) {
       activeWin.clearTimeout(wheelTimer);

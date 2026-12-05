@@ -811,17 +811,20 @@ const Nez = {
     /** Photo agrandie de la loupe : la scène de la visionneuse redessinée en plein format sur le seul carré (LOUPE_PX / agrandissement effectif px de l'écran) autour du
      * point, par un décalage de vue de la caméra et un cadre réduit, puis relue ; à appeler pendant l'événement « render » (le tampon WebGL est vidé ensuite).
      * Repli (texture moins fine) : le carré de la vue déjà dessinée, agrandi. La vue normale est redessinée dans tous les cas. */
-    function paintLoupePhoto(point, box, zoom) {
+    function paintLoupePhoto(point, box, zoom, view = null) {
       const rend = etat.psv.renderer, renderer = rend.renderer, camera = rend.camera, element = renderer.domElement;
-      const ratio = renderer.getPixelRatio(), size = LOUPE_PX, view = element.getBoundingClientRect();
+      const ratio = renderer.getPixelRatio(), size = LOUPE_PX;
+      view ??= element.getBoundingClientRect();
       const cx = point.x - (view.left - box.left), cy = point.y - (view.top - box.top), half = size / zoom / 2;
       const target = loupe.photo, pixels = target.canvas.width;
       const saved = { copy(v) { Object.assign(this, { x: v.x, y: v.y, z: v.z, w: v.w }); return this; } };
+      let touched = false;
       target.imageSmoothingQuality = "high";
       target.clearRect(0, 0, pixels, pixels);
       try {
         if (rend.customRenderer) throw new Error("rendu personnalisé");
         renderer.getViewport(saved);
+        touched = true;
         camera.setViewOffset(element.clientWidth, element.clientHeight, cx - half, cy - half, 2 * half, 2 * half);
         renderer.setViewport(0, 0, size, size);
         renderer.render(rend.scene, camera);
@@ -830,9 +833,11 @@ const Nez = {
         const s = 2 * half * ratio;
         target.drawImage(element, cx * ratio - s / 2, cy * ratio - s / 2, s, s, 0, 0, pixels, pixels);
       } finally {
-        if (camera.view) camera.clearViewOffset();
-        if ("x" in saved) renderer.setViewport(saved.x, saved.y, saved.z, saved.w);
-        (rend.customRenderer || renderer).render(rend.scene, camera);
+        if (touched) {
+          if (camera.view) camera.clearViewOffset();
+          if ("x" in saved) renderer.setViewport(saved.x, saved.y, saved.z, saved.w);
+          (rend.customRenderer || renderer).render(rend.scene, camera);
+        }
       }
     }
 
@@ -998,7 +1003,7 @@ const Nez = {
       const [ox, oy] = [point.x - (view.left - box.left), point.y - (view.top - box.top)];
       const ready = tilesReady([[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dy]) => ({ x: ox + dx * half, y: oy + dy * half })));
       if (ready) {
-        paintLoupePhoto(point, box, zoom);
+        paintLoupePhoto(point, box, zoom, view);
         // échelle locale au sol : écart à l'écran de deux points de la droite à ±5 cm du bord
         const a = screenOf(...locate(o - 0.05)), b = screenOf(...locate(o + 0.05));
         paintLoupeOverlay(point, a && b ? zoom * Math.hypot(b.x - a.x, b.y - a.y) / 0.1 : 0, zoom);
