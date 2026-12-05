@@ -55,7 +55,7 @@ du réseau, numéro du PR ; désaturées quand elles ne sont pas sur la route de
 masque par le bouton « filaire » de l'étiquette verticale de la carte (sous le bouton Bird Eye ; enfoncé : visible ; choix mémorisé).
 La carte reste toujours orientée nord en haut : plus de rotation (ni clic droit glissé, ni deux doigts, ni clavier), plus de boussole dans la colonne de boutons de la carte ni d'inclinaison. Sur la carte, le clic droit sert au geste de rotation de la droite de ↔ (voir « Largeur dans la visionneuse »).
 
-**Choisir une photo** : cliquer sur le filaire orange de la carte (photo la plus proche ; « Recherche de la photo… » s'affiche au centre de la visionneuse pendant la recherche ; « Photo aléatoire » n'affiche que l'icône du dé) ; la
+**Choisir une photo** : cliquer sur le filaire orange de la carte (photo la plus proche ; « Recherche de la photo » s'affiche au centre de la visionneuse pendant la recherche ; « Photo aléatoire » n'affiche que l'icône du dé) ; la
 photo s'ouvre dans la visionneuse officielle Panoramax. Les flèches de navigation au sol de la visionneuse (ellipse violette) servent à naviguer hors mesure ; elles sont
 masquées pendant les mesures (visée comprise) et pendant la largeur dans la visionneuse, où le
 **lecteur de séquence** en bas de la visionneuse passe aux photos voisines et fait défiler la séquence en
@@ -796,12 +796,12 @@ dessin que dans la visionneuse : pastille avec l'icône de l'action, ondes jaune
 rouge et message en cas d'échec ; rien n'est montré si l'action dure moins de 0,3 s) : icône faucon : à
 l'ouverture de Bird Eye, sans titre, l'étape en cours en ligne principale (« Lecture de la photo et du terrain », « Tangage »,
 « Hauteur de caméra », « Assemblage des photos », « Calage sur l'orthophoto », « Masquage du véhicule », « Inclinaison »), et pour
-chaque réglage qui refait un calcul visible (« Tangage… », « Roulis… », « Position… », « Véhicule masqué… », « Haute
-résolution… »…), avec les mêmes étapes en sous-ligne ; coche quand la vue est finie avec ses raffinements, croix
+chaque réglage qui refait un calcul visible (« Tangage », « Roulis », « Position », « Masquage du véhicule » quand on coche l'option, « Haute
+résolution »…), avec les mêmes étapes en sous-ligne (une étape qui répète le titre n'est pas répétée ; décochée, l'option n'a pas de titre : l'étape en cours est la ligne principale) ; aucun texte de pastille ne finit par « … » ; coche quand la vue est finie avec ses raffinements, croix
 « Bird Eye impossible » sinon (jamais le message technique d'une exception : il va dans la console du navigateur ; l'écran ne garde que les causes en français de notre code ou un échec de réseau reconnu) (la barre de messages en bas de la carte reste le bilan) ; export GeoTIFF (icône du
-bouton, sans texte) ; capture de la carte (icône appareil photo, sans texte ; un échec est aussi annoncé par un message) ; « Recherche du PR… »
-(borne de PR ; croix « PR … introuvable ») et « Contour de la commune… » (loupe ; pour une commune, le temps de son contour ; croix si
-le contour manque, la carte restant sur le lieu), pas pendant la frappe des suggestions ; « Lecture de la couche… » (icône de
+bouton, sans texte) ; capture de la carte (icône appareil photo, sans texte ; un échec est aussi annoncé par un message) ; « Recherche du PR »
+(borne de PR ; croix « PR … introuvable ») et « Contour de la commune » (loupe ; pour une commune, le temps de son contour ; croix si
+le contour manque, la carte restant sur le lieu), pas pendant la frappe des suggestions ; « Lecture de la couche » (icône de
 couches ; croix avec le message d'échec)
 
 ## Précision

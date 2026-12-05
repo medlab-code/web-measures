@@ -80,7 +80,7 @@ const Choix = {
     /** Photo la plus proche du point (lng, lat), qui passe le filtre ; avec un cap `heading`
      * (degrés), celle d'un véhicule roulant dans ce sens à 90° près, à défaut la plus proche. */
     async function openNearest(lng, lat, heading = null, radius = null) {  // radius : voir Carte.photosNear
-      const attente = Attente.start($("#vue"), { icone: Attente.icones.epingle, message: "Recherche de la photo…" });  // au centre de la visionneuse
+      const attente = Attente.start($("#vue"), { icone: Attente.icones.epingle, message: "Recherche de la photo" });  // au centre de la visionneuse
       const sameWay = (feature) => {
         const azimuth = Number(feature.properties?.["view:azimuth"]);
         return Number.isFinite(azimuth) && Math.abs(((azimuth - heading) % 360 + 540) % 360 - 180) < 90;

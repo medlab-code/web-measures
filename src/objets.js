@@ -585,7 +585,7 @@ const Objets = {
     async function importOverlay(files, handles = []) {
       if (!files.length || !etat.app) return;
       // Attente au centre de la carte qui montre la couche (petite, en grand ou détachée : son conteneur, Attente)
-      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.couches, message: "Lecture de la couche…" });
+      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.couches, message: "Lecture de la couche" });
       try {
         setStatus("Lecture de la couche…");
         // GeoPackage de plusieurs tables : celle à afficher, par son numéro

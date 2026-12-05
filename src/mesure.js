@@ -95,7 +95,7 @@ const Mesure = {
         button.classList.toggle("mesure-en-cours", on);  // pulse tant que sa mesure est en cours
         button.disabled = !on && ($("#mesure").disabled || !etat.photo);  // comme « Mesure », et une photo à mesurer
         // grisé faute de calcul : infobulle d'attente (ou d'échec), l'infobulle normale revient quand le calcul est prêt
-        button.title = $("#mesure").disabled ? ($("#mesure").dataset.echec ? "Mesure indisponible" : "Démarrage…") : titreNormal;
+        button.title = $("#mesure").disabled ? ($("#mesure").dataset.echec ? "Mesure indisponible" : "Démarrage") : titreNormal;
         if (on && !was) document.dispatchEvent(new CustomEvent("outil-visionneuse", { detail: name }));
         was = on;
       };

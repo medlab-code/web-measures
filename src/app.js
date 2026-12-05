@@ -35,9 +35,9 @@ import { pourUtilisateur } from "./erreurs.js";
 
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  // Démarrage : site interactif tout de suite = aucune animation (la pastille n'apparaît qu'après 300 ms) ; sinon « Démarrage… » jusqu'à ce que la
+  // Démarrage : site interactif tout de suite = aucune animation (la pastille n'apparaît qu'après 300 ms) ; sinon « Démarrage » jusqu'à ce que la
   // carte soit chargée (fin ci-dessous, une fois l'interface initialisée). Le chargement du calcul (Pyodide, en arrière-plan) ne compte pas.
-  const attenteDemarrage = Attente.start($("#vue"), { icone: Attente.icones.equerre, message: "Démarrage…" });
+  const attenteDemarrage = Attente.start($("#vue"), { icone: Attente.icones.equerre, message: "Démarrage" });
   // Éléments du cadre de la carte (#avis-carte, #fond, #filigrane-carte…) : cherchés dans la carte, là où elle se trouve (détachée, elle est dans le
   // document de la fenêtre à part, que `document.querySelector` ne voit pas)
   const $carte = (selector) => map.getContainer().querySelector(selector);
@@ -678,7 +678,7 @@ import { pourUtilisateur } from "./erreurs.js";
     $("#calage-purger-tout").disabled = !Object.keys(c.verticals || {}).length;  // rien à purger sans verticale gardée
   }
 
-  // Le calcul se charge en arrière-plan, sans pastille ni blocage : la carte reste libre, les outils de mesure sont grisés (infobulle « Démarrage… ») jusqu'à ce qu'il soit prêt
+  // Le calcul se charge en arrière-plan, sans pastille ni blocage : la carte reste libre, les outils de mesure sont grisés (infobulle « Démarrage ») jusqu'à ce qu'il soit prêt
   Calcul.startCalcul(() => refresh(), etat.apiUrl).then((created) => {
     etat.app = created;
     // Relevé gardé : relu avant tout rafraîchissement, qui écrirait par-dessus un relevé vide
@@ -740,7 +740,7 @@ import { pourUtilisateur } from "./erreurs.js";
     // Calcul en cours : animation d'attente au centre de la visionneuse (Attente) ; coche s'il aboutit, croix s'il ne donne rien
     const waitingTilt = shown && tilt === "attente";
     if (waitingTilt && !etat.tiltAnimation) {
-      etat.tiltAnimation = Attente.start($("#vue"), { icone: Attente.icones.niveau, message: "Inclinaison de la photo…" });
+      etat.tiltAnimation = Attente.start($("#vue"), { icone: Attente.icones.niveau, message: "Inclinaison de la photo" });
     } else if (!waitingTilt && etat.tiltAnimation) {
       if (tilt === "ok") etat.tiltAnimation.ok();
       else if (tilt === "non") etat.tiltAnimation.echec("Inclinaison non calée");
@@ -1336,7 +1336,7 @@ import { pourUtilisateur } from "./erreurs.js";
   window.modules = {
     Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
-  // Interface initialisée (écouteurs posés) : la pastille « Démarrage… » disparaît dès que la carte est chargée
+  // Interface initialisée (écouteurs posés) : la pastille « Démarrage » disparaît dès que la carte est chargée
   // Le style de départ de la carte est inclus dans le code (baseStyle) : « load » arrive même si des tuiles échouent.
   // Seule une erreur du style lui-même (sans source ni tuile en cause, style pas chargé) avant « load » met la pastille
   // en échec ; une tuile ou une couche secondaire (cadastre, superpositions) en échec ne la touche pas. Une seule fois.

@@ -2410,7 +2410,7 @@ const Dessus = (() => {
     else view.attente.fin();
     view.attente = null;
   }
-  /** Réglage qui refait l'image : attente nommée d'après lui (« Tangage… », « Roulis… », « Calage orthophoto… »), seulement si la vue est posée. */
+  /** Réglage qui refait l'image : attente nommée d'après lui (« Tangage », « Roulis », « Calage orthophoto »), seulement si la vue est posée. */
   function redo(message) {
     if (!shown?.corners) return;
     shown.waitMessage = message;
@@ -2549,21 +2549,21 @@ const Dessus = (() => {
       pitchForced = true;
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
-      redo("Tangage…");
+      redo("Tangage");
     });
     $("#dessus-tangage-force").addEventListener("change", (event) => {
       pitchForced = event.target.checked;
       if (pitchForced && manualPitch === undefined) manualPitch = pitchOffset;  // part du tangage lu
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
-      redo("Tangage…");
+      redo("Tangage");
     });
     pitch.addEventListener("dblclick", () => {  // retour de cette réglette au calcul (lu, sinon profil)
       pitchForced = false;
       manualPitch = undefined;
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
-      redo("Tangage…");
+      redo("Tangage");
     });
     $("#dessus-raz").addEventListener("click", () => {  // tout recaler comme par défaut : tangage et roulis calculés, calage sur l'orthophoto annulé (il ne tient qu'en ces deux réglages)
       pitchForced = false;
@@ -2571,7 +2571,7 @@ const Dessus = (() => {
       rollOffset = DEFAULT_ROLL;
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
-      redo("Remise à zéro…");
+      redo("Remise à zéro");
     });
     const share = $("#dessus-devers");
     // Molette sur une réglette : un cran = un pas (step), vers le haut = plus ; la vue se refait comme au lâcher d'un glissement
@@ -2603,11 +2603,11 @@ const Dessus = (() => {
       rollOffset = Number(share.value);
       $("#dessus-devers-valeur").textContent = rollShown(rollOffset);
       keepSettings();
-      redo("Roulis…");
+      redo("Roulis");
     });
     $("#dessus-bords").addEventListener("change", (event) => {
       edgesOn = event.target.checked;
-      redo("Bords gardés…");
+      redo("Bords gardés");
     });
     try { zoneOn = localStorage.getItem(ZONE_KEY) === "1"; } catch { /* sans stockage : décoché */ }
     $("#dessus-zone").checked = zoneOn;
@@ -2615,7 +2615,7 @@ const Dessus = (() => {
       zoneOn = event.target.checked;
       try { localStorage.setItem(ZONE_KEY, zoneOn ? "1" : "0"); } catch { /* pour cette page seulement */ }
       cancelStart();  // le départ a été pris sur l'autre image
-      redo("Zone mesurable…");
+      redo("Zone mesurable");
     });
     // « Sol plat » : choix retenu ; la vue est refaite sur le sol plat, ou le relief relu s'il est décoché
     try { flatOption = localStorage.getItem(FLAT_KEY) === "1"; } catch { /* sans stockage : décoché */ }
@@ -2628,9 +2628,9 @@ const Dessus = (() => {
       if (flatGround(shown.pose)) {
         if (shown.terrain === flatDeck) return;
         dropTerrain(shown);
-        redo("Sol plat…");
+        redo("Sol plat");
       } else if (shown.terrain === flatDeck) {
-        shown.waitMessage = "Relief…";
+        shown.waitMessage = "Relief";
         rereadTerrain(shown);
       }
     });
@@ -2653,14 +2653,14 @@ const Dessus = (() => {
     $("#dessus-verticales").addEventListener("change", (event) => {
       verticalsOn = event.target.checked;
       cancelStart();  // le départ a été pris sur l'autre image
-      redo("Verticales…");
+      redo("Verticales");
     });
     $("#dessus-voisines").addEventListener("change", (event) => {
       neighboursOn = event.target.checked;
       if (shown) applySettings(shown.sequence, shown.pic);  // tangage lu sur les raccords : seulement avec les voisines
       if (shown) loadNeighbours(abort.signal);
       cancelStart();  // le départ a été pris sur l'autre image
-      redo("Véhicule masqué…");
+      redo(event.target.checked ? "Masquage du véhicule" : "");
     });
     $("#dessus-sans-cache").addEventListener("change", (event) => {
       noCache = event.target.checked;
@@ -2675,7 +2675,7 @@ const Dessus = (() => {
     });
     $("#dessus-fine").addEventListener("change", (event) => {
       fine = event.target.checked;
-      redo("Haute résolution…");
+      redo("Haute résolution");
     });
     CalageOrtho.setup($("#calage-ortho-barre"), {
       getContext: () => {
@@ -2708,7 +2708,7 @@ const Dessus = (() => {
         keepSettings();
         if (shown) {
           applySettings(shown.sequence, shown.pic);
-          redo("Calage orthophoto…");
+          redo("Calage orthophoto");
         }
       },
       onCancel: (saved) => {

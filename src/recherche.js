@@ -105,7 +105,7 @@ const Recherche = (() => {
       if (!commune) return;
       // Commune : son contour tracé, puis la carte cadrée dessus quand il arrive ; attente au centre de la carte (Attente) : coche à l'arrivée,
       // croix et message visible si le contour manque (la carte reste sur le lieu). Pas d'animation pendant la frappe des suggestions.
-      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.loupe, message: "Contour de la commune…" });
+      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.loupe, message: "Contour de la commune" });
       communeOutline(r.x, r.y).then((feature) => {
         if (ticket !== chosen) {  // autre lieu choisi entre-temps
           attente.fin();
