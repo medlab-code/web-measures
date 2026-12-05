@@ -34,6 +34,9 @@ import { Visionneuse } from "./visionneuse.js";
 
 (() => {
   const $ = (selector) => document.querySelector(selector);
+  // Démarrage : site interactif tout de suite = aucune animation (la pastille n'apparaît qu'après 300 ms) ; sinon « Démarrage… » jusqu'à ce que la
+  // carte soit chargée (fin ci-dessous, une fois l'interface initialisée). Le chargement du calcul (Pyodide, en arrière-plan) ne compte pas.
+  const attenteDemarrage = Attente.start($("#vue"), { icone: Attente.icones.equerre, message: "Démarrage…" });
   // Éléments du cadre de la carte (#avis-carte, #fond, #filigrane-carte…) : cherchés dans la carte, là où elle se trouve (détachée, elle est dans le
   // document de la fenêtre à part, que `document.querySelector` ne voit pas)
   const $carte = (selector) => map.getContainer().querySelector(selector);
@@ -672,7 +675,7 @@ import { Visionneuse } from "./visionneuse.js";
     $("#calage-purger-tout").disabled = !Object.keys(c.verticals || {}).length;  // rien à purger sans verticale gardée
   }
 
-  // Démarrage : ni pastille ni blocage, la carte reste libre ; les outils de mesure (grisés, infobulle « Démarrage… ») attendent le calcul
+  // Le calcul se charge en arrière-plan, sans pastille ni blocage : la carte reste libre, les outils de mesure sont grisés (infobulle « Démarrage… ») jusqu'à ce qu'il soit prêt
   Calcul.startCalcul(() => refresh(), etat.apiUrl).then((created) => {
     etat.app = created;
     // Relevé gardé : relu avant tout rafraîchissement, qui écrirait par-dessus un relevé vide
@@ -1329,6 +1332,9 @@ import { Visionneuse } from "./visionneuse.js";
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
     Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+
+  // Interface initialisée (écouteurs posés) : la pastille « Démarrage… » disparaît dès que la carte est chargée
+  map.once("load", () => attenteDemarrage.fin());
 
   // Pour les essais depuis la console : window.mesures.app.click(yaw, pitch)
   window.mesures = {
