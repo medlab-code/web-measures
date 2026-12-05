@@ -337,6 +337,28 @@ try {
   hover.dispatchEvent(new PointerEvent("pointerleave"));
   expect("pointeur parti : réticule retiré", !hover.querySelector("g.reticule"));
   hover.remove();
+  // Survol de la droite de dévers : mise en évidence de la droite, de la légende et des poignées du talus ; poignée gardée au bord du cadre si le pied déborde
+  { const cs = [crossing(0, (x) => (x < 2 ? -0.1 : -Math.min(2.5, (x - 2) * 0.5)), 25)];
+    const withDevers = { ...profile(cs), zone: 8, resultats: { droit: { chute: [1.5, 4, false, 0], devers: [0.5, 1, 0, 20, 2.4, false, null, -0.6, -2.5] } } };
+    const { svg: hSvg, legend: hLeg, cadre: hCadre } = Profil.draw(withDevers, null, true, 1.9, null, { recalerTalus: { deplace() {} } });
+    document.documentElement.append(hSvg);
+    hSvg.style.width = "700px";
+    const pied = hSvg.querySelector('.poignee-talus[data-poignee="droit pied"]');
+    const rightGrid = Math.max(...[...hSvg.querySelectorAll("line.grille")].map((l) => Number(l.getAttribute("x2"))));
+    expect("poignée pied hors champ : présente et posée au bord droit du cadre", Boolean(pied)
+      && Math.abs(Number(pied.querySelector("line.trait").getAttribute("x1")) - rightGrid) < 1 && hCadre.x[1] < 23);
+    const devLine = [...hSvg.querySelectorAll("line.devers")].find((l) => !l.closest("g.cle-lecture"));
+    const mid = new DOMPoint((Number(devLine.getAttribute("x1")) + Number(devLine.getAttribute("x2"))) / 2,
+      (Number(devLine.getAttribute("y1")) + Number(devLine.getAttribute("y2"))) / 2).matrixTransform(hSvg.getScreenCTM());
+    hSvg.dispatchEvent(new PointerEvent("pointermove", { clientX: mid.x, clientY: mid.y, bubbles: true }));
+    expect("survol dévers : droite et légende en surbrillance, poignées visibles",
+      devLine.classList.contains("survol") && hLeg.querySelector('li[data-cote="droit"]').classList.contains("survol")
+      && [...hSvg.querySelectorAll('.poignee-talus[data-poignee^="droit "]')].every((k) => k.classList.contains("visible")));
+    hSvg.dispatchEvent(new PointerEvent("pointerleave"));
+    expect("départ du dévers : surbrillance et poignées retirées",
+      !devLine.classList.contains("survol") && !hLeg.querySelector('li[data-cote="droit"]').classList.contains("survol")
+      && [...hSvg.querySelectorAll('.poignee-talus[data-poignee^="droit "]')].every((k) => !k.classList.contains("visible")));
+    hSvg.remove(); }
   // Recalage des bords à la main : bords imposés dessinés et nommés, position permise (Profil.limiteBord), curseurs de la carte
   { const manual = (cs, sides) => cs.map((c) => ({ ...c, manuel: sides.includes(c.cote) }));
     const hand = { ...profile([manual(crossing(0, () => -0.1, 17), ["droit"])]), repere: [[5, 47], [5.0000131, 47]] };

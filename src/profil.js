@@ -1144,44 +1144,114 @@ const Profil = (() => {
   }
   function survol(svg, f, main, profile, legend) {
     const { ref, xmin, plotW, plotH, sx, X, Z, top: TOP } = f;
+    const targets = [...svg.querySelectorAll("line.chute, line.devers")]
+      .filter((line) => !line.closest("g.cle-lecture"))
+      .map((line) => ({
+        line,
+        x1: Number(line.getAttribute("x1")),
+        y1: Number(line.getAttribute("y1")),
+        x2: Number(line.getAttribute("x2")),
+        y2: Number(line.getAttribute("y2")),
+        side: line.dataset.cote,
+        isDevers: line.classList.contains("devers"),
+        item: legend.querySelector(`li[data-cote="${line.dataset.cote}"]`),
+      }));
+    let reticule = null, activeLine = null, activeItem = null, activeDeversSide = null, invCTM = null;
+    const hideReticule = () => { reticule?.group.remove(); };
+    const setHighlight = (target) => {
+      const nextLine = target?.line ?? null;
+      const nextItem = target?.item ?? null;
+      const nextDeversSide = target?.isDevers ? target.side : null;
+      if (nextLine !== activeLine) {
+        activeLine?.classList.remove("survol");
+        nextLine?.classList.add("survol");
+        activeLine = nextLine;
+      }
+      if (nextItem !== activeItem) {
+        activeItem?.classList.remove("survol");
+        nextItem?.classList.add("survol");
+        activeItem = nextItem;
+      }
+      if (nextDeversSide !== activeDeversSide) {
+        if (activeDeversSide) {
+          svg.querySelectorAll(`.poignee-talus[data-poignee^="${activeDeversSide} "]`).forEach((k) => k.classList.remove("visible"));
+        }
+        if (nextDeversSide) {
+          svg.querySelectorAll(`.poignee-talus[data-poignee^="${nextDeversSide} "]`).forEach((k) => k.classList.add("visible"));
+        }
+        activeDeversSide = nextDeversSide;
+      }
+    };
     const clear = () => {
-      svg.querySelector("g.reticule")?.remove();
-      svg.querySelectorAll(".survol").forEach((n) => n.classList.remove("survol"));
-      legend.querySelectorAll("li.survol").forEach((n) => n.classList.remove("survol"));
+      hideReticule();
+      setHighlight(null);
+      invCTM = null;
     };
     svg.addEventListener("pointerleave", clear);
     svg.addEventListener("pointercancel", clear);
+    svg.addEventListener("wheel", () => { invCTM = null; }, { passive: true });
     const show = (at, extra) => {  // at : point du pointeur, en unités du viewBox ; extra : ligne ajoutée à la bulle (pente provisoire d'un glissement)
-      clear();
-      if (at.x < LEFT || at.x > LEFT + plotW || at.y < TOP || at.y > TOP + plotH) return;  // hors du cadre : rien
+      if (at.x < LEFT || at.x > LEFT + plotW || at.y < TOP || at.y > TOP + plotH) {
+        setHighlight(null);
+        hideReticule();
+        return;  // hors du cadre : rien
+      }
       const x = xmin + (at.x - LEFT) / sx, z = zAt(main.points, x);
       // Mise en évidence : la flèche ou la droite la plus proche, à NEAR unités au plus
       let best = null;
-      for (const line of svg.querySelectorAll("line.chute, line.devers")) {
-        const d = segmentDistance(at.x, at.y, ...["x1", "y1", "x2", "y2"].map((a) => Number(line.getAttribute(a))));
-        if (d <= NEAR && (!best || d < best.d)) best = { d, line };
+      for (const target of targets) {
+        const d = segmentDistance(at.x, at.y, target.x1, target.y1, target.x2, target.y2);
+        if (d <= NEAR && (!best || d < best.d)) best = { d, target };
       }
-      if (best) {
-        best.line.classList.add("survol");
-        legend.querySelector(`li[data-cote="${best.line.dataset.cote}"]`)?.classList.add("survol");
+      setHighlight(best?.target ?? null);
+      if (z === null) {
+        hideReticule();
+        return;  // pas de terrain lu à cette distance : pas de point
       }
-      if (z === null) return;  // pas de terrain lu à cette distance : pas de point
       const lines = [...survolTexte(x, z, ref, main, profile.origine), ...(extra ? [extra] : [])];
       const width = Math.max(...lines.map((t) => textWidth(t, 12))) + 12, height = 6 + 14 * lines.length;
       const [px, py] = [X(x), Z(z)];
       // étiquette à droite du point, à gauche si elle sortirait du cadre ; au-dessus du point, dessous si elle sortirait en haut
       const bx = px + 10 + width <= LEFT + plotW ? px + 10 : px - 10 - width;
       const by = py - 10 - height >= TOP ? py - 10 - height : Math.min(py + 10, TOP + plotH - height);
-      const group = el("g", { class: "reticule" });
-      group.append(el("line", { x1: px, x2: px, y1: TOP, y2: TOP + plotH, class: "reticule-trait" }),
-        el("circle", { cx: px, cy: py, r: 4, class: "reticule-point" }),
-        el("rect", { x: bx, y: by, width, height, rx: 3, class: "reticule-fond" }));
-      lines.forEach((t, k) => group.append(el("text", { x: bx + 6, y: by + 16 + 14 * k, class: k === lines.length - 1 && extra ? "reticule-texte reticule-devers" : "reticule-texte" }, t)));
-      svg.append(group);
+      if (!reticule) {
+        const group = el("g", { class: "reticule" });
+        const line = el("line", { y1: TOP, y2: TOP + plotH, class: "reticule-trait" });
+        const point = el("circle", { r: 4, class: "reticule-point" });
+        const bg = el("rect", { rx: 3, class: "reticule-fond" });
+        group.append(line, point, bg);
+        reticule = { group, line, point, bg, texts: [] };
+      }
+      reticule.line.setAttribute("x1", px);
+      reticule.line.setAttribute("x2", px);
+      reticule.point.setAttribute("cx", px);
+      reticule.point.setAttribute("cy", py);
+      reticule.bg.setAttribute("x", bx);
+      reticule.bg.setAttribute("y", by);
+      reticule.bg.setAttribute("width", width);
+      reticule.bg.setAttribute("height", height);
+      while (reticule.texts.length < lines.length) {
+        const node = el("text", { class: "reticule-texte" });
+        reticule.group.append(node);
+        reticule.texts.push(node);
+      }
+      while (reticule.texts.length > lines.length) reticule.texts.pop().remove();
+      lines.forEach((t, k) => {
+        const node = reticule.texts[k];
+        node.setAttribute("x", bx + 6);
+        node.setAttribute("y", by + 16 + 14 * k);
+        node.setAttribute("class", k === lines.length - 1 && extra ? "reticule-texte reticule-devers" : "reticule-texte");
+        node.textContent = t;
+      });
+      if (reticule.group.parentNode !== svg) svg.append(reticule.group);
     };
     svg.addEventListener("pointermove", (event) => {
-      const matrix = svg.getScreenCTM();
-      if (matrix) show(new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()));
+      if (!invCTM) {
+        const matrix = svg.getScreenCTM();
+        if (!matrix) return;
+        invCTM = matrix.inverse();
+      }
+      show(new DOMPoint(event.clientX, event.clientY).matrixTransform(invCTM));
     });
     // Glissement d'une poignée du talus (drawTalusHandles) : le point de survol suit la poignée, à l'abscisse x (m) et à la hauteur y (unités du viewBox)
     svg.survolEn = (x, y, { extra } = {}) => show({ x: X(x), y }, extra);
@@ -1205,7 +1275,18 @@ const Profil = (() => {
       const sign = side === "gauche" ? -1 : 1, state = { haut: d[1], pied: d[3] }, z = { haut: d[7], pied: d[8] };
       const xs = td.points.map(([x]) => x), reach = Math.max(d[3], sign * ((sign < 0 ? Math.min(...xs) : Math.max(...xs)) - bd));
       const xOf = (m) => bd + sign * m, mOf = (x) => sign * (x - bd);
-      const mInFrame = (m) => xOf(m) >= xmin && xOf(m) <= xmax;
+      const [x0Init, x1Init] = [xOf(state.haut), xOf(state.pied)];
+      if ((x0Init < xmin && x1Init < xmin) || (x0Init > xmax && x1Init > xmax)) continue;
+      const clipAt = (xa, za, xb, zb, lim) => [lim, za + (zb - za) * (lim - xa) / (xb - xa)];
+      const clippedSegment = () => {
+        let [x0, z0] = [xOf(state.haut), z.haut];
+        let [x1, z1] = [xOf(state.pied), z.pied];
+        if (x0 < xmin) [x0, z0] = clipAt(x0, z0, x1, z1, xmin);
+        else if (x0 > xmax) [x0, z0] = clipAt(x0, z0, x1, z1, xmax);
+        if (x1 < xmin) [x1, z1] = clipAt(x1, z1, x0, z0, xmin);
+        else if (x1 > xmax) [x1, z1] = clipAt(x1, z1, x0, z0, xmax);
+        return { haut: { x: x0, z: z0 }, pied: { x: x1, z: z1 } };
+      };
       const limit = (end, m) => {  // distance permise la plus proche, au centimètre
         const lo = end === "haut" ? 0 : state.haut + TALUS_ECART;
         const hi = Math.min(end === "haut" ? state.pied - TALUS_ECART : reach, Math.max(mOf(xmin), mOf(xmax), lo));  // dans le cadre aussi
@@ -1220,14 +1301,14 @@ const Profil = (() => {
           preview = el("line", { class: "devers apercu" });
           group.before(preview);
         }
-        const [x0, x1] = [xOf(state.haut), xOf(state.pied)];
-        preview.setAttribute("x1", X(x0)); preview.setAttribute("x2", X(x1));
-        preview.setAttribute("y1", Z(z.haut)); preview.setAttribute("y2", Z(z.pied));
+        const seg = clippedSegment();
+        preview.setAttribute("x1", X(seg.haut.x)); preview.setAttribute("x2", X(seg.pied.x));
+        preview.setAttribute("y1", Z(seg.haut.z)); preview.setAttribute("y2", Z(seg.pied.z));
       };
       const stop = () => { preview?.remove(); preview = null; hidden.forEach((n) => { n.style.display = ""; }); hidden = []; };
       for (const end of ["haut", "pied"]) {
-        if (!mInFrame(state[end])) continue;
-        const key = `${side} ${end}`, cx0 = () => X(xOf(state[end])), cy0 = () => Z(z[end]);
+        const visible = () => clippedSegment()[end];
+        const key = `${side} ${end}`, cx0 = () => X(visible().x), cy0 = () => Z(visible().z);
         const knob = el("g", { class: "poignee-talus", role: "slider", tabindex: 0, "data-poignee": key, "aria-label": `${end} du talus ${side}`,
           "aria-valuemin": 0, "aria-valuemax": reach });
         const tip = el("title", {}, `Glisser le ${end} du talus ${side} le long du terrain (molette ou flèches : 1 cm, Maj 10 cm)`);
@@ -1265,7 +1346,7 @@ const Profil = (() => {
           event.preventDefault();
           event.stopPropagation();
           try { knob.setPointerCapture(event.pointerId); } catch { /* pointeur synthétique (essais) : sans capture */ }
-          drag = { grab: pointer(event) - xOf(state[end]), moved: false };
+          drag = { grab: pointer(event) - visible().x, moved: false };
           knob.classList.add("saisi");
         });
         knob.addEventListener("pointermove", (event) => {
@@ -1273,7 +1354,7 @@ const Profil = (() => {
           event.stopPropagation();  // le survol du graphique ne lit pas le pointeur : il suit la poignée (ci-dessous)
           drag.moved = true;
           move(mOf(pointer(event) - drag.grab));
-          svg.survolEn?.(xOf(state[end]), cy0(), { extra: slopeText() });
+          svg.survolEn?.(visible().x, cy0(), { extra: slopeText() });
         });
         const release = () => {
           if (!drag) return;
@@ -1288,8 +1369,8 @@ const Profil = (() => {
         // du graphique : molette vers le bas, flèche droite)
         let timer = null, accumulated = 0;
         const nudge = (screen, big) => {
-          move(state[end] + sign * screen * (big ? 10 : 1) * TALUS_PAS);
-          svg.survolEn?.(xOf(state[end]), cy0(), { extra: slopeText() });
+          move(mOf(visible().x) + sign * screen * (big ? 10 : 1) * TALUS_PAS);
+          svg.survolEn?.(visible().x, cy0(), { extra: slopeText() });
           clearTimeout(timer);
           timer = setTimeout(() => { if (knob.isConnected) commit(); else stop(); }, 300);
         };
@@ -1308,10 +1389,6 @@ const Profil = (() => {
           event.preventDefault();
           nudge(event.key === "ArrowRight" ? 1 : -1, event.shiftKey);
         });
-        for (const line of svg.querySelectorAll(`line.devers[data-cote="${side}"]`)) {  // la droite survolée montre les deux traits
-          line.addEventListener("pointerenter", () => knob.classList.add("visible"));
-          line.addEventListener("pointerleave", () => knob.classList.remove("visible"));
-        }
         group.append(knob);
       }
     }
