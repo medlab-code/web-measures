@@ -1,0 +1,66 @@
+<!doctype html><meta charset="utf-8"><title>Essai de l'import Shapefile et GeoPackage</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Import de couches par Couche.readFiles : Shapefile zippé (tests/donnees/bornes-l93.zip : 2 points, Lambert 93) et
+     GeoPackage (tests/donnees/couches-l93.gpkg : tables « bornes » 1 point et « equipements » point, ligne et polygone,
+     Lambert 93). Références : ogr2ogr -t_srs EPSG:4326 (à 1e-6° près), nombre d'objets, types de géométrie, champs, choix de
+     la table. Bibliothèques shpjs et sql.js par jsDelivr (réseau). Lancer : tools/essais.sh essai-import -->
+<script src="commun.js"></script>
+<script type="module">
+import { Couche } from "../src/couche.js";
+const { expect, fail, near, fin } = Essai;
+Essai.verbose = true;
+const file = async (nom) => new File([await (await fetch(`donnees/${nom}`)).arrayBuffer()], nom);
+const TOL = 1e-6;
+const coords = (what, got, want) => {
+  const flat = (c) => (typeof c[0] === "number" ? [c] : c.flatMap(flat));
+  const g = flat(got), w = flat(want);
+  expect(`${what} : ${w.length} position(s)`, g.length === w.length, String(g.length));
+  w.forEach((p, i) => { near(`${what} lon ${i}`, g[i]?.[0], p[0], TOL); near(`${what} lat ${i}`, g[i]?.[1], p[1], TOL); });
+};
+(async () => {
+  try {
+    // Shapefile zippé
+    const shp = await Couche.readFiles([await file("bornes-l93.zip")]);
+    expect("Shapefile : 2 objets", shp.features.length === 2, String(shp.features.length));
+    expect("Shapefile : points", shp.features.every((f) => f.geometry.type === "Point"));
+    expect("Shapefile : champs nom et h", ["nom", "h"].every((c) => shp.columns.includes(c)), shp.columns.join(","));
+    expect("Shapefile : valeurs", shp.features[0].properties.nom === "borne" && shp.features[0].properties.h === 1.5
+      && shp.features[1].properties.nom === "borne 2" && shp.features[1].properties.h === 2.5);
+    expect("Shapefile : reprojeté en WGS 84", shp.crs === "wgs84", shp.crs);
+    coords("Shapefile borne", shp.features[0].geometry.coordinates, [5.019447699, 47.357699877]);
+    coords("Shapefile borne 2", shp.features[1].geometry.coordinates, [5.019609333, 47.357769108]);
+
+    // GeoPackage : deux tables, la première par défaut
+    const gpkg = await file("couches-l93.gpkg");
+    let noms = null;
+    const equipements = await Couche.readFiles([gpkg], (n) => { noms = n; return "equipements"; });
+    expect("GeoPackage : tables proposées", JSON.stringify(noms) === JSON.stringify(["bornes", "equipements"]), JSON.stringify(noms));
+    expect("GeoPackage : nom de la couche", equipements.name === "couches-l93.gpkg (equipements)", equipements.name);
+    expect("equipements : 3 objets", equipements.features.length === 3, String(equipements.features.length));
+    expect("equipements : types", equipements.features.map((f) => f.geometry.type).join() === "Point,LineString,Polygon",
+      equipements.features.map((f) => f.geometry.type).join());
+    expect("equipements : champs nom et h", ["nom", "h"].every((c) => equipements.columns.includes(c)), equipements.columns.join(","));
+    expect("equipements : valeurs", equipements.features.map((f) => f.properties.nom).join() === "borne,glissière,îlot"
+      && equipements.features.map((f) => f.properties.h).join() === "1.5,0.8,0.2");
+    coords("equipements point", equipements.features[0].geometry.coordinates, [5.019447699, 47.357699877]);
+    coords("equipements ligne", equipements.features[1].geometry.coordinates, [[5.019447699, 47.357699877], [5.019745158, 47.357856798]]);
+    coords("equipements polygone", equipements.features[2].geometry.coordinates,
+      [[[5.019205249, 47.357596029], [5.019337685, 47.357593727], [5.019341073, 47.35768372], [5.019205249, 47.357596029]]]);
+
+    // Choix par défaut : la première table
+    const bornes = await Couche.readFiles([gpkg]);
+    expect("GeoPackage par défaut : table bornes", bornes.name === "couches-l93.gpkg (bornes)" && bornes.features.length === 1, bornes.name);
+    expect("bornes : champ nom", bornes.features[0].properties.nom === "seule", JSON.stringify(bornes.features[0].properties));
+    coords("bornes point", bornes.features[0].geometry.coordinates, [5.019447699, 47.357699877]);
+
+    // Table inconnue : erreur claire
+    let message = "";
+    try { await Couche.readFiles([gpkg], () => "absente"); } catch (e) { message = e.message; }
+    expect("table inconnue : erreur", message === "aucune table choisie", message);
+  } catch (e) {
+    fail("exception : " + (e?.stack || e));
+  }
+  await fin();
+})();
+</script>
