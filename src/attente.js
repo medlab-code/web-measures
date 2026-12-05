@@ -7,6 +7,7 @@
 //
 //   const a = Attente.start(zone, { icone: Attente.icones.equerre, message: "Capture…" });   // delai : 300 ms par défaut
 //   a.etape("photos voisines");      // sous-ligne, « … » ajouté ; texte libre sinon (« 40 % »)
+//   Sans message (message: ""), pas de titre : l'étape est la ligne principale, avec une majuscule initiale (vue du dessus).
 //   a.ok();  a.ok("Vue du dessus prête");   // coche tracée, puis fondu (message facultatif)
 //   a.echec("Bird Eye impossible : terrain injoignable");   // croix et message, 6 s
 //   a.fin();                         // disparition sans coche (annulation)
@@ -61,7 +62,7 @@ const Attente = (() => {
       + `<span class="fin ok">${COCHE}</span><span class="fin ko">${CROIX}</span></span></span>`
       + '<span class="etiq" role="status" aria-live="polite"><span class="txt"></span><span class="sub"></span>'
       + '<span class="msg-ok"></span><span class="msg-echec"></span></span></div>';
-    racine.querySelector(".txt").textContent = a.message;
+    racine.querySelector(".txt").textContent = a.message || a.principale;
     racine.querySelector(".sub").textContent = a.sousLigne;
     zone.append(racine);
     void racine.offsetWidth;  // état de départ pris en compte : le fondu d'entrée part de là
@@ -87,7 +88,7 @@ const Attente = (() => {
   /** Commence une attente au centre de `zone` (élément conteneur, qui doit être positionné). Montrée après 300 ms seulement (`delai` : autre délai en ms,
    *  0 pour un calcul qui va bloquer la page, que le délai laisserait sans retour). */
   function start(zone, { icone = icones.neutre, message = "Calcul en cours…", delai = DELAI } = {}) {
-    const a = { icone, message, sousLigne: "", etat: "cours", element: null, delai: null, sortie: null };
+    const a = { icone, message, sousLigne: "", principale: "", etat: "cours", element: null, delai: null, sortie: null };
     zones.set(zone, [...(zones.get(zone) || []), a]);
     const afficher = () => {
       if (a.etat !== "cours") return;
@@ -114,8 +115,14 @@ const Attente = (() => {
     return {
       /** Étape en cours, sous le message (« … » ajouté sauf si le texte finit déjà par une ponctuation ou « % »). */
       etape(texte) {
-        a.sousLigne = !texte || /[….%)]$/.test(texte) ? texte || "" : `${texte}…`;
-        if (a.element) a.element.querySelector(".sub").textContent = a.sousLigne;
+        const t = !texte || /[….%)]$/.test(texte) ? texte || "" : `${texte}…`;
+        if (a.message) {
+          a.sousLigne = t;
+          if (a.element) a.element.querySelector(".sub").textContent = t;
+        } else {
+          a.principale = t.charAt(0).toUpperCase() + t.slice(1);
+          if (a.element) a.element.querySelector(".txt").textContent = a.principale;
+        }
       },
       ok: (texte) => finir("succes", DUREE_COCHE, texte),
       echec: (texte) => finir("echec", DUREE_ECHEC, texte),

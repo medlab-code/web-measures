@@ -793,10 +793,11 @@ la vue et recalages : `docs/BIRDEYE.md` ; chiffres des essais : `docs/CALCULS.md
 
 **Animations d'attente sur la carte** (petite, en grand ou détachée : toujours au centre de la carte qui montre le résultat, même
 dessin que dans la visionneuse : pastille avec l'icône de l'action, ondes jaunes, message et étape, coche verte à la fin, croix
-rouge et message en cas d'échec ; rien n'est montré si l'action dure moins de 0,3 s) : « Vue du dessus… » (icône faucon) à
-l'ouverture de Bird Eye et pour chaque réglage qui refait un calcul visible (« Tangage… », « Roulis… », « Position… »,
-« Véhicule masqué… », « Haute résolution… »…), avec l'étape en cours (lecture de la photo et du terrain, tangage, hauteur de
-caméra, photos voisines, raccords, position, contour du véhicule), coche quand la vue est finie avec ses raffinements, croix
+rouge et message en cas d'échec ; rien n'est montré si l'action dure moins de 0,3 s) : icône faucon : à
+l'ouverture de Bird Eye, sans titre, l'étape en cours en ligne principale (« Lecture de la photo et du terrain », « Tangage »,
+« Hauteur de caméra », « Assemblage des photos », « Calage sur l'orthophoto », « Masquage du véhicule », « Inclinaison »), et pour
+chaque réglage qui refait un calcul visible (« Tangage… », « Roulis… », « Position… », « Véhicule masqué… », « Haute
+résolution… »…), avec les mêmes étapes en sous-ligne ; coche quand la vue est finie avec ses raffinements, croix
 « Bird Eye impossible : … » sinon (la barre de messages en bas de la carte reste le bilan) ; « Export GeoTIFF… » (icône du
 bouton) ; « Capture de la carte… » (icône appareil photo ; un échec est aussi annoncé par un message) ; « Recherche du PR… »
 (borne de PR ; croix « PR … introuvable ») et « Recherche du lieu… » (loupe ; pour une commune, le temps de son contour ; croix si

@@ -2385,10 +2385,20 @@ const Dessus = (() => {
     if (line?.alert) resume.append(add(line));
     if (hauteurs?.alert) resume.append(add(hauteurs));
   };
+  // Étape en cours -> texte du panneau d'état (say) et libellé de la pastille d'attente (minuscule initiale : Attente la met en
+  // majuscule quand l'étape est la ligne principale). Le contour du véhicule et les photos voisines forment une seule étape de pastille.
+  const PROGRESS_TEXT = {
+    tangage: "tangage en cours…", hauteur: "hauteur de caméra en calcul…", raccords: "raccords en cours…",
+    position: "position en cours…", contour: "contour du véhicule en cours…", voisines: "photos voisines en cours…",
+  };
+  const WAIT_STEPS = {
+    lecture: "lecture de la photo et du terrain", tangage: "tangage", hauteur: "hauteur de caméra", raccords: "assemblage des photos",
+    position: "calage sur l'orthophoto", contour: "masquage du véhicule", voisines: "masquage du véhicule", inclinaison: "inclinaison",
+  };
   // Attente au centre de la carte (Attente, ticket #56), en plus de la barre d'état (bilan, inchangé) : une par vue, du premier calcul (ou du
   // calcul relancé par un réglage : view.waitMessage) jusqu'à ce qu'il ne reste rien en cours (showImage) ; croix si la lecture échoue.
   // Pas d'animation pour le calage seul (view.silent : la vue n'est pas sur la carte ; « Largeur dans la visionneuse » a la sienne).
-  function wait(view, message = "Vue du dessus…") {
+  function wait(view, message = "") {  // sans message : l'étape en cours est la ligne principale de la pastille
     if (view && !view.silent) view.attente ??= Attente.start(map.getContainer(), { icone: Attente.icones.faucon, message });
   }
   /** Fin de l'attente de la vue : ok (vue finie), texte d'échec (croix), ou rien (abandon : vue changée, éteinte). */
@@ -2399,7 +2409,7 @@ const Dessus = (() => {
     else view.attente.fin();
     view.attente = null;
   }
-  /** Réglage qui refait l'image : attente nommée d'après lui (« Raccords… », « Haute résolution… »), seulement si la vue est posée. */
+  /** Réglage qui refait l'image : attente nommée d'après lui (« Tangage… », « Roulis… », « Calage orthophoto… »), seulement si la vue est posée. */
   function redo(message) {
     if (!shown?.corners) return;
     shown.waitMessage = message;
@@ -3007,10 +3017,9 @@ const Dessus = (() => {
     const tilt = pose.pending ? "inclinaison en calcul" : layers[0].pose.groundTilt ? roadTiltText(layers[0].pose, auto)
       : `${pose.up ? "inclinaison" : "sans inclinaison,"} ±${number(pose.sigma, 1)}°`;
     const others = shown.terrain || !withNeighbours() ? 0 : pose.neighbours.filter((p) => !p.up && !p.pending).length;
-    const progress = linesPending ? "tangage en cours…" : shown.estimating ? "hauteur de caméra en calcul…"
-      : shown.joining ? "raccords en cours…" : shown.locating ? "position en cours…"
-      : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour du véhicule en cours…"
-      : busy() ? "photos voisines en cours…" : "";
+    const step = linesPending ? "tangage" : shown.estimating ? "hauteur" : shown.joining ? "raccords" : shown.locating ? "position"
+      : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour" : busy() ? "voisines" : "";
+    const progress = step ? PROGRESS_TEXT[step] : "";
     const head = `${place}, ${layers.length} photo${layers.length > 1 ? "s" : ""}, ${tilt}`
       + `${others ? ` (${others} voisine${others > 1 ? "s" : ""} sans inclinaison)` : ""}`
       + `, caméra à ${number(layers[0].pose.height, 2)} m`;
@@ -3020,9 +3029,9 @@ const Dessus = (() => {
       say([head, joins, locatedText(), progress].filter(Boolean).join(" ; "),
         { progress });
     }
-    // étape de l'attente : ce qui est encore en cours, dans les mots de la barre d'état (sans « en cours »)
-    if (progress) shown.attente?.etape(progress.replace(/ en (cours|calcul)…$/, ""));
-    else if (pose.pending) shown.attente?.etape("inclinaison");
+    // étape de l'attente : ce qui est encore en cours, avec les libellés de la pastille (WAIT_STEPS)
+    if (step) shown.attente?.etape(WAIT_STEPS[step]);
+    else if (pose.pending) shown.attente?.etape(WAIT_STEPS.inclinaison);
     // Calage sans affichage : l'inclinaison de la première lecture des lignes suffit à « Largeur dans la visionneuse », qui affiche
     // sa largeur sans attendre le raffinement du tangage (passes suivantes) ; la page est avertie encore à la fin (final)
     if (linesPending && shown.silent && !shown.calage && (shown.linePasses || 0) >= 1 && !pose.pending
@@ -3359,7 +3368,7 @@ const Dessus = (() => {
     if (!silent) {
       say("Lecture de la photo et du terrain…");
       wait(mine);
-      mine.attente?.etape("lecture de la photo et du terrain");
+      mine.attente?.etape(WAIT_STEPS.lecture);
     }
     try {
       const tiles = tilesOf(photo);
