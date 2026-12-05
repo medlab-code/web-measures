@@ -1334,7 +1334,19 @@ import { Visionneuse } from "./visionneuse.js";
     Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
   // Interface initialisée (écouteurs posés) : la pastille « Démarrage… » disparaît dès que la carte est chargée
-  map.once("load", () => attenteDemarrage.fin());
+  // Le style de départ de la carte est inclus dans le code (baseStyle) : « load » arrive même si des tuiles échouent.
+  // Seule une erreur du style lui-même (sans source ni tuile en cause, style pas chargé) avant « load » met la pastille
+  // en échec ; une tuile ou une couche secondaire (cadastre, superpositions) en échec ne la touche pas. Une seule fois.
+  const erreurStyle = (e) => {
+    if (e.sourceId || e.tile || map.isStyleLoaded()) return;
+    map.off("error", erreurStyle);
+    attenteDemarrage.echec("Fond de carte indisponible");
+  };
+  map.on("error", erreurStyle);
+  map.once("load", () => {
+    map.off("error", erreurStyle);
+    attenteDemarrage.fin();  // sans effet si l'échec a déjà été signalé (attente.js : fin() ne fait rien hors de l'état « cours »)
+  });
 
   // Pour les essais depuis la console : window.mesures.app.click(yaw, pitch)
   window.mesures = {
