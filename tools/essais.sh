@@ -2,18 +2,23 @@
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Lance des pages d'essai (tests/*.html) dans Google Chrome sans fenêtre, l'une après l'autre, et donne pour
-# chacune sa durée et son bilan.
+# Lance des pages d'essai (tests/*.html) dans Google Chrome sans fenêtre, sur VOIES Chrome à la fois (2 par défaut ;
+# ESSAIS_VOIES=n pour en choisir), et donne pour chacune sa durée et son bilan.
 #
 #   tools/essais.sh rapide        # sans réseau, quelques secondes : pendant la mise au point
 #   tools/essais.sh birdeye       # vue du dessus : synthèse, 3 photos de référence, 6 passages piétons (environ 3 min 30)
-#   tools/essais.sh complet       # toutes les pages automatiques hors vidéo : avant une fusion ou une publication
+#   tools/essais.sh complet       # toutes les pages automatiques : avant une fusion ou une publication
 #                                 (vue du dessus : 3 photos de référence ; les 7 : tools/essais.sh essai-dessus-reference)
 #   tools/essais.sh passages      # vue du dessus sur 17 passages piétons de l'auteur (environ 6 min) : avant une
 #                                 fusion qui touche l'inclinaison, la hauteur ou l'incertitude de la vue du dessus
-#   tools/essais.sh video         # pages de la vidéo (longues) : seulement si l'auteur le demande
 #   tools/essais.sh essai-ponts essai-dessus-reference#rapide   # pages choisies (#… : passé à la page)
 #
+# Verrou global (flock sur ${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock, commun à tous les dossiers et worktrees) :
+# un seul lancement à la fois (ports, profils, caches et journaux sont partagés) ; un second attend son tour, ou échoue
+# tout de suite avec ESSAIS_SANS_ATTENTE=1.
+#
+# Chaque voie a son port (PORT, PORT + 1…), son profil et son cache HTTP (deux Chrome sur le même cache HTTP risquent
+# de l'abîmer) : voie 1 dans les dossiers ci-dessous, voie n dans …-n.
 # Cache HTTP de Chrome gardé entre les essais (~/.cache/web-measures-essais) : photos et tuiles ne
 # viennent du réseau qu'une fois. Profil gardé lui aussi (~/.cache/web-measures-essais-profil) pour le cache de
 # l'application (BD TOPO, altitudes, morceaux de nuage LiDAR : sans lui, l'attente d'1 s par requête LiDAR à chaque
@@ -23,30 +28,62 @@
 # Chrome est lancé dans son propre scope limité en mémoire et arrêté seul (jamais celui de l'utilisateur) ; le
 # serveur est attendu par son numéro de processus (chercher son nom trouverait aussi la commande qui l'attend).
 
-RAPIDE="essai-dessus essai-profil"
+RAPIDE="essai-dessus essai-profil essai-disposition essai-import"
 BIRDEYE="essai-dessus essai-dessus-reference#rapide essai-passages#rapide"
-COMPLET="$RAPIDE navigateur essai-rtk essai-largeur essai-libre essai-releve inclinaison-terrain
-  essai-calage essai-profil-pdf essai-cadastre essai-mobile essai-cache essai-ponts essai-bords essai-nuage essai-dessus-reference#rapide"
+# pages longues d'abord : la file des voies finit sur les courtes
+COMPLET="essai-dessus-reference#rapide essai-releve navigateur essai-cache essai-rtk essai-bords
+  inclinaison-terrain essai-nuage essai-cadastre essai-ponts essai-dessus essai-calage essai-profil-pdf essai-fiche-pdf
+  essai-profil essai-disposition essai-import"
 PASSAGES="essai-passages"
-VIDEO="essai-avancement-video essai-video essai-boucle essai-chassagne essai-format-video"
 PORT=8766 DELAI=900  # secondes au plus par page
 # Vrai processeur graphique (Vulkan) : WebGL environ 1,5 fois plus rapide qu'en logiciel (SwiftShader), mêmes résultats
 # sur la vue du dessus (09/11/2026) ; CHROME_OPTIONS= tools/essais.sh … pour le rendu logiciel
 CHROME_OPTIONS=${CHROME_OPTIONS-"--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist"}
 
+# Verrou global, pris avant de toucher ports, profils, caches ou journaux ; gardé par le descripteur 8 jusqu'à la sortie
+# (libéré par le système, même en cas d'échec ou d'interruption). ESSAIS_VERROU_DETENU : verrou déjà tenu par un
+# script parent (appel récursif), à ne pas reprendre.
+if [ -z "${ESSAIS_VERROU_DETENU:-}" ]; then
+  verrou=${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock
+  exec 8>> "$verrou"
+  if ! flock -n 8; then
+    detenteur=$(head -1 "$verrou" 2> /dev/null)
+    if [ -n "${ESSAIS_SANS_ATTENTE:-}" ]; then fin="abandon."; else fin="attente…"; fi
+    echo "Un autre essai tourne déjà (${detenteur:-détenteur inconnu}) : $fin" >&2
+    [ -z "${ESSAIS_SANS_ATTENTE:-}" ] || exit 1
+    flock 8
+  fi
+  echo "PID $$, lancé à $(date '+%H:%M:%S'), depuis $(pwd)" > "$verrou"
+  export ESSAIS_VERROU_DETENU=1
+fi
+
 cd "$(dirname "$0")/.." || exit 1
+voies=2
 case "${1:-rapide}" in
   rapide) pages=$RAPIDE ;;
   complet) pages=$COMPLET ;;
-  video) pages=$VIDEO ;;
   birdeye) pages=$BIRDEYE ;;
   passages) pages=$PASSAGES ;;
   *) pages="$*" ;;
 esac
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/web-measures-essais
-profil=$cache-profil  # gardé entre les pages et les essais : cache de l'application (Cache API) ; le reste vidé à chaque page
+voies=${ESSAIS_VOIES:-$voies}
+base=${XDG_CACHE_HOME:-$HOME/.cache}/web-measures-essais
 journaux=${TMPDIR:-/tmp}/web-measures-essais
-mkdir -p "$cache" "$journaux"
+mkdir -p "$journaux"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost" no_proxy="${no_proxy:+$no_proxy,}127.0.0.1,localhost"
+# Proxy HTTPS local avec certificat CA dédié (ex. SSL_CERT_FILE=/tmp/proxy_cert_*.pem sous Antigravity) : Chrome sous
+# Linux ignore SSL_CERT_FILE et lit $HOME/.pki/nssdb ; base NSS jetable pour Chrome seul, sans toucher ~/.pki/nssdb.
+chrome_home=
+chrome_env=()
+if [ -n "${SSL_CERT_FILE:-}" ] && [ -f "$SSL_CERT_FILE" ] && [ "${SSL_CERT_FILE#/etc/}" = "$SSL_CERT_FILE" ] \
+  && command -v certutil > /dev/null; then
+  chrome_home=$(mktemp -d "$journaux/home-XXXX")
+  mkdir -p "$chrome_home/.pki/nssdb"
+  certutil -d "sql:$chrome_home/.pki/nssdb" -N --empty-password
+  certutil -d "sql:$chrome_home/.pki/nssdb" -A -t "C,," -n "proxy-ca" -i "$SSL_CERT_FILE"
+  chrome_env=(env "HOME=$chrome_home")
+fi
 total=0 echecs=0
 if [ "${1:-rapide}" = rapide ] || [ "${1:-rapide}" = complet ]; then
   # Statut gardé à part : derrière « | tail -1 », un échec des tests Python passait inaperçu.
@@ -79,7 +116,13 @@ EOF
   fi
   systemctl --user stop "$2" 2> /dev/null
 }
-for page in $pages; do
+# Une page dans la voie $2 (0, 1…) : écrit « durée|bilan » dans $journaux/<page>.bilan
+essai() {
+  local page=$1 voie=$2 debut fichier suite nom dossier serveur fin duree bilan
+  local port=$(( PORT + voie )) cache=$base profil
+  [ "$voie" = 0 ] || cache=$base-$(( voie + 1 ))
+  profil=$cache-profil  # gardé entre les pages et les essais : cache de l'application (Cache API) ; le reste vidé
+  mkdir -p "$cache"
   debut=$(date +%s)
   # comme un premier passage : tout le profil retiré sauf le cache de l'application (Cache API, sous « Service Worker ») et
   # le registre des quotas, sans lequel Chrome l'abandonne ; en retirer seulement le stockage local laissait des parcours
@@ -89,22 +132,46 @@ for page in $pages; do
   fichier=${page%%#*}; suite=${page#"$fichier"}; nom=${fichier}${suite:+-${suite#\#}}
   dossier=$profil
   [ "$fichier" = essai-cache ] && dossier=$(mktemp -d "$journaux/profil-XXXX")  # il vide le cache : profil jetable
-  timeout "$DELAI" python3 tools/serveur-essai.py "$PORT" > "$journaux/$nom.log" 2>&1 &
+  timeout "$DELAI" python3 tools/serveur-essai.py "$port" > "$journaux/$nom.log" 2>&1 &
   serveur=$!
   sleep 0.5
+  # shellcheck disable=SC2086  # options de CHROME_OPTIONS séparées par des espaces
   ( systemd-run --user --scope --quiet --unit="essai-$nom-$$" -p MemoryMax=6G -p MemorySwapMax=1G \
-    setsid google-chrome --headless=new $CHROME_OPTIONS --user-data-dir="$dossier" --disk-cache-dir="$cache" --no-first-run \
-    --remote-debugging-port=0 --window-size=1400,1000 "http://127.0.0.1:$PORT/tests/$fichier.html$suite" > /dev/null 2>&1 & )
+    setsid "${chrome_env[@]}" google-chrome --headless=new $CHROME_OPTIONS --user-data-dir="$dossier" --disk-cache-dir="$cache" --no-first-run \
+    --remote-debugging-port=0 --window-size=1400,1000 "http://127.0.0.1:$port/tests/$fichier.html$suite" > /dev/null 2>&1 & )
   wait "$serveur"
   fin=$?
   fermer "$dossier" "essai-$nom-$$.scope"
   [ "$dossier" = "$profil" ] || rm -rf "$dossier"
-  duree=$(( $(date +%s) - debut )); total=$(( total + duree ))
+  duree=$(( $(date +%s) - debut ))
   bilan=$(grep -E "^(contrôles|ERREUR)" "$journaux/$nom.log" | tail -1)
-  [ $fin = 124 ] && bilan="délai dépassé ($DELAI s)"
+  [ "$fin" = 124 ] && bilan="délai dépassé ($DELAI s)"
   [ -z "$bilan" ] && bilan="sans bilan (voir $journaux/$nom.log)"
-  case "$bilan" in contrôles*) ;; *) echecs=$(( echecs + 1 )) ;; esac
   echots "$page" "$duree" "$bilan"
+  echo "$duree|$bilan" > "$journaux/$nom.bilan"
+}
+# File des pages : chaque voie libre prend la suivante (rang tenu dans un fichier, sous verrou)
+# shellcheck disable=SC2206  # découpage voulu : une page par mot de la liste
+liste=($pages)
+rang=$journaux/.rang
+echo 0 > "$rang"
+suivante() { ( flock 9; local k; k=$(< "$rang"); echo $(( k + 1 )) > "$rang"; echo "$k" ) 9> "$rang.verrou"; }
+depart=$(date +%s)
+for (( v = 0; v < voies; v++ )); do
+  (
+    while k=$(suivante) && [ "$k" -lt ${#liste[@]} ]; do essai "${liste[k]}" "$v"; done
+  ) &
 done
-echo "total : $total s ; échecs (pages, tests Python) : $echecs (journaux : $journaux)"
+wait
+rm -f "$rang" "$rang.verrou"
+[ -z "$chrome_home" ] || rm -rf "$chrome_home"
+for page in "${liste[@]}"; do
+  fichier=${page%%#*}; suite=${page#"$fichier"}; nom=${fichier}${suite:+-${suite#\#}}
+  IFS='|' read -r duree bilan < "$journaux/$nom.bilan" 2> /dev/null || bilan="sans bilan"
+  total=$(( total + ${duree:-0} ))
+  case "$bilan" in contrôles*) ;; *) echecs=$(( echecs + 1 )) ;; esac
+  rm -f "$journaux/$nom.bilan"
+done
+echo "total : $(( $(date +%s) - depart )) s ($total s de pages, $voies voie(s)) ; échecs (pages, tests Python) : $echecs" \
+  "(journaux : $journaux)"
 [ $echecs = 0 ]

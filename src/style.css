@@ -11,6 +11,24 @@
   --panoramax: #ff6f00;
   --encart: #f1f3f4;
   --visee: #0b6fb6;  /* bleu des visées, en texte sur fond clair */
+  /* Graphique du profil en travers : traits, textes et fonds (les textes sont plus foncés que les traits en clair) */
+  --chute: #e8710a;
+  --bord-main: #00a5c8;  /* curseur des bords de la carte (profil en travers) */
+  --accotement: #1e8e3e;  /* curseur de l'accotement (carte) et trait du graphique du profil en travers */
+  --chute-texte: #b35400;
+  --devers: #d93025;
+  --devers-texte: #d93025;
+  --herbe: #689f38;
+  --vegetation: #1e7e34;
+  --eau: #1a73e8;
+  --eau-texte: #1a73e8;
+  --chaussee: #5f6368;
+  --beton: #bdc1c6;  /* tablier d'un ouvrage dessiné au profil en travers (épaisseur non mesurée) */
+  --beton-trait: #5f6368;
+  --sol: #8d6e63;  /* terrain du travers : graphique du profil et son tracé sur la carte */
+  --raide: #8e24aa;
+  --carrefour: var(--attente);
+  --carrefour-fond: #fef7e0;
 }
 
 /* Nuit : comme le système, sauf thème forcé dans les Réglages (data-theme sur <html>) */
@@ -25,6 +43,14 @@
     --attente: #fdd663;
     --encart: #2a2b2e;
     --visee: #7cc4f5;
+    --chute-texte: #e8710a;
+    --devers-texte: #f28b82;
+    --herbe: #aed581;
+    --vegetation: #81c995;
+    --eau-texte: #7cc4f5;
+    --chaussee: #80868b;
+    --raide: #ce93d8;
+    --carrefour-fond: #3a3000;
     color-scheme: dark;
   }
 }
@@ -38,6 +64,14 @@
   --attente: #fdd663;
   --encart: #2a2b2e;
   --visee: #7cc4f5;
+  --chute-texte: #e8710a;
+  --devers-texte: #f28b82;
+  --herbe: #aed581;
+  --vegetation: #81c995;
+  --eau-texte: #7cc4f5;
+  --chaussee: #80868b;
+  --raide: #ce93d8;
+  --carrefour-fond: #3a3000;
   color-scheme: dark;
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -57,125 +91,61 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; line
 
 body { display: flex; flex-direction: column; }
 
-/* Barre du haut à 15 px (texte de la page : 14 px) : ses dimensions en em la suivent */
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5em 0.8em;
-  padding: calc(0.45em + 2px) 0.8em calc(0.45em + 1px);  /* bordure du bas comprise : contenu sur l'axe de la barre */
-  border-bottom: 1px solid var(--bord);
-  font-size: 15px;
-}
-/* Blocs de la barre en cartes arrondies, comme les fiches du panneau */
-header .carte-barre { padding: 0.35em 0.55em; border: 1px solid var(--bord); border-radius: 10px; }
-header button, header select { border: 1px solid var(--bord); border-radius: 7px; background: var(--encart); color: var(--texte); }
-header button:not(:disabled) { cursor: pointer; }
-header button:not(:disabled):hover { filter: brightness(0.96); }
-header button:disabled { color: var(--discret); opacity: 0.6; }
-header select { background: var(--fond); }
-header input.interrupteur { width: 2.1em; height: 1.2em; }  /* plus petits que ceux du panneau */
-header input.interrupteur::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
-header input.interrupteur:checked::before { transform: translateX(0.9em); }
 input.interrupteur:disabled { opacity: 0.45; cursor: default; }
-/* Boutons et listes de la barre à la même hauteur (une liste est sinon plus basse), marges
-   intérieures à l'échelle de la barre */
-header button, header select { box-sizing: border-box; height: 1.8em; padding: 0 0.55em; }
-#mode { max-width: 17em; }  /* le plus long libellé (calage du cap) n'impose pas sa largeur */
-#fond { max-width: 10.5em; }  /* idem : « Ortho-express (année de la photo) » */
-
-header label { display: flex; align-items: center; gap: 0.45em; min-height: 1.8em; }  /* cases à cocher à la hauteur des boutons */
-header input[type="number"] { width: 4.5em; }
-header input[type="checkbox"]:not(.interrupteur) { width: 0.95em; height: 0.95em; margin: 0; }
 .espace { flex: 1; }
-/* Blocs de la barre sur deux lignes, centrés : mesure (réglages, puis effacement), captures
-   l'une au-dessus de l'autre, fond de carte au-dessus du filaire */
-header .bloc { display: flex; flex-direction: column; align-items: center; gap: 0.5em; }
-header .rang { display: flex; align-items: center; gap: 0.55em; }
-header .mesure { margin-left: auto; }  /* Mesure et Dévers centrés dans la place entre le titre et les captures */
-header .bords { margin-right: auto; }
-/* Captures et fond de carte à droite, à la suite */
-header .captures { align-items: stretch; }  /* deux boutons de même largeur */
-/* Icône au bord gauche, dans une case de même largeur pour les deux boutons : libellés alignés */
-header .captures button { display: flex; align-items: center; gap: 0.45em; text-align: left; }
-header .captures .icone { display: inline-flex; width: 1.3em; justify-content: center; }
-/* Fond de carte : libellé et liste, filaire centré sous la liste */
-header .fond { display: grid; grid-template-columns: auto auto; align-items: center; gap: 0.5em 0.35em; }
-header .fond > label:last-child { grid-column: 2; justify-self: center; }
-/* Réglages d'essai de la vue du dessus : panneau sur la carte, sous la recherche et le requêteur, seulement carte en
-   grand ou détachée (comme l'étiquette d'état) ; repliable sur son titre */
-#dessus-reglages { position: absolute; top: 78px; right: 10px; z-index: 1; width: min(16rem, calc(100% - 70px)); box-sizing: border-box;
-  padding: 0.4rem 0.6rem; border: 1px solid var(--bord); border-radius: 6px; background: var(--fond); color: var(--texte);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); font-size: 13px; }
-#dessus-reglages[hidden], body:not(.carte-en-grand):not(.fenetre-carte) #dessus-reglages { display: none; }
-#dessus-reglages .titre { display: flex; justify-content: space-between; align-items: center; gap: 0.5em; font-weight: 700; }
-#dessus-reglages .corps { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; margin-top: 0.45rem; }
-#dessus-reglages.replie .corps { display: none; }
-#dessus-reglages label { display: flex; align-items: center; gap: 0.45em; }
-#dessus-reglages .devers input { width: 7em; }
-#dessus-reglages .devers output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
-#dessus-reglages button { border: 1px solid var(--bord); border-radius: 5px; background: var(--encart); color: var(--texte); font: inherit; padding: 0.15em 0.55em; }
-#dessus-reglages button:not(:disabled) { cursor: pointer; }
-#dessus-reglages button:disabled { color: var(--discret); opacity: 0.6; }
-#dessus-reglages input.interrupteur { width: 2.1em; height: 1.2em; }  /* comme ceux de la barre */
-#dessus-reglages input.interrupteur::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
-#dessus-reglages input.interrupteur:checked::before { transform: translateX(0.9em); }
-/* même format que les étiquettes incrustées dans la photo (--etiquette-vue, plus bas) */
-#dessus-etat { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 2; max-width: calc(100% - 6em);  /* place du bouton de repli */ padding: 0.3rem 0.8rem; border-radius: 5px;
-  background: var(--etiquette-vue); color: #fff; font-size: 15px; font-weight: 600; line-height: 1.3; text-align: center; text-shadow: var(--detoure-vue); pointer-events: none; }
-#dessus-etat:empty { display: none; }
-/* carte à sa place, en petit : l'étiquette cacherait la vue ; seulement carte en grand ou détachée */
-body:not(.carte-en-grand):not(.fenetre-carte) #dessus-etat { display: none; }
-/* bouton pour replier l'étiquette (elle cache le bas de la vue) : à droite, à sa hauteur ; seulement quand elle a un message */
-#dessus-etat-replier { position: absolute; right: 8px; bottom: 34px; z-index: 2; min-width: 2em; padding: 0.2rem 0.5rem; border: 0; border-radius: 5px;
-  background: var(--etiquette-vue); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
-#dessus-etat.replie { display: none; }
-#dessus-etat:empty + #dessus-etat-replier,
-body:not(.carte-en-grand):not(.fenetre-carte) #dessus-etat-replier { display: none; }
 .dessus-etiquette { padding: 0 0.35em; border-radius: 4px; background: #fff; color: #111; font: 600 12px sans-serif; white-space: nowrap; }
-/* Bouton Mesure : à gauche des réglages, sur la hauteur des deux rangées, liseré orange comme
-   les alertes */
-header .mesure { flex-direction: row; align-items: stretch; gap: 0.8em; }
-header .bords { flex-direction: row; align-items: stretch; gap: 0.6em; }  /* Dévers : comme Mesure, réglette à droite */
-header .bords .reglette { flex-direction: column; align-items: stretch; justify-content: center; gap: 0.2em; }
-header .bords .reglette input { width: 7em; margin: 0; }
-header #mesure, header #bords { display: inline-flex; align-items: center; gap: 0.4em; height: auto; padding: 0 0.9em;
-                 font-size: 1.15em; font-weight: 600; border: 3px solid var(--panoramax); border-radius: 10px; }
-/* Profil : même hauteur et même forme que Dévers, à côté, sans le liseré orange */
-header #profil { display: inline-flex; align-items: center; gap: 0.4em; height: auto; padding: 0 0.9em;
-                 font-size: 1.05em; font-weight: 500; border-radius: 10px; }
-/* Effacer, Refaire, Tout effacer : liseré aux couleurs des repères de la visionneuse (jaune des croix,
-   vert de la verticale et des visées, rouge des traits de mesure), fond et texte des autres boutons ;
-   grisés sans effet possible */
-header #effacer, header #refaire, header #tout-effacer { border: 2px solid; border-radius: 7px; font-weight: 500; }
-header #effacer { border-color: #ffeb00; }
-header #refaire { border-color: #2ecc40; }
-header #tout-effacer { border-color: #d32f2f; }
-header #effacer:disabled, header #refaire:disabled, header #tout-effacer:disabled { color: var(--discret);
-  border-color: var(--bord); opacity: 1; }
-/* Réglages en grille : « Mode », sélecteur, « Sur un pont » ; Effacer, Refaire, Tout effacer centrés
-   sous le sélecteur */
-header .reglages { display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 0.5em 0.35em; }
-header .reglages > .rang:first-child, header .reglages > .rang:first-child > label:first-child { display: contents; }
-header .reglages > .rang:first-child > label:last-child { margin-left: 0.2em; }
-header .reglages > .rang:last-child { grid-column: 2; justify-self: center; }
-
+/* Barre et poignées du calage visuel sur l'orthophoto (src/calage-ortho.js) : même gabarit d'étiquette que la carte (.etiquette-mesure) ;
+   barre en bas, centrée, au-dessus de l'échelle et de l'attribution (le haut porte les outils et la mention de version) */
+#calage-ortho-barre { position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); z-index: 3;
+  display: flex; flex-direction: column; gap: 0.35rem; max-width: calc(100% - 24px); padding: 0.45rem 0.7rem;
+  border-radius: var(--etiquette-rayon); background: var(--etiquette-fond); color: #fff; font-size: 13px;
+  box-shadow: none; transition: background 0.2s; }
+#calage-ortho-barre:hover { background: var(--etiquette-fond-survol); }
+#calage-ortho-barre[hidden] { display: none; }
+#calage-ortho-barre .calage-ortho-entete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 0.8rem; }
+#calage-ortho-barre .calage-ortho-etape { font-weight: 600; }
+#calage-ortho-barre .calage-ortho-infos { font-variant-numeric: tabular-nums; color: #ffd600; font-weight: 500; }
+#calage-ortho-barre .calage-ortho-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.8rem; font-size: 12px; }
+#calage-ortho-barre .calage-ortho-note { color: #ffb74d; }
+#calage-ortho-barre .calage-ortho-auto { display: inline-flex; align-items: center; gap: 0.45em; cursor: pointer; }
+#calage-ortho-barre input.interrupteur { width: 2.1em; height: 1.2em; background: rgba(255, 255, 255, 0.3); }
+#calage-ortho-barre input.interrupteur::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
+#calage-ortho-barre input.interrupteur:checked { background: #ffd600; }
+#calage-ortho-barre input.interrupteur:checked::before { transform: translateX(0.9em); }
+#calage-ortho-barre input.interrupteur:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+#calage-ortho-barre .calage-ortho-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+#calage-ortho-barre .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: 1.15rem; margin: 0 0.2rem;
+  background: rgba(255, 255, 255, 0.35); }
+#calage-ortho-barre button { border: 0; border-radius: 999px; background: none; color: #fff; font: inherit; font-weight: 500;
+  padding: 0.25em 0.7rem; cursor: pointer; transition: background 0.2s, color 0.2s; white-space: nowrap; }
+#calage-ortho-barre button:hover { background: rgba(255, 255, 255, 0.2); }
+#calage-ortho-barre button:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+#calage-ortho-barre button.principal { background: rgba(255, 214, 0, 0.3); color: #ffd600; font-weight: 600; }
+#calage-ortho-barre button.principal:hover { background: rgba(255, 214, 0, 0.45); }
+#calage-ortho-barre button.calage-ortho-cligner.actif { background: rgba(255, 214, 0, 0.3); color: #ffd600; }
+.calage-poignee { width: 28px; height: 28px; padding: 0.25rem; border-radius: 50%; border: 2px solid #fff;
+  background: var(--etiquette-fond); color: #fff; display: flex; align-items: center; justify-content: center;
+  cursor: ew-resize; touch-action: none; user-select: none; transition: background 0.2s; }
+.calage-poignee svg { width: 100%; height: 100%; pointer-events: none; transition: transform 0.15s; }
+.calage-poignee:not(.desactivee):hover { background: var(--etiquette-fond-survol); }
+.calage-poignee:not(.desactivee):hover svg { transform: scale(1.12); }
+.calage-poignee:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+.calage-poignee-courbe { border-color: #ef6c00; color: #ffb74d; }
+.calage-poignee-cap { border-color: #2979ff; color: #82b1ff; cursor: grab; }
+.calage-poignee-roulis { border-color: #ffd600; color: #ffd600; }
+.calage-poignee-tangage { border-color: #e53935; color: #ff8a80; }
+.calage-poignee.desactivee { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.7); }
 h1 { font-size: 1rem; margin: 0; white-space: nowrap; }
-header h1 { font-size: 1.75em; line-height: 1; }  /* 28 px : titre nettement plus grand que la barre */
-/* Titre, avec la mention « version test » en dessous */
-header .marque { display: flex; flex-direction: column; align-items: center; gap: 0.45em; }
-/* Mention « version test » : discrète, mais visible sous le titre */
-header .essai {
-  font-size: 0.8em;
-  line-height: 1.3;
-  padding: 0 0.5em;
-  border: 1px solid var(--attente);
-  border-radius: 0.8em;
-  color: var(--attente);
-  white-space: nowrap;
-}
-/* Site de la branche dev : sous la mention « version test » */
-header .branche { font-size: 0.8em; line-height: 1; font-weight: 600; color: var(--echec); white-space: nowrap; }
+/* Filigrane de version : discret, à gauche de l'étiquette du haut à droite de la vue principale (pastilles de la visionneuse, ou recherche
+   et requêteur de la carte en grand) ; seul son survol (infobulle POC) lui donne un effet */
+.filigrane { position: absolute; z-index: 2; display: flex; align-items: center; white-space: nowrap; font-size: 16px; font-weight: 700; color: #ffd600; opacity: 0.85;
+  -webkit-text-stroke: 2px #000; paint-order: stroke fill;  /* liseré noir net autour des lettres */ cursor: default; user-select: none; }
+#filigrane-vue { position: static; min-height: 2rem; white-space: normal; justify-content: flex-end; text-align: right; }  /* passe à la ligne quand la colonne de droite est étroite, au lieu de déborder */  /* dans #haut-droite-vue, sous les pastilles (captures, plein écran) : dans le flux, sans largeur recopiée */
+/* Filigrane de la carte : déplacé par recherche.js dans .recherche (zoomée par --echelle-ui), collé à sa gauche, sans largeur recopiée ;
+   taille de texte et marge divisées par le zoom pour rester celles du filigrane de la visionneuse */
+#filigrane-carte { right: 100%; top: 0; bottom: 0; margin-right: calc(6px / var(--echelle-ui, 1)); font-size: calc(16px / var(--echelle-ui, 1)); }
+body:not(.carte-en-grand):not(.fenetre-carte) #filigrane-carte, .carte-en-grand #filigrane-vue, .fenetre-carte #filigrane-carte { display: none; }  /* carte détachée : la mention reste sur la visionneuse seule */
+html.souris-immobile:fullscreen #filigrane-vue:not(:hover) { opacity: 0; }
 h2 { font-size: 0.95rem; margin: 0 0 0.4rem; }
 
 main { flex: 1; display: flex; min-height: 0; }
@@ -189,19 +159,42 @@ main { flex: 1; display: flex; min-height: 0; }
   min-width: 0;
   background: #000;
 }
-/* Liseré : visées de triangulation (bleu), prise de mesure (jaune), comme leurs croix ;
-   calage des photos (orange, comme le cercle du pointeur) */
-#vue.visee::after, #vue.prise::after, #vue.calage::after {
+/* Liseré jaune, une seule couleur, autour de la vue où les clics font une mesure. Visionneuse (navigation désactivée) : visées
+   de triangulation, prise de mesure, largeur ↔ et calage. Carte ou vue du dessus pendant une longueur ou une surface (classe
+   « mesure-carte-liseree » de son conteneur, posée par Dessus.setMeasuring) : sous ses contrôles (z-index 1 ; ils sont à 2) */
+#vue.visee::after, #vue.prise::after, #vue.calage::after, .maplibregl-map.mesure-carte-liseree::after {
   content: "";
   position: absolute;
   inset: 0;
-  border: 4px solid;
+  border: 4px solid #ffeb00;
   pointer-events: none;
   z-index: 6;
 }
-#vue.visee::after { border-color: #00bce6; }
-#vue.prise::after { border-color: #ffeb00; }
-#vue.calage::after { border-color: #ff6f00; }
+.maplibregl-map.mesure-carte-liseree::after { z-index: 1; }
+/* Bouton qui a lancé la mesure en cours (hauteur, relevé, calage, largeur ↔, longueur ou surface sur la carte) : halo jaune
+   qui respire, même rythme que le halo bleu de « Garder » ; posé et retiré avec son état enfoncé (aria-pressed) */
+button.mesure-en-cours { animation: halo-mesure 1.6s ease-in-out infinite; }
+@keyframes halo-mesure {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 235, 0, 0.6); }
+  50% { box-shadow: 0 0 10px 5px rgba(255, 235, 0, 0.6); }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.mesure-en-cours { animation: none; box-shadow: 0 0 8px 3px rgba(255, 235, 0, 0.55); }
+}
+/* Message qui accompagne le liseré de la visionneuse (hors carte, où la navigation reste active) : en haut au centre, sans prendre
+   les clics ; sans fond, comme la mention « Version expérimentale » (.filigrane : gras, contour noir net autour des lettres), mais plus gros et en vert */
+.nav-desactivee {
+  margin: 0;  /* dans .haut-centre (grille .haut-vue) : plus de position propre ni de réserve calculée */
+  font-size: 20px;
+  font-weight: 700;
+  color: #39ff14;  /* vert de la droite de largeur (nez.js, GREEN) */
+  opacity: 0.75;  /* transparent à 25 % */
+  -webkit-text-stroke: 2px #000;
+  paint-order: stroke fill;
+  text-align: center;  /* passe à la ligne quand la place manque */
+  pointer-events: none;
+}
+.nav-desactivee[hidden] { display: none; }
 
 #invite { color: #c8ccd0; padding: 1rem; text-align: center; }
 
@@ -251,6 +244,16 @@ aside[hidden] { display: none; }
 .carte-en-grand #vue { left: var(--place-carte-left); top: var(--place-carte-top); width: var(--place-carte-width); height: var(--place-carte-height); }
 .carte-en-grand #carte { left: var(--place-vue-left); top: var(--place-vue-top); width: var(--place-vue-width); height: var(--place-vue-height) !important; }
 .carte-en-grand #poignee-carte { pointer-events: none; }
+.carte-en-grand #replier-carte { pointer-events: auto; }  /* replie la petite visionneuse */
+/* Colonne repliée, carte en grand : la carte (fixe, dans la colonne) reste affichée, le reste de la colonne disparaît avec la petite visionneuse */
+.carte-en-grand aside[hidden] { display: contents; }
+.carte-en-grand aside[hidden] > :not(#carte) { display: none; }
+.visionneuse-masquee #vue, .visionneuse-masquee #place-carte { display: none; }
+/* Visionneuse à la petite place (carte en grand) : RIEN ne se superpose à la photo sauf la localisation (#lieu) ; tout revient avec la carte à sa
+   place. Règle générale : tout enfant de #vue sauf la visionneuse et le bas (#lieu), et dans le bas tout sauf #lieu ; un élément ajouté plus tard
+   (encart de la largeur ↔, par exemple) est donc masqué sans autre règle. Les tracés (droites, poignées) sont dans la toile et restent ; leurs
+   étiquettes textuelles, dans la toile aussi, sont omises par traits.js. Affichage seulement : l'état de la mesure ne change pas. */
+.carte-en-grand #vue > :not(pnx-photo-viewer, .bas-vue), .carte-en-grand #vue .bas-vue > :not(#lieu) { display: none !important; }
 #carte[hidden] { display: none; }
 
 /* Carte détachée (voir app.js) : sa place dans la colonne, et la fenêtre à part qu'elle remplit */
@@ -267,154 +270,166 @@ aside[hidden] { display: none; }
 #carte-detachee p { margin: 0; }
 body.fenetre-carte { height: 100vh; margin: 0; }
 body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
-.maplibregl-ctrl button.detacher-carte { font-size: 17px; line-height: 1; color: #333; }  /* bouton blanc, même la nuit */
-.maplibregl-ctrl button.detacher-carte.actif { background: var(--panoramax); color: #fff; }
-.maplibregl-ctrl button.echanger-vues { font-size: 17px; line-height: 1; color: #333; }
-.maplibregl-ctrl button.echanger-vues[aria-pressed="true"] { background: var(--panoramax); color: #fff; }
-/* Carte en grand : bouton de mesure explicite, orange comme « Mesure » une fois enfoncé */
-.maplibregl-ctrl button.mesurer-carte { height: 43px; padding: 0 0.9em;  /* 50 % plus haut que les boutons de la carte : moins de clics à côté */
-  border: 0; border-radius: 4px; background: #fff; color: #333; font: inherit; font-weight: 600;
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1); cursor: pointer; }
-.maplibregl-ctrl button.mesurer-carte[hidden] { display: none; }
-.maplibregl-ctrl button.mesurer-carte[aria-pressed="true"] { background: var(--panoramax); color: #fff; }
-.maplibregl-ctrl button.mesurer-carte:disabled { opacity: 0.5; cursor: default; }
-/* fond de survol de MapLibre (presque transparent) remplacé : le bouton reste lisible sur l'image */
-.maplibregl-ctrl button.mesurer-carte:not(:disabled):hover { background: #eee; }
-.maplibregl-ctrl button.mesurer-carte[aria-pressed="true"]:not(:disabled):hover { background: var(--panoramax); filter: brightness(1.1); }
-/* Faucon : Bird Eye de la photo affichée, même hauteur que « Mesurer une longueur » */
-.maplibregl-ctrl button.birdeye-carte { width: 43px; height: 43px; margin-left: 6px; padding: 5px; border: 0; border-radius: 4px;
-  background: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1); cursor: pointer; vertical-align: top; }
-.maplibregl-ctrl button.birdeye-carte img { display: block; width: 100%; height: 100%; }
-.maplibregl-ctrl button.birdeye-carte[hidden] { display: none; }
-.maplibregl-ctrl button.birdeye-carte[aria-pressed="true"] { background: var(--panoramax); }
-.maplibregl-ctrl button.birdeye-carte:disabled { opacity: 0.5; cursor: default; }
-.maplibregl-ctrl button.birdeye-carte:not(:disabled):hover { background: #eee; }
-.maplibregl-ctrl button.birdeye-carte[aria-pressed="true"]:not(:disabled):hover { background: var(--panoramax); filter: brightness(1.1); }
-/* Capture de la carte, à droite du faucon, même hauteur */
-.maplibregl-ctrl button.capture-carte { width: 43px; height: 43px; margin-left: 6px; padding: 0; border: 0; border-radius: 4px; background: #fff;
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1); color: #333; cursor: pointer; vertical-align: top; display: inline-grid; place-items: center; }
-.maplibregl-ctrl button.capture-carte[hidden] { display: none; }
-.maplibregl-ctrl button.capture-carte:disabled { opacity: 0.5; cursor: default; }
-.maplibregl-ctrl button.capture-carte:not(:disabled):hover { background: #eee; }
+/* Boutons de la carte (zoom, boussole, échange des vues, fenêtre à part, mesure, faucon, capture, export) redessinés comme ceux de la
+   visionneuse (#reglage-image) : fond sombre translucide, coins arrondis, icônes SVG blanches (viewBox 24, trait 2, extrémités rondes),
+   survol clair, jaune une fois enfoncés. Contrôles natifs de MapLibre (zoom, boussole) : seules leurs images et leurs couleurs sont
+   remplacées ici, par CSS ; fonctions, places et infobulles inchangées. */
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group, .maplibregl-ctrl.place-mesurer { background: none; box-shadow: none; }
+/* Colonne de gauche en une seule étiquette : zoom, boussole, échange des vues et fenêtre à part dans le même groupe, sans trait entre les boutons */
+/* Gabarit commun des étiquettes de la carte : colonne de boutons, recherche de lieux et requêteur de route (variables --etiquette-*,
+   pour qu'ils ne divergent plus) */
+:root { --etiquette-fond: rgba(24, 25, 28, 0.55); --etiquette-fond-survol: rgba(24, 25, 28, 0.82); --etiquette-liste: rgba(24, 25, 28, 0.94);
+  --etiquette-rayon: 0.8rem; --etiquette-marge: 4px; --etiquette-element: 23px;
+  --etiquette-ligne: 23px; /* épaisseur d'une étiquette en ligne (requêteurs, pastilles du bas), égale à la largeur de la colonne de boutons */
+  --etiquette-icone: 16px; /* icône des étiquettes en ligne (recherche, route) */ }
+/* Carte en grand (vues échangées) ou détachée dans sa fenêtre : étiquettes de la carte exactement de la taille de celles de la visionneuse (#lieu,
+   #lecteur…) : mêmes variables de :root (--etiquette-ligne, --etiquette-element, --etiquette-icone, --etiquette-texte) et même « zoom » par
+   --echelle-ui, sans valeur propre à la carte ; la mini-carte à droite a les mêmes. Dans la fenêtre détachée, --echelle-ui est recopiée sur son
+   <html> (choix.js, app.js), multipliée par le rapport des zooms du navigateur (page / fenêtre détachée), Chrome n'appliquant pas le zoom de la
+   page à cette fenêtre : sans cela, le « zoom » des étiquettes y retomberait à 1, ou à une autre taille à l'écran que dans la page. */
+:root { --etiquette-texte: 1; }
+/* Étiquettes de la carte : même transparence que celles de la visionneuse (0,55 au repos, 0,82 au survol, variables de :root) */
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur {
+  background: var(--etiquette-fond); border-radius: var(--etiquette-rayon); box-shadow: none; transition: background 0.2s; }
+/* Échelle de la carte au style unifié (maplibre la fait blanche) */
+.maplibregl-ctrl-scale { background: var(--etiquette-fond); color: #fff; border: 1px solid #fff; border-top: 0; border-radius: 0 0 4px 4px; font-size: calc(11px * var(--etiquette-texte)); line-height: 1.5; transition: background 0.2s; }
+.maplibregl-ctrl-scale:hover { background: var(--etiquette-fond-survol); }
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group { overflow: hidden; padding: var(--etiquette-marge) 0; }
+:is(.maplibregl-ctrl-top-left .maplibregl-ctrl-group, .recherche, .requeteur):hover { background: var(--etiquette-fond-survol); }
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group button { border-radius: 0; }
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group button + button { border-top: none; }
+.maplibregl-ctrl-top-left button, .maplibregl-ctrl-top-left select.outil-carte {
+  box-sizing: border-box; width: var(--etiquette-element); height: var(--etiquette-element); padding: 0.15rem; border: 0; border-radius: 50%; background: none; color: #fff;
+  box-shadow: none; display: flex; align-items: center; justify-content: center; cursor: pointer; vertical-align: top; }
+.maplibregl-ctrl-top-left button svg { width: 100%; height: 100%; }
+.maplibregl-ctrl-top-left button:disabled { opacity: 0.6; cursor: default; }
+.maplibregl-ctrl-top-left button:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
+.maplibregl-ctrl-top-left button[aria-pressed="true"], .maplibregl-ctrl button.detacher-carte.actif {
+  background: rgba(255, 214, 0, 0.3); color: #ffd600; }
+.maplibregl-ctrl-top-left button[hidden], .maplibregl-ctrl-top-left select[hidden] { display: none; }
+.maplibregl-ctrl-top-left button.localiser-carte { display: none; }
+/* Zoom et boussole de MapLibre : images blanches à la place des siennes (le « moins » grisé garde l'opacité du bouton) */
+.maplibregl-ctrl-group button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 5v14M5 12h14'/></svg>"); }
+.maplibregl-ctrl-group button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12h14'/></svg>"); }
+.maplibregl-ctrl-group button.maplibregl-ctrl-compass .maplibregl-ctrl-icon { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3l-4 9h8zM12 21l4-9H8z'/></svg>"); }
+/* Bouton de mesure sur la carte : icône et libellé, en pastille ; liste d'outil de même hauteur */
+.maplibregl-ctrl-top-left button.mesurer-carte { width: auto; padding: 0.15rem calc(0.7rem + var(--pastille-marge)) 0.15rem calc(0.45rem + var(--pastille-marge)); gap: 0.35rem; border-radius: 999px;
+  background: none; font: inherit; font-size: calc(13px * var(--etiquette-texte)); font-weight: 500; white-space: nowrap; }
+.maplibregl-ctrl-top-left button.mesurer-carte[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); }
+.maplibregl-ctrl-top-left button.mesurer-carte svg { width: calc(1.3rem * var(--etiquette-texte)); height: calc(1.3rem * var(--etiquette-texte)); flex: none; }
+.maplibregl-canvas-container.mesure-carte-active .maplibregl-canvas { cursor: crosshair; }  /* mesure sur la carte : croix partout (carte en grand ou détachée) ; le style en ligne de la droite ↔ (ns-resize) garde la priorité */
+.maplibregl-ctrl-top-left select.outil-carte { width: auto; padding: 0 calc(0.6rem + var(--pastille-marge)); border-radius: 999px; background: none;
+  font: inherit; font-size: calc(13px * var(--etiquette-texte)); font-weight: 500; }
+.maplibregl-ctrl-top-left select.outil-carte:hover { background: rgba(255, 255, 255, 0.2); }
+.maplibregl-ctrl-top-left select.outil-carte option { color: #222; background: #fff; }
+/* Étiquette unique de la carte en grand ou détachée : « Mesurer / Arrêter », outil (longueur, surface), séparateur fin, annuler, refaire,
+   tout effacer, séparateur, vue du dessus, séparateur, capture et export TIF, au style unifié (boutons transparents, survol clair). Sur
+   deux lignes (classe « deux-lignes » : mesure et annulation, puis vue du dessus et exports) quand la place manque : choix posé par placeMesure (resultats.js) d'après les largeurs mesurées. Carte à sa place : rien. */
+.maplibregl-ctrl-top-left .etiquette-mesure { flex: none; display: flex; align-items: center; background: var(--etiquette-fond); border-radius: var(--etiquette-rayon);
+  transition: background 0.2s; }
+.maplibregl-ctrl-top-left .etiquette-mesure:hover { background: var(--etiquette-fond-survol); }
+.maplibregl-ctrl-top-left .etiquette-mesure div { display: flex; align-items: center; }
+.maplibregl-ctrl-top-left .etiquette-mesure .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: calc(1.2rem * var(--etiquette-texte)); margin: 0 0.3rem; background: rgba(255, 255, 255, 0.35); }
+.maplibregl-ctrl-top-left .etiquette-mesure.deux-lignes { flex-direction: column; align-items: flex-start; }
+.maplibregl-ctrl-top-left .etiquette-mesure.deux-lignes .separateur-rangees { display: none; }
+/* Boutons de l'étiquette unique : sans fond propre (celui de l'étiquette), survol clair, jaune une fois enfoncés */
+.maplibregl-ctrl-top-left .etiquette-mesure button.birdeye-carte, .maplibregl-ctrl-top-left .etiquette-mesure button.capture-carte { background: none; }
+.maplibregl-ctrl-top-left .etiquette-mesure button.birdeye-carte:not(:disabled):hover, .maplibregl-ctrl-top-left .etiquette-mesure button.capture-carte:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
+.maplibregl-ctrl-top-left .etiquette-mesure button.birdeye-carte[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); }
+body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquette-mesure { display: none; }
+/* Faucon (Bird Eye), capture et export de la carte : fond de pastille de la visionneuse, icône vectorielle (blanche, jaune enfoncée) */
+.maplibregl-ctrl-top-left button.birdeye-carte, .maplibregl-ctrl-top-left button.capture-carte { background: rgba(24, 25, 28, 0.55); }
+.maplibregl-ctrl-top-left button.birdeye-carte:not(:disabled):hover, .maplibregl-ctrl-top-left button.capture-carte:not(:disabled):hover {
+  background: rgba(24, 25, 28, 0.82); }
+/* Faucon dans l'étiquette verticale (carte à sa place) : sans fond propre, comme les autres boutons de la colonne */
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group button.birdeye-carte, .maplibregl-ctrl-top-left .maplibregl-ctrl-group button.capture-carte { background: none; }
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group button.birdeye-carte:not(:disabled):hover, .maplibregl-ctrl-top-left .maplibregl-ctrl-group button.capture-carte:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
+.maplibregl-ctrl-top-left .maplibregl-ctrl-group button.birdeye-carte[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); }
+.maplibregl-ctrl-top-left button.birdeye-carte[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); }
 /* en haut, à droite des boutons de zoom plutôt que sous la pile de gauche */
-.maplibregl-ctrl-top-left .place-mesurer { position: absolute; top: 0; left: 40px; white-space: nowrap; }
+.maplibregl-ctrl-top-left .place-mesurer { position: absolute; top: 0; left: 40px; white-space: nowrap; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; width: max-content; }
+/* Filigrane de la carte sous le requêteur (place manquante à sa gauche, posé par placeMesure) ; placeMesure y descend aussi le panneau des réglages Bird Eye (--haut) */
+#carte.filigrane-dessous #filigrane-carte { right: 0; top: calc(100% + var(--etiquette-ligne) + 4px); bottom: auto; margin: 4px 0 0; height: var(--etiquette-ligne); }
 
-/* Recherche de lieux, en haut à droite de la carte (voir recherche.js) */
-.recherche {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 3;
-  width: min(16rem, calc(100% - 70px));
-}
-.recherche input {
-  width: 100%;
+/* Attribution (« i », en bas à droite de la carte) au style unifié : pastille ronde de --etiquette-element, fond --etiquette-fond, « i » vectoriel
+   (masque SVG, trait blanc de 2, bouts arrondis comme les autres icônes) à la place de l'image de fond de MapLibre ; ouverte, le texte reste lisible */
+.maplibregl-ctrl-attrib.maplibregl-compact, .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  box-sizing: border-box; min-height: var(--etiquette-element); padding: 0 var(--etiquette-element) 0 0; border-radius: calc(var(--etiquette-element) / 2); background: var(--etiquette-fond);
+  color: #fff; font: calc(12px * var(--etiquette-texte))/calc(15px * var(--etiquette-texte)) Inter, system-ui, sans-serif; zoom: var(--echelle-ui, 1); transition: background 0.2s; }
+.maplibregl-ctrl-attrib.maplibregl-compact:hover { background: var(--etiquette-fond-survol); }
+.maplibregl-ctrl-attrib.maplibregl-compact-show { padding: 4px calc(var(--etiquette-element) + 2px) 4px 10px; }
+.maplibregl-ctrl-attrib a { color: #fff; }
+/* Choix du fond de carte dans le panneau du « i » (src/reglages.js) : seulement quand le panneau est ouvert */
+.maplibregl-ctrl-attrib .fond-carte { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) .fond-carte { display: none; }
+.fond-carte select { max-width: 11em; height: 26px; padding: 0 6px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 7px;
+  background: rgba(255, 255, 255, 0.12); color: #fff; font: inherit; cursor: pointer; }
+.fond-carte select option { color: #000; background: #fff; }
+.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button, .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  width: var(--etiquette-element); height: var(--etiquette-element); border-radius: 50%; background: none; background-image: none; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; padding: 0; margin: 0; line-height: 0; }
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button::before { content: ""; display: block; flex: none; width: calc(var(--etiquette-element) - 6px); height: calc(var(--etiquette-element) - 6px); margin: 0; background: #fff;
+  -webkit-mask: center / 100% 100% no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='M12 11v6M12 7h.01'/></svg>");
+  mask: center / 100% 100% no-repeat url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='M12 11v6M12 7h.01'/></svg>"); }
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:hover { background: rgba(255, 255, 255, 0.2); }
+/* page principale : bouton du fond de plan en carte pliée (l'ancienne icône de l'export GeoTIFF) */
+.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button::before {
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z'/><path d='M9 4v14M15 6v14'/></svg>");
+  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z'/><path d='M9 4v14M15 6v14'/></svg>"); }
+
+/* Recherche de lieux et requêteur de route (route, PR, distance dans une seule étiquette), en haut à droite de la carte (voir
+   recherche.js, requeteur.js) : étiquettes au gabarit commun ci-dessus, champs sans fond ni bordure, grossis avec --echelle-ui. */
+.recherche, .requeteur {
+  --champ-fond: transparent;
+  --champ-texte: #fff;
+  --champ-liste: var(--etiquette-liste);
+  --etiquette-bout: calc(0.4rem + var(--pastille-marge));
   box-sizing: border-box;
-  padding: 0.3rem 0.5rem;
-  border: 1px solid var(--bord);
-  border-radius: 4px;
-  background: var(--fond);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  padding: var(--etiquette-marge) var(--etiquette-bout);
+  height: var(--etiquette-ligne);
+  zoom: var(--echelle-ui, 1);
+  font: calc(13px * var(--etiquette-texte)) Inter, system-ui, sans-serif;  /* et non la police de MapLibre, propre à la carte */
+  line-height: calc(var(--etiquette-ligne) - 2 * var(--etiquette-marge));
+  color: #fff;
 }
-.recherche ul {
-  margin: 2px 0 0;
-  padding: 0;
-  list-style: none;
-  max-height: 16rem;
-  overflow-y: auto;
-  border: 1px solid var(--bord);
-  border-radius: 4px;
-  background: var(--fond);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  font-size: 13px;
+.recherche, .requeteur { position: absolute; right: 10px; width: min(18rem, calc(100% - 70px)); }
+.recherche { top: 10px; z-index: 3; }
+.requeteur { top: calc(10px + var(--etiquette-ligne) + 4px); z-index: 2;  /* sous les suggestions de la recherche */
+  display: flex; align-items: center; gap: 4px; }
+.recherche { display: flex; align-items: center; }
+/* Une seule étiquette : les champs sont dans son flux, la liste de suggestions s'ouvre sous l'étiquette entière */
+.requeteur .champ { overflow: hidden; display: flex; align-items: center; flex: 1 1 0; min-width: 0; position: static; }
+.requeteur .route { flex-grow: 1.4; }  /* numéros longs : D974BIS, N274A… */
+.recherche .icone, .requeteur .route .icone { flex: none; width: var(--etiquette-icone); height: var(--etiquette-icone); color: #fff; opacity: 0.8; pointer-events: none; margin-left: 2px; }
+.requeteur .prefixe { flex: none; line-height: inherit; opacity: 0.85; pointer-events: none; margin-left: 2px; }
+.requeteur .route .icone + input, .recherche .icone + input { padding-left: 0.3rem; }
+.requeteur .prefixe + input { padding-left: 0.25rem; }
+/* Champs de la carte : sans fond ni bordure, focus par un léger fond, le curseur jaune et l'étiquette plus opaque (pas de soulignement) */
+:is(.recherche, .requeteur) input {
+  width: 100%; min-width: 0; box-sizing: border-box; height: calc(var(--etiquette-ligne) - 2 * var(--etiquette-marge)); padding-block: 0; padding-inline: 0.3rem;
+  border: 0; border-radius: 0.4rem; background: transparent; color: #fff; font: inherit; font-size: calc(13px * var(--etiquette-texte)); line-height: calc(var(--etiquette-ligne) - 2 * var(--etiquette-marge));
+  appearance: none; -webkit-appearance: none;
 }
-.recherche ul[hidden] { display: none; }
-.recherche li { padding: 0.3rem 0.5rem; cursor: pointer; }
-.recherche li.active, .recherche li:hover { background: color-mix(in srgb, var(--bord) 45%, var(--fond)); }
+:is(.recherche, .requeteur) input:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
+:is(.recherche, .requeteur) input:focus-visible { outline: none; background: rgba(255, 255, 255, 0.14); caret-color: #ffd600; }  /* focus : léger fond et curseur jaune, sans trait blanc */
+:is(.recherche, .requeteur):focus-within { background: var(--etiquette-fond-survol); }  /* l'étiquette entière passe à l'opacité du survol */
+:is(.recherche, .requeteur) input:disabled { opacity: 0.6; }
+:is(.recherche, .requeteur) input::placeholder { color: inherit; opacity: 0.85; }
+.requeteur input.inconnu { box-shadow: inset 0 -2px 0 #ff5a5a; }  /* numéro absent */
+.requeteur label { flex: none; display: flex; align-items: center; gap: 2px; white-space: nowrap; }  /* « + 1234 m » */
+.requeteur label .distance { width: calc(5ch + 0.8rem); padding: 0 0.2rem; }
+/* Listes de suggestions : au gabarit de l'étiquette sur la carte */
+:is(.recherche, .requeteur) ul {
+  list-style: none; padding: 0; max-height: 16rem; overflow-y: auto; border: 0; border-radius: var(--etiquette-rayon);
+  background: var(--champ-liste); color: var(--champ-texte); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); font-size: 13px;
+}
+.recherche ul { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; }
 .recherche li small { opacity: 0.7; }
-
-/* Requêteur route + PR, sous la recherche de lieux (voir requeteur.js) */
-.requeteur {
-  position: absolute;
-  top: 44px;
-  right: 10px;
-  z-index: 2;  /* sous les suggestions de la recherche de lieux */
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: min(16rem, calc(100% - 70px));
-  font: 13px Inter, system-ui, sans-serif;  /* et non la police de MapLibre, propre à la carte */
-}
-:is(.requeteur, .champs-route) .champ { position: relative; flex: 1 1 0; min-width: 0; }
-.requeteur .route { flex-grow: 1.22; }  /* numéros longs : D974BIS, N274A… */
-/* Champ et texte posé dessus (« PR ») : même boîte de ligne de 26 px sous une bordure de
-   1 px, d'où une même ligne de base quels que soient la police et le navigateur (le centrage
-   du texte dans un champ varie de l'un à l'autre) */
-:is(.requeteur, .champs-route) .prefixe {
-  position: absolute;
-  top: 1px;
-  line-height: 26px;
-  pointer-events: none;
-}
-/* « PR » toujours affiché devant le numéro du point de repère */
-:is(.requeteur, .champs-route) .prefixe {
-  left: calc(0.5rem + 1px);
-  opacity: 0.7;
-}
-:is(.requeteur, .champs-route) .pr input { padding-left: 1.9rem; }
-:is(.requeteur, .champs-route) input {
-  width: 100%;
-  box-sizing: border-box;
-  height: 28px;
-  padding: 0 0.5rem;
-  border: 1px solid var(--bord);
-  border-radius: 4px;
-  background: var(--fond);
-  color: inherit;
-  font: inherit;
-  line-height: 26px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-}
-:is(.requeteur, .champs-route) input:disabled { opacity: 0.6; }
-:is(.requeteur, .champs-route) input.inconnu { border-color: #d40000; box-shadow: 0 0 0 1px #d40000; }  /* numéro absent */
-.requeteur label {
-  flex: 0 0 auto;  /* juste « + 1234 m » : la distance tient en quatre chiffres */
-  display: flex;
-  align-items: center;
-  align-self: stretch;
-  gap: 4px;
-  line-height: 26px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--fond) 85%, transparent);
-  white-space: nowrap;
-}
-/* Distance « 0xyz » (plus de 1 000 m possible entre deux PR) : chiffres de même largeur */
-:is(.requeteur, .champs-route) .distance {
-  width: calc(4ch + 1rem + 2px);
-  font-variant-numeric: tabular-nums;
-}
-:is(.requeteur, .champs-route) ul {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  margin: 2px 0 0;
-  padding: 0;
-  list-style: none;
-  max-height: 16rem;
-  overflow-y: auto;
-  border: 1px solid var(--bord);
-  border-radius: 4px;
-  background: var(--fond);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-}
-:is(.requeteur, .champs-route) ul[hidden] { display: none; }
-:is(.requeteur, .champs-route) li { padding: 0.3rem 0.5rem; cursor: pointer; white-space: nowrap; }
-:is(.requeteur, .champs-route) li.active, :is(.requeteur, .champs-route) li:hover { background: color-mix(in srgb, var(--bord) 45%, var(--fond)); }
+.requeteur ul { position: absolute; top: 100%; left: 0; right: 0; margin: 4px 0 0; }
+:is(.recherche, .requeteur) ul[hidden] { display: none; }
+:is(.recherche, .requeteur) li { padding: 0.3rem calc(0.6rem + var(--pastille-marge)); cursor: pointer; }
+.requeteur li { white-space: nowrap; }
+:is(.recherche, .requeteur) li.active, :is(.recherche, .requeteur) li:hover { background: rgba(255, 255, 255, 0.18); }
 /* Point demandé : pastille rouge cerclée de blanc */
 .repere-requete {
   width: 14px;
@@ -424,37 +439,6 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   background: #d40000;
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
 }
-/* Parcours : épingles (tête ronde, pointe longue et fine pour bien voir le point posé, rond blanc), départ vert,
-   arrivée rouge ; pastilles reprises devant « Départ » et « Arrivée ». Forme dans ::before (masque SVG) : MapLibre
-   impose son transform à l'élément du repère ; pas de position ici : celle de MapLibre (absolue) doit rester, sinon
-   les repères s'empilent (arrivée décalée de la hauteur du départ) */
-.repere-requete:is(.depart, .arrivee, .tonneau, .planete, .tour) { width: 26px; height: 42px; border: 0; border-radius: 0;
-  background: none; box-shadow: none; --epingle: #d40000; filter: drop-shadow(-1px 1px 2px rgba(0, 0, 0, 0.5)); }
-.repere-requete.depart { --epingle: #1e9e3a; }
-.repere-requete.etape { --epingle: #3949ab; }  /* étape de la vidéo, entre le départ et l'arrivée */
-.repere-requete.tonneau { --epingle: #1e6fd9; }  /* endroit du tonneau de la vidéo */
-.repere-requete.planete { --epingle: #00897b; }  /* endroit de la petite planète */
-.repere-requete.tour { --epingle: #6d4c41; }  /* endroit du tour d'horizon */
-.repere-requete.arret { --epingle: #c62828; }  /* arrêt du mode Présentation */
-.repere-requete.ralenti { --epingle: #ef6c00; }  /* croisement ou ouvrage d'art où ralentir (mode Présentation) */
-/* Aperçu de la vidéo sur la mini-carte : point ambre au point courant, vitesse et temps écoulé à côté */
-.apercu-video { display: flex; align-items: center; gap: 6px; pointer-events: none; }
-.apercu-video::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #ffb300; border: 2px solid #fff;
-  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6); }
-.apercu-video span { padding: 1px 7px; border-radius: 9px; background: rgba(12, 18, 26, 0.85); color: #fff;
-  font: 600 12px Inter, sans-serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.texte-option .avertissement-option { color: #e65100; }
-.texte-option .avertissement-option[hidden] { display: none; }
-#interet-cible { max-width: 15em; }
-.repere-requete:is(.depart, .arrivee, .tonneau, .planete, .tour)::before { content: ""; position: absolute; inset: 0; background: var(--epingle);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 42'%3E%3Cpath d='M13 42 L4.6 21.5 A12 12 0 1 1 21.4 21.5 Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
-.repere-requete:is(.depart, .arrivee, .tonneau, .planete, .tour)::after { content: ""; position: absolute; left: 8px; top: 8px; width: 10px; height: 10px;
-  border-radius: 50%; background: #fff; }
-.pastille.depart { background: #1e9e3a; }
-.pastille.arrivee { background: #d40000; }
-.pastille.etape { background: #3949ab; }
-.pastille { display: inline-block; width: 10px; height: 10px; margin-right: 0.3rem; border: 1px solid #555; border-radius: 50%;
-  vertical-align: -1px; }
 
 /* Poignée entre la carte et le panneau : glisser pour la hauteur, bouton pour replier */
 #poignee-carte {
@@ -485,7 +469,7 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
 #onglets, #outils { display: flex; flex: none; background: var(--fond); }
 #onglets { padding: 0 0.4rem; border-bottom: 1px solid var(--bord); }
 #onglets button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 0.35rem;
-  min-height: 2.75rem; padding: 0 0.15rem; white-space: nowrap;  /* cinq onglets dans un panneau étroit */ border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  min-height: 2.75rem; padding: 0 0.15rem; white-space: nowrap; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
   background: none; color: var(--discret); font-weight: 600; cursor: pointer; }
 #onglets button:hover { color: var(--texte); }
 #onglets button[aria-selected="true"] { color: var(--texte); border-bottom-color: var(--panoramax); }
@@ -493,10 +477,6 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   font-size: 0.8em; font-weight: 500; }
 .compte:empty { display: none; }
 #contenu-panneau { flex: 1; min-height: 0; overflow-y: auto; padding: 0.75rem 1rem; }
-/* Ligne d'état : une ligne, le texte entier au clic */
-#panneau > .statut { flex: none; padding: 0.45rem 1rem; border-bottom: 1px solid var(--bord); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-#panneau > .statut.deplie { white-space: pre-line; }
 #contenu-panneau h3:first-child, #contenu-panneau h2 + h3 { margin-top: 0; }
 #precedents { padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--encart); color: var(--discret); }
 #precedents summary { font-weight: 500; }
@@ -512,20 +492,6 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   color: var(--echec); }
 #outils #filtre-actif { position: absolute; top: 0.3rem; left: calc(50% + 0.5rem); font-size: 0.75rem; line-height: 1; }
 
-.statut {
-  margin: 0;
-  padding: 0.5rem 0.65rem;
-  border-left: 3px solid var(--panoramax);
-  background: var(--encart);
-  white-space: pre-line;
-}
-.statut.echec { border-left-color: var(--echec); }
-.statut.avertissement { border-left-color: #ff6f00; }  /* à lire avant de continuer (vidéo : changement de séquence) */
-/* Avancement d'un calcul (vidéo) : ligne remplie d'orange jusqu'à --avancement, texte par-dessus */
-.statut.avancement { font-variant-numeric: tabular-nums; background: linear-gradient(to right, color-mix(in srgb, var(--panoramax) 40%, var(--encart))
-  var(--avancement, 0%), var(--encart) var(--avancement, 0%)); }
-.statut svg { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
-
 .ligne { margin: 0.4rem 0 0; color: var(--discret); font-size: 0.9em; }
 .ligne:empty { display: none; }
 .ligne.alerte { color: var(--attente); }
@@ -540,21 +506,31 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
 #ajouter-favori.en-favori .etoile { fill: currentColor; }
 #ajouter-favori:disabled:not(.en-favori) .etoile { color: var(--discret); }
 .fiche-couche #ajouter-favori.en-favori:disabled { opacity: 1; }
-/* Favoris : une ligne par photo (étoile, nom, ×), celle de la photo affichée entourée */
-:is(#favoris, #mes-parcours) ol { margin: 0.8rem 0 0; padding: 0; list-style: none; }
-:is(#favoris, #mes-parcours) ol:empty { display: none; }
-:is(#favoris, #mes-parcours) ol:not(:empty) + .aide { display: none; }
-:is(#favoris, #mes-parcours) li { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem; padding: 0.35rem 0.35rem 0.35rem 0.6rem;
+/* Étoile du titre de l'onglet Favoris : bouton qui ajoute la photo affichée, pleine quand elle y est déjà */
+#favoris-ajouter svg { color: #ffa000; fill: none; }
+#favoris-ajouter.en-favori svg { fill: currentColor; }
+#favoris-ajouter:disabled:not(.en-favori) svg { color: var(--discret); }
+.fiche-couche #favoris-ajouter.en-favori:disabled { opacity: 1; }
+/* Favoris : une ligne par photo (étoile, nom, ×) */
+#favoris ol { margin: 0.8rem 0 0; padding: 0; list-style: none; }
+#favoris ol:empty { display: none; }
+#favoris ol:not(:empty) + .aide { display: none; }
+#favoris li { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem; padding: 0.35rem 0.35rem 0.35rem 0.6rem;
   border: 1px solid transparent; border-radius: 8px; background: var(--encart); }
-#favoris li.actuelle { border-color: var(--panoramax); }
 #favoris li::before { content: "★"; flex: none; color: #ffa000; }
-/* Parcours gardé : pastille jaune avec un effet « communication » (tonneau, planète, point d'intérêt, regard, panoramique), verte sinon */
-#mes-parcours li .pastille { flex: none; margin: 0; }
-.pastille.communication { background: #fbc02d; }
-.pastille.sobre { background: #2e9d4a; }
-:is(#favoris, #mes-parcours) li .aller-favori { flex: 1; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+#favoris li .aller-favori { flex: 1; padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; cursor: pointer; }
-:is(#favoris, #mes-parcours) li .aller-favori:hover { text-decoration: underline; }
+#favoris li .aller-favori:hover { text-decoration: underline; }
+#favoris li .titre-favori, #favoris li .lieu-favori { display: block; }
+#favoris li .lieu-favori { font-size: 0.8em; color: var(--discret); }
+#favoris li[draggable="true"] { cursor: grab; }
+#favoris li[draggable="true"]:active { cursor: grabbing; }
+#favoris li.deplace { opacity: 0.4; }
+/* Trait d'insertion dessiné entre deux lignes (enfant de la section, positionné par favoris.js) */
+#favoris { position: relative; }
+#favoris .repere-insertion { position: absolute; height: 3px; margin-top: -1.5px; border-radius: 2px;
+  background: var(--panoramax); pointer-events: none; }
+#favoris li .titre-saisie { flex: 1; min-width: 0; }
 
 /* Résultats : un bloc par point de référence (pastille bordeaux, comme sur la photo), ses mesures dessous */
 #resultats ol { list-style: none; margin: 0.8rem 0 0; padding: 0; }
@@ -575,7 +551,7 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
 #resultats li .fiche { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.9rem;
   height: 1.9rem; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
 #resultats li .fiche:hover { background: var(--bord); }
-#resultats .effacer-resultat, :is(#favoris, #mes-parcours) .effacer-resultat {
+#resultats .effacer-resultat, #favoris .effacer-resultat {
   flex: none;
   width: 1.4rem;
   height: 1.4rem;
@@ -589,11 +565,11 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   opacity: 0.6;
   cursor: pointer;
 }
-#resultats .effacer-resultat:hover, :is(#favoris, #mes-parcours) .effacer-resultat:hover { opacity: 1; background: var(--bord); }
+#resultats .effacer-resultat:hover, #favoris .effacer-resultat:hover { opacity: 1; background: var(--bord); }
 #resultats li input { width: 100%; margin-top: 0.3rem; }
 .fiche-resultats .nom-couche { padding-left: 0.5rem; }
-#favoris-titre, #mes-parcours-titre, #filtre-titre, #reglages-titre, #reseau-titre { margin: 0; font-weight: 600; }
-#favoris-infos, #mes-parcours-infos, #filtre-infos, #reglages-infos, #reseau-infos { margin: 0; color: var(--discret); font-size: 0.85em; }
+#favoris-titre, #filtre-titre, #reglages-titre, #reseau-titre { margin: 0; font-weight: 600; }
+#favoris-infos, #filtre-infos, #reglages-infos, #reseau-infos { margin: 0; color: var(--discret); font-size: 0.85em; }
 /* Réglages : une option par ligne (texte et explication à gauche, interrupteur à droite) */
 .reglage-couche input[type="number"] { width: 4.5rem; flex: none; }
 .reglage-couche .unite { color: var(--discret); }
@@ -604,31 +580,7 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
   cursor: pointer; }
 .options .option:first-child { border-top: 0; }
 .texte-option { flex: 1; min-width: 0; }
-/* Format de la vidéo : vert encodeur matériel, jaune logiciel ; couleurs vives, texte foncé dans les deux thèmes */
-#video-formats { display: grid; grid-template-columns: auto repeat(3, 1fr); align-items: center; gap: 0.25rem; font-size: 0.85em; white-space: nowrap; }
-#video-formats button { padding: 0.15rem 0.35rem; border: 1px solid var(--bord); border-radius: 4px; background: var(--encart); color: var(--texte); font-size: 1em; }
-#video-formats button[data-encodeur="materiel"]:not(:disabled) { border-color: #2e7d32; background: #8fd694; color: #111; cursor: pointer; }
-#video-formats button[data-encodeur="logiciel"]:not(:disabled) { border-color: #a88600; background: #ffdf6b; color: #111; cursor: pointer; }
-#video-formats button[aria-pressed="true"]:not(:disabled) { outline: 2px solid var(--texte); outline-offset: 1px; font-weight: 600; }
 .texte-option .aide { display: block; margin-top: 0.1rem; font-size: 0.85em; }
-.texte-option .reglette-option { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.2rem; font-size: 0.85em; }
-.texte-option .reglette-option input { width: 8em; margin: 0; }
-/* Titre de la vidéo : champs à la hauteur des listes de l'onglet (28 px), sur toute la largeur ; rappel à la taille normale */
-.texte-option .reglette-option.champ-titre { font-size: 1em; }
-.texte-option .reglette-option.champ-titre input[type="text"] { width: 100%; height: 28px; box-sizing: border-box; padding: 0 0.5em; }
-.texte-option .reglette-option.champ-titre input.interrupteur { width: 2.4rem; }
-/* Valeur de largeur fixe (« 3 s », « 4,5 s », « 100 km/h ») : la réglette ne se décale pas pendant qu'on la tire */
-.texte-option .reglette-option output { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
-#tonneau-valeur, #planete-valeur, #tour-valeur { min-width: 3.2em; }
-#planete-rotation-valeur { min-width: 4em; }
-#interet-vitesse-valeur { min-width: 6.6em; }
-#interet-zoom-valeur { min-width: 3.2em; }
-/* Petits interrupteurs dans une option (point d'intérêt) */
-.reglette-option input.interrupteur.petit { width: 2.1em; height: 1.2em; }
-.reglette-option input.interrupteur.petit::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
-.reglette-option input.interrupteur.petit:checked::before { transform: translateX(0.9em); }
-
-#regard-valeur { min-width: 4.8em; }
 input.interrupteur { appearance: none; flex: none; position: relative; width: 2.4rem; height: 1.35rem; margin: 0;
   border-radius: 999px; background: var(--bord); cursor: pointer; transition: background 0.15s; }
 input.interrupteur::before { content: ""; position: absolute; top: 0.15rem; left: 0.15rem; width: 1.05rem; height: 1.05rem;
@@ -641,6 +593,9 @@ input.interrupteur:focus-visible { outline: 2px solid var(--panoramax); outline-
 .champs-filtre { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 0.8rem; }
 .champs-filtre .champ { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 .champs-filtre .champ.large { grid-column: span 2; }
+.champs-filtre .ligne-sequence { display: flex; gap: 0.4rem; }
+.champs-filtre .ligne-sequence input { flex: 1; }
+.champs-filtre .ligne-sequence button { width: auto; }
 .champs-filtre label { color: var(--discret); font-size: 0.9em; }
 .champs-filtre select, .champs-filtre input { min-width: 0; width: 100%; }
 #aller-photo h3 label { display: inline; margin: 0; font: inherit; color: inherit; }
@@ -669,44 +624,23 @@ h3 { font-size: 0.9rem; margin: 0.9rem 0 0.3rem; }
 #filtre-actif { color: var(--panoramax); }
 
 button.principal { font-weight: 600; }
-#mesure.actif { background: var(--panoramax); border-color: var(--panoramax); color: #fff; font-weight: 600; }
 
-/* Avis passager (photo écartée) */
-#avis {
+/* Avis passager (photo écartée, messages de l'application) ; #avis-carte : le même sur la grande vue quand la carte est en grand */
+#avis, #avis-carte {
   margin: 0;
-  padding: 0.4rem 0.8rem;
-  border-radius: 4px;
-  background: rgba(32, 33, 36, 0.9);
+  padding: 0.3rem calc(0.8rem + var(--pastille-marge, 0px));
+  border-radius: 14px;
+  background: var(--etiquette-fond);
   color: #fff;
   text-align: center;
 }
-#avis[hidden] { display: none; }
-
-/* « Valider le point » sous les messages du haut de la visionneuse : bleu des visées */
-#garder, #valider-objet {
-  pointer-events: auto;  /* le bloc du haut laisse passer les clics, pas le bouton */
-  margin-top: 0.1rem;
-  padding: 0.4rem 1rem;
-  border: 2px solid #00bce6;
-  border-radius: 5px;
-  background: #00bce6;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
-  text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-  animation: halo 1.6s ease-in-out infinite;  /* léger halo bleu qui respire : attire l'œil */
-}
-#garder:hover, #valider-objet:hover { background: #0098bb; border-color: #0098bb; }
-@keyframes halo {
-  0%, 100% { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(0, 188, 230, 0.55); }
-  50% { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 10px 5px rgba(0, 188, 230, 0.55); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #garder, #valider-objet { animation: none; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 8px 3px rgba(0, 188, 230, 0.5); }
-}
-#garder[hidden], #valider-objet[hidden] { display: none; }
+#avis[hidden], #avis-carte[hidden] { display: none; }
+#avis.echec, #avis-carte.echec { box-shadow: 0 0 0 2px var(--echec); }
+#avis.avertissement, #avis-carte.avertissement { box-shadow: 0 0 0 2px #ff6f00; }
+#avis svg, #avis-carte svg { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
+#avis-carte { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: calc(100% - 20px);
+  pointer-events: none; }
+body:not(.carte-en-grand) #avis-carte { display: none; }
 
 /* Trait vertical au centre de la vue (largeur, hauteur, mesure libre) : le cap tracé sur la mini-carte,
    même bleu, plein et un peu transparent ; les clics passent au travers */
@@ -729,293 +663,314 @@ button.principal { font-weight: 600; }
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8)); }
 #croix-cadastre[hidden] { display: none; }
 
-/* Largeur faite : proposer de trianguler le bord opposé (bleu des visées) */
-#trianguler-b, #garder-seul {
-  pointer-events: auto;
-  margin-top: 0.3rem;
-  padding: 0.3rem 0.9rem;
-  border: 2px solid #00bce6;
-  border-radius: 5px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  text-shadow: var(--detoure-vue);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-#trianguler-b:hover, #garder-seul:hover { background: rgba(0, 152, 187, 0.85); }
-#trianguler-b[hidden], #garder-seul[hidden] { display: none; }
-
-/* Photos à viser ensuite (hauteur, largeur) : bleu clair des visées, sous la validation */
-#guide-photos {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.4rem;
-  margin-top: 0.3rem;
-}
-#guide-photos[hidden] { display: none; }
-#guide-photos button {
-  pointer-events: auto;
-  padding: 0.3rem 0.8rem;
-  border: 2px solid #00bce6;
-  border-radius: 5px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  text-shadow: var(--detoure-vue);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-#guide-photos button:hover { background: rgba(0, 152, 187, 0.85); }
-
-/* Point de référence validé : « Nouvelle mesure depuis A » (jaune de la mesure) et « Nouveau point
-   de référence » (bordeaux des points triangulés), côte à côte, au style des photos à viser :
-   liseré qui se remplit au survol */
-#suite-mesure {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.4rem;
-  margin-top: 0.1rem;
-}
-#suite-mesure:not(:has(> :not([hidden]))) { display: none; }
-#suite-mesure button {
-  pointer-events: auto;
-  white-space: nowrap;
-  padding: 0.3rem 0.8rem;
-  border: 2px solid #ffeb00;
-  border-radius: 5px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  text-shadow: var(--detoure-vue);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-#suite-mesure button[hidden] { display: none; }
-#nouvelle-mesure:hover { background: #ffeb00; color: #202124; text-shadow: none; }
-#suite-mesure #nouvelle-reference { border-color: rgb(142, 27, 27); }
-#suite-mesure #axe-carte, #suite-mesure #axe-auto, #suite-mesure #placer-carte { border-color: #0078ff; }  /* bleu de la droite de mesure */
-#axe-carte:hover, #axe-auto:hover, #placer-carte:hover { background: rgba(0, 120, 255, 0.92); }
-/* Bout du trait de la droite de mesure en cours de tracé sur la carte (#28) */
-.croix-trace { color: #0078ff; font-size: 26px; line-height: 1; text-shadow: 0 0 3px #fff, 0 0 3px #fff; pointer-events: none; }
-#nouvelle-reference:hover { background: rgba(142, 27, 27, 0.92); }
-
 /* Étiquettes incrustées dans la photo : fond sombre un peu transparent, texte détouré */
 :root {
   --etiquette-vue: rgba(32, 33, 36, 0.55);
   --detoure-vue: 0 0 2px rgba(0, 0, 0, 0.9), 1px 1px 1px rgba(0, 0, 0, 0.6);
 }
 
-/* Visionneuse : rappel du mode mesure, en haut au centre, étiquette incrustée dans la photo */
-/* Haut de la visionneuse : rappel du mode et messages ponctuels au centre, état animé à
-   gauche, voyants à droite ; le centre laisse la place des deux côtés */
+/* Visionneuse : avis passagers (bulles) en haut au centre, sous la barre d'outils ; pendant une mesure, sous « Navigation désactivée… » */
 .haut-centre {
-  position: absolute;
-  top: 0.6rem;
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: min(56%, 46rem);
+  grid-column: 1 / 3; grid-row: 2; justify-self: center; min-width: 0;  /* sous la barre, à gauche des captures et de la version */
+  margin-top: 6px;
+  max-width: min(100%, 46rem);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.3rem;
   pointer-events: none;
-  z-index: 5;
 }
-.haut-gauche {
-  position: absolute;
-  top: 0.6rem;
-  left: 0.8rem;
+/* Haut de la visionneuse : grille barre d'outils | (vide) | captures + version ; message et avis sous la barre, jamais sous la version */
+.haut-vue {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; column-gap: 0.5rem;
+  padding: calc(0.6rem * var(--echelle-ui, 1)) calc(0.8rem * var(--echelle-ui, 1)) 0;
   pointer-events: none;
-  z-index: 5;
 }
-/* En mesure : le bloc devient une carte d'étape en bas à gauche, au-dessus de la localisation : le
-   haut de la photo (sommets, bords lointains) et les flèches de navigation, au centre, restent libres ;
-   mesure et étapes, consigne, boutons, messages */
-#entete-etape { display: none; }
-#vue.en-mesure .haut-centre {
-  top: auto;
-  bottom: 3.4rem;
-  left: 0.8rem;
-  transform: none;
-  width: min(30rem, calc(50% - 4rem));
-  min-width: min(20rem, calc(100% - 1.6rem));
-  max-width: none;
-  align-items: stretch;
-  gap: 0.5rem;
-  padding: 0.75rem 0.9rem;
-  border: 1px solid var(--bord);
-  border-radius: 14px;
-  background: var(--fond);
-  color: var(--texte);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
-  pointer-events: auto;
-}
-#vue.en-mesure #entete-etape { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
-#vue.en-mesure #entete-etape[hidden] { display: none; }  /* longueur sur la carte : aide sur la carte seulement */
-/* tout masqué (#suite-mesure : par ses boutons) : ni fond ni ombre */
-#vue.en-mesure .haut-centre:not(:has(> :not([hidden]):not(#suite-mesure), #suite-mesure > :not([hidden]))) { display: none; }
-#nom-mesure { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--panoramax); }
-#etapes { display: flex; flex: 1; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
-#etapes li { display: flex; align-items: center; gap: 0.35rem; color: var(--discret); font-size: 13px; font-weight: 600;
-  white-space: nowrap; }
-#etapes li + li::before { content: ""; width: 1.2rem; height: 2px; margin-right: 0.1rem; background: var(--bord); }
-#etapes li.courante { color: var(--texte); }
-#etapes li.faite { color: var(--ok); }
-#vue.en-mesure #etat-mesure { margin-left: auto; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--encart);
-  font-size: 12px; text-shadow: none; }
-#vue.en-mesure #etat-mesure.visee { color: var(--visee); }
-#vue.en-mesure #etat-mesure.prise { color: var(--attente); }
-#vue.en-mesure #mode-mesure { padding: 0; background: none; color: var(--texte); font-size: 15px; font-weight: 500;
-  text-align: left; text-shadow: none; }
-#vue.en-mesure #calcul-inclinaison, #vue.en-mesure #avis { align-self: stretch; margin: 0; padding: 0.35rem 0.6rem;
-  border-radius: 8px; background: var(--encart); color: var(--attente); font-size: 13px; font-weight: 500;
-  text-align: left; text-shadow: none; animation: none; }
-#vue.en-mesure #avis { color: var(--texte); }
-#vue.en-mesure #calcul-inclinaison.manuel { color: var(--echec); }
-#vue.en-mesure #garder, #vue.en-mesure #valider-objet, #vue.en-mesure #trianguler-b, #vue.en-mesure #garder-seul,
-#vue.en-mesure #guide-photos button, #vue.en-mesure #suite-mesure button {
-  margin: 0; padding: 0.45rem 0.9rem; border-radius: 8px; font-size: 14px; text-shadow: none; box-shadow: none; }
-#vue.en-mesure #guide-photos, #vue.en-mesure #suite-mesure { justify-content: center; margin: 0; }
-#vue.en-mesure #guide-photos button, #vue.en-mesure #suite-mesure button, #vue.en-mesure #trianguler-b, #vue.en-mesure #garder-seul {
-  background: var(--encart); color: var(--texte); }
-#vue.en-mesure #garder, #vue.en-mesure #valider-objet, #vue.en-mesure #trianguler-b, #vue.en-mesure #garder-seul { align-self: center; }  /* boutons centrés */
-/* Messages variables (zoom, inclinaison) sous les boutons : ils ne les déplacent pas */
-.haut-centre > #avis, .haut-centre > #calcul-inclinaison { order: 1; }
-#mode-mesure {
-  margin: 0;
-  padding: 0.35rem 0.8rem;
-  border-radius: 5px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.3;
-  text-align: center;
-  text-shadow: var(--detoure-vue);
-}
-#mode-mesure[hidden] { display: none; }
+.haut-vue > :is(#reglage-image, #haut-droite-vue) { pointer-events: auto; }
+/* Panneau du calage ouvert : il occupe l'espace sous la barre, le message et les avis lui cèdent la place (masqués, pas déplacés) */
+#vue:has(#calage-panneau:not([hidden])) .haut-centre { visibility: hidden; }
 
-/* État de la mesure sous le rappel du mode, comme les voyants : bleu pendant les visées de
-   triangulation, jaune pendant la prise de mesure (couleurs des croix et du liseré), pastille
-   qui pulse */
-#etat-mesure {
-  display: flex;
-  align-items: center;
-  margin: 0;
-  padding: 0.15rem 0.5rem;
-  border-radius: 4px;
-  background: var(--etiquette-vue);
-  font-size: 14px;
-  font-weight: 500;
-  text-shadow: var(--detoure-vue);
-}
-#etat-mesure[hidden] { display: none; }
-/* Photo sur un pont : son nom puis la hauteur de chute (deux lignes), sous l'état de la mesure ;
-   survol : infobulle de son explication (le coin laisse sinon passer les clics) */
-#chute {
-  margin: 0;
-  padding: 0.35rem 0.7rem;
-  border-radius: 10px;
-  background: rgba(24, 25, 28, 0.82);  /* sombre opaque : vert et bleu lisibles sur le ciel */
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  text-shadow: var(--detoure-vue);
-  white-space: pre;  /* chaque ligne (pont, au-dessus de…, hauteur de chute) entière, sans retour */
-  pointer-events: auto;
-  cursor: help;
-}
-#chute[hidden] { display: none; }
-#chute .pont { color: #2ecc40; }  /* vert des voyants RTK et LiDAR HD */
-#chute .dessus { color: #00bce6; }  /* ce que le pont franchit : bleu des visées */
-#chute .chute-reglage { margin-top: 0.3rem; font: inherit; font-size: 13px; text-shadow: none; cursor: pointer; }  /* hauteur de caméra du réglage */
-#etat-mesure::before {
-  content: "";
-  flex: none;
-  width: 11px;
-  height: 11px;
-  margin-right: 0.4rem;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pulse 1.2s ease-in-out infinite;
-}
-#etat-mesure.visee { color: #00bce6; }
-#etat-mesure.prise { color: #ffeb00; }
+/* Onglet Informations (#informations) : l'action en cours (carte d'étape de la mesure), Bird Eye, puis les informations de la photo, en fiches
+   (.fiche-couche, comme les onglets Photo et Couche) aux couleurs du thème. Ces éléments étaient autrefois superposés à la visionneuse
+   et à la carte. Carte détachée (body.carte-detachee, posée par choix.js) : le panneau a toute la hauteur, l'action en cours est plus grande. */
+#informations { --rythme: 0.55rem; --pont: #1e8e3e; --dessus: #0b6fb6; }  /* teintes plus foncées sur fond clair */
+:root[data-theme="dark"] #informations { --pont: #2ecc40; --dessus: #00bce6; }  /* vert des voyants, bleu des visées */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #informations { --pont: #2ecc40; --dessus: #00bce6; } }
+#contenu-panneau > section#informations > * + * { margin-top: var(--rythme); }
+#informations p { margin: 0; }
+#informations [hidden] { display: none !important; }
+#informations h3.intertitre { margin: 0.9rem 0 0; font-size: 0.9rem; }
+#informations .fiche-couche { flex-wrap: wrap; padding: 0.35rem 0.4rem; transition: border-color 0.15s; }
+#informations .fiche-couche .nom-couche p:first-child, #informations .fiche-couche .titre-fiche { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#informations .fiche-couche .nom-couche p + p { color: var(--discret); font-size: 0.85em; }
+#informations .fiche-couche .icone-fiche svg { width: 20px; height: 20px; }
+#informations .eteinte { border-style: dashed; }
+#informations .eteinte .titre-fiche { color: var(--discret); font-weight: 500; }
+#dessus-reglages:not([hidden]) + #dessus-eteint { display: none; }
+.corps-fiche { flex: 1 1 100%; padding: 0.1rem 0.4rem 0.4rem; }
+.corps-fiche > * + * { margin-top: 0.5rem; }
+
+/* Action en cours : liseré orange uni (même épaisseur sur les quatre côtés), titre, étapes dans l'en-tête, consigne en grand, boutons pleine largeur */
+#informations .fiche-couche.active { display: block; border: 2px solid var(--panoramax); border-radius: 12px; padding: 0.5rem; }
+#entete-etape { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; }
+#entete-etape .icone-fiche { color: var(--panoramax); }
+#entete-etape .nom-couche { flex: 1 0 auto; }  /* les étapes ne se coupent jamais : c'est la pastille d'état qui passe à la ligne */
+#nom-mesure { display: block; font-size: 1.12rem; font-weight: 600; }
+#etapes { display: flex; flex-wrap: nowrap; margin: 0.2rem 0 0; padding: 0; list-style: none; }
+#etapes li { position: relative; padding: 0.05rem 0.5rem; border-radius: 999px; color: var(--discret); font-size: 13px; font-weight: 600; white-space: nowrap; }
+#etapes li + li { margin-left: 1.5rem; }
+#etapes li + li::before { content: ""; position: absolute; left: -1.25rem; top: 50%; width: 1.1rem; height: 2px; background: var(--bord); }
+#etapes li.faite { color: var(--ok); }
+#etapes li.courante { background: var(--panoramax); color: #fff; }
+#etat-mesure { margin: 0; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--encart); color: var(--attente); font-size: 12px; font-weight: 500; white-space: nowrap; }
+#etat-mesure:not([hidden]) { display: inline-flex; align-items: center; gap: 0.35rem; }
+#etat-mesure::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.2s ease-in-out infinite; }
+#etat-mesure.visee { color: var(--visee); }
+#fiche-action .corps-fiche { padding: 0.45rem 0.35rem 0.2rem; }
+#fiche-action .corps-fiche > * + * { margin-top: 0.6rem; }
+#mode-mesure { font-size: 18.5px; font-weight: 600; line-height: 1.35; }
+#fiche-action button:not([hidden]) { display: block; width: 100%; padding: 0.32rem 0.6rem; font-size: 14px; }
+#garder, #valider-objet { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
+#garder:hover, #valider-objet:hover { filter: brightness(0.92); }
+#suite-mesure { display: flex; flex-direction: column; gap: 0.5rem; }
+#suite-mesure:not(:has(> :not([hidden]))) { display: none; }
+#suite-mesure button:not([hidden]) { white-space: normal; }
+#guide-photos { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+#guide-photos::before { content: "Photo à viser ensuite :"; flex: 1 0 100%; color: var(--discret); font-size: 15px; }
+#fiche-action #guide-photos button:not([hidden]) { flex: 1 1 auto; width: auto; }
+/* Largeur dans la visionneuse (src/nez.js) : la valeur en grand, le détail dessous */
+#nez-lecture, #hauteur-lecture { display: flex; flex-direction: column; gap: 0.25rem; }
+#nez-lecture small, #hauteur-lecture small { color: var(--discret); font-size: 12px; font-weight: 400; }
+#nez-lecture small.aide, #hauteur-lecture small.aide { display: block; }
+#nez-lecture span, #hauteur-lecture span { font-size: 0.9em; }
+#nez-lecture .valeur-forte, #hauteur-lecture .valeur-forte { font-size: 1.9rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+#nez-lecture .valeur-forte:empty, #hauteur-lecture .valeur-forte:empty { display: none; }
+#nez-lecture button, #hauteur-lecture button { margin-top: 0.3rem; }
+#nez-lecture .valeur-ligne, #hauteur-lecture .valeur-ligne { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+#nez-lecture .valeur-ligne button, #hauteur-lecture .valeur-ligne button { margin: 0 0 0 auto; flex: none; width: auto; padding: 0.4rem; white-space: nowrap; }
+#nez-valider, #hauteur-valider { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
+#nez-valider:hover:not(:disabled), #hauteur-valider:hover:not(:disabled) { filter: brightness(0.92); }
+#nez-emplacement:empty, #hauteur-lecture[hidden] { display: none; }
+
+/* Bird Eye : fiche dépliée quand la vue est allumée, état en sous-titre, réglages courants, les rares derrière « Plus de réglages » */
+#informations .bird { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+#dessus-resume { color: var(--discret); font-size: 0.85em; }
+#dessus-resume:empty, #dessus-resume.replie { display: none; }
+#dessus-resume .relief-info, #dessus-resume .relief-doute { display: block; }
+#dessus-resume .relief-doute { color: var(--attente); }  /* relief ou hauteurs douteux (#67) */
+#dessus-etat { display: none; }  /* texte complet gardé pour les essais et l'infobulle du résumé */
+#dessus-reglages.replie .corps { display: none; }
+#dessus-reglages .corps { font-size: 13px; }
+#dessus-reglages .corps > * + * { margin-top: 0.4rem; }
+#dessus-reglages .corps > .boutons { margin-bottom: 0.3rem; }
+.bascules { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
+#dessus-reglages .bascules { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 1rem; justify-items: start; }
+.bascule { display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; }
+input.interrupteur.compact { width: 2.1em; height: 1.2em; }
+input.interrupteur.compact::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
+input.interrupteur.compact:checked::before { transform: translateX(0.9em); }
+label.reglette { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 3.6rem; align-items: center; gap: 0.6rem; }
+label.reglette.ajoute { grid-template-columns: 6.8rem minmax(0, 1fr) 3.6rem; }
+label.reglette > span { color: var(--discret); }
+label.reglette input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--panoramax); }
+label.reglette output { font-variant-numeric: tabular-nums; text-align: right; }
+.part-devers { display: block; margin-top: 0.4rem; color: var(--discret); }
+#dessus-reglages .boutons { margin-top: 0.4rem; }
+/* « Caler sur l'orthophoto » en grand, pleine largeur (bouton normal agrandi, sans fond plein) ; « RAZ » à sa droite, plus petit */
+#dessus-reglages .action-principale { display: flex; gap: 0.5rem; align-items: stretch; }
+#dessus-reglages .action-principale button.dessus-action { flex: 1 1 auto; justify-content: center; padding: 0.32rem 0.6rem; font-size: 14px; min-height: 2.1rem; }
+#dessus-reglages .action-principale button.dessus-raz { flex: none; padding: 0.32rem 0.7rem; font-size: 12px; }
+label.reglette.main > span { color: var(--panoramax); font-weight: 600; }  /* réglage à la main (tangage forcé, roulis ajouté) */
+#dessus-reglages button.dessus-action { display: inline-flex; align-items: center; gap: 0.45em; font-size: 13px; }
+#dessus-reglages button.dessus-action svg { width: 1.15em; height: 1.15em; flex: none; }
+details.plus { margin-top: 0.4rem; }
+details.plus > summary { list-style: none; display: inline-flex; align-items: center; gap: 0.3rem; color: var(--panoramax); font-weight: 500; cursor: pointer; }
+details.plus > summary::-webkit-details-marker { display: none; }
+details.plus > summary::after { content: "▾"; font-size: 0.8em; }
+details.plus[open] > summary::after { content: "▴"; }
+details.plus > .bascules, details.plus > label.reglette { margin-top: 0.5rem; }
+
+/* Cette photo : fiches en deux colonnes (pont et inclinaison pleine largeur) */
+#informations .grille-fiches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; margin-top: 0.4rem; }
+#informations .grille-fiches .large, #voyants { grid-column: span 2; }
+#informations .grille-fiches .fiche-couche { padding: 0.15rem 0.3rem; gap: 0.1rem; }
+#informations .grille-fiches .icone-fiche { width: 1.7rem; height: 1.7rem; }
+#fiche-chute:has(#chute[hidden]) { display: none; }
+#chute { white-space: pre-line; font-weight: 500; cursor: help; }
+#informations #fiche-chute #chute { overflow: visible; text-overflow: clip; white-space: pre-line; font-weight: 500; }  /* chaque ligne du texte entière */
+#chute .pont { color: var(--pont); font-weight: 600; }  /* nom du pont en vert */
+#chute .dessus { color: var(--dessus); }  /* ce que le pont franchit en bleu */
+#chute .chute-reglage { margin-top: 0.3rem; font: inherit; font-size: 13px; cursor: pointer; }  /* hauteur de caméra du réglage */
+#fiche-chute .icone-fiche { color: var(--pont); }
+#calcul-inclinaison { cursor: pointer; }
+#calcul-inclinaison:hover { border-color: var(--discret); }
+#calcul-inclinaison.ouverte { border-color: var(--panoramax); }
+#calcul-inclinaison:not(:has(#inclinaison-valeur:not(:empty), #inclinaison-message:not([hidden]))) { display: none; }
+#inclinaison-valeur:empty, #inclinaison-source:empty { display: none; }
+#informations #inclinaison-message { color: var(--attente); font-size: 0.9em; }
+#calcul-inclinaison.manuel #inclinaison-message { color: var(--echec); }  /* calcul automatique sans résultat */
+#calcul-inclinaison.calage #inclinaison-message { color: var(--visee); }  /* calage de l'inclinaison : pas une mesure */
+#informations #fiche-lieu .nom-couche p, #informations #fiche-producteur #producteur-photo { white-space: normal; }
+#fiche-producteur.fiche-couche:has(#producteur-photo[hidden]) { display: none; }
+#voyants { margin: 0; padding: 0; list-style: none; }
+#voyants li.muet { padding: 0.3rem 0.5rem; border: 1px solid var(--attente); border-radius: 10px; color: var(--attente); cursor: help; }
+body.carte-detachee #informations .grille-fiches .fiche-couche { padding: 0.3rem 0.4rem; }
+body.carte-detachee #informations .fiche-couche.active { padding: 0.7rem; border-radius: 14px; }
+body.carte-detachee #nom-mesure { font-size: 1.3rem; }
+body.carte-detachee #etapes li { font-size: 15px; }
+body.carte-detachee #etat-mesure { display: none; }  /* le liseré orange dit déjà l'action en cours */
+body.carte-detachee #mode-mesure { font-size: 20px; line-height: 1.3; }
+body.carte-detachee #fiche-action .corps-fiche > * + * { margin-top: 0.75rem; }
+body.carte-detachee #fiche-action button:not([hidden]) { padding: 0.45rem 0.85rem; font-size: 15px; }
+body.carte-detachee #nez-lecture .valeur-forte, body.carte-detachee #hauteur-lecture .valeur-forte { font-size: 2.3rem; }
+body.carte-detachee #informations .bird .corps { font-size: 14px; }
+
+/* Consigne courte pendant une mesure, au-dessus du lecteur (le détail est dans l'onglet Informations) */
+#consigne-vue { grid-row: 1; grid-column: 1 / -1; justify-self: center; min-width: 0; max-width: 100%; box-sizing: border-box;  /* dans la grille de .bas-vue : toujours au-dessus de la rangée du bas */
+  display: flex; align-items: center; gap: 0.45rem; margin: 0; padding: 0.3rem 0.9rem; border-radius: 999px; background: var(--etiquette-fond); color: #fff;
+  font-size: 15px; font-weight: 500; text-shadow: var(--detoure-vue); white-space: nowrap; overflow: hidden; pointer-events: auto; }
+#consigne-vue > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#consigne-vue[hidden] { display: none; }
+#consigne-vue::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #ffeb00; animation: pulse 1.2s ease-in-out infinite; }
+#consigne-vue b { font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: #ffeb00; }
+#consigne-vue::after { flex: none; content: "· détails dans Informations"; color: #c8ccd0; font-size: 12px; font-weight: 400; }
 @keyframes pulse {
   0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 currentColor; }
   50% { opacity: 0.45; transform: scale(0.7); box-shadow: 0 0 6px 2px currentColor; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #etat-mesure::before { animation-duration: 3s; }
+  #etat-mesure::before, #consigne-vue::before { animation-duration: 3s; }
 }
 
-/* Visionneuse : voyants en haut à droite (vert : oui, rouge : non, jaune : inconnu ou en cours) */
-#voyants {
-  position: absolute;
-  top: 2.9rem;  /* sous le bouton de plein écran */
-  right: 0.8rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.25rem;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  text-shadow: var(--detoure-vue);
-  pointer-events: none;
-  z-index: 5;
-}
-#voyants li {  /* une étiquette par voyant : fond sombre opaque, lisible sur le ciel */
-  display: flex;
-  align-items: center;
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-  background: rgba(24, 25, 28, 0.82);
-}
-#voyants[hidden] { display: none; }
-
-/* Plein écran (app.js) : seule la visionneuse, et les boutons de capture de la barre du haut, à leur place dans
-   le document ; boutons presque transparents, tout s'efface souris immobile pour une capture d'écran propre.
-   La carte d'étape et les messages restent. */
-#plein-ecran {
-  position: absolute;
-  top: 0.6rem;
-  right: 0.8rem;
-  z-index: 5;
-  display: flex;
-  width: 2rem;
-  height: 2rem;
-  padding: 0.3rem;
-  border: 0;
-  border-radius: 6px;
-  background: rgba(24, 25, 28, 0.82);
-  color: #fff;
-}
-#plein-ecran:not(:disabled) { cursor: pointer; }
-#plein-ecran:disabled { opacity: 0.35; }
+/* Plein écran (app.js) : seule la visionneuse, et ses boutons (plein écran, captures, réglages de l'image) ; boutons presque transparents, tout s'efface souris immobile pour une capture d'écran propre.
+   La consigne courte et les messages restent. */
 #plein-ecran .sortir, #plein-ecran[aria-pressed="true"] .entrer { display: none; }
 #plein-ecran[aria-pressed="true"] .sortir { display: inline; }
-html:fullscreen header { display: contents; }
-html:fullscreen header > :not(.captures), html:fullscreen aside, html:fullscreen #poignee-colonne { display: none; }
-html:fullscreen header .captures { position: fixed; top: 0.6rem; left: 50%; transform: translateX(-50%); z-index: 5; flex-direction: row; background: var(--fond); }
-html:fullscreen .haut-centre { top: 3.6rem; }  /* avis passagers sous les captures */
-html:fullscreen :is(#plein-ecran, header .captures) { opacity: 0.35; }
-html:fullscreen :is(#plein-ecran, header .captures):hover { opacity: 1; }
-html:fullscreen :is(#plein-ecran, header .captures, #voyants, .bas-vue) { transition: opacity 0.2s; }
-html.souris-immobile:fullscreen :is(#plein-ecran, header .captures, #voyants, .bas-vue):not(:hover) { opacity: 0; }
+html:fullscreen aside, html:fullscreen #poignee-colonne { display: none; }
+html:fullscreen :is(#captures-visionneuse) { opacity: 0.35; }
+html:fullscreen :is(#captures-visionneuse):hover { opacity: 1; }
+html:fullscreen :is(#captures-visionneuse, .bas-vue) { transition: opacity 0.2s; }
+html.souris-immobile:fullscreen :is(#captures-visionneuse, .bas-vue):not(:hover) { opacity: 0; }
+
+/* Luminosité et contraste de la photo : curseurs horizontaux en haut à gauche, filtre sur la toile de la photo seule
+   (repères, traits et boutons intacts) ; variables posées par disposition.js */
+#vue { --luminosite: 1; --contraste: 1; }
+#vue .psv-canvas-container canvas:not(.traits) { filter: brightness(var(--luminosite)) contrast(var(--contraste)); }  /* la photo, pas les traits de mesure */
+#reglage-image {
+  grid-column: 1; grid-row: 1; justify-self: start;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0 calc(0.7rem + var(--pastille-marge)) 0 calc(0.3rem + var(--pastille-marge));  /* hauteur = celle de ses boutons : --etiquette-element, comme les autres étiquettes */
+  border-radius: 999px;
+  background: var(--etiquette-fond);
+  color: #fff;
+  transition: background 0.2s;
+}
+#reglage-image:hover { background: var(--etiquette-fond-survol); }
+/* Bouton de repli des réglettes et son séparateur : mobile seulement (media query plus bas) ; sélecteur assez précis pour l'emporter sur « #reglage-image button { display: flex } » */
+#reglage-image #reglettes-bascule, #reglage-image .reglettes-separateur { display: none; }
+#reglage-image .reglettes { display: contents; }  /* sans effet en ligne ; boîte propre sur la seconde ligne (.deux-lignes) */
+#reglage-image .reglettes > div, #reglage-image > div { display: flex; flex-direction: row-reverse; align-items: center; gap: 0.2rem; }  /* icône, puis curseur */
+#reglage-image > div.outils { flex-direction: row; gap: 0.3rem; }  /* outils de mesure : côte à côte */
+#reglage-image input[type="range"] {
+  width: 3.6rem;  /* 5,5 rem avant les séparateurs : raccourcie pour que la barre ne soit pas plus longue ni ne touche #haut-droite-vue */
+  height: 1.2rem;
+  margin: 0;
+  accent-color: #fff;  /* blanc comme les icônes des autres boutons (le gris clair les faisait paraître grisées) ; pas la couleur Panoramax */
+  -webkit-appearance: none;
+  appearance: none;
+  background: none;
+}
+/* Réglettes fines : rail de 0,15 rem et curseur rond de 0,7 rem, blancs comme les autres boutons (Chrome puis Firefox) */
+#reglage-image.serree input[type="range"] { width: 1.6rem; }  /* place comptée : voir disposition.js */
+/* Place toujours insuffisante : luminosité et contraste (.reglettes) sur une seconde ligne, sous les outils, dans la même étiquette */
+#reglage-image.deux-lignes { padding-block: calc((var(--etiquette-ligne) - var(--etiquette-element)) / 2 + 2px); display: grid; grid-template-columns: repeat(5, auto); justify-items: start; row-gap: 0.15rem; column-gap: 0.8rem; border-radius: 1rem; }
+#reglage-image.deux-lignes .reglettes { display: flex; align-items: center; gap: 0.8rem; grid-row: 2; grid-column: 1 / -1; }
+#reglage-image.deux-lignes .reglettes > .separateur { display: none; }
+#reglage-image input[type="range"]::-webkit-slider-runnable-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
+#reglage-image input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-top: -0.275rem;  /* centré sur le rail : (0,15 - 0,7) / 2 */
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+#reglage-image input[type="range"]::-moz-range-track { height: 0.15rem; border-radius: 999px; background: rgba(255, 255, 255, 0.8); }
+#reglage-image input[type="range"]::-moz-range-thumb { width: 0.7rem; height: 0.7rem; border: 0; border-radius: 50%; background: #fff; }
+#reglage-image input[type="range"]:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; border-radius: 999px; }
+/* Séparateur vertical fin entre les groupes : 60 % de la hauteur de la barre, sans toucher ses bords, blocs écartés de part et d'autre */
+#reglage-image .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: 1.2rem; margin: 0 0.4rem; background: rgba(255, 255, 255, 0.35); }
+#reglage-image button, #captures-visionneuse button {
+  display: flex;
+  width: var(--etiquette-element);
+  height: var(--etiquette-element);
+  padding: 0.15rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+#reglage-image button:not(:disabled), #captures-visionneuse button:not(:disabled) { cursor: pointer; }
+#reglage-image button:not(:disabled):hover, #captures-visionneuse button:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
+#reglage-image button:disabled, #captures-visionneuse button:disabled { opacity: 0.6; }
+/* Icônes de la luminosité et du contraste : aussi l'étiquette de leur réglette, toujours en pleine couleur ; « remettre à 100 % » reste
+   désactivé à 100 % (sans pointeur main ni survol) */
+#reglage-image .reglettes > div button:disabled { opacity: 1; }
+/* Luminosité et contraste : le groupe icône + curseur s'éclaircit au survol comme un bouton de mesure (même fond rgba(255, 255, 255, 0.2)), y compris
+   quand l'icône est grisée (valeur à 100 %) : le curseur, lui, reste utilisable. Le bouton de remise à 100 % ne s'éclaircit pas en plus (double fond). */
+#reglage-image .reglettes > div { padding-right: 0.4rem; border-radius: 999px; transition: background 0.2s; }
+#reglage-image .reglettes > div:hover { background: rgba(255, 255, 255, 0.2); }
+#reglage-image .reglettes > div button:not(:disabled):hover { background: none; }
+/* Captures : bouton grisé pendant l'export (non relançable) ; l'attente est l'animation au centre de la visionneuse (Attente) */
+#captures-visionneuse button[data-etat="en-cours"]:disabled { cursor: progress; }
+#captures-visionneuse #plein-ecran[aria-pressed="true"], #reglage-image button[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); color: #ffd600; }  /* outil de mesure de la visionneuse actif */
+/* Haut à droite de la visionneuse (rien dessous) : les captures et le plein écran, puis le filigrane de version dessous, dans un même flux */
+#haut-droite-vue { grid-column: 3; grid-row: 1 / span 2; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem; }
+/* Le filigrane est toujours sous les pastilles, aligné à droite : il ne chevauche plus la barre d'outils */
+#haut-droite-vue #filigrane-vue { order: 2; }
+/* Captures et plein écran de la visionneuse : même fond que les réglages de l'image */
+#captures-visionneuse {
+  display: flex; align-items: center; gap: 0.3rem;
+  padding: 0 calc(0.3rem + var(--pastille-marge)); border-radius: 999px; background: var(--etiquette-fond); color: #fff; transition: background 0.2s;
+}
+#captures-visionneuse:hover { background: var(--etiquette-fond-survol); }
+pnx-photo-viewer[hidden] ~ .haut-vue > :is(#reglage-image, #haut-droite-vue) { display: none; }
+html:fullscreen #reglage-image { transition: opacity 0.2s; }
+html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
+
+/* Largeur dans la visionneuse (src/nez.js) : la lecture est dans l'onglet Informations (#nez-lecture) ; curseur sur les poignées de la droite */
+@media (pointer: coarse) and (not (any-pointer: fine)) {
+  #captures-visionneuse { display: none; }
+}
+/* Écran étroit ou appareil tactile seul : bandeau « navigation désactivée » retiré, à la demande de l'auteur (le liseré du cadre reste). */
+@media (max-width: 900px), (pointer: coarse) and (not (any-pointer: fine)) {
+  #nav-desactivee { display: none !important; }
+}
+#vue .nez-poignee, #vue .nez-poignee * { cursor: ew-resize !important; }  /* poignée des bords : glisser ou molette (réglage fin) */
+#vue .nez-droite, #vue .nez-droite * { cursor: ns-resize !important; }  /* droite survolée : glisser = profondeur, clic droit glissé = rotation */
+#vue .nez-glisse, #vue .nez-glisse * { cursor: grabbing !important; }
+#vue .nez-glisse { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }  /* glissé au doigt : ni sélection ni loupe ou menu d'appui long */
+/* Loupe de réglage fin d'une poignée des bords (src/nez.js) : pastille ronde et légende dessous ; tailles données par nez.js (--loupe-w, --loupe-px : LOUPE_PX) */
+#nez-loupe { position: absolute; z-index: 7; width: var(--loupe-w); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#nez-loupe[hidden] { display: none; }
+#nez-loupe.saute { transition: left 0.15s ease-out, top 0.15s ease-out; }  /* changement forcé de côté seulement ; le suivi du pointeur n'a pas de transition (retard) */
+#nez-loupe .disque {
+  position: relative; width: var(--loupe-px); height: var(--loupe-px); border-radius: 50%; overflow: hidden; background: #222;
+  box-shadow: 0 0 0 2px #fff, 0 3px 12px rgba(0, 0, 0, 0.55);  /* liseré hors de la pastille : les canvas gardent leur taille (pas de rééchantillonnage) */
+}
+#nez-loupe canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#nez-loupe canvas.photo { filter: brightness(var(--luminosite)) contrast(var(--contraste)); }  /* comme la photo de la visionneuse */
+#nez-loupe .legende {
+  padding: 1px 8px; border-radius: 10px; background: rgba(24, 25, 28, 0.85); color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap;
+}
 
 /* Visionneuse : route et commune de la photo, en bas à gauche */
-/* Bandeau du bas de la visionneuse : localisation à gauche, producteur de la photo à droite,
+/* Bandeau du bas de la visionneuse : localisation à gauche, lecteur au centre,
    même étiquette ; place partagée selon leur longueur, l'un au-dessus de l'autre si besoin */
 .bas-vue {
   position: absolute;
@@ -1026,40 +981,18 @@ html.souris-immobile:fullscreen :is(#plein-ecran, header .captures, #voyants, .b
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: end;
   gap: 0.8rem;
+  row-gap: 10px;
   pointer-events: none;
   z-index: 5;
 }
-.lieu-favori { grid-column: 1; justify-self: start; display: flex; align-items: center; gap: 4px; min-width: 0; }
-#etoile-favori {
-  flex: none;
-  display: flex;  /* étoile dessinée, centrée quelle que soit la police */
-  align-items: center;
-  height: 22px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 15px;
-  line-height: 1;
-  text-shadow: var(--detoure-vue);
-  pointer-events: auto;
-  cursor: pointer;
-}
-#etoile-favori svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.6)); }
-#etoile-favori[aria-pressed="true"] { color: #ffd600; }
-#etoile-favori[aria-pressed="true"] svg { fill: currentColor; }  /* photo en favori : étoile pleine, jaune */
-#etoile-favori:hover { background: rgba(32, 33, 36, 0.8); }
-#etoile-favori[hidden] { display: none; }
 #lecteur { grid-column: 2; }
-#producteur-photo { grid-column: 3; justify-self: end; }
-#lieu, #producteur-photo {
+#lieu { grid-column: 1; justify-self: start; min-width: 0; }
+#lieu {
   margin: 0;
-  padding: 2px 0.5rem;
-  line-height: 18px;  /* 22 px de haut, comme l'étoile et le lecteur */
-  border-radius: 4px;
-  background: var(--etiquette-vue);
+  padding: 2px calc(0.8rem + var(--pastille-marge));  /* marge de plus aux bouts arrondis : le texte ne colle pas à l'arrondi */
+  line-height: calc(var(--etiquette-ligne) - 4px);  /* --etiquette-ligne de haut (23 px), comme le lecteur */
+  border-radius: 14px;  /* pastille, sans devenir une ellipse quand le texte passe sur deux lignes */
+  background: var(--etiquette-fond);  /* fond et coins des boutons en haut de la visionneuse (#reglage-image) */
   color: #fff;
   font-size: 13px;
   font-weight: 500;
@@ -1067,8 +1000,13 @@ html.souris-immobile:fullscreen :is(#plein-ecran, header .captures, #voyants, .b
   pointer-events: none;
   z-index: 5;
 }
-#producteur-photo { text-align: right; }
-#lieu[hidden], #producteur-photo[hidden] { display: none; }
+#lieu[hidden] { display: none; }
+/* Survol : plus opaque, comme la barre du haut (#reglage-image) ; ces étiquettes reçoivent donc le pointeur (la photo reste glissable ailleurs) */
+#lieu, #lecteur { transition: background 0.2s; }
+#lieu { pointer-events: auto; }
+#lieu:hover, #lecteur:hover { background: var(--etiquette-fond-survol); }
+/* Visionneuse à la petite place (lecteur masqué) : la localisation prend toute la largeur du bandeau, mêmes marges des deux côtés */
+.carte-en-grand #lieu { grid-column: 1 / -1; justify-self: stretch; }
 /* Bulles d'un objet de la couche sous le pointeur (src/choix.js, objectTip) : repère de taille nulle au
    pointeur, clic gauche à sa gauche, clic droit à sa droite, au style de #lieu */
 #bulle-objet { position: fixed; width: 0; height: 0; pointer-events: none; z-index: 1000; }
@@ -1095,9 +1033,9 @@ html.souris-immobile:fullscreen :is(#plein-ecran, header .captures, #voyants, .b
 #lecteur {
   display: flex;
   gap: 2px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  background: var(--etiquette-vue);
+  padding: 2px calc(0.5rem + var(--pastille-marge));
+  border-radius: 999px;
+  background: var(--etiquette-fond);  /* fond et coins des boutons en haut de la visionneuse (#reglage-image) */
   pointer-events: auto;
 }
 #lecteur[hidden] { display: none; }
@@ -1108,7 +1046,7 @@ html.souris-immobile:fullscreen :is(#plein-ecran, header .captures, #voyants, .b
   align-items: center;
   justify-content: center;
   width: 30px;
-  height: 18px;  /* étiquette de la hauteur des deux textes */
+  height: calc(var(--etiquette-ligne) - 4px);  /* étiquette de la hauteur des deux textes */
   padding: 0;
   border: 0;
   border-radius: 3px;
@@ -1131,7 +1069,7 @@ html.souris-immobile:fullscreen :is(#plein-ecran, header .captures, #voyants, .b
   color: #ffeb00;
   font-size: 12px;
   font-weight: 700;
-  line-height: 18px;
+  line-height: calc(var(--etiquette-ligne) - 4px);
   text-align: center;
   text-shadow: var(--detoure-vue);
   font-variant-numeric: tabular-nums;
@@ -1140,70 +1078,6 @@ html.souris-immobile:fullscreen :is(#plein-ecran, header .captures, #voyants, .b
 #lecteur .vitesse[hidden] { display: none; }
 #lecture-pause .pause, #lecture-pause.en-lecture .lire { display: none; }
 #lecture-pause.en-lecture .pause { display: inline; }
-
-/* Visionneuse : calcul de l'inclinaison en cours (petite roue), conseil ou rappel du calage,
-   dans le bloc du haut, sous le rappel du mode */
-#calcul-inclinaison {
-  margin: 0;
-  padding: 0.15rem 0.5rem;
-  border-radius: 4px;
-  background: var(--etiquette-vue);
-  color: #ffeb00;
-  opacity: 0.8;  /* un peu transparent : message secondaire */
-  font-size: 13px;
-  font-weight: 500;
-  text-align: center;
-  text-shadow: var(--detoure-vue);
-}
-#calcul-inclinaison[hidden] { display: none; }
-#calcul-inclinaison.manuel { color: #ff5f52; }  /* calcul automatique sans résultat */
-#calcul-inclinaison.manuel::before { display: none; }
-#calcul-inclinaison.calage { color: #8ee8ff; }  /* calage de l'inclinaison : pas une mesure */
-#calcul-inclinaison.calage:not(.attente)::before { display: none; }
-#calcul-inclinaison::before {
-  content: "";
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  margin-right: 0.4rem;
-  border: 2px solid rgba(255, 235, 0, 0.35);
-  border-top-color: #ffeb00;
-  border-radius: 50%;
-  vertical-align: -1px;
-  animation: tourne 1.2s linear infinite;
-}
-@keyframes tourne { to { transform: rotate(360deg); } }
-/* Calcul automatique en cours, hors calage : plus gros et clignotant, il faut attendre (ticket #29) */
-#calcul-inclinaison.attente:not(.calage) {
-  opacity: 1;
-  font-size: 17px;
-  font-weight: 700;
-  animation: clignote 1s ease-in-out infinite;
-}
-@keyframes clignote { 50% { opacity: 0.3; } }
-@media (prefers-reduced-motion: reduce) {
-  #calcul-inclinaison::before { animation-duration: 4s; }
-  #calcul-inclinaison.attente:not(.calage) { animation: none; }
-}
-#voyants li::after {  /* boule centrée sur le texte ; le fond de l'étiquette suffit au contraste */
-  content: "";
-  flex: none;
-  width: 11px;
-  height: 11px;
-  margin-left: 0.4rem;
-  border-radius: 50%;
-}
-/* Texte de la couleur de sa boule (plus vive que celle des classes ok / attente du panneau) */
-#voyants li.ok { color: #2ecc40; }
-#voyants li.non { color: #ff5f52; }
-#voyants li.attente { color: #ffeb00; }
-#voyants li.ok::after { background: #2ecc40; }
-#voyants li.non::after { background: #e53935; }
-#voyants li.attente::after { background: #ffeb00; }
-/* Services sans réponse : discret, sans boule ; survol : son explication */
-#voyants li.muet { max-width: 19rem; color: #ffd0c8; font-size: 12px; font-weight: 400; text-align: right;
-  pointer-events: auto; cursor: help; }
-#voyants li.muet::after { content: none; }
 
 dialog {
   max-width: 34rem;
@@ -1215,69 +1089,9 @@ dialog {
   color: var(--texte);
 }
 dialog form { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
-dialog.avertissement { border: 2px solid #ff6f00; }  /* alertes et questions (RTK, pont, mesures loin, distance, première utilisation), centrées sur la visionneuse */
-dialog.avertissement h2 { color: #ff6f00; }
-/* Boutons groupés au centre, comme « Photo précédente / suivante » : Oui vert, Non rouge ;
-   action qui efface (« Tout effacer ») en rouge, « Garder » en vert */
-dialog.avertissement form { justify-content: center; gap: 0.8rem; }
-dialog.avertissement form button {
-  padding: 0.3rem 1.2rem;
-  border: 2px solid #00bce6;
-  border-radius: 5px;
-  background: var(--etiquette-vue);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  text-shadow: var(--detoure-vue);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-dialog.avertissement form button.oui { border-color: #2ecc40; }
-dialog.avertissement form button.oui:hover { background: rgba(46, 204, 64, 0.75); }
-dialog.avertissement form button.non { border-color: #e53935; }
-dialog.avertissement form button.non:hover { background: rgba(229, 57, 53, 0.75); }
-/* Bouton qui a le focus (le premier, à l'ouverture) : cadre à l'extérieur, la couleur reste visible */
-dialog.avertissement form button:focus-visible { outline: 2px solid var(--texte); outline-offset: 2px; }
-
 /* Bouton « Profil » : coupe du terrain en travers de la route (src/profil.js) */
-/* Onglet « Parcours » : champs du requêteur (route, PR) sur des lignes étiquetées */
-#parcours .ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0.45rem 0; }  /* boutons de la vidéo : à la ligne plutôt qu'en largeur */
-#parcours .champs-route .ligne > span:first-child { width: 5rem; font-weight: 600; white-space: nowrap; }
-#parcours .champ { flex: 0 0 auto; }
-#parcours .champ.route { width: 7rem; }
-#parcours .champ.pr { width: 5rem; }
-#parcours select { flex: none; height: 28px; }
-#parcours .aide { font-size: 0.85em; opacity: 0.8; }
-#parcours button:disabled { opacity: 0.5; cursor: default; }
-#parcours .sur-carte { padding: 0 0.4rem; height: 28px; flex: none; }
-#parcours .sur-carte[aria-pressed="true"] { outline: 2px solid #ff6f00; }
-#parcours .ligne[hidden] { display: none; }
-#parcours-tracer, #parcours-video, #parcours-video-arret { width: 100%; min-height: 36px; }
-#parcours-tracer[aria-pressed="true"] { outline: 2px solid #ff6f00; }
-#parcours #video-mode { display: none; }
-.bandeau-video { margin: 0.6rem 0; padding: 0.5rem 0.65rem; border: 1px solid var(--bord); border-radius: 7px; background: var(--encart); font-size: 0.93em; }
-.bandeau-video[hidden] { display: none; }
-.bandeau-video.ok { border-color: var(--ok); }
-.bandeau-video.ok strong { color: var(--ok); }
-.bandeau-video.alerte { border: 2px solid #ff6f00; }
-.bandeau-video strong { display: block; }
-.bandeau-video ul { margin: 0.3rem 0 0; padding: 0; list-style: none; }
-.bandeau-video li { margin-top: 0.2rem; }
-.bandeau-video p { margin: 0.2rem 0 0; }
-.bandeau-video progress, #video-barre { display: block; width: 100%; height: 8px; accent-color: var(--panoramax); }
-#video-barre { margin-top: 0.4rem; }
-#video-barre[hidden] { display: none; }
-.modes-video { display: flex; margin: 0.6rem 0 0.3rem; border: 1px solid var(--bord); border-radius: 7px; overflow: hidden; }
-.modes-video button { flex: 1; min-height: 36px; border: 0; border-radius: 0; background: var(--fond); color: var(--discret); }
-.modes-video button + button { border-left: 1px solid var(--bord); }
-.modes-video button[aria-pressed="true"] { background: var(--encart); color: var(--texte); font-weight: 600; box-shadow: inset 0 -2px 0 var(--panoramax); }
-.action-video { margin: 0.5rem 0 0; }
-.secondaires-video { display: flex; gap: 6px; margin: 0.5rem 0; }
-.secondaires-video button { flex: 1; min-height: 28px; }
-#video-avancees { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--bord); }
-.theme-video { margin-top: 0.5rem; }
-.repere-requete.raccord { --epingle: #ff6f00; }  /* changement de séquence du parcours de la vidéo */
 dialog.profil { max-width: min(52rem, calc(100vw - 16px)); }
+dialog.profil:not(:modal) { position: fixed; z-index: 40; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45); }  /* non modale (carte utilisable dessous) : au-dessus de la visionneuse et de la carte, dans la page */
 dialog.profil:not(.agrandi) { scrollbar-gutter: stable; }  /* légende plus courte, sans ascenseur : les boutons ne bougent pas */
 dialog.profil .graphique svg { display: block; width: 100%; height: auto; }
 dialog.profil .graphique svg.profil-long { margin-top: 0.6rem; }
@@ -1289,47 +1103,135 @@ dialog.profil .graphique { margin: 0 auto; }
 dialog.profil .legende ul { margin: 0.6rem 0; padding-left: 1.2rem; }
 dialog.profil .legende li { margin: 0.2rem 0; }
 dialog.profil .legende p.aide { font-size: 0.85rem; color: var(--discret); margin: 0.15rem 0; }
-dialog.profil .legende .chute { color: #e8710a; font-weight: 500; }
-dialog.profil .legende .devers { color: #d93025; font-weight: 500; }
+dialog.profil .legende .chute { color: var(--chute-texte); font-weight: 500; }
+dialog.profil .legende .devers { color: var(--devers-texte); font-weight: 500; }
 .profil-svg text { font: 12px Roboto, sans-serif; fill: var(--texte); }
 /* étiquettes posées sur le terrain : liseré du fond, lisibles par-dessus les traits */
-.profil-svg text.place { paint-order: stroke; stroke: var(--fond); stroke-width: 3px; stroke-linejoin: round; }
+.profil-svg text.place { paint-order: stroke; stroke: var(--fond); stroke-width: 4px; stroke-opacity: 0.85; stroke-linejoin: round; }
+.profil-svg text.halo-bord { paint-order: stroke; stroke: var(--fond); stroke-width: 4px; stroke-opacity: 0.9; stroke-linejoin: round; }  /* noms des bords que le trait d'accotement croise */
+/* connecteur d'une étiquette écartée de ce qu'elle nomme (profil.js, declutter) : trait fin et petit point à l'ancre */
+.profil-svg line.connecteur { stroke: var(--discret); stroke-width: 1; }
+.profil-svg circle.connecteur-point { fill: var(--discret); }
+.profil-svg line.connecteur[data-couleur="chute"] { stroke: var(--chute-texte); }
+.profil-svg circle.connecteur-point[data-couleur="chute"] { fill: var(--chute-texte); stroke: none; }
+.profil-svg line.connecteur[data-couleur="devers"] { stroke: var(--devers-texte); }
+.profil-svg circle.connecteur-point[data-couleur="devers"] { fill: var(--devers-texte); stroke: none; }
+.profil-svg rect.mention-echelle { fill: var(--fond); opacity: 0.85; }  /* « Hauteurs ×N » : fond du coin */
+.profil-svg rect.mention-carrefour { fill: var(--carrefour-fond); opacity: 1; stroke: var(--carrefour); stroke-width: 1.5; }  /* carrefour près de la photo : bords peu sûrs */
+.profil-svg text.mention-carrefour-texte { fill: var(--carrefour); }
+dialog.profil .legende b.carrefour { color: var(--carrefour); }
+/* symboles de la légende (profil.js, symbol) : mêmes classes que les tracés, donc mêmes couleurs */
+dialog.profil .legende svg.symbole { width: 22px; height: 10px; vertical-align: middle; margin-right: 0.4em; overflow: visible; }
+dialog.profil .legende svg.symbole .devers { stroke-width: 4; }
+dialog.profil .legende svg.symbole rect.mention-carrefour { fill: var(--carrefour-fond); }
 .profil-svg .graduation { fill: var(--discret); }
 .profil-svg .etiquette-profil { font-weight: 500; font-size: 13px; }
 .profil-svg tspan.graduation { font-weight: 400; font-size: 12px; }  /* 2e ligne d'une étiquette */
 .profil-svg .grille { stroke: var(--bord); stroke-width: 1; }
 .profil-svg .grille.zero { stroke: var(--discret); stroke-dasharray: 4 3; }
 .profil-svg .terre { fill: #a1887f; opacity: 0.35; }
-.profil-svg .sol { fill: none; stroke: #8d6e63; stroke-width: 2.5; stroke-linejoin: round; }
+.profil-svg .fond-pont.sec { fill: #a1887f; opacity: 0.18; }  /* fond LiDAR brut sous un pont du profil en long */
+.profil-svg .fond-pont.eau { fill: #4a90d9; opacity: 0.28; }
+.profil-svg .fond-pont-trait { fill: none; stroke: var(--discret); stroke-width: 1; }
+.profil-svg .fond-pont-nom { font-style: italic; paint-order: stroke; stroke: var(--fond); stroke-width: 3px; stroke-linejoin: round; }  /* liseré : un trait de graduation qui passerait dessous reste lisible */
+.profil-svg .sol { fill: none; stroke: var(--sol); stroke-width: 2.5; stroke-linejoin: round; }
 /* autres travers : transparents, sous le terrain de la photo */
-.profil-svg .autre-travers { fill: none; stroke: var(--discret); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.45; }
-.profil-svg .travers-mesure { fill: none; stroke: var(--discret); stroke-width: 1.5; opacity: 0.55; }
-.profil-svg .chaussee { fill: none; stroke: #5f6368; stroke-width: 7; stroke-linecap: butt; }
+.profil-svg .autre-travers { fill: none; stroke: var(--discret); stroke-width: 1; stroke-dasharray: 3 3; }
+.profil-svg .travers-mesure { fill: none; stroke: var(--discret); stroke-width: 1.5; }
+.profil-svg .tablier-bloc { fill: var(--beton); stroke: var(--beton-trait); stroke-width: 1.2; }  /* bloc sous la chaussée d'un tablier */
+.profil-svg .garde-corps { stroke: var(--beton-trait); stroke-width: 1.5; stroke-linecap: butt; }
+.profil-svg .chaussee { fill: none; stroke: var(--chaussee); stroke-width: 5.5; stroke-linecap: butt; }
 .profil-svg .bord { stroke: var(--texte); stroke-width: 1.2; stroke-dasharray: 2 3; }
-.profil-svg .eau { fill: #1a73e8; stroke: var(--fond); stroke-width: 1; }  /* cours d'eau de la BD TOPO */
-.profil-svg .eau-texte { fill: #1a73e8; }
-.profil-svg .eau-surface { fill: none; stroke: #1a73e8; stroke-width: 5; stroke-linejoin: round; opacity: 0.7; }  /* plan d'eau de la BD TOPO */
-.profil-svg .eau-nuage { fill: none; stroke: #1a73e8; stroke-width: 3; }  /* surface de l'eau, analyse fine */
+.profil-svg .bord[data-bord="mesure"] { stroke-dasharray: none; }  /* bord mesuré : trait plein (G3) */
+.profil-svg .bord.bord-suppose { stroke-dasharray: 9 5; }  /* bord supposé (largeur type, travers voisins) */
+.profil-svg .accotement { stroke: var(--accotement); stroke-width: 0.8; }  /* accotement : trait vert plus fin que les bords */
+.profil-svg .ecart-accotement { stroke: var(--accotement); stroke-width: 0.8; }  /* flèche double bord-accotement et son prolongement */
+.profil-svg .fleche-accotement { fill: var(--accotement); }
+.profil-svg .accotement-texte { fill: var(--accotement); }
+.profil-svg .poignee-talus { cursor: ew-resize; outline: none; }
+.profil-svg .poignee-talus .prise { fill: transparent; pointer-events: all; }  /* zone de prise invisible, plus large que le trait, sur toute sa hauteur */
+.profil-svg .poignee-talus .trait, .profil-svg .poignee-talus .trait-liseré { opacity: 0; pointer-events: none; }  /* trait vertical : au survol seulement */
+.profil-svg .poignee-talus .trait { stroke: var(--devers); stroke-width: 1.5; }
+.profil-svg .poignee-talus .trait-liseré { stroke: #fff; stroke-width: 3; }
+.profil-svg .poignee-talus:hover :is(.trait, .trait-liseré), .profil-svg .poignee-talus.visible :is(.trait, .trait-liseré),
+.profil-svg .poignee-talus:focus-visible :is(.trait, .trait-liseré), .profil-svg .poignee-talus.saisi :is(.trait, .trait-liseré) { opacity: 1; }
+.profil-svg .poignee-talus.saisi { cursor: grabbing; }
+.profil-svg line.devers.apercu { stroke-dasharray: 5 3; }  /* aperçu pendant le glissement */
+dialog.profil .erreur-talus { margin: 0 0 6px; color: var(--devers-texte); font-weight: 500; }
+body.profil-recalcul .profil-svg .poignee-talus { opacity: 0.4; pointer-events: none; }  /* recalcul en cours : poignées grisées */
+.profil-svg .eau { fill: var(--eau); stroke: var(--fond); stroke-width: 1; }  /* cours d'eau de la BD TOPO */
+.profil-svg .eau-texte { fill: var(--eau-texte); }
+.profil-svg .eau-surface { fill: none; stroke: var(--eau); stroke-width: 5; stroke-linejoin: round; opacity: 0.7; }  /* plan d'eau de la BD TOPO */
+.profil-svg .eau-nuage { fill: none; stroke: var(--eau); stroke-width: 3; }  /* surface de l'eau, analyse fine */
 /* « Analyse fine » : avancement et bilan sur leur ligne, au-dessus des boutons ; boutons et cases sans libellé coupé */
 dialog.profil .nuage-etat { display: flex; align-items: center; gap: 0.6rem; margin: 0.8rem 0 0; }
 dialog.profil .nuage-etat:has(progress[hidden]):has(#profil-nuage-etat:empty) { display: none; }
 dialog.profil form { flex-wrap: wrap; row-gap: 0.6rem; justify-content: center; }
 dialog.profil form label { white-space: nowrap; }
+/* Commandes du profil en trois groupes titrés (piste G6) : Affichage, Nuage LiDAR, Enregistrer ; « Fermer » seul à la fin */
+dialog.profil form .groupe { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; margin: 0;
+  padding: 0.15rem 0.6rem 0.45rem; border: 1px solid var(--bord); border-radius: 6px; }
+dialog.profil form .groupe legend { padding: 0 0.3rem; font-size: 0.75rem; color: var(--discret); }
+/* cases à interrupteur centrées sur la hauteur des boutons voisins (sinon posées sur la ligne de base du texte, plus bas) */
+dialog.profil form .groupe label { display: inline-flex; align-items: center; gap: 0.35rem; }
+dialog.profil form .groupe label input { margin: 0; }
+/* Croix de fermeture en haut à droite de la fenêtre, discrète ; pas de rouge, réservé à « Non » et aux actions qui effacent */
+/* « Options avancées » : repliées par défaut ; quatre groupes côte à côte (à la ligne sur une fenêtre étroite) */
+dialog.profil .options-profil { margin-top: 0.6rem; }
+dialog.profil .options-profil summary { cursor: pointer; font-size: 0.85rem; color: var(--discret); width: fit-content; }
+dialog.profil .options-colonnes { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; margin-top: 0.4rem; align-items: flex-start; }
+dialog.profil .options-colonnes .groupe { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; margin: 0; min-width: 0;
+  padding: 0.2rem 0.6rem 0.4rem; border: 1px solid var(--bord); border-radius: 4px; }
+dialog.profil .options-colonnes .groupe legend { padding: 0 0.3rem; font-size: 0.75rem; color: var(--discret); }
+dialog.profil .options-colonnes label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; white-space: nowrap; }
+dialog.profil .options-colonnes label input { margin: 0; }
+dialog.profil .options-colonnes label:has(input:disabled) { opacity: 0.55; }
+dialog.profil h2 { padding-right: 2.6rem; }  /* le titre ne passe pas sous la croix */
+/* Réglette de la distance examinée : en-tête de la fenêtre, à gauche de la croix de fermeture ; le titre lui laisse la place */
+dialog.profil > label.reglette { position: absolute; top: 0.5rem; right: 3.4rem; height: 2.4rem; display: flex; flex-direction: column;
+                                 justify-content: center; gap: 0.1rem; font-size: 0.8rem; }
+dialog.profil > label.reglette input { width: 6.5em; margin: 0; height: 1rem; }
+dialog.profil > label.reglette output { font-variant-numeric: tabular-nums; }
+dialog.profil > h2 { padding-right: 10.5rem; }
+dialog.profil form.fermer-coin { position: absolute; top: 0.5rem; right: 0.5rem; margin: 0; }
+dialog.profil form.fermer-coin button { width: 2.4rem; height: 2.4rem; padding: 0; border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: var(--discret); font-size: 1.5rem; line-height: 1; }
+dialog.profil form.fermer-coin button:hover { border-color: var(--bord); color: var(--texte); }
 #profil-nuage-barre { width: 8rem; height: 0.6rem; accent-color: var(--panoramax); vertical-align: middle; }
-.profil-svg .herbe { fill: none; stroke: #9ccc65; stroke-width: 5; stroke-linejoin: round; opacity: 0.9; }  /* analyse fine */
+.profil-svg .herbe { fill: none; stroke: var(--herbe); stroke-width: 3; stroke-dasharray: 2 3; stroke-linecap: butt; stroke-linejoin: round; }  /* analyse fine : pointillé « touffes » */
 .profil-svg .ouvrage { stroke: var(--texte); stroke-width: 2; stroke-dasharray: 6 3; }  /* pont ou tunnel du profil en long */
-.profil-svg text.canopee { fill: #188038; }
-.profil-svg .vegetation { fill: none; stroke: #34a853; stroke-width: 2; stroke-linejoin: round; }  /* analyse fine */
+.profil-svg text.canopee { fill: var(--vegetation); }
+.profil-svg .vegetation { fill: none; stroke: var(--vegetation); stroke-width: 2; stroke-linejoin: round; }  /* analyse fine */
 .profil-svg .ligne-blanche { fill: #fff; stroke: #5f6368; stroke-width: 1; }  /* analyse fine : peinture au sol */
-.profil-svg .bord-chaussee { stroke: var(--texte); stroke-width: 1.5; stroke-dasharray: 3 2; }  /* analyse fine */
 .profil-svg .separateur { stroke: var(--texte); stroke-width: 3; stroke-linecap: round; }  /* séparateur de chaussée */
 .profil-svg .origine { fill: #0b6fb6; stroke: var(--fond); stroke-width: 1.5; }
-.profil-svg .repere-chute { stroke: #e8710a; stroke-width: 1.2; stroke-dasharray: 4 3; }
-.profil-svg .chute { stroke: #e8710a; stroke-width: 2; }
-.profil-svg .fleche { fill: #e8710a; }
-.profil-svg .chute-texte { fill: #e8710a; }
-.profil-svg .devers { fill: none; stroke: #d93025; stroke-width: 5; stroke-linecap: round; }
-.profil-svg .devers-texte { fill: #d93025; }
+.profil-svg .repere-chute { stroke: var(--chute); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.profil-svg .chute { stroke: var(--chute); stroke-width: 2; }
+.profil-svg .fleche { fill: var(--chute); }
+.profil-svg .chute-texte { fill: var(--chute-texte); }
+.profil-svg .devers { fill: none; stroke: var(--devers); stroke-width: 5; stroke-linecap: round; }
+.profil-svg .devers-texte { fill: var(--devers-texte); }
+.profil-svg .bande-travers { fill: var(--texte); opacity: 0.07; }  /* profil en long : les 5 travers, de −10 à +10 m */
+.profil-svg .graduation-travers { stroke: var(--discret); stroke-width: 1.2; }
+.profil-svg .graduation-travers.photo { stroke: var(--texte); stroke-width: 2.2; }  /* la photo, à 0 */
+.profil-svg .axe-travers { stroke: var(--discret); stroke-width: 2; opacity: 0.6; }
+.profil-svg .travers-mot { font-size: 11px; font-style: italic; }
+.profil-svg .raide { stroke: var(--raide); stroke-width: 6; stroke-linecap: round; fill: none; }  /* 10 m les plus raides du profil en long */
+.profil-svg line.cassure { stroke: var(--raide); stroke-width: 2; stroke-dasharray: 3 2; }  /* limite entre les deux parties du profil en long (cassure nette) */
+.profil-svg line.connecteur[data-couleur="raide"] { stroke: var(--raide); }
+.profil-svg .etiquette-raide { fill: var(--raide); font-weight: 500; font-size: 13px; }
+.profil-svg .repere { stroke: var(--discret); stroke-width: 1; stroke-dasharray: 2 3; }  /* repère du profil en long : nom, puis terrain */
+.profil-svg .repere-point { fill: var(--texte); stroke: var(--fond); stroke-width: 1; }
+/* Survol (piste G4) : réticule et étiquette des valeurs ; flèche de chute ou droite de dévers proche du pointeur en évidence */
+.profil-svg g.reticule { pointer-events: none; }
+.profil-svg .reticule-trait { stroke: var(--discret); stroke-width: 1; }
+.profil-svg .reticule-point { fill: var(--fond); stroke: var(--texte); stroke-width: 2; }
+.profil-svg .reticule-fond { fill: var(--fond); stroke: var(--bord); stroke-width: 1; }
+.profil-svg text.reticule-texte { fill: var(--texte); }
+.profil-svg text.reticule-texte.reticule-devers { fill: var(--devers); }
+.profil-svg line.chute.survol { stroke-width: 4; }
+.profil-svg line.devers.survol { stroke-width: 8; }
+dialog.profil .legende li.survol { background: var(--encart); border-radius: 4px; outline: 4px solid var(--encart); }
 
 /* Première visite : bulle non modale à côté de l'élément présenté, souligné en orange */
 dialog.bulle { position: fixed; max-width: 20rem; margin: 0; z-index: 20; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
@@ -1368,7 +1270,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
   pointer-events: none;
 }
 /* Carte : « plan perpendiculaire » sous le trait bleu, le long de celui-ci */
-.etiquette.tri { background: rgba(21, 76, 121, 0.92); }  /* triangulation : distance entre deux points */
 .etiquette.tri-point { background: rgba(142, 27, 27, 0.92); }  /* triangulation : point gardé (bordeaux, comme son rond rouge) */
 
 /* Carte : borne d'un point de repère (PR), d'après la borne E53 de l'IISR : tête en demi-cercle
@@ -1387,6 +1288,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
   opacity: 0.8;  /* un peu transparente : la carte reste visible dessous */
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
+.borne-pr.route-active { z-index: 1; }  /* au-dessus des bornes des autres routes ou sections, qui peuvent les recouvrir */
+.borne-pr.hors-route { filter: grayscale(1) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)); }  /* hors de la route de la photo */
 .borne-pr .tete {
   aspect-ratio: 2 / 1;  /* demi-cercle, comme le dessin de la borne */
   border: 1.5px solid #000000;
@@ -1424,6 +1327,41 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .ancre { position: relative; width: 0; height: 0; }
 .ancre .etiquette { position: absolute; font-size: 15px; }  /* 25 % plus grandes que sur la carte */
 .etiquette.dessus { bottom: 7px; left: 0; transform: translateX(-50%); }
+/* Curseur d'un bord recalé à la main (profil en travers, Carte.showBords) : trait fin de 28 px perpendiculaire à la droite de
+   coupe, liseré clair pour rester lisible sur l'orthophoto ; zone de prise invisible de 24 px de large (44 px au toucher) sur toute sa longueur, tournée avec lui */
+.bord-curseur {
+  width: 24px;
+  height: 32px;
+  cursor: grab;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bord-curseur::before {
+  content: "";
+  width: 2px;
+  height: 28px;
+  background: var(--curseur, #00a5c8);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+.bord-curseur.accotement-curseur::before { width: 1px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9); }  /* accotement : vert, plus fin */
+.bord-curseur.saisi { cursor: grabbing; }
+/* Recalcul du profil (réglette « Jusqu'à ») : curseurs grisés, sans prise, tant que le profil est remplacé */
+body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
+.bord-curseur.saisi::before { height: 32px; }
+@media (pointer: coarse) { .bord-curseur { width: 44px; height: 44px; } }
+/* Repère en mètres pendant le glissement : posé au-dessus du curseur, non tourné */
+.bord-repere {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #202124;
+  font: 600 12px/1.4 system-ui, sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
 /* Poignée d'un point cliqué : croix jaune comme dans la visionneuse */
 .poignee {
   width: 18px;
@@ -1444,16 +1382,94 @@ dd { margin: 0; overflow-wrap: anywhere; }
   #replier-colonne { width: 3rem; height: 18px; }
   #carte { height: 40vh; }
   #poignee-carte { height: 18px; }  /* plus facile à saisir au doigt */
-  #voyants { top: 2.8rem; }  /* sous le rappel du mode mesure, qui prend toute la largeur */
+  /* Barres d'étiquette (visionneuse et carte en grand) : compactes et repliables pour tenir dans la largeur d'écran */
+  #reglage-image { gap: 0.25rem; padding: 0 calc(0.5rem + var(--pastille-marge)) 0 calc(0.3rem + var(--pastille-marge)); }
+  #reglage-image #reglettes-bascule { display: flex; }
+  #reglage-image .reglettes-separateur { display: block; }
+  #reglage-image .reglettes { display: none; }
+  #reglage-image.reglettes-ouvertes { padding-block: calc((var(--etiquette-ligne) - var(--etiquette-element)) / 2 + 2px); display: grid; grid-template-columns: repeat(7, auto); justify-items: start; row-gap: 0.15rem; column-gap: 0.25rem; border-radius: 1rem; }
+  #reglage-image.reglettes-ouvertes .reglettes { display: flex; align-items: center; gap: 0.4rem; grid-row: 2; grid-column: 1 / -1; }
+  #reglage-image.reglettes-ouvertes .reglettes > .separateur { display: none; }
+  #reglettes-bascule[aria-expanded="true"], #reglettes-bascule.modifie { background: rgba(255, 214, 0, 0.3); color: #ffd600; }
+  #reglage-image.deux-lignes { column-gap: 0.25rem; }
+  #reglage-image.deux-lignes .reglettes { gap: 0.4rem; }
+  #reglage-image > div.outils { gap: 0.2rem; }
+  #reglage-image .separateur { margin: 0 0.15rem; }
+  .maplibregl-ctrl-top-left .etiquette-mesure { max-width: 100%; box-sizing: border-box; }
+  .maplibregl-ctrl-top-left .etiquette-mesure > div { flex-wrap: wrap; max-width: 100%; }
+  .maplibregl-ctrl-top-left .etiquette-mesure .separateur { margin: 0 0.15rem; }
+  .maplibregl-ctrl-top-left button.mesurer-carte { padding: 0.15rem calc(0.45rem + var(--pastille-marge)) 0.15rem calc(0.3rem + var(--pastille-marge)); gap: 0.25rem; }
+  .maplibregl-ctrl-top-left select.outil-carte { padding: 0 calc(0.35rem + var(--pastille-marge)); }
 }
-@media (max-width: 480px) {
-  #voyants { top: 4.2rem; }  /* rappel sur deux lignes */
+@media (max-width: 900px), (pointer: coarse) {
+  .maplibregl-ctrl-top-left button.localiser-carte { display: flex; }
+  .maplibregl-ctrl-top-left button.localiser-carte.attente svg { animation: mobile-localisation 1s infinite; }
+}
+@keyframes mobile-localisation { 50% { opacity: 0.35; } }
+
+/* Téléphone en portrait (ticket #53) : visionneuse en haut, carte en bas, moitié-moitié ; le panneau à onglets monte par-dessus la
+   carte (bouton « Onglets » dans la barre sous la carte, refermable). Ni colonne réglable ni repli de la colonne ou de la carte :
+   ils restent déployés. Zones tactiles d'au moins 44 px. L'affichage large et le paysage ne changent pas (disposition.js :
+   PORTRAIT, mêmes conditions). */
+#bouton-onglets { display: none; }
+@media (orientation: portrait) and (max-width: 900px) {
+  main { overflow: hidden; }
+  #vue, #place-vue, aside, html:not(:fullscreen) aside[hidden] { flex: 1 1 0; min-height: 0; }
+  html:not(:fullscreen) aside[hidden] { display: flex; }  /* colonne masquée au grand écran : ici toujours affichée */
+  aside { position: relative; }
+  #poignee-colonne { display: none; }
+  /* Carte : toute la place de la moitié basse, hauteur réglée ignorée ; la carte en grand garde ses gabarits */
+  body:not(.carte-en-grand):not(.fenetre-carte) #carte, body:not(.fenetre-carte) #carte[hidden] { display: block; flex: 1 1 0; height: auto !important; min-height: 0; }
+  #place-carte { flex: 1 1 0; height: auto !important; min-height: 0; }
+  #poignee-carte { height: 44px; box-sizing: border-box; cursor: default; }
+  #replier-carte { display: none; }
+  #bouton-onglets { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; height: 100%; padding: 0; border: 0;
+    background: none; color: var(--texte); font-weight: 600; cursor: pointer; }
+  /* Panneau : feuille par-dessus la carte (la visionneuse reste visible en haut), la barre « Onglets » reste dessous pour le refermer */
+  #panneau { display: none; position: fixed; left: 0; right: 0; top: 30vh; bottom: 44px; z-index: 30; background: var(--fond);
+    border-top: 1px solid var(--bord); box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35); }
+  body.onglets-ouverts #panneau { display: flex; }
+  /* Barre d'outils sur toute la largeur ; captures et plein écran passent dessous, à droite, puis la mention de version (jamais en doublon :
+     carte en grand, elle est sur la carte) : aucun bouton n'en recouvre un autre. La mention reste visible même quand disposition.js la
+     masque (barre sur deux lignes). Le panneau ouvert laisse voir ce haut de la visionneuse (30vh). */
+  /* Taille normale imposée (le réglage « Taille des boutons » est ignoré) : écran étroit, étiquettes et boutons compacts ; les zones
+     tactiles de 44 px sont élargies sans changer le dessin */
+  html { --echelle-ui: 1 !important; }
+  /* Haut de la visionneuse (portrait) : plus de grille, positions propres comme avant */
+  .haut-vue { display: contents; }
+  #reglage-image { position: absolute; left: 0.8rem; top: 0.6rem; max-width: calc(100% - 1.6rem); box-sizing: border-box; z-index: 5; }
+  #haut-droite-vue { position: absolute; right: 0.8rem; top: 5.6rem; z-index: 5; }
+  .haut-centre { position: absolute; top: 6.5rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 56%; z-index: 5; }
+  /* Mention de version retirée (voulu par l'auteur, exception à « au moins une fois à l'écran ») et captures retirées : seul reste le plein écran */
+  .filigrane, #capture-hd, #vignette { display: none !important; }
+  /* Visionneuse : la flèche de navigation arrière de la photo occupe le bas au centre ; le lecteur passe en bas à gauche et la
+     localisation (une seule ligne coupée par « … », infobulle : texte entier) en haut à gauche, sous la barre d'outils et à gauche des
+     captures ; producteur masqué (place comptée) ; texte de 13 px, rien ne se recouvre */
+  .bas-vue { display: contents; }
+  #consigne-vue { position: absolute; left: 0.8rem; bottom: calc(0.8rem + 23px + 10px); max-width: calc(100% - 1.6rem); z-index: 5; }
+  #lecteur { position: absolute; left: 0.8rem; bottom: 0.8rem; z-index: 5; }
+  #lieu { position: absolute; left: 0.8rem; top: calc(0.6rem + var(--etiquette-element) + 5px); max-width: calc(100% - 6rem); box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+  #vue:has(#reglage-image.reglettes-ouvertes) #lieu { top: 4.6rem; }
+  /* Carte : recherche et requêteur de route sur une seule ligne (la colonne de boutons reste à gauche), liste de suggestions plus large */
+  body:not(.carte-en-grand):not(.fenetre-carte) .requeteur { top: 10px; right: 10px; width: calc(56% - 10px); }
+  body:not(.carte-en-grand):not(.fenetre-carte) .recherche { right: calc(56% + 4px); width: calc(44% - 56px); }
+  body:not(.carte-en-grand):not(.fenetre-carte) .recherche ul { right: auto; width: calc(100vw - 80px); }
+  .maplibregl-ctrl-top-left .place-mesurer { left: 38px; }  /* à droite de la colonne de boutons (30 px) */
+  /* Zones tactiles : onglets et boutons de la carte 44 px ; barres de la visionneuse, surface élargie sans changer le dessin */
+  #onglets button { min-height: 44px; }
+  /* Colonne de la carte fine : boutons de 30 px, icônes de 18 px (comme le bouton du fond de carte) ; zone tactile de 44 × 42 px par un
+     pseudo-élément invisible (la colonne laisse déborder), 8 px entre boutons : deux zones voisines ne se recouvrent que de 4 px */
+  .maplibregl-ctrl-top-left .maplibregl-ctrl-group { overflow: visible; }
+  .maplibregl-ctrl-top-left .maplibregl-ctrl-group button { position: relative; width: 30px; height: 30px; padding: 6px; }
+  .maplibregl-ctrl-top-left .maplibregl-ctrl-group button + button { margin-top: 8px; }
+  .maplibregl-ctrl-top-left .maplibregl-ctrl-group button::after { content: ""; position: absolute; left: -7px; right: -7px; top: -6px; bottom: -6px; }
+  #reglage-image button, #captures-visionneuse button, #lecteur button { position: relative; }
+  #reglage-image button::after, #captures-visionneuse button::after, #lecteur button::after {
+    content: ""; position: absolute; left: -3px; right: -3px; top: calc(50% - 22px / var(--echelle-ui, 1)); bottom: calc(50% - 22px / var(--echelle-ui, 1)); }
 }
 
 /* Réglages par défaut (une fois) : liste des réglages à changer */
 #reglages-defaut { max-width: 34rem; }
-#alerte-pont:not([open]) { display: none; }
-#alerte-pont { position: fixed; max-width: 22rem; z-index: 20; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3); }  /* non modale, dans le coin */
 #reglages-defaut ul { margin: 0.4rem 0 0.6rem; padding-left: 1.2rem; }
 
 /* Carte : curseur de vue (cône, axe, position de la photo), image tournée au cap de la vue */
@@ -1583,11 +1599,6 @@ button.lien:disabled { color: var(--discret); opacity: 0.6; cursor: default; }
 .palette-couche .pastille-couche { width: 36px; height: 36px; border-width: 3px; }
 .palette-couche .pastille-couche[aria-pressed="true"] { outline: 2px solid var(--texte); outline-offset: 1px; }
 
-/* Fiche PDF, choix de la photo : vue actuelle entourée de vert, cadrage automatique de bleu */
-#choix-fiche .vue-actuelle { border: 2px solid #2ecc40; }
-#choix-fiche .cadrage-auto { border: 2px solid #1e88e5; }
-#choix-fiche .vue-actuelle:hover { background: rgba(46, 204, 64, 0.75); }
-#choix-fiche .cadrage-auto:hover { background: rgba(30, 136, 229, 0.75); }
 /* Titre sur sa propre ligne, au-dessus des trois boutons */
 #choix-fiche form { flex-wrap: wrap; }
 #choix-fiche .titre-fiche { display: flex; align-items: center; gap: 0.5rem; flex: 1 0 100%; margin-bottom: 0.2rem; }
@@ -1656,5 +1667,98 @@ button.lien:disabled { color: var(--discret); opacity: 0.6; cursor: default; }
 #releve-erreur { flex: 1 0 100%; margin: 0; color: var(--echec); }
 /* Plus tard, Enregistrer : toujours visibles en bas de la fenêtre qui défile (1em : marge de la fenêtre) */
 #releve-objet .actions { flex: 1 0 100%; display: flex; justify-content: center; gap: 0.8rem; position: sticky; bottom: -1em;
-  margin-bottom: -1em; padding: 0.7rem 0 1em; background: var(--fond); border-top: 1px solid var(--bord); }
+  margin-bottom: -1em; padding: 0.7rem 0 1em; background: #1f2023; border-top: 1px solid var(--bord); }
 #releve-erreur[hidden] { display: none; }
+
+/* Style commun des boutons et pastilles : marge de plus aux bouts arrondis des pastilles (le texte ne colle pas à l'arrondi), grossie avec --echelle-ui */
+:root { --pastille-marge: 3px; }
+/* Taille des boutons et étiquettes (Réglages › Affichage, --echelle-ui : 1, 1,25 ou 1,5) : tout ce qui porte le style commun (boutons du haut de la
+   visionneuse, pastilles du bas, boutons de la carte) est grossi d'un bloc par « zoom », taille, rayon, trait des icônes et police ensemble */
+#reglage-image, #captures-visionneuse, .bas-vue, .maplibregl-ctrl-top-left { zoom: var(--echelle-ui, 1); }
+
+/* Étiquettes d'information au style unifié (migration du bandeau) : pastille sombre translucide, texte blanc, coins arrondis, sans bordure
+   colorée, comme #reglage-image, #lieu et .recherche ; boutons transparents (survol clair), l'action principale en jaune #ffd600.
+   Concernées : questions et alertes (dialog.avertissement : « Première utilisation », bulles de la visite guidée, RTK, mesures loin,
+   suppressions…). Boutons : réponse principale (.oui) en jaune, les autres neutres, action qui efface
+   (.destructif) en rouge clair. Ces boîtes sont centrées sur la vue en grand, sous ses étiquettes du haut (showOverViewer, app.js). */
+dialog.avertissement {
+  --texte: #fff; --discret: #c8ccd0; --bord: rgba(255, 255, 255, 0.25); --encart: rgba(255, 255, 255, 0.12);
+  --ok: #81c995; --echec: #f28b82; --attente: #ffd600; --visee: #7cc4f5; --panoramax: #ffd600;
+}
+dialog.avertissement {
+  border: 0; border-radius: 14px; background: rgba(24, 25, 28, 0.82); color: #fff; box-shadow: none;
+  font-size: calc(14px * var(--echelle-ui, 1)); transition: background 0.2s;
+}
+dialog.avertissement::backdrop { background: rgba(0, 0, 0, 0.35); }
+dialog.avertissement h2 { color: #ffd600; }
+dialog.avertissement form { justify-content: center; flex-wrap: wrap; gap: 0.6rem; }
+dialog.avertissement form button {
+  padding: 0.25em 1em; border: 0; border-radius: 999px; background: none; color: #fff;
+  font-size: inherit; font-weight: 500; text-shadow: none; box-shadow: none; cursor: pointer;
+}
+dialog.avertissement form button:hover { background: rgba(255, 255, 255, 0.2); }
+dialog.avertissement form button.oui { background: rgba(255, 214, 0, 0.3); color: #ffd600; font-weight: 600; }
+dialog.avertissement form button.oui:hover { background: rgba(255, 214, 0, 0.5); }
+dialog.avertissement form button.destructif { color: #ff8a80; }
+dialog.avertissement form button.destructif:hover { background: rgba(255, 138, 128, 0.25); }
+dialog.avertissement form button:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+/* Calage des verticales dans la visionneuse (src/calage.js) : fond du bouton (vert = automatique, jaune = manuel)
+   et panneau sous lui, au style unifié (fond --etiquette-fond-survol, texte blanc) */
+#reglage-image #calage-visionneuse.calage-auto { background: #2e9d4a; color: #fff; }
+#reglage-image #calage-visionneuse.calage-auto:not(:disabled):hover { background: #38b457; }
+#reglage-image #calage-visionneuse.calage-manuel { background: #f4c400; color: #1b1400; }
+#reglage-image #calage-visionneuse.calage-manuel:not(:disabled):hover { background: #ffd633; }
+#reglage-image #calage-visionneuse[aria-pressed="true"]:is(.calage-auto, .calage-manuel) { outline: 2px solid #fff; outline-offset: -2px; }
+.invisible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#calage-panneau {
+  position: absolute; z-index: 6; max-width: calc(100% - 1.6rem); box-sizing: border-box;
+  padding: 0.4rem 0.7rem 0.6rem; border-radius: 0.8rem; background: var(--etiquette-fond-survol); color: #fff; font-size: 13px;
+  transition: background 0.2s;
+}
+#calage-panneau[hidden] { display: none; }
+/* Le panneau ne gêne pas la pose des verticales : les clics le traversent, sauf sur ses boutons, ses lignes et son en-tête ;
+   ouvert au survol du bouton (.survol), le panneau entier garde le pointeur pour y cliquer librement */
+#calage-panneau { pointer-events: none; max-width: min(26rem, calc(100% - 1.6rem)); overflow-y: auto; }  /* hauteur limitée par calage.js (au-dessus du bas de la vue) */
+#calage-panneau.survol, #calage-panneau :is(.entete, button, tbody tr) { pointer-events: auto; }
+#calage-panneau .entete { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+#calage-panneau p { margin: 0.2rem 0; }
+#calage-panneau #calage-titre { font-weight: 700; color: #ffd600; }
+#calage-panneau #calage-note { color: #c8ccd0; font-size: 12px; }
+#calage-panneau button { border: 0; border-radius: 0.4rem; background: rgba(255, 255, 255, 0.12); color: inherit; font: inherit; padding: 0.15rem 0.5rem; }
+#calage-panneau button:not(:disabled) { cursor: pointer; }
+#calage-panneau button:not(:disabled):hover { background: rgba(255, 255, 255, 0.25); }
+#calage-panneau button:disabled { opacity: 0.45; }
+#calage-panneau button:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
+#calage-panneau .destructif { color: #ff8a80; }
+#calage-panneau #calage-fermer { background: none; padding: 0 0.3rem; font-size: 15px; }
+#calage-panneau table { border-collapse: collapse; width: 100%; margin: 0.3rem 0; text-align: right; font-variant-numeric: tabular-nums; }
+#calage-panneau th { font-weight: 500; color: #c8ccd0; font-size: 12px; padding: 0.1rem 0.4rem; }
+#calage-panneau td { padding: 0.15rem 0.4rem; }
+#calage-panneau td:first-child, #calage-panneau td:nth-child(5) { text-align: left; }
+#calage-panneau tbody tr { cursor: pointer; }
+#calage-panneau tbody tr:hover, #calage-panneau tbody tr.choisie { background: rgba(255, 255, 255, 0.15); }
+#calage-panneau tbody tr.choisie td:first-child { box-shadow: inset 3px 0 #ffd600; }
+#calage-panneau td.aberrante { color: #ff8a80; font-weight: 700; }
+#calage-panneau td.douteux { color: #ffb74d; font-weight: 600; }
+#calage-panneau .boutons { display: flex; gap: 0.5rem; justify-content: flex-end; }
+#calage-panneau #calage-auto { color: #9fd0ff; }
+#calage-panneau #calage-auto .fragile { color: #ffb74d; font-weight: 600; }  /* verticales automatiques fragiles */
+/* Confiance de l'inclinaison retenue : en tête du panneau (vert : confirmée, orange : désaccord, gris : non vérifiable ou pont) */
+#calage-panneau #calage-confiance { font-weight: 600; }
+#calage-panneau #calage-confiance[hidden] { display: none; }
+#calage-panneau #calage-confiance.confirmee { color: #7be38b; }
+#calage-panneau #calage-confiance.desaccord { color: #ffb74d; }
+#calage-panneau #calage-confiance:is(.non_verifiable, .pont) { color: #c8ccd0; }
+#calage-panneau #calage-auto-bloc { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin: 0.2rem 0; }
+#calage-panneau #calage-auto-bloc[hidden] { display: none; }
+#calage-panneau #calage-auto-bloc p { margin: 0; }
+#calage-panneau #calage-auto-bloc button { flex: none; }
+
+/* Résultats : confiance de l'inclinaison de la photo de la mesure, mention courte sous la valeur (cœur : Calibration.confidence) */
+#resultats .libelle .confiance { display: block; font-size: 0.75em; color: var(--discret, #6b7380); }
+#resultats .libelle .confiance.desaccord { color: #e65100; font-weight: 600; }
+#resultats .libelle .confiance.confirmee { color: #2e7d32; }
+/* Profil désactivé près d'un pont (option « Autoriser le profil sur les ponts » décochée) : message et case seuls, ni graphique ni commandes */
+dialog.profil .profil-bloque { margin: 0.4rem 0 0.2rem; }
+dialog.profil .profil-bloque p { margin: 0 0 0.6rem; font-weight: 500; }
+dialog.profil.bloque :is(.graphique, .legende, .nuage-etat, form:not(.fermer-coin), label.reglette, details.options-profil) { display: none; }

@@ -6,6 +6,11 @@
 // réenregistrement ; import commun de tous les fichiers (bouton ou glisser-déposer), rangés selon leur contenu.
 // Lecture des fichiers : src/couche.js (Couche). Sorti de la page (app.js) : Objets.init s'exécute à la même place.
 
+import { Attente } from "./attente.js";
+import { Carte } from "./carte.js";
+import { MOVING_MSG } from "./choix.js";
+import { Couche } from "./couche.js";
+
 const Objets = {
   /** Branche la couche importée et l'import commun sur la page ; host : etat (état partagé), fonctions de la page,
    * et noms déclarés plus bas (lus à chaque appel). Rend ce dont la page se sert ailleurs. */
@@ -167,6 +172,7 @@ const Objets = {
       Carte.showOverlay(map, $("#couche-visible").checked ? { type: "FeatureCollection", features: shown } : null);
       $("#couche-filtre-bilan").hidden = !etat.overlay.filtre;
       $("#couche-filtre-bilan").textContent = `${shown.length} objet${shown.length > 1 ? "s" : ""} sur ${etat.overlay.features.length}`;
+      $("#compte-couche").textContent = shown.length || "";
       refresh();
       showObjectTable();
     }
@@ -178,7 +184,7 @@ const Objets = {
         etat.overlay.crs === "lambert93" ? "Lambert 93 converti" : "WGS 84", k ? `${k} recalé${k > 1 ? "s" : ""}` : ""]
         .filter(Boolean).join(" · ");
       $("#couche-fiches").textContent = `Fiches PDF des ${n} objet${n > 1 ? "s" : ""}`;
-      $("#couche-fiches").disabled = !n;
+      $("#couche-fiches").disabled = !n || "ficheEnCours" in document.body.dataset;
     }
 
     // Parcours des objets de la couche : tableau trié (clic sur un intitulé) et filtré par la recherche ; ◀ ▶ dans son
@@ -308,17 +314,20 @@ const Objets = {
         + "qu'à l'enregistrement.") !== "supprimer" || etat.objectCurrent !== i) return;
       etat.overlay.features.splice(i, 1);
       etat.moving = null;
+      setStatus("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       objectEdited(true);
     });
 
     // Objet ajouté : un point posé d'un clic sur la mini-carte, attributs vides à saisir ; Échap annule
+    const ADDING_MSG = "Couche : cliquez sur la mini-carte la place du nouvel objet (zoomez pour être précis) ; Échap pour annuler.";
     function setAddingObject(on) {
       etat.addingObject = on;
       map.getCanvas().style.cursor = on ? "crosshair" : "";
       $("#objet-ajouter").textContent = on ? "Annuler (Échap)" : "＋ Ajouter un objet";
       $("#objet-ajouter").setAttribute("aria-pressed", String(on));
-      if (on) setStatus("Couche : cliquez sur la mini-carte la place du nouvel objet (zoomez pour être précis) ; Échap pour annuler.");
+      if (on) setStatus(ADDING_MSG, "", { tenir: true });
+      else setStatus("", "", { fin: ADDING_MSG });
     }
     function addObjectAt({ lng, lat }) {
       setAddingObject(false);
@@ -336,7 +345,7 @@ const Objets = {
       etat.overlay.features.push({ type: "Feature", id: etat.overlay.features.length,
         geometry: { type: "Point", coordinates: [lng, lat] }, properties });
       objectEdited(true);
-      setStatus("Objet ajouté à la couche : saisissez ses attributs sous le statut.");
+      setStatus("Objet ajouté à la couche : saisissez ses attributs dans « Parcours et modification des objets ».");
       goToObject(etat.overlay.features.length - 1);
     }
     $("#objet-ajouter").addEventListener("click", () => setAddingObject(!etat.addingObject));
@@ -366,6 +375,7 @@ const Objets = {
 
     /** Statut ou commentaire de l'objet du parcours ; la colonne est ajoutée à la couche à sa première valeur. */
     function setObjectCheck(column, text) {
+      if (!etat.overlay?.features[etat.objectCurrent]) return;  // aucun objet ouvert (couche ou objet retiré entre-temps) : saisie ignorée
       etat.overlay.features[etat.objectCurrent].properties[column] = text;
       if (text && !etat.overlay.columns.includes(column)) {
         etat.overlay.columns.push(column);
@@ -392,6 +402,7 @@ const Objets = {
       // gardé (restoreOverlay)
       if (!etat.overlay.filtre?.colonne || !read.columns.includes(etat.overlay.filtre.colonne)) etat.overlay.filtre = null;
       etat.moving = null;  // couleurs choisies : { colonne: { clé de légende: couleur } }
+      setStatus("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       $("#couche-visible").checked = visible;
       const n = etat.app.set_overlay(JSON.stringify(read.features.map(({ id, geometry }) => ({ id, geometry }))));
@@ -527,24 +538,21 @@ const Objets = {
         try { data = JSON.parse(text); } catch { /* illisible : non reconnu */ }
         const kind = jsonKind(data);
         if (kind === "couche") await importOverlay([file], handles.filter((h) => h.name === file.name));
-        else if (kind === "parcours") host.importRoutes(data);
         else if (kind === "modeles") host.importModels(data, file.name);
         else if (kind === "calage") host.importCalibration(text);
         else if (kind === "favoris") importFavorites(data);
         else if (kind === "dossier") await host.importFolder(data, file.name);
         else if (own && own !== importOverlay) own(data, file.name, text);
         else if (own) await importOverlay([file]);  // couche : l'erreur de lecture du GeoJSON
-        else notice(`« ${file.name} » : fichier non reconnu (ni couche ni mesures, ni favoris, parcours, calage ou modèles de champs).`);
+        else notice(`« ${file.name} » : fichier non reconnu (ni couche ni mesures, ni favoris, calage ou modèles de champs).`);
       }
     }
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    /** Sorte d'un fichier JSON lu, d'après son contenu : « couche », « dossier », « parcours », « modeles », « calage », « favoris »
+    /** Sorte d'un fichier JSON lu, d'après son contenu : « couche », « dossier », « modeles », « calage », « favoris »
      * ou "". */
     function jsonKind(d) {
       if (d?.type === "FeatureCollection" || d?.type === "Feature") return "couche";
       if (d?.format === host.DOSSIER_FORMAT) return "dossier";
-      if (d?.format === "parcours-panoramax" || (d && !Array.isArray(d) && d.travel)
-        || (Array.isArray(d) && d.length && d.every((r) => r?.travel))) return "parcours";
       if (d?.format === host.MODELES_FORMAT) return "modeles";
       if (d?.format === 1 && d.verticals) return "calage";  // App.calibration_json (Calibration.FORMAT)
       if (Array.isArray(d) && d.length && d.every((f) => UUID.test(f?.id))) return "favoris";
@@ -575,6 +583,8 @@ const Objets = {
      * Edge), celle d'un GeoJSON seul gardée pour y réenregistrer. */
     async function importOverlay(files, handles = []) {
       if (!files.length || !etat.app) return;
+      // Attente au centre de la carte qui montre la couche (petite, en grand ou détachée : son conteneur, Attente)
+      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.couches, message: "Lecture de la couche…" });
       try {
         setStatus("Lecture de la couche…");
         // GeoPackage de plusieurs tables : celle à afficher, par son numéro
@@ -592,9 +602,11 @@ const Objets = {
         setStatus(`Couche « ${name} » importée : ${n} partie${n > 1 ? "s" : ""} d'objets.`
           + (kept ? "" : " Trop grosse pour être gardée dans le navigateur : à réimporter à la prochaine ouverture.")
           + (review >= 0 ? " Cliquez une mesure sur la carte pour la revoir sur sa photo." : ""));
+        attente.ok();
         if (review >= 0) reviewMeasure(review);
       } catch (error) {
         setStatus(`Couche non importée : ${error.message}`, "echec");
+        attente.echec(`Couche non importée : ${error.message}`);
       }
     }
     // à chaque lettre : étiquettes à jour en tapant
@@ -740,6 +752,7 @@ const Objets = {
     $("#couche-retirer").addEventListener("click", () => {
       etat.overlay = null;
       etat.moving = null;
+      setStatus("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       objectOrder = [];
       setAddingObject(false);
@@ -750,6 +763,7 @@ const Objets = {
       $("#couche-reglages").hidden = true;
       for (const id of ["#couche-accueil", "#couche-formats", "#couche-crs"]) $(id).hidden = false;
       $("#couche-retirer").disabled = true;
+      $("#compte-couche").textContent = "";
       $("#couche-exporter").disabled = true;
       $("#couche-csv").disabled = true;
       $("#couche-modele").disabled = true;
@@ -770,3 +784,5 @@ const Objets = {
     };
   },
 };
+
+export { Objets };

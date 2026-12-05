@@ -10,7 +10,7 @@
 <script>
 const { log, sleep, until, soon, ready, expect, expectSoon, near, metresIn, verdict } = Essai;
 // Surcouche des mesures dessinée en WebGL (src/traits.js) : repères demandés, à l'écran ou non
-const traitsIn = () => document.getElementById("f").contentWindow.eval("Traits").items();
+const traitsIn = () => document.getElementById("f").contentWindow.modules.Traits.items();
 const labelsIn = () => traitsIn().labels.map((l) => ({ textContent: l.text }));
 const crossesIn = (visee) => traitsIn().crosses.filter((c) => visee === undefined || c.visee === visee).length;
 const feature = async (id) => (await (await fetch("https://api.panoramax.xyz/api/search?ids=" + id)).json()).features[0];
@@ -45,8 +45,7 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     // clic simulé avec sa position à l'écran, comme la visionneuse la donne (croix sous le clic : en pixels)
     const at = (yaw, pitch) => { const p = w.mesures.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch }); return { viewerX: p.x, viewerY: p.y }; };
     const psvClick = (yaw, pitch) => { const e = new Event("click"); e.data = { yaw, pitch, rightclick: false, ...at(yaw, pitch) }; w.mesures.psv.dispatchEvent(e); };
-    doc.querySelector("#mesure").click();
-    doc.querySelector("#mode").value = "height"; doc.querySelector("#mode").dispatchEvent(new Event("change"));
+    doc.querySelector("#hauteur-visionneuse").click();  // bouton « Hauteur » de la visionneuse : mode Hauteur et mesure
     const photos = await Promise.all(IDS.map(feature));
     const heading = (f) => { const [n, d] = f.properties.exif["Exif.GPSInfo.GPSImgDirection"].split("/"); return n / d; };
     const metres = ([lon, lat], [lon0, lat0]) => [(lon - lon0) * 111320 * Math.cos(lat0 * Math.PI / 180), (lat - lat0) * 111320];
@@ -136,6 +135,12 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     log("visées : " + app.status());
     doc.querySelector("#garder").click();
     log("validé : " + doc.querySelector("#statut").textContent);
+    // « Valider le point triangulé » ramène la visionneuse sur la photo de référence (take_goto), sans attendre : un clic
+    // de sommet donné avant la fin de ce changement de photo verrait sa hauteur non validée abandonnée (#96, set_picture).
+    // On attend donc ce retour, puis on rouvre la 2e photo pour y cliquer le sommet.
+    await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === photos[0].id, 30000, "retour sur la photo de référence");
+    w.mesures.openPhoto(photos[1]);
+    await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === photos[1].id, 30000, "photo 2");
     const ref = JSON.parse(app.map_geojson()).features.filter((f) => f.properties.kind === "triangule").pop().geometry.coordinates;
     const d = Math.hypot(...metres(ref, p1));
     log("point à " + d.toFixed(2) + " m de la photo, écart à la cible " + Math.hypot(...metres(ref, target)).toFixed(3) + " m");
@@ -150,15 +155,22 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 30000, "hauteur");
     log("résultat : " + doc.querySelector("#statut").textContent);
     const box = w.mesures.psv.container;
-    await soon(() => [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.style.visibility === "hidden"));
+    await soon(() => [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));
     log("dans la visionneuse : " + labelsIn().map((e) => e.textContent).join(" | ")
       + " · croix " + crossesIn() + " · sur la carte : "
       + JSON.parse(app.map_geojson()).features.map((f) => f.properties.kind).join(","));
     log("attendu sans inclinaison : " + (d * (Math.tan(0.3) + Math.tan(0.35))).toFixed(3) + " m");
+    // Hauteur terminée = en attente (fiche d'action) : ni dans Mesures ni dans le compteur tant qu'elle n'est pas validée
+    expect("hauteur en attente : valeur en grand et « Valider la mesure » actif, rien dans Mesures",
+      !doc.querySelector("#hauteur-lecture").hidden && !doc.querySelector("#hauteur-valider").disabled
+      && !JSON.parse(app.results()).some((r) => r.kind === "mesure"));
+    doc.querySelector("#hauteur-valider").click();
+    expect("« Valider la mesure » : hauteur dans Mesures, bouton grisé",
+      JSON.parse(app.results()).some((r) => r.kind === "mesure") && doc.querySelector("#hauteur-valider").disabled);
     near("hauteur depuis la photo 2", metresIn(JSON.parse(app.results()).find((r) => r.kind === "mesure").text), d * (Math.tan(0.3) + Math.tan(0.35)), 0.02);
     // Même point de référence, depuis l'autre photo de la triangulation
-    expect("flèches masquées en étape 2", [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.style.visibility === "hidden"));
-    log("flèches masquées en étape 2 : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.style.visibility === "hidden")
+    expect("flèches masquées en étape 2", [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));
+    log("flèches masquées en étape 2 : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden")
       + " · rappel : " + doc.querySelector("#mode-mesure").textContent
       + " · bouton nouveau point : " + !doc.querySelector("#nouvelle-reference").hidden);
     w.mesures.openPhoto(photos[0]);
@@ -179,6 +191,7 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     log("2e hauteur : " + doc.querySelector("#statut").textContent.slice(0, 110));
     log("attendu sans inclinaison : " + (d0 * (Math.tan(0.2) + Math.tan(0.35))).toFixed(3) + " m");
     near("hauteur depuis la photo 1", metresIn(doc.querySelector("#statut").textContent), d0 * (Math.tan(0.2) + Math.tan(0.35)), 0.02);
+    doc.querySelector("#hauteur-valider").click();  // changer de photo sans valider l'abandonnerait
     log("étiquettes : " + labelsIn().map((e) => e.textContent).join(" | "));
     if (location.hash === "#image") {  // vue avec sa surcouche WebGL (photo, puis traits, croix et étiquettes) en PNG
       const psv = w.mesures.psv;
@@ -205,10 +218,6 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       + " · croix " + crossesIn(false));
     expect("2e hauteur absente de l'autre photo", heights().length === 1
       && !labelsIn().some((e) => e.textContent.includes("3,18")));
-    // Appui dans la photo : la liste « Mode » perd le focus (sinon les flèches du recalage y changeraient le mode)
-    doc.querySelector("#mode").focus();
-    w.mesures.psv.container.querySelector(".psv-canvas-container").dispatchEvent(new w.PointerEvent("pointerdown", { bubbles: true }));
-    expect("appui dans la photo : focus retiré de la liste Mode", doc.activeElement !== doc.querySelector("#mode"));
     // Recalage au clic, sur la photo de la mesure
     w.mesures.openPhoto(photos[0]);
     await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === photos[0].id, 30000, "photo 1 bis");
@@ -240,18 +249,17 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     {  // Fiche PDF du point A (deux hauteurs) : page construite, photo et lignes du tableau
       const pointA = JSON.parse(app.results()).find((r) => r.kind === "point" && r.text.includes("A"));
       expect("bouton « Fiche » sur le point A", [...doc.querySelectorAll("#resultats > ol .fiche")].length === 1);
-      const html = await w.mesures.buildFiche(pointA.id);
-      expect("fiche : titre, photo et deux hauteurs", html.includes("point de référence A") && html.includes("data:image/jpeg")
-        && (html.match(/Hauteur entre A et/g) || []).length === 2, html.slice(0, 80));
-      log("fiche : " + Math.round(html.length / 1024) + " Ko · mini-carte " + (html.includes("Mini-carte indisponible") ? "absente" : "présente"));
-      if (location.hash === "#fiche") log("FICHE-HTML-DEBUT\n" + html + "\nFICHE-HTML-FIN");  // à imprimer en PDF à part
+      const fiche = await w.mesures.buildFiche(pointA.id);
+      expect("fiche : titre, photo et deux hauteurs", fiche.sousTitre.includes("point de référence A") && fiche.photo.startsWith("data:image/jpeg")
+        && (JSON.stringify(fiche.sections).match(/Hauteur entre A et/g) || []).length === 2, fiche.sousTitre);
+      log("fiche : mini-carte " + (fiche.carte ? "présente" : "absente") + " · QR code " + (fiche.qr ? "présent" : "absent"));
       // Vue actuelle : la fiche capture la vue telle qu'affichée, sans changer de photo ni de cadrage
       const before = { id: w.mesures.psv.getPictureMetadata()?.id, ...w.mesures.psv.getPosition(), zoom: w.mesures.psv.getZoomLevel() };
       const asIs = await w.mesures.buildFiche(pointA.id, false, "Panneau STOP, carrefour D981");
-      expect("fiche : titre libre", asIs.includes("Fiche de mesure — Panneau STOP, carrefour D981"));
+      expect("fiche : titre libre", asIs.sousTitre === "Fiche de mesure — Panneau STOP, carrefour D981");
       const after = { id: w.mesures.psv.getPictureMetadata()?.id, ...w.mesures.psv.getPosition(), zoom: w.mesures.psv.getZoomLevel() };
-      expect("fiche « vue actuelle » : photo et cadrage inchangés", asIs.includes("data:image/jpeg") && before.id === after.id
-        && Math.abs(before.yaw - after.yaw) < 1e-6 && Math.abs(before.zoom - after.zoom) < 1e-6 && asIs.includes(before.id));
+      expect("fiche « vue actuelle » : photo et cadrage inchangés", asIs.photo.startsWith("data:image/jpeg") && before.id === after.id
+        && Math.abs(before.yaw - after.yaw) < 1e-6 && Math.abs(before.zoom - after.zoom) < 1e-6 && asIs.pied.photo === before.id);
     }
     doc.querySelector("#nouvelle-reference").click();
     log("nouveau point : " + doc.querySelector("#statut").textContent.slice(0, 60) + " · résultats : "
@@ -361,7 +369,7 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
         const [cr, cg, cb] = color.match(/\d+/g).map(Number);
         const count = async () => {
           const img = new Image();
-          img.src = /src="(data:image\/jpeg[^"]+)"/.exec(await w.mesures.buildFiche(pt.id, false))[1];
+          img.src = (await w.mesures.buildFiche(pt.id, false)).photo;
           await img.decode();
           const cv = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
           cv.getContext("2d").drawImage(img, 0, 0);
@@ -418,6 +426,7 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
           w.mesures.psv.dispatchEvent(e);
         };
         const key = (k) => w.document.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+        const wheelUp = () => box.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));  // un cran vers le haut
         select();
         const chosen = !!box.querySelector(`.pastille-couche.choisie[data-objet="${point.id}"]`);
         const [ty, tp] = [start.yaw + 0.05, start.pitch + 0.02];
@@ -426,12 +435,12 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
         select();
         select();  // second clic sur l'objet choisi : désélectionné
         expect("couche : second clic sur l'objet choisi, désélectionné", !box.querySelector(".pastille-couche.choisie"));
-        select();  // ajusté : choisi à nouveau, ↑, Entrée
-        key("ArrowUp");
+        select();  // ajusté : choisi à nouveau, un cran de molette vers le haut, Entrée
+        wheelUp();
         key("Enter");
         const moved = posOf(point.id), step = 0.05 * Math.PI / 180;
         log(`couche recalée : (${start.yaw.toFixed(4)}, ${start.pitch.toFixed(4)}) → (${moved.yaw.toFixed(4)}, ${moved.pitch.toFixed(4)})`);
-        expect("couche : objet recalé dans la photo (clic puis ↑), carte inchangée", chosen
+        expect("couche : objet recalé dans la photo (clic puis molette), carte inchangée", chosen
           && Math.abs(moved.yaw - ty) < 1e-6 && Math.abs(moved.pitch - (tp + step)) < 1e-6 && onMap() === mapBefore
           && !box.querySelector(".pastille-couche.choisie"));
         psvClick(start.yaw, start.pitch);  // fini : le clic suivant ne le déplace plus

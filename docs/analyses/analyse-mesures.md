@@ -24,7 +24,7 @@ Le document est **très pertinent** et de haute qualité technique. Il décrit a
 | **Ordre d’arrivée des données + recalcul** | Crucial et bien traité |
 | **Prise de mesure guidée** | Améliore nettement l’ergonomie et la qualité des visées |
 
-Les ordres de grandeur d’erreur sont réalistes et s’appuient sur des essais concrets (Pouilly-en-Auxois, etc.).
+Les ordres de grandeur d’erreur sont réalistes et s’appuient sur des essais concrets (cas de validation sur routes réelles).
 
 ---
 

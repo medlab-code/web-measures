@@ -4,13 +4,14 @@
 // Carte : fonds IGN, filaire Panoramax (même style que le plugin QGIS), mesures, visées,
 // curseur de vue, photo la plus proche d'un clic, filtre des photos, instance Panoramax.
 
+import { Couche } from "./couche.js";
+
 const Carte = (() => {
   const META_API = "https://api.panoramax.xyz/api";
   const GEOPF = "https://data.geopf.fr";
   const ORANGE = "#ff6f00";
   const ROUGE = "#e53935";  // trait d'une mesure, visées : comme dans le plugin
   const JAUNE = "#ffeb00";  // points cliqués
-  const BLEU = "#00bce6";  // largeur perpendiculaire : trait tracé perpendiculairement à la route
   const CURSEUR = "#0078ff";  // curseur de vue
   const VISEE = "#1b9e3e";  // parcelle cadastrale visée par la ligne de cap
   const SOUS_CAMERA = "#f2c200";  // parcelle cadastrale où se tient la caméra
@@ -27,13 +28,13 @@ const Carte = (() => {
   const ATTRIBUTION_IGN = '<a href="https://www.ign.fr">IGN</a>';
   const ATTRIBUTION_OFM = '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org">OpenMapTiles</a>, '
     + 'données © <a href="https://www.openstreetmap.org/copyright">les contributeurs d\'OpenStreetMap</a>';
-  const BACKGROUNDS = ["plan", "ortho", "noms", "express", "pcrs", "mnh", "ofm"];
-  // Fonds vectoriels (styles MapLibre publiés) : texte dessiné par le navigateur, net à toute résolution et agrandi
-  // à volonté (textScale de createMap). Textes dans les polices de l'IGN, seul serveur de polices de la carte
+  const BACKGROUNDS = ["plan", "ortho", "noms", "express", "mnt", "mns", "mnh", "ofm"];
+  // Fonds vectoriels (styles MapLibre publiés) : texte dessiné par le navigateur, net à toute résolution.
+  // Textes dans les polices de l'IGN, seul serveur de polices de la carte
   // (OpenFreeMap : Noto Sans remplacée par Source Sans Pro) ; pictogrammes de chaque style préfixés de sa clé.
   const GLYPHS = "https://data.geopf.fr/annexes/ressources/vectorTiles/fonts/{fontstack}/{range}.pbf";
   const VECTOR_BASES = {
-    // Plan IGN vectoriel (page mobile, à la place des images du Plan IGN)
+    // Plan IGN vectoriel (à la place des images du Plan IGN)
     planv: { style: "https://data.geopf.fr/annexes/ressources/vectorTiles/styles/PLAN.IGN/standard.json", maxzoom: 18,
       attribution: ATTRIBUTION_IGN },
     // OpenStreetMap par OpenFreeMap (gratuit, sans clé, en-têtes CORS)
@@ -111,11 +112,6 @@ const Carte = (() => {
     if (size[0] === "step") return [...size.slice(0, 2), times(size[2]), ...size.slice(3).map((v, i) => (i % 2 ? times(v) : v))];
     return times(size);
   };
-  // PCRS (plan de corps de rue simplifié, image à 5 cm) : publié par zones, selon les
-  // producteurs ; la couche de la zone est donnée par le graphe de mosaïquage de l'ANCT
-  const pcrsTiles = (layer) => `${GEOPF}/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}`
-    + "&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg";
-  let pcrsLayer = "PCRS.LAMB93";
   // Ortho-express : une couche par année de vol, produite vite après la prise de vue, qui ne
   // couvre que les zones photographiées cette année-là (orthophoto standard dessous)
   const EXPRESS_LAYERS = {
@@ -130,272 +126,367 @@ const Carte = (() => {
   const EMPTY = { type: "FeatureCollection", features: [] };
   const kind = (...kinds) => ["in", ["get", "kind"], ["literal", kinds]];
 
-  /** Options : vectorPlan, Plan IGN vectoriel au lieu de ses images (les deux pages) ; textScale, texte des fonds
-   * vectoriels agrandi (page mobile, lisible au doigt). */
-  let mapOptions = { vectorPlan: false, textScale: 1 };
+  /** Options : vectorPlan, Plan IGN vectoriel au lieu de ses images ; background, fond de départ (nom normalisé, ou null). */
+  let mapOptions = { vectorPlan: false, background: null };
+  /** Nom de fond valide : OpenStreetMap France (images) remplacé par OpenFreeMap le 14/11/2026 ; fond inconnu (fond retiré,
+   * comme le PCRS) : l'orthophoto avec noms, fond par défaut, comme le choix des réglages (src/reglages.js). */
+  const backgroundName = (name) => (name === "osm" ? "ofm" : BACKGROUNDS.includes(name) ? name : "noms");
+  /** Couche d'images id (plan, ortho, express, mnt, mns, mnh) visible pour le fond name ? Pas les fonds « noms » et
+   * « ofm » (orthophoto, noms, voies et limites s'ajoutent ailleurs : « noms » montre l'ortho) ; pas le Plan IGN s'il
+   * est vectoriel. Une seule règle, pour le style de départ (baseStyle) et pour setBackground. */
+  function imageLayerShown(id, name, vectorPlan) {
+    if (id === "plan" && vectorPlan) return false;
+    // Ortho-express : orthophoto standard dessous, là où l'année choisie n'a pas été survolée
+    return id === name || (["noms", "express"].includes(name) && id === "ortho");
+  }
+  /** Style d'une couche d'images au départ : visible selon le fond de départ s'il est connu, sinon (comportement
+   * d'origine) le Plan IGN seul. */
+  const startLayout = (id) => {
+    const name = mapOptions.background ?? "plan";
+    return { visibility: imageLayerShown(id, name, mapOptions.vectorPlan) ? "visible" : "none" };
+  };
   // cadastre du Plan IGN vectoriel, jamais dessiné (celui du réglage « Cadastre » suffit) : parcelles, sections et leurs
   // numéros ; numéros d'adresse gardés
   const PLAN_PARCELS = ["parcellaire_parcelle", "parcellaire_section", "toponyme_parcellaire_parcelle", "toponyme_parcellaire_section"];
-  function createMap(container, { vectorPlan = false, textScale = 1 } = {}) {
-    mapOptions = { vectorPlan, textScale };
+  /** Style de départ de la carte (MapLibre) : sources (fonds en images, filaire Panoramax, cadastre, limites,
+   * couche, mesures) et couches dans l'ordre d'affichage ; les fonds vectoriels s'ajoutent ensuite. Une fonction :
+   * il lit des constantes déclarées plus bas (CADASTRE_MINZOOM…). Les couches d'images sont visibles ou non dès le
+   * départ selon le fond demandé à createMap (option background) : pas de tuiles du Plan IGN téléchargées pour rien ;
+   * sans cette option, le Plan IGN en images est visible. */
+  function baseStyle() {
+    return {
+      version: 8,
+      glyphs: GLYPHS,
+      sources: {
+        plan: {
+          type: "raster", tiles: [wmts("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png")],
+          tileSize: 256, maxzoom: 19, attribution: ATTRIBUTION_IGN,
+        },
+        ortho: {
+          type: "raster", tiles: [wmts("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg")],
+          tileSize: 256, maxzoom: 20, attribution: ATTRIBUTION_IGN,
+        },
+        express: {
+          type: "raster", tiles: [wmts(EXPRESS_LAYERS[expressYear], "image/jpeg")],
+          tileSize: 256, maxzoom: 20, attribution: ATTRIBUTION_IGN,
+        },
+        // Modèles numériques du LiDAR HD (IGN), en ombrage : terrain (MNT), surface avec le sursol (MNS), hauteur du sursol (MNH)
+        mnt: {
+          type: "raster", tiles: [wmts("IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.SHADOW", "image/png")],
+          tileSize: 256, maxzoom: 18, attribution: ATTRIBUTION_IGN,
+        },
+        mns: {
+          type: "raster", tiles: [wmts("IGNF_LIDAR-HD_MNS_ELEVATION.ELEVATIONGRIDCOVERAGE.SHADOW", "image/png")],
+          tileSize: 256, maxzoom: 18, attribution: ATTRIBUTION_IGN,
+        },
+        // Modèle Numérique de Hauteur, issu du LiDAR HD (IGN) : estompage de la hauteur du sursol (bâtiments, arbres,
+        // talus) au-dessus du sol
+        mnh: {
+          type: "raster", tiles: [wmts("IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.SHADOW", "image/png")],
+          tileSize: 256, maxzoom: 18, attribution: ATTRIBUTION_IGN,
+        },
+        panoramax: {
+          type: "vector", tiles: [tilesUrl()], minzoom: 0, maxzoom: 15, attribution: ATTRIBUTION_PANORAMAX,
+        },
+        mesures: { type: "geojson", data: EMPTY },
+        precedents: { type: "geojson", data: EMPTY },  // résultats de la session précédente (showPrevious)
+        nez: { type: "geojson", data: EMPTY },  // droite de la largeur dans la visionneuse et ses deux bords (showNez)
+        travers: { type: "geojson", data: EMPTY },  // travers du profil de la photo, fenêtre du profil ouverte (showTravers)
+        couche: { type: "geojson", data: EMPTY },  // couche importée (showOverlay)
+        pr: { type: "geojson", data: EMPTY },
+        // Cadastre (#36, réglage « Cadastre sur la carte », voir setCadastre) : Parcellaire Express en tuiles vectorielles
+        // (parcelles dès le zoom 15 ; bâtiments, bornes et points d'étiquette dès le zoom 17), nettes à tout zoom
+        cadastre: { type: "vector", tiles: [`${GEOPF}/tms/1.0.0/PCI/{z}/{x}/{y}.pbf`], minzoom: 5, maxzoom: 19,
+          attribution: ATTRIBUTION_IGN },
+        contour: { type: "geojson", data: EMPTY },  // commune choisie dans la recherche (recherche.js)
+        voies: { type: "vector", tiles: [ROADS_TILES], minzoom: ROADS_MINZOOM, maxzoom: 19, attribution: ATTRIBUTION_IGN },
+        // tuiles jusqu'au zoom 13 seulement, agrandies au-delà : à partir du zoom 14, le Plan IGN
+        // dédouble les routes à chaussées séparées
+        numerotees: { type: "vector", tiles: [NUMBERED_TILES], maxzoom: 13, attribution: ATTRIBUTION_IGN },
+        ...Object.fromEntries(ADMIN_LEVELS.map((level) => ["admin-" + level.id, { type: "geojson", data: EMPTY }])),
+      },
+      layers: [
+        { id: "plan", type: "raster", source: "plan", layout: startLayout("plan") },
+        { id: "ortho", type: "raster", source: "ortho", layout: startLayout("ortho") },
+        { id: "express", type: "raster", source: "express", layout: startLayout("express") },
+        { id: "mnt", type: "raster", source: "mnt", layout: startLayout("mnt") },
+        { id: "mns", type: "raster", source: "mns", layout: startLayout("mns") },
+        { id: "mnh", type: "raster", source: "mnh", layout: startLayout("mnh") },
+        // Cadastre, sur le fond et sous le filaire (couleurs du Parcellaire Express de l'IGN) : parcelles numérotées teintées (le
+        // domaine public, voirie et cours d'eau, n'en a pas : sans teinte), bâtiments, limites des parcelles (pas celles des feuilles)
+        {
+          id: "cadastre-parcelles", type: "fill", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
+          layout: { visibility: "none" },
+          paint: { "fill-color": "#ff8000", "fill-opacity": PARCEL_TINT },
+        },
+        {
+          id: "cadastre-batiments", type: "fill", source: "cadastre", "source-layer": "batiment", layout: { visibility: "none" },
+          paint: { "fill-color": "#c17d73", "fill-opacity": 0.45, "fill-outline-color": "#b580ff" },
+        },
+        {
+          id: "cadastre", type: "line", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
+          layout: { visibility: "none" },
+          paint: { "line-color": "#ff8000", "line-width": ["interpolate", ["linear"], ["zoom"], 15, 0.6, 18, 1.6, 21, 2.5] },
+        },
+        // Parcelle où se tient la caméra, en jaune, et parcelle visée : la première que coupe la ligne de cap, à moins de
+        // CADASTRE_VISEE m, en vert (aimCadastre)
+        {
+          id: "cadastre-camera-fond", type: "fill", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
+          layout: { visibility: "none" }, filter: ["==", ["get", "idu"], ""], paint: { "fill-color": SOUS_CAMERA, "fill-opacity": 0.3 },
+        },
+        {
+          id: "cadastre-camera", type: "line", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
+          layout: { visibility: "none", "line-join": "round" }, filter: ["==", ["get", "idu"], ""],
+          paint: { "line-color": SOUS_CAMERA, "line-width": ["interpolate", ["linear"], ["zoom"], 15, 2, 18, 3.5, 21, 5] },
+        },
+        {
+          id: "cadastre-vise-fond", type: "fill", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
+          layout: { visibility: "none" }, filter: ["==", ["get", "idu"], ""], paint: { "fill-color": VISEE, "fill-opacity": 0.3 },
+        },
+        {
+          id: "cadastre-vise", type: "line", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
+          layout: { visibility: "none", "line-join": "round" }, filter: ["==", ["get", "idu"], ""],
+          paint: { "line-color": VISEE, "line-width": ["interpolate", ["linear"], ["zoom"], 15, 2, 18, 3.5, 21, 5] },
+        },
+        // Filaire des voies, sous les limites administratives : voies sans numéro de la BD TOPO
+        // (sentiers, escaliers et bacs exclus), puis routes numérotées du Plan IGN
+        ...[["voies-lisere", true], ["voies", false]].map(([id, casing]) => ({
+          id, type: "line", source: "voies", "source-layer": "troncon_de_route", minzoom: ROADS_MINZOOM,
+          filter: ["all", ["!", ["has", "cpx_numero"]],
+            ["!", ["in", ["get", "nature"], ["literal", ["Sentier", "Escalier", "Bac ou liaison maritime"]]]]],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: casing ? { "line-color": "#333333", "line-opacity": 0.5, "line-width": roadWidth(1.5) }
+            : { "line-color": roadColor("cpx_numero"), "line-opacity": 0.8, "line-width": roadWidth(0) },
+        })),
+        ...[["numerotees-lisere", true], ["numerotees", false]].map(([id, casing]) => ({
+          id, type: "line", source: "numerotees", "source-layer": "toponyme_routier_numero_lin",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: casing ? { "line-color": "#333333", "line-opacity": 0.5, "line-width": roadWidth(1.5) }
+            : { "line-color": roadColor("texte"), "line-opacity": 0.8, "line-width": roadWidth(0) },
+        })),
+        // Limites administratives : contours des polygones, sous le filaire et les mesures
+        // (liseré blanc dessous : lisibles sur l'orthophoto)
+        ...ADMIN_LEVELS.flatMap((level) => [
+          {
+            id: `admin-${level.id}-lisere`, type: "line", source: "admin-" + level.id, minzoom: level.minzoom,
+            ...(level.filter && { filter: level.filter }),
+            layout: { "line-join": "round" },
+            paint: { "line-color": "#ffffff", "line-opacity": 0.6, "line-width": adminWidth(level, 2) },
+          },
+          {
+            id: "admin-" + level.id, type: "line", source: "admin-" + level.id, minzoom: level.minzoom,
+            ...(level.filter && { filter: level.filter }),
+            layout: { "line-join": "round" },
+            paint: { "line-opacity": 0.85, ...level.paint, "line-width": adminWidth(level, 0) },
+          },
+        ]),
+        // Filaire : densité à petite échelle, séquences, puis photos
+        {
+          id: "grille", type: "circle", source: "panoramax", "source-layer": "grid", maxzoom: 7,
+          paint: { "circle-color": ORANGE, "circle-opacity": NETWORK_OPACITY, "circle-radius": 2 },
+        },
+        {
+          id: "sequences", type: "line", source: "panoramax", "source-layer": "sequences", minzoom: 6,
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": ORANGE, "line-opacity": NETWORK_OPACITY,
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.6, 12, 1.5, 17, 3],
+          },
+        },
+        {
+          id: "photos", type: "circle", source: "panoramax", "source-layer": "pictures", minzoom: 15,
+          paint: {
+            // plus petits que le filaire d'origine (3,5)
+            "circle-color": ORANGE, "circle-radius": 2.5, "circle-opacity": NETWORK_OPACITY,
+            "circle-stroke-color": "#ffffff", "circle-stroke-width": 0.7, "circle-stroke-opacity": NETWORK_OPACITY,
+          },
+        },
+        // Cartouches des routes numérotées sous le zoom 15 (Plan IGN), puis de la BD TOPO, qui
+        // porte aussi les numéros européens
+        {
+          id: "numerotees-cartouches", type: "symbol", source: "numerotees", "source-layer": "toponyme_routier_numero_lin",
+          maxzoom: ROADS_MINZOOM,
+          layout: {
+            "symbol-placement": "line", "symbol-spacing": 400, "icon-rotation-alignment": "viewport",
+            "icon-padding": 60, "icon-image": ["concat", "cartouche:|", ["get", "texte"]],
+          },
+        },
+        // Cartouches des numéros de route (images dessinées à la demande, voir cartoucheImage),
+        // droits quel que soit le sens de la route, au-dessus du filaire Panoramax
+        {
+          id: "voies-cartouches", type: "symbol", source: "voies", "source-layer": "troncon_de_route", minzoom: ROADS_MINZOOM,
+          // ni bretelles ni giratoires (un échangeur en serait couvert) ; marge autour de chaque
+          // cartouche : deux cartouches proches (chaussées séparées, tronçons voisins) ne
+          // s'affichent pas ensemble
+          filter: ["all", ["any", ["has", "cpx_numero"], ["has", "cpx_numero_route_europeenne"]],
+            ["!", ["in", ["get", "nature"], ["literal", ["Bretelle", "Rond-point"]]]]],
+          layout: {
+            "symbol-placement": "line", "symbol-spacing": 400, "icon-rotation-alignment": "viewport",
+            "icon-padding": 60,
+            "icon-image": ["concat", "cartouche:", ["coalesce", ["get", "cpx_numero_route_europeenne"], ""], "|",
+              ["coalesce", ["get", "cpx_numero"], ""]],
+          },
+        },
+        // Contour de la commune choisie dans la recherche de lieux : liseré blanc, tirets
+        {
+          id: "contour-halo", type: "line", source: "contour",
+          paint: { "line-color": "#ffffff", "line-width": 4, "line-opacity": 0.8 },
+        },
+        {
+          id: "contour", type: "line", source: "contour",
+          paint: { "line-color": "#3949ab", "line-width": 2, "line-dasharray": [3, 2] },
+        },
+        // Points de repère des routes (voir showMilestones), sous le curseur et les mesures
+        {
+          id: "pr", type: "circle", source: "pr", minzoom: PR_MINZOOM,
+          paint: {
+            "circle-color": VERT_PR, "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 17, 4.5],
+            "circle-stroke-color": "#ffffff", "circle-stroke-width": 1,
+          },
+        },
+        {
+          id: "cadastre-bornes", type: "circle", source: "cadastre", "source-layer": "borne_limite_propriete",
+          minzoom: CADASTRE_BORNES_ZOOM,
+          layout: { visibility: "none" },
+          paint: { "circle-color": "#ffffff", "circle-radius": 3, "circle-stroke-color": "#ff4fd8", "circle-stroke-width": 1.5 },
+        },
+        // Section et numéro de chaque parcelle, à son point d'étiquette (localisant) : image dessinée à la demande
+        // (parcelImage), de taille fixe à l'écran ; celles qui se chevauchent sont masquées
+        {
+          id: "cadastre-sections", type: "symbol", source: "cadastre", "source-layer": "localisant", minzoom: CADASTRE_SECTIONS_ZOOM,
+          layout: { visibility: "none",
+            "icon-image": ["concat", "parcelle:", ["get", "section"], "|", ["get", "numero"]], "icon-padding": 1 },
+        },
+        // Couche importée (GeoJSON) : couleur de chaque objet (Couche.style), sous les mesures
+        {
+          id: "couche-traits", type: "line", source: "couche", filter: ["!=", ["geometry-type"], "Point"],
+          paint: { "line-color": ["get", "_couleur"], "line-width": 2.5 },
+        },
+        {
+          id: "couche-points", type: "circle", source: "couche", filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-color": ["get", "_couleur"], "circle-radius": 5, "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 1.5 },
+        },
+        // Résultats de la session précédente, en lecture seule : gris, sous ceux de la session
+        {
+          id: "precedents-traits", type: "line", source: "precedents", filter: ["==", ["geometry-type"], "LineString"],
+          paint: { "line-color": "#757575", "line-width": 3, "line-dasharray": [2, 1] },
+        },
+        {
+          id: "precedents-points", type: "circle", source: "precedents", filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-color": "#757575", "circle-opacity": 0.6, "circle-radius": 5,
+            "circle-stroke-color": "#ffffff", "circle-stroke-width": 1 },
+        },
+        // Mesures, visées et points (voir web_app.App.map_geojson)
+        {
+          id: "visees-halo", type: "line", source: "mesures", filter: kind("visee"),
+          paint: { "line-color": "#ffffff", "line-opacity": 0.8, "line-width": 4 },
+        },
+        {
+          id: "visees", type: "line", source: "mesures", filter: kind("visee"),
+          paint: { "line-color": ROUGE, "line-width": 2, "line-dasharray": [3, 2] },
+        },
+        {
+          id: "traits", type: "line", source: "mesures", filter: kind("mesure"),
+          paint: { "line-color": ROUGE, "line-width": 3 },
+        },
+        {  // point triangulé gardé (point de référence d'une hauteur) : disque plus large que la
+          // croix de mesure, dessiné dessous, pour rester visible autour d'elle
+          id: "triangules", type: "circle", source: "mesures", filter: kind("triangule"),
+          paint: {
+            "circle-color": ROUGE, "circle-opacity": 0.6, "circle-radius": 6.5,
+            "circle-stroke-color": ROUGE, "circle-stroke-width": 1.5,
+          },
+        },
+        {  // croix jaunes, comme dans la visionneuse (image fournie à la demande, voir crossImage)
+          id: "points", type: "symbol", source: "mesures", filter: kind("point"),
+          layout: { "icon-image": "croix", "icon-allow-overlap": true, "icon-ignore-placement": true },
+        },
+        {
+          id: "cibles", type: "circle", source: "mesures", filter: kind("cible"),
+          paint: { "circle-color": "rgba(0, 0, 0, 0)", "circle-radius": 7, "circle-stroke-width": 2.5, "circle-stroke-color": ROUGE },
+        },
+        {  // largeur dans la visionneuse (src/nez.js) : droite verte ou rouge sans liseré (gestes de src/nez.js : profondeur, rotation, perpendiculaire), bords en petits traits rouges perpendiculaires (taille écran) ; pas interactifs
+          id: "nez-droite", type: "line", source: "nez", filter: ["==", ["geometry-type"], "LineString"],
+          paint: {  // verte (photo calée) ou rouge (pas encore) ; prolongement de chaque côté (moitié de la longueur) plus fin et atténué
+            "line-color": ["coalesce", ["get", "couleur"], "#39ff14"], "line-width": ["case", ["boolean", ["get", "prolongement"], false], 1.5, 2.5],
+            "line-opacity": ["case", ["boolean", ["get", "prolongement"], false], 0.6, 1],
+          },
+        },
+        {
+          id: "nez-bords", type: "symbol", source: "nez", filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "role"], "bord"]],
+          layout: {
+            "icon-image": "nez-bord", "icon-rotate": ["get", "angle"], "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true, "icon-ignore-placement": true,
+          },
+        },
+        {  // liseré clair sous le trait du travers : lisible sur la photo aérienne comme sur la carte
+          id: "travers-lisere", type: "line", source: "travers", filter: ["in", ["get", "role"], ["literal", ["travers", "voisin", "devers"]]],
+          paint: { "line-color": ["get", "fond"], "line-width": ["case", ["==", ["get", "role"], "devers"], 8, ["==", ["get", "role"], "voisin"], 4, 6.5], "line-opacity": 0.75 },
+        },
+        {  // travers du profil (src/profil.js, mapTrace) : couleurs du graphique portées par chaque objet ; pas interactifs
+          id: "travers-ligne", type: "line", source: "travers", filter: ["in", ["get", "role"], ["literal", ["travers", "voisin", "devers"]]],
+          paint: { "line-color": ["get", "couleur"], "line-width": ["case", ["==", ["get", "role"], "devers"], 5, ["==", ["get", "role"], "voisin"], 2, 3.5] },
+        },
+        {
+          id: "travers-points", type: "circle", source: "travers", filter: ["in", ["get", "role"], ["literal", ["chute"]]],
+          paint: { "circle-radius": 6, "circle-color": ["get", "couleur"], "circle-stroke-width": 2, "circle-stroke-color": ["get", "fond"] },
+        },
+      ],
+    };
+  }
+
+  /** Carte MapLibre dans container ; center, zoom : vue de départ (par défaut la Côte-d'Or) ; rotation : faux pour une carte toujours orientée
+   * nord en haut (ni glisser du clic droit, ni deux doigts, ni clavier, ni boussole : l'application principale) ;
+   * background : fond mémorisé, appliqué dès le style de départ aux couches d'images (le Plan IGN en images n'est
+   * alors pas chargé quand un autre fond est choisi) ; setBackground reste à appeler au « load » (fonds vectoriels, noms,
+   * voies, limites). Sans lui, le Plan IGN en images est visible au départ. */
+  function createMap(container, { vectorPlan = false, center = [5.04, 47.32], zoom = 9, rotation = true, background = null } = {}) {
+    mapOptions = { vectorPlan, background: background == null ? null : backgroundName(background) };
+    const el = typeof container === "string" ? document.getElementById(container) : container;
+    const ownerWindow = () => el?.ownerDocument?.defaultView || window;
     const map = new maplibregl.Map({
       container,
       attributionControl: false,  // ajouté replié ci-dessous
-      center: [5.04, 47.32],  // Côte-d'Or
-      zoom: 9,
+      center,
+      zoom,
       maxZoom: 24,  // 0,6 cm par pixel : la Bird Eye (1,5 cm par pixel) se vise de près ; les fonds de carte sont agrandis
       maxPitch: 0,  // carte toujours vue d'aplomb : le clic droit glissé ne l'incline plus
       pitchWithRotate: false,
-      style: {
-        version: 8,
-        glyphs: GLYPHS,
-        sources: {
-          plan: {
-            type: "raster", tiles: [wmts("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png")],
-            tileSize: 256, maxzoom: 19, attribution: ATTRIBUTION_IGN,
-          },
-          ortho: {
-            type: "raster", tiles: [wmts("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg")],
-            tileSize: 256, maxzoom: 20, attribution: ATTRIBUTION_IGN,
-          },
-          express: {
-            type: "raster", tiles: [wmts(EXPRESS_LAYERS[expressYear], "image/jpeg")],
-            tileSize: 256, maxzoom: 20, attribution: ATTRIBUTION_IGN,
-          },
-          pcrs: { type: "raster", tiles: [pcrsTiles(pcrsLayer)], tileSize: 256, maxzoom: 22, attribution: ATTRIBUTION_IGN },
-          // Modèle Numérique de Hauteur, issu du LiDAR HD (IGN) : estompage de la hauteur du sursol (bâtiments, arbres,
-          // talus) au-dessus du sol
-          mnh: {
-            type: "raster", tiles: [wmts("IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.SHADOW", "image/png")],
-            tileSize: 256, maxzoom: 18, attribution: ATTRIBUTION_IGN,
-          },
-          panoramax: {
-            type: "vector", tiles: [tilesUrl()], minzoom: 0, maxzoom: 15, attribution: ATTRIBUTION_PANORAMAX,
-          },
-          mesures: { type: "geojson", data: EMPTY },
-          precedents: { type: "geojson", data: EMPTY },  // résultats de la session précédente (showPrevious)
-          couche: { type: "geojson", data: EMPTY },  // couche importée (showOverlay)
-          pr: { type: "geojson", data: EMPTY },
-          // Cadastre (#36, réglage « Cadastre sur la carte », voir setCadastre) : Parcellaire Express en tuiles vectorielles
-          // (parcelles dès le zoom 15 ; bâtiments, bornes et points d'étiquette dès le zoom 17), nettes à tout zoom
-          cadastre: { type: "vector", tiles: [`${GEOPF}/tms/1.0.0/PCI/{z}/{x}/{y}.pbf`], minzoom: 5, maxzoom: 19,
-            attribution: ATTRIBUTION_IGN },
-          contour: { type: "geojson", data: EMPTY },  // commune choisie dans la recherche (recherche.js)
-          voies: { type: "vector", tiles: [ROADS_TILES], minzoom: ROADS_MINZOOM, maxzoom: 19, attribution: ATTRIBUTION_IGN },
-          // tuiles jusqu'au zoom 13 seulement, agrandies au-delà : à partir du zoom 14, le Plan IGN
-          // dédouble les routes à chaussées séparées
-          numerotees: { type: "vector", tiles: [NUMBERED_TILES], maxzoom: 13, attribution: ATTRIBUTION_IGN },
-          ...Object.fromEntries(ADMIN_LEVELS.map((level) => ["admin-" + level.id, { type: "geojson", data: EMPTY }])),
-        },
-        layers: [
-          { id: "plan", type: "raster", source: "plan" },
-          { id: "ortho", type: "raster", source: "ortho", layout: { visibility: "none" } },
-          { id: "express", type: "raster", source: "express", layout: { visibility: "none" } },
-          { id: "pcrs", type: "raster", source: "pcrs", minzoom: 15, layout: { visibility: "none" } },
-          { id: "mnh", type: "raster", source: "mnh", layout: { visibility: "none" } },
-          // Cadastre, sur le fond et sous le filaire (couleurs du Parcellaire Express de l'IGN) : parcelles numérotées teintées (le
-          // domaine public, voirie et cours d'eau, n'en a pas : sans teinte), bâtiments, limites des parcelles (pas celles des feuilles)
-          {
-            id: "cadastre-parcelles", type: "fill", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
-            layout: { visibility: "none" },
-            paint: { "fill-color": "#ff8000", "fill-opacity": PARCEL_TINT },
-          },
-          {
-            id: "cadastre-batiments", type: "fill", source: "cadastre", "source-layer": "batiment", layout: { visibility: "none" },
-            paint: { "fill-color": "#c17d73", "fill-opacity": 0.45, "fill-outline-color": "#b580ff" },
-          },
-          {
-            id: "cadastre", type: "line", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
-            layout: { visibility: "none" },
-            paint: { "line-color": "#ff8000", "line-width": ["interpolate", ["linear"], ["zoom"], 15, 0.6, 18, 1.6, 21, 2.5] },
-          },
-          // Parcelle où se tient la caméra, en jaune, et parcelle visée : la première que coupe la ligne de cap, à moins de
-          // CADASTRE_VISEE m, en vert (aimCadastre)
-          {
-            id: "cadastre-camera-fond", type: "fill", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
-            layout: { visibility: "none" }, filter: ["==", ["get", "idu"], ""], paint: { "fill-color": SOUS_CAMERA, "fill-opacity": 0.3 },
-          },
-          {
-            id: "cadastre-camera", type: "line", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
-            layout: { visibility: "none", "line-join": "round" }, filter: ["==", ["get", "idu"], ""],
-            paint: { "line-color": SOUS_CAMERA, "line-width": ["interpolate", ["linear"], ["zoom"], 15, 2, 18, 3.5, 21, 5] },
-          },
-          {
-            id: "cadastre-vise-fond", type: "fill", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
-            layout: { visibility: "none" }, filter: ["==", ["get", "idu"], ""], paint: { "fill-color": VISEE, "fill-opacity": 0.3 },
-          },
-          {
-            id: "cadastre-vise", type: "line", source: "cadastre", "source-layer": "parcelle", minzoom: CADASTRE_MINZOOM,
-            layout: { visibility: "none", "line-join": "round" }, filter: ["==", ["get", "idu"], ""],
-            paint: { "line-color": VISEE, "line-width": ["interpolate", ["linear"], ["zoom"], 15, 2, 18, 3.5, 21, 5] },
-          },
-          // Filaire des voies, sous les limites administratives : voies sans numéro de la BD TOPO
-          // (sentiers, escaliers et bacs exclus), puis routes numérotées du Plan IGN
-          ...[["voies-lisere", true], ["voies", false]].map(([id, casing]) => ({
-            id, type: "line", source: "voies", "source-layer": "troncon_de_route", minzoom: ROADS_MINZOOM,
-            filter: ["all", ["!", ["has", "cpx_numero"]],
-              ["!", ["in", ["get", "nature"], ["literal", ["Sentier", "Escalier", "Bac ou liaison maritime"]]]]],
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: casing ? { "line-color": "#333333", "line-opacity": 0.5, "line-width": roadWidth(1.5) }
-              : { "line-color": roadColor("cpx_numero"), "line-opacity": 0.8, "line-width": roadWidth(0) },
-          })),
-          ...[["numerotees-lisere", true], ["numerotees", false]].map(([id, casing]) => ({
-            id, type: "line", source: "numerotees", "source-layer": "toponyme_routier_numero_lin",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: casing ? { "line-color": "#333333", "line-opacity": 0.5, "line-width": roadWidth(1.5) }
-              : { "line-color": roadColor("texte"), "line-opacity": 0.8, "line-width": roadWidth(0) },
-          })),
-          // Limites administratives : contours des polygones, sous le filaire et les mesures
-          // (liseré blanc dessous : lisibles sur l'orthophoto)
-          ...ADMIN_LEVELS.flatMap((level) => [
-            {
-              id: `admin-${level.id}-lisere`, type: "line", source: "admin-" + level.id, minzoom: level.minzoom,
-              ...(level.filter && { filter: level.filter }),
-              layout: { "line-join": "round" },
-              paint: { "line-color": "#ffffff", "line-opacity": 0.6, "line-width": adminWidth(level, 2) },
-            },
-            {
-              id: "admin-" + level.id, type: "line", source: "admin-" + level.id, minzoom: level.minzoom,
-              ...(level.filter && { filter: level.filter }),
-              layout: { "line-join": "round" },
-              paint: { "line-opacity": 0.85, ...level.paint, "line-width": adminWidth(level, 0) },
-            },
-          ]),
-          // Filaire : densité à petite échelle, séquences, puis photos
-          {
-            id: "grille", type: "circle", source: "panoramax", "source-layer": "grid", maxzoom: 7,
-            paint: { "circle-color": ORANGE, "circle-opacity": NETWORK_OPACITY, "circle-radius": 2 },
-          },
-          {
-            id: "sequences", type: "line", source: "panoramax", "source-layer": "sequences", minzoom: 6,
-            layout: { "line-cap": "round", "line-join": "round" },
-            paint: {
-              "line-color": ORANGE, "line-opacity": NETWORK_OPACITY,
-              "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.6, 12, 1.5, 17, 3],
-            },
-          },
-          {
-            id: "photos", type: "circle", source: "panoramax", "source-layer": "pictures", minzoom: 15,
-            paint: {
-              // plus petits que le filaire d'origine (3,5)
-              "circle-color": ORANGE, "circle-radius": 2.5, "circle-opacity": NETWORK_OPACITY,
-              "circle-stroke-color": "#ffffff", "circle-stroke-width": 0.7, "circle-stroke-opacity": NETWORK_OPACITY,
-            },
-          },
-          // Cartouches des routes numérotées sous le zoom 15 (Plan IGN), puis de la BD TOPO, qui
-          // porte aussi les numéros européens
-          {
-            id: "numerotees-cartouches", type: "symbol", source: "numerotees", "source-layer": "toponyme_routier_numero_lin",
-            maxzoom: ROADS_MINZOOM,
-            layout: {
-              "symbol-placement": "line", "symbol-spacing": 400, "icon-rotation-alignment": "viewport",
-              "icon-padding": 60, "icon-image": ["concat", "cartouche:|", ["get", "texte"]],
-            },
-          },
-          // Cartouches des numéros de route (images dessinées à la demande, voir cartoucheImage),
-          // droits quel que soit le sens de la route, au-dessus du filaire Panoramax
-          {
-            id: "voies-cartouches", type: "symbol", source: "voies", "source-layer": "troncon_de_route", minzoom: ROADS_MINZOOM,
-            // ni bretelles ni giratoires (un échangeur en serait couvert) ; marge autour de chaque
-            // cartouche : deux cartouches proches (chaussées séparées, tronçons voisins) ne
-            // s'affichent pas ensemble
-            filter: ["all", ["any", ["has", "cpx_numero"], ["has", "cpx_numero_route_europeenne"]],
-              ["!", ["in", ["get", "nature"], ["literal", ["Bretelle", "Rond-point"]]]]],
-            layout: {
-              "symbol-placement": "line", "symbol-spacing": 400, "icon-rotation-alignment": "viewport",
-              "icon-padding": 60,
-              "icon-image": ["concat", "cartouche:", ["coalesce", ["get", "cpx_numero_route_europeenne"], ""], "|",
-                ["coalesce", ["get", "cpx_numero"], ""]],
-            },
-          },
-          // Contour de la commune choisie dans la recherche de lieux : liseré blanc, tirets
-          {
-            id: "contour-halo", type: "line", source: "contour",
-            paint: { "line-color": "#ffffff", "line-width": 4, "line-opacity": 0.8 },
-          },
-          {
-            id: "contour", type: "line", source: "contour",
-            paint: { "line-color": "#3949ab", "line-width": 2, "line-dasharray": [3, 2] },
-          },
-          // Points de repère des routes (voir showMilestones), sous le curseur et les mesures
-          {
-            id: "pr", type: "circle", source: "pr", minzoom: PR_MINZOOM,
-            paint: {
-              "circle-color": VERT_PR, "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 17, 4.5],
-              "circle-stroke-color": "#ffffff", "circle-stroke-width": 1,
-            },
-          },
-          {
-            id: "cadastre-bornes", type: "circle", source: "cadastre", "source-layer": "borne_limite_propriete",
-            minzoom: CADASTRE_BORNES_ZOOM,
-            layout: { visibility: "none" },
-            paint: { "circle-color": "#ffffff", "circle-radius": 3, "circle-stroke-color": "#ff4fd8", "circle-stroke-width": 1.5 },
-          },
-          // Section et numéro de chaque parcelle, à son point d'étiquette (localisant) : image dessinée à la demande
-          // (parcelImage), de taille fixe à l'écran ; celles qui se chevauchent sont masquées
-          {
-            id: "cadastre-sections", type: "symbol", source: "cadastre", "source-layer": "localisant", minzoom: CADASTRE_SECTIONS_ZOOM,
-            layout: { visibility: "none",
-              "icon-image": ["concat", "parcelle:", ["get", "section"], "|", ["get", "numero"]], "icon-padding": 1 },
-          },
-          // Couche importée (GeoJSON) : couleur de chaque objet (Couche.style), sous les mesures
-          {
-            id: "couche-traits", type: "line", source: "couche", filter: ["!=", ["geometry-type"], "Point"],
-            paint: { "line-color": ["get", "_couleur"], "line-width": 2.5 },
-          },
-          {
-            id: "couche-points", type: "circle", source: "couche", filter: ["==", ["geometry-type"], "Point"],
-            paint: { "circle-color": ["get", "_couleur"], "circle-radius": 5, "circle-stroke-color": "#ffffff",
-              "circle-stroke-width": 1.5 },
-          },
-          // Résultats de la session précédente, en lecture seule : gris, sous ceux de la session
-          {
-            id: "precedents-traits", type: "line", source: "precedents", filter: ["==", ["geometry-type"], "LineString"],
-            paint: { "line-color": "#757575", "line-width": 3, "line-dasharray": [2, 1] },
-          },
-          {
-            id: "precedents-points", type: "circle", source: "precedents", filter: ["==", ["geometry-type"], "Point"],
-            paint: { "circle-color": "#757575", "circle-opacity": 0.6, "circle-radius": 5,
-              "circle-stroke-color": "#ffffff", "circle-stroke-width": 1 },
-          },
-          // Mesures, visées et points (voir web_app.App.map_geojson)
-          {
-            id: "visees-halo", type: "line", source: "mesures", filter: kind("visee"),
-            paint: { "line-color": "#ffffff", "line-opacity": 0.8, "line-width": 4 },
-          },
-          {
-            id: "visees", type: "line", source: "mesures", filter: kind("visee"),
-            paint: { "line-color": ROUGE, "line-width": 2, "line-dasharray": [3, 2] },
-          },
-          {  // plan perpendiculaire : bande bleue sous le trait rouge, visible quand ils se confondent
-            id: "plans", type: "line", source: "mesures", filter: kind("trace"),
-            layout: { "line-cap": "round" },
-            paint: { "line-color": BLEU, "line-opacity": 0.8, "line-width": 7 },
-          },
-          {
-            id: "traits", type: "line", source: "mesures", filter: kind("mesure", "distance"),
-            paint: { "line-color": ROUGE, "line-width": 3 },
-          },
-          {  // point triangulé gardé (point de référence d'une hauteur) : disque plus large que la
-            // croix de mesure, dessiné dessous, pour rester visible autour d'elle
-            id: "triangules", type: "circle", source: "mesures", filter: kind("triangule"),
-            paint: {
-              "circle-color": ROUGE, "circle-opacity": 0.6, "circle-radius": 6.5,
-              "circle-stroke-color": ROUGE, "circle-stroke-width": 1.5,
-            },
-          },
-          {  // croix jaunes, comme dans la visionneuse (image fournie à la demande, voir crossImage)
-            id: "points", type: "symbol", source: "mesures", filter: kind("point"),
-            layout: { "icon-image": "croix", "icon-allow-overlap": true, "icon-ignore-placement": true },
-          },
-          {
-            id: "cibles", type: "circle", source: "mesures", filter: kind("cible"),
-            paint: { "circle-color": "rgba(0, 0, 0, 0)", "circle-radius": 7, "circle-stroke-width": 2.5, "circle-stroke-color": ROUGE },
-          },
-        ],
-      },
+      pixelRatio: ownerWindow().devicePixelRatio || 1,
+      maxCanvasSize: [8192, 8192],  // au-delà de 4096 px physiques (multi-écrans, 4K), MapLibre abaissait pixelRatio et floutait la carte
+      style: baseStyle(),
+    });
+    // Multi-écrans (ex. Windows à 100 % et 125 % / 150 %) et carte détachée : ResizeObserver ne voit pas changer
+    // devicePixelRatio, et MapLibre lit celui de la fenêtre principale au lieu de celle où se trouve réellement #carte.
+    let watchedWin = null, dprMedia = null;
+    function watchDpr() {
+      dprMedia?.removeEventListener("change", onDprChange);
+      watchedWin = ownerWindow();
+      dprMedia = watchedWin.matchMedia?.(`(resolution: ${watchedWin.devicePixelRatio || 1}dppx)`) || null;
+      dprMedia?.addEventListener("change", onDprChange, { once: true });
+    }
+    function syncPixelRatio(forceResize = false) {
+      if (map._removed) return;
+      const win = ownerWindow(), ratio = win.devicePixelRatio || 1;
+      if (map.getPixelRatio() !== ratio) map.setPixelRatio(ratio);
+      else if (forceResize) map.resize();
+      if (win !== watchedWin || !dprMedia) watchDpr();
+    }
+    function onDprChange() {
+      dprMedia = null;
+      syncPixelRatio();
+    }
+    watchDpr();
+    const onWinResize = () => syncPixelRatio();
+    window.addEventListener("resize", onWinResize);
+    map.syncPixelRatio = syncPixelRatio;
+    map.once("remove", () => {
+      dprMedia?.removeEventListener("change", onDprChange);
+      window.removeEventListener("resize", onWinResize);
     });
     map.on("styleimagemissing", (e) => {
+      if (e.id === "nez-bord" && !map.hasImage("nez-bord")) map.addImage("nez-bord", edgeTickImage(), { pixelRatio: 2 });
       if (e.id === "croix" && !map.hasImage("croix")) map.addImage("croix", crossImage(), { pixelRatio: 2 });
       if (e.id.startsWith("cartouche:") && !map.hasImage(e.id)) {
         map.addImage(e.id, cartoucheImage(e.id.slice("cartouche:".length)), { pixelRatio: 2 });
@@ -403,14 +494,28 @@ const Carte = (() => {
       if (e.id.startsWith("parcelle:") && !map.hasImage(e.id))
         map.addImage(e.id, parcelImage(e.id.slice("parcelle:".length)), { pixelRatio: 2 });
     });
-    map.addControl(new maplibregl.NavigationControl(), "top-left");
+    if (!rotation) {
+      map.dragRotate.disable();
+      map.touchZoomRotate.disableRotation();
+      map.keyboard.disableRotation();
+    }
+    // Pas de boutons de zoom (+/−) : la molette et le pincement suffisent (la page principale) ; le groupe reste, vide, et reçoit les
+    // boutons ajoutés par les autres fichiers (échange, détacher, filaire, Bird Eye).
+    map.addControl(new maplibregl.NavigationControl({ showZoom: rotation, showCompass: rotation }), "top-left");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-    // Attributions repliées derrière le bouton ⓘ : MapLibre les déplie d'office quand elles
-    // arrivent (classe maplibregl-compact-show) ; repliées une fois la carte prête
+    // Attributions repliées derrière le bouton ⓘ (et le choix du fond qui s'y trouve) : MapLibre les déplie
+    // d'office à la création et quand des sources arrivent (classe maplibregl-compact-show) ; repliées dès
+    // l'ajout, puis à « load » et au premier « idle ». Un clic sur ⓘ les ouvre et les referme comme avant.
+    const replierAttributions = () => {
+      const attrib = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
+      if (!attrib?.classList.contains("maplibregl-compact-show")) return;
+      attrib.classList.remove("maplibregl-compact-show");
+      attrib.setAttribute("open", "");  // état « replié » de MapLibre (voir _toggleAttribution)
+    };
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
-    map.once("idle", () => {
-      map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-    });
+    replierAttributions();
+    map.once("load", replierAttributions);
+    map.once("idle", replierAttributions);
     map.once("load", () => loadedMaps.add(map));  // voir whenLoaded
     return map;
   }
@@ -446,6 +551,7 @@ const Carte = (() => {
   function cartoucheImage(spec) {
     const [european, numbers] = spec.split("|");
     const parts = [european, numbers].flatMap((list) => list.split("/").map((n) => n.replace(/\s+/g, "")).filter(Boolean))
+      .filter((n, i, all) => all.indexOf(n) === i)  // BD TOPO : numéro parfois en double (« D905/D905 »)
       .map((n) => /^([A-Z])(\d+)([A-Z]*)$/.exec(n) || [n, n, "", ""]);
     const scale = 2, height = 17 * scale, gap = 3 * scale, pad = 4 * scale, squeeze = 0.86;  // caractères resserrés
     const bold = `700 ${12 * scale}px Inter, sans-serif`, italic = `italic 700 ${12 * scale}px Inter, sans-serif`;
@@ -510,9 +616,20 @@ const Carte = (() => {
     return ctx.getImageData(0, 0, size, size);
   }
 
+  /** Petit trait vertical rouge (rouge des poignées de la photo, src/nez.js), sans liseré : bord de la largeur dans la visionneuse,
+   * tourné perpendiculairement à la droite par icon-rotate ; 19,5 px à l'écran quel que soit le zoom (13 px avant le 21/11/2026,
+   * ×1,5). Canvas 4 × 39 à pixelRatio 2 : trait rouge de 4 px de canvas (2 px écran) sur toute la hauteur. */
+  function edgeTickImage() {
+    const w = 4, h = 39, canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ff1f3d";
+    ctx.fillRect(0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h);
+  }
+
   function setBackground(map, name) {
-    if (name === "osm") name = "ofm";  // OpenStreetMap France (images), remplacé par OpenFreeMap le 14/11/2026
-    if (!BACKGROUNDS.includes(name)) name = "plan";  // fond mémorisé inconnu
+    name = backgroundName(name);
     const vector = name === "ofm" ? "ofm" : name === "plan" && mapOptions.vectorPlan ? "planv" : null;
     for (const [key, base] of Object.entries(vectorBases)) {
       for (const id of base.ids) map.setLayoutProperty(id, "visibility", key === vector ? "visible" : "none");
@@ -522,13 +639,8 @@ const Carte = (() => {
     // Teinte orange des parcelles allégée sur le jaune des parcelles du Plan IGN vectoriel (PARCEL_GROUND)
     map.setPaintProperty("cadastre-parcelles", "fill-opacity", vector === "planv" ? PARCEL_TINT_ON_PLAN : PARCEL_TINT);
     for (const id of BACKGROUNDS) {
-      if (id === "noms" || id === "ofm" || (id === "plan" && vector)) {  // pas une couche d'images : l'orthophoto et les noms par-dessus
-        if (id === "plan") map.setLayoutProperty(id, "visibility", "none");
-        continue;
-      }
-      // Ortho-express : orthophoto standard dessous, là où l'année choisie n'a pas été survolée
-      const shown = id === name || (["noms", "express", "pcrs"].includes(name) && id === "ortho");
-      map.setLayoutProperty(id, "visibility", shown ? "visible" : "none");
+      if (id === "noms" || id === "ofm") continue;  // pas une couche d'images : l'orthophoto et les noms par-dessus
+      map.setLayoutProperty(id, "visibility", imageLayerShown(id, name, mapOptions.vectorPlan) ? "visible" : "none");
     }
     namesShown = name === "noms";
     if (namesShown) loadNames(map);
@@ -553,7 +665,9 @@ const Carte = (() => {
     base.loading ??= (async () => {
       try {
         const def = VECTOR_BASES[key], style = await (await fetch(def.style)).json();
-        map.addSprite(key, typeof style.sprite === "string" ? style.sprite : style.sprite[0].url);
+        const spriteUrl = typeof style.sprite === "string" ? style.sprite : style.sprite[0].url;
+        // MapLibre refuse un sprite déjà présent (même identifiant ou même URL : « all the sprites' URLs must be unique »)
+        if (!map.getSprite().some((sprite) => sprite.id === key || sprite.url === spriteUrl)) map.addSprite(key, spriteUrl);
         // Pictogrammes nommés par le style mais absents de ses images (OpenFreeMap : bicycle_parking, gate…) : image vide
         map.on("styleimagemissing", ({ id }) => {
           if (id.startsWith(`${key}:`) && !map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
@@ -591,7 +705,7 @@ const Carte = (() => {
           const maxzoom = def.maxzoom && styleMax >= def.maxzoom ? undefined : styleMax;
           const layout = { ...layer.layout, visibility: shown() ? "visible" : "none" };
           if (layout["text-size"] != null || layer.type === "symbol")
-            layout["text-size"] = scaledSize(layout["text-size"] ?? 16, mapOptions.textScale);
+            layout["text-size"] ??= 16;
           if (Array.isArray(layout["text-font"]) && def.font)
             layout["text-font"] = layout["text-font"].map((f) => (typeof f === "string" ? def.font(f) : f));
           if (layout["icon-image"] != null) layout["icon-image"] = prefixed(layout["icon-image"]);
@@ -702,43 +816,6 @@ const Carte = (() => {
     return expressCover.get(key);
   }
 
-  /** PCRS publié sur la Géoplateforme à l'endroit (lon, lat) : { layer, producteur, date } ou
-   * null (graphe de mosaïquage du PCRS, ANCT ; réponses gardées au centième de degré). La
-   * couche du fond PCRS devient celle de cette zone. */
-  const pcrsCache = new Map();
-  let pcrsRequest = 0;  // n° de la dernière demande : une réponse plus ancienne ne change plus la couche
-
-  async function pcrsAt(map, lon, lat) {
-    const request = ++pcrsRequest;
-    const key = `${lon.toFixed(2)},${lat.toFixed(2)}`;
-    if (!pcrsCache.has(key)) {
-      const d = 0.0005;
-      const params = new URLSearchParams({
-        SERVICE: "WFS", VERSION: "2.0.0", REQUEST: "GetFeature", TYPENAMES: "GRAPHE.PCRS.ANCT:graphe_pcrs_anct",
-        OUTPUTFORMAT: "application/json", SRSNAME: "EPSG:4326", COUNT: "5",
-        BBOX: `${lat - d},${lon - d},${lat + d},${lon + d},urn:ogc:def:crs:EPSG::4326`,
-      });
-      try {
-        const response = await fetch(`${GEOPF}/wfs/ows?${params}`);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        // Seules les zones diffusées par le service d'images de la Géoplateforme sont utilisables ici
-        const zone = ((await response.json()).features || []).map((f) => f.properties || {})
-          .find((p) => p.diffusion_layer && (p.diffusion_url || "").includes("data.geopf.fr/wms-r"));
-        pcrsCache.set(key, zone ? { layer: zone.diffusion_layer, producteur: zone.nom_acteur || "",
-          date: (zone.date_livraison || "").slice(0, 10) } : null);
-      } catch (error) {
-        console.warn("PCRS :", error);
-        return null;  // service injoignable : pas gardé, redemandé plus tard
-      }
-    }
-    const zone = pcrsCache.get(key);
-    if (request === pcrsRequest && zone && zone.layer !== pcrsLayer) {
-      pcrsLayer = zone.layer;
-      whenLoaded(map, () => map.getSource("pcrs").setTiles([pcrsTiles(pcrsLayer)]));
-    }
-    return zone;
-  }
-
   // Instance Panoramax -------------------------------------------------------------------
 
   /** Instances connues du méta-catalogue : [[nom, adresse du site]], triées. */
@@ -763,7 +840,12 @@ const Carte = (() => {
   function setInstance(map, base) {
     let site = (base || "").replace(/\/+$/, "");
     if (site.endsWith("/api")) site = site.slice(0, -4);
-    apiUrl = site ? `${site}/api` : META_API;
+    const nextUrl = site ? `${site}/api` : META_API;
+    if (nextUrl !== apiUrl) {
+      apiUrl = nextUrl;
+      photoCache.clear();
+      photoInFlight.clear();
+    }
     const url = tilesUrl();
     whenLoaded(map, () => map.getSource("panoramax").setTiles([url]));
     return apiUrl;
@@ -771,7 +853,11 @@ const Carte = (() => {
 
   // Filtre des photos (même critères que le plugin, voir core/filters.py) ------------------
 
+  let lastFilter = {};  // dernier filtre des photos, pour le réappliquer quand la séquence change
+  let sequenceFilter = null;  // identifiant de la séquence seule affichée (filtre « Séquence »), ou null
+
   function setFilter(map, f) {
+    lastFilter = f;
     if (!loadedMaps.has(map) && !map.isStyleLoaded()) {  // MapLibre refuse un filtre avant le chargement du style
       map.once("load", () => setFilter(map, f));
       return;
@@ -785,13 +871,49 @@ const Carte = (() => {
         parts.push(["has", "gps_accuracy"], ["<=", ["to-number", ["get", "gps_accuracy"], 1e9], f.max_gps]);
       }
       if (f.producer) parts.push(["==", ["get", "account_id"], f.producer[0]]);
+      if (sequenceFilter) {  // séquence : propriété « id » des lignes ; photos : « sequences » (liste JSON) ou « first_sequence »
+        parts.push(layer === "sequences" ? ["==", ["to-string", ["get", "id"]], sequenceFilter]
+          : ["any", ["==", ["to-string", ["get", "first_sequence"]], sequenceFilter],
+            ["in", sequenceFilter, ["to-string", ["get", "sequences"]]]]);
+      }
       map.setFilter(layer, parts.length > 1 ? parts : null);
     }
     // Grille (vue de loin) : comptes de photos par type seulement ; producteur, date ou précision GPS demandés, elle
     // compterait aussi les photos filtrées : masquée (comme les séquences de loin, sans ces propriétés dans leurs tuiles)
-    const grid = f.producer || f.since || f.max_gps != null ? ["boolean", false]
+    const grid = f.producer || f.since || f.max_gps != null || sequenceFilter ? ["boolean", false]
       : f.kind ? [">", ["to-number", ["get", f.kind === "360" ? "nb_360_pictures" : "nb_flat_pictures"], 0], 0] : null;
     map.setFilter("grille", grid);
+  }
+
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+  /**
+   * Identifiant de séquence (UUID, lien Panoramax le contenant, ou UUID d'une photo : sa séquence est lue dans sa fiche)
+   * et emprise de la séquence ([ouest, sud, est, nord] ou null) ; lève une Error au message lisible sinon.
+   */
+  async function resolveSequence(text) {
+    const found = String(text || "").match(UUID);
+    if (!found) throw new Error("Identifiant de séquence invalide : collez un UUID (ou un lien Panoramax qui en contient un).");
+    let id = found[0].toLowerCase();
+    const get = async (url) => {
+      try { return await fetch(url); } catch { throw new Error("Instance Panoramax injoignable."); }
+    };
+    let response = await get(`${apiUrl}/collections/${id}`);
+    if (!response.ok) {  // peut-être une photo : sa fiche donne la séquence (collection)
+      const search = await get(`${apiUrl}/search?ids=${id}`);
+      const collection = search.ok ? (await search.json()).features?.[0]?.collection : null;
+      if (!collection) throw new Error("Séquence introuvable sur l'instance choisie (Filtre › Instance).");
+      id = collection;
+      response = await get(`${apiUrl}/collections/${id}`);
+    }
+    const bbox = response.ok ? (await response.json()).extent?.spatial?.bbox?.[0] : null;
+    return { id, bbox: bbox?.length >= 4 ? bbox : null };
+  }
+
+  /** Ne montre plus que la séquence `id` (lignes et photos de la carte) ; null : retire le filtre. */
+  function setSequence(map, id) {
+    sequenceFilter = id || null;
+    setFilter(map, lastFilter);
   }
 
   // Points de repère (PR) des routes, avec le fond « orthophoto avec noms » : BD TOPO, zone affichée, à partir de PR_MINZOOM ; leur
@@ -1098,9 +1220,9 @@ const Carte = (() => {
       }
     }
     if (ticket !== prAsked) return;  // zone déjà quittée
-    const seen = new Set();  // un seul PR par route et numéro (côtés droit et gauche)
-    features = features.filter((f) => {
-      const id = `${f.properties.route} ${f.properties.numero}`;
+    const seen = new Set();  // un seul PR par section, route et numéro (côtés droit et gauche) : deux sections d'une même route
+    features = features.filter((f) => {  // (D905 côté Côte-d'Or et côté Yonne) gardent chacune leur borne
+      const id = `${f.properties.identifiant_de_section} ${f.properties.route} ${f.properties.numero}`;
       return !seen.has(id) && seen.add(id);
     });
     map.getSource("pr")?.setData({ type: "FeatureCollection", features });
@@ -1125,8 +1247,10 @@ const Carte = (() => {
       const marker = new maplibregl.Marker(direction ? { element, anchor: "center" } : { element, anchor: "bottom", offset: [0, -4] })
         .setLngLat(f.geometry.coordinates).addTo(map);
       if (direction) marker.borne = { direction, left: f.properties.cote === "G" };
+      marker.section = f.properties.identifiant_de_section;
       prLabels.push(marker);
     }
+    markActiveBornes();
     placeBornes(map);
     if (!bornesFollow) {
       bornesFollow = true;
@@ -1136,6 +1260,25 @@ const Carte = (() => {
   }
 
   let bornesFollow = false;
+
+  // Section de PR de la route de la photo (Lieu.describe, parts.section) : ses bornes restent en couleur et passent
+  // au-dessus des autres, désaturées ; sans section (pas de photo, hors route, pas de PR) aucune n'est désaturée.
+  // La carte détachée est la même carte déplacée : même état.
+  let activeSection = "";
+
+  /** Section de PR active ("" : aucune), appliquée aux bornes affichées et à celles chargées ensuite. */
+  function setActiveSection(section) {
+    activeSection = section || "";
+    markActiveBornes();
+  }
+
+  function markActiveBornes() {
+    for (const marker of prLabels) {
+      const element = marker.getElement();
+      element.classList.toggle("hors-route", !!activeSection && marker.section !== activeSection);
+      element.classList.toggle("route-active", !!activeSection && marker.section === activeSection);
+    }
+  }
   const BORNE_ROAD_HALF_WIDTH = 6;  // m : demi-largeur de voie supposée, la borne est posée au-delà
   const BORNE_GAP = 18;  // px : du bord de la voie au centre de la borne
 
@@ -1166,7 +1309,6 @@ const Carte = (() => {
   /** Décale chaque borne perpendiculairement à la route, hors de la voie, selon le zoom et
    * l'orientation de la carte. */
   function placeBornes(map) {
-    const metersPerPixel = (lat) => (40075016.7 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
     for (const marker of prLabels) {
       if (!marker.borne) continue;
       const at = marker.getLngLat();
@@ -1175,7 +1317,7 @@ const Carte = (() => {
       const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
       const ux = (q.x - p.x) / len, uy = (q.y - p.y) / len;  // sens de la route à l'écran (y vers le bas)
       const [nx, ny] = marker.borne.left ? [uy, -ux] : [-uy, ux];  // côté gauche ou droit
-      const distance = BORNE_ROAD_HALF_WIDTH / metersPerPixel(at.lat) + BORNE_GAP;
+      const distance = BORNE_ROAD_HALF_WIDTH / metresPerPixel(map, at.lat) + BORNE_GAP;
       marker.setOffset([nx * distance, ny * distance]);
     }
   }
@@ -1194,7 +1336,7 @@ const Carte = (() => {
     overlay = geojson;
     const set = () => map.getSource("couche")?.setData(geojson || EMPTY);
     set();
-    if (!map.loaded()) map.once("load", set);
+    if (!loadedMaps.has(map)) map.once("load", set);
     if (!overlayBound) {
       overlayBound = true;
       map.on("moveend", () => overlayLabelsFor(map));
@@ -1293,29 +1435,159 @@ const Carte = (() => {
   function showPrevious(map, geojson) {
     const set = () => map.getSource("precedents")?.setData(geojson || EMPTY);
     set();
-    if (!map.loaded()) map.once("load", set);  // avant le chargement, la source peut être refaite vide
+    if (!loadedMaps.has(map)) map.once("load", set);  // avant le chargement, la source peut être refaite vide
   }
 
+  /** Droite de la largeur dans la visionneuse (src/nez.js) : geojson (LineString et deux Point), ou null pour la retirer. */
+  function showNez(map, geojson) {
+    const set = () => map.getSource("nez")?.setData(geojson || EMPTY);
+    set();
+    if (geojson && !loadedMaps.has(map)) map.once("load", set);
+  }
+
+  /** Travers du profil de la photo (Profil.mapTrace) tant que la fenêtre du profil est ouverte : geojson, ou null pour l'effacer. */
+  function showTravers(map, geojson) {
+    const set = () => map.getSource("travers")?.setData(geojson || EMPTY);
+    set();
+    if (geojson && !loadedMaps.has(map)) map.once("load", set);
+  }
+
+  // Curseurs des bords recalés à la main (profil en travers, toujours présents fenêtre ouverte) : un petit trait perpendiculaire à la droite de coupe
+  // par bord, glissé le long d'elle seulement (projection du pointeur sur la droite, sans aimant) ; zone de prise invisible plus
+  // large que le trait (voir .bord-curseur dans style.css)
+  // Curseurs des accotements (verts, plus fins) : même mécanisme, leur propre liste
+  const bordCurseurs = [], accotementCurseurs = [];
+
+  /** Curseurs des bords du travers du profil sur la carte, ou aucun si spec est null. spec : { repere : [origine, point à 1 m à
+   * droite] ([lon, lat]), x : { côté : position (m, < 0 à gauche) }, couleur, limite(côté, x) : position permise la plus proche,
+   * texte(côté, x) : repère affiché pendant le glissement, deplace(côté, x) : au lâcher ou 300 ms après la dernière molette }. */
+  function showBords(map, spec) {
+    curseursTravers(map, spec, bordCurseurs, "bord", "Bord");
+  }
+
+  /** Curseurs des accotements du travers (mêmes réglages que showBords, même spec ; trait vert plus fin, classe « accotement-curseur »). */
+  function showAccotements(map, spec) {
+    curseursTravers(map, spec, accotementCurseurs, "accotement-curseur", "Accotement");
+  }
+
+  /** Curseurs glissés le long de la droite de coupe : liste (celle des curseurs posés, vidée d'abord), classe CSS ajoutée à
+   * « bord-curseur », nom pour l'accessibilité et l'infobulle. */
+  function curseursTravers(map, spec, list, extraClass, nom) {
+    for (const marker of list.splice(0)) marker.remove();
+    if (!spec) return;
+    const [o, p] = spec.repere, k = 111320, c = Math.cos(o[1] * Math.PI / 180);
+    const [ux, uy] = [(p[0] - o[0]) * c * k, (p[1] - o[1]) * k], norm2 = ux * ux + uy * uy;
+    const at = (x) => [o[0] + x * (p[0] - o[0]), o[1] + x * (p[1] - o[1])];  // lon, lat à x m à droite de l'origine
+    const along = (lngLat) => (((lngLat.lng - o[0]) * c * k) * ux + ((lngLat.lat - o[1]) * k) * uy) / norm2;  // x du pointeur projeté sur la droite
+    const bearing = Math.atan2(ux, uy) * 180 / Math.PI;  // cap de la droite de coupe (degrés, depuis le nord, vers l'est)
+    for (const side of Object.keys(spec.x)) {
+      const element = document.createElement("div");
+      element.className = `bord-curseur ${extraClass}`;
+      element.style.setProperty("--curseur", spec.couleur);
+      element.dataset.cote = side;
+      element.setAttribute("role", "slider");
+      element.setAttribute("aria-label", `${nom} ${side}`);
+      element.title = `Glisser ${nom === "Bord" ? "le bord" : "l'accotement"} ${side} le long de la droite de coupe`;
+      const marker = new maplibregl.Marker({ element, rotation: bearing + 90, rotationAlignment: "map", pitchAlignment: "map" })
+        .setLngLat(at(spec.x[side])).addTo(map);
+      let drag = null, readout = null;
+      const point = (event) => {
+        const box = map.getCanvasContainer().getBoundingClientRect();
+        return map.unproject([event.clientX - box.left, event.clientY - box.top]);
+      };
+      for (const type of ["mousedown", "touchstart", "dblclick", "click"]) element.addEventListener(type, (event) => event.stopPropagation());
+      element.addEventListener("pointerdown", (event) => {
+        if (event.button) return;
+        event.preventDefault();
+        event.stopPropagation();
+        try { element.setPointerCapture(event.pointerId); } catch { /* pointeur synthétique (essais) : sans capture */ }
+        drag = { grab: along(point(event)) - spec.x[side], x: spec.x[side], moved: false };  // écart de prise : le trait ne saute pas
+        element.classList.add("saisi");
+        readout = new maplibregl.Marker({ element: Object.assign(document.createElement("div"), { className: "bord-repere" }), offset: [0, -30] })
+          .setLngLat(at(drag.x)).addTo(map);
+        readout.getElement().textContent = spec.texte(side, drag.x);
+      });
+      element.addEventListener("pointermove", (event) => {
+        if (!drag) return;
+        drag.x = spec.limite(side, along(point(event)) - drag.grab);
+        drag.moved = true;
+        marker.setLngLat(at(drag.x));
+        readout.setLngLat(at(drag.x)).getElement().textContent = spec.texte(side, drag.x);
+      });
+      const release = () => {
+        if (!drag) return;
+        const done = drag;
+        drag = null;
+        element.classList.remove("saisi");
+        readout?.remove();
+        readout = null;
+        if (done.moved) spec.deplace(side, done.x);
+      };
+      element.addEventListener("pointerup", release);
+      element.addEventListener("pointercancel", release);
+      // Molette au survol du curseur (et seulement là : ailleurs, la carte zoome) : réglage fin le long de la droite, sens fixe
+      // (vers le bas : à droite du profil, vers le haut : à gauche, quelle que soit l'orientation de la carte), 1 cm par cran,
+      // 10 cm avec Maj. Un cran de souris (100 px, ou 3 lignes) = un pas ; le pavé tactile s'accumule (un pas par 100 px).
+      // mêmes limites qu'au glissement ; le repère en mètres reste affiché ; un seul recalcul (deplace) 300 ms après le dernier cran
+      let wheel = null, accumulated = 0;
+      element.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (drag) return;
+        const raw = event.deltaY || event.deltaX;  // Maj : certains navigateurs passent le défilement en horizontal
+        accumulated += event.deltaMode === 1 ? raw * 100 / 3 : event.deltaMode === 2 ? raw * 100 : raw;
+        const notches = Math.trunc(accumulated / 100);
+        accumulated -= notches * 100;
+        if (!wheel) wheel = { x: spec.x[side], readout: null, timer: null };
+        if (notches) wheel.x = spec.limite(side, wheel.x + notches * (event.shiftKey ? 0.1 : 0.01));
+        if (!wheel.readout) {
+          wheel.readout = new maplibregl.Marker({ element: Object.assign(document.createElement("div"), { className: "bord-repere" }), offset: [0, -30] })
+            .setLngLat(at(wheel.x)).addTo(map);
+        }
+        marker.setLngLat(at(wheel.x));
+        wheel.readout.setLngLat(at(wheel.x)).getElement().textContent = spec.texte(side, wheel.x);
+        clearTimeout(wheel.timer);
+        wheel.timer = setTimeout(() => {
+          const done = wheel;
+          wheel = null;
+          accumulated = 0;
+          done.readout.remove();
+          if (done.x !== spec.x[side] && element.isConnected) spec.deplace(side, done.x);
+        }, 300);
+      }, { passive: false });
+      list.push(marker);
+    }
+  }
+
+  let measuresMap = null, measuresKey = "";
+
   function showMeasures(map, geojson) {
-    shownMeasures = geojson;
-    map.getSource("mesures")?.setData(geojson);
+    const raw = typeof geojson === "string" ? geojson : null;
+    const key = raw ?? JSON.stringify(geojson);
+    const source = map.getSource("mesures");
+    if (map === measuresMap && key === measuresKey && source) return;
+    measuresMap = source ? map : null;
+    measuresKey = source ? key : "";
+    const data = raw ? JSON.parse(raw) : geojson;
+    shownMeasures = data;
+    source?.setData(data);
     for (const marker of labels.splice(0)) marker.remove();
     sublabels.length = 0;
     stacked.length = 0;
     labelMap = map;
-    for (const feature of geojson.features) {
+    for (const feature of data.features) {
       const { label, sublabel, kind: featureKind } = feature.properties;
       const coords = feature.geometry.type === "Point" ? feature.geometry.coordinates
         : middle(feature.geometry.coordinates);
       if (label) {
         const element = document.createElement("div");
-        // Triangulation : fond d'une autre couleur, pour les points gardés et pour les distances
-        element.className = "etiquette" + ({ triangule: " tri-point", distance: " tri" }[featureKind] || "");
+        // Triangulation : fond d'une autre couleur, pour les points gardés
+        element.className = "etiquette" + ({ triangule: " tri-point" }[featureKind] || "");
         element.textContent = label;
         const marker = new maplibregl.Marker({ element, offset: labelOffset(element) }).setLngLat(coords).addTo(map);
         labels.push(marker);
         stacked.push(marker);
-        if (feature.geometry.type === "LineString") {  // largeur, distance : à côté du trait (voir besideLine)
+        if (feature.geometry.type === "LineString") {  // largeur : à côté du trait (voir besideLine)
           const line = feature.geometry.coordinates;
           lineEnds.set(marker, [line[0], line[line.length - 1]]);
         }
@@ -1416,8 +1688,9 @@ const Carte = (() => {
 
   /** Image de la carte telle qu'affichée (vue Bird Eye, traits des mesures, tracé en cours), avec par-dessus ce que la carte
    * pose en HTML : étiquettes des mesures et longueur en cours (à leur place, couleur, police et inclinaison), échelle et
-   * attribution des sources. Promesse d'un PNG (Blob). */
-  async function capture(map) {
+   * attribution des sources. Promesse d'un PNG (Blob). `nue` : sans l'échelle ni le cadre de l'attribution (contrôles de la carte), pour le bouton
+   * de capture, mais avec la mention des sources en petit, discrète, en bas à droite ; les étiquettes des mesures, posées en HTML par-dessus le canevas, y sont reportées. */
+  async function capture(map, { nue = false } = {}) {
     const canvas = map.getCanvas(), container = map.getContainer(), box = container.getBoundingClientRect();
     // tampon WebGL lu pendant un rendu (sinon vide)
     const out = await new Promise((resolve) => {
@@ -1456,9 +1729,36 @@ const Carte = (() => {
       g.fillText(text, 0, 0);
       g.restore();
     };
+    // Curseur de vue (croix, cône, ligne de cap) : marqueur SVG posé sur la carte, redessiné ici à sa position projetée
+    if (viewMarker?._map && lastView) {
+      const [lonlat, heading, fov] = lastView, at = map.project(lonlat), reach = Math.hypot(canvas.clientWidth, canvas.clientHeight);
+      g.save();
+      g.translate(at.x * k, at.y * k);
+      g.scale(k, k);
+      g.rotate(((heading ?? 0) + map.getBearing()) * Math.PI / 180);
+      if (heading != null) {
+        const half = Math.min(fov || 90, 170) / 2 * Math.PI / 180, r = 70;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(-r * Math.sin(half), -r * Math.cos(half));
+        g.arc(0, 0, r, -Math.PI / 2 - half, -Math.PI / 2 + half);
+        g.closePath();
+        g.globalAlpha = 0.25; g.fillStyle = CURSEUR; g.fill();
+        g.globalAlpha = 1; g.strokeStyle = CURSEUR; g.lineWidth = 1.5; g.stroke();
+        g.globalAlpha = 0.6; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -reach); g.stroke();
+        g.globalAlpha = 1;
+      }
+      g.lineCap = "round";
+      for (const [color, width] of [["#ffffff", 6], [CURSEUR, 3]]) {
+        g.strokeStyle = color; g.lineWidth = width;
+        g.beginPath(); g.moveTo(-8, 0); g.lineTo(8, 0); g.moveTo(0, -8); g.lineTo(0, 8); g.stroke();
+      }
+      g.restore();
+    }
     container.querySelectorAll(".maplibregl-marker .etiquette, .maplibregl-marker.etiquette, .dessus-etiquette").forEach((el) => draw(el));
     // échelle : trait encadré et sa longueur, comme MapLibre
-    const scale = container.querySelector(".maplibregl-ctrl-scale");
+    const scale = nue ? null : container.querySelector(".maplibregl-ctrl-scale");
     if (scale) {
       const r = scale.getBoundingClientRect(), x = (r.left - box.left) * k, y = (r.top - box.top) * k, w = r.width * k, h = r.height * k;
       g.fillStyle = "rgba(255, 255, 255, 0.75)";
@@ -1475,8 +1775,21 @@ const Carte = (() => {
       g.fillText(scale.textContent, x + 4 * k, y + h / 2);
     }
     // sources (licences) : en bas à droite
-    const credit = (container.querySelector(".maplibregl-ctrl-attrib-inner")?.textContent || "").trim();
-    if (credit) {
+    const credit = (container.querySelector(".maplibregl-ctrl-attrib-inner")?.textContent || "").replace(/\s+/g, " ").trim();
+    if (credit && nue) {  // image nue : mention discrète (blanc translucide, contour sombre), sans cadre ni fond
+      const dpr = (container.ownerDocument?.defaultView || window).devicePixelRatio || 1;
+      g.save();
+      g.font = `${10 * dpr}px sans-serif`;
+      g.textAlign = "right";
+      g.textBaseline = "alphabetic";
+      g.lineJoin = "round";
+      g.lineWidth = 2 * dpr;
+      g.strokeStyle = "rgba(0, 0, 0, 0.5)";
+      g.fillStyle = "rgba(255, 255, 255, 0.7)";
+      g.strokeText(credit, out.width - 4 * dpr, out.height - 4 * dpr);
+      g.fillText(credit, out.width - 4 * dpr, out.height - 4 * dpr);
+      g.restore();
+    } else if (credit) {
       g.font = `${11 * k}px sans-serif`;
       const pad = 4 * k, tw = g.measureText(credit).width;
       g.fillStyle = "rgba(255, 255, 255, 0.8)";
@@ -1499,11 +1812,13 @@ const Carte = (() => {
 
   function showHandles(map, list, moved) {
     onMoved = moved;
-    const key = JSON.stringify(list);
+    const raw = typeof list === "string" ? list : null;
+    const key = raw ?? JSON.stringify(list);
     if (dragging || key === handlesKey) return;
     handlesKey = key;
+    const points = raw ? JSON.parse(raw) : list;
     for (const marker of handles.splice(0)) marker.remove();
-    list.forEach(([lon, lat], index) => {
+    points.forEach(([lon, lat], index) => {
       const element = document.createElement("div");
       element.className = "poignee";
       element.title = "Glisser pour recaler ce point sur la carte";
@@ -1529,6 +1844,7 @@ const Carte = (() => {
    * étiquette d'une hauteur) passe en `to`, avant le recalcul au lâcher. */
   function follow(map, from, to) {
     if (!shownMeasures) return;
+    measuresKey = "";
     const same = (c) => Math.abs(c[0] - from[0]) < 1e-9 && Math.abs(c[1] - from[1]) < 1e-9;
     const move = (c) => same(c) ? to : c;
     for (const feature of shownMeasures.features) {
@@ -1552,10 +1868,10 @@ const Carte = (() => {
   let viewMarker = null, viewShape = "";
 
   /** Photo affichée et vue : cap (degrés), champ horizontal (degrés), ou heading null. Cône
-   * de 70 pixels et axe jusqu'au bord de la carte, quelle que soit l'échelle : image SVG posée
+   * de 70 pixels et axe jusqu'au bord de la carte, quelle que soit l'échelle (cross faux : sans la croix de la caméra) : image SVG posée
    * sur la carte (marqueur HTML), tournée au cap de la vue. Tourner la vue ne redessine pas la
    * carte, seule l'image tourne (une couche GeoJSON la faisait redessiner à chaque image). */
-  function showView(map, lonlat, heading, fov) {
+  function showView(map, lonlat, heading, fov, cross = true) {
     if (!lonlat) {
       viewMarker?.remove();
       viewMarker = null;
@@ -1573,11 +1889,11 @@ const Carte = (() => {
         map.on("resize", () => { viewShape = ""; if (lastView) showView(map, ...lastView); });
       }
     }
-    lastView = [lonlat, heading, fov];
+    lastView = [lonlat, heading, fov, cross];
     const canvas = map.getCanvas();
     const reach = Math.ceil(Math.hypot(canvas.clientWidth, canvas.clientHeight) || 1000);  // carte pas encore mise en page
     const half = Math.min(fov || 90, 170) / 2;
-    const shape = `${heading != null}|${Math.round(half * 10)}|${reach}`;
+    const shape = `${heading != null}|${Math.round(half * 10)}|${reach}|${cross}`;
     if (shape !== viewShape) {  // champ ou taille changés : image refaite
       viewShape = shape;
       const r = 70, rad = (d) => (d * Math.PI) / 180;
@@ -1588,8 +1904,8 @@ const Carte = (() => {
       // croix : pas une pastille de la couche
       viewMarker.getElement().innerHTML = `<svg width="${2 * reach}" height="${2 * reach}"
         viewBox="${-reach} ${-reach} ${2 * reach} ${2 * reach}">${cone}
-        <path d="M-8 0H8M0 -8V8" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
-        <path d="M-8 0H8M0 -8V8" stroke="${CURSEUR}" stroke-width="3" stroke-linecap="round"/></svg>`;
+        ${cross ? `<path d="M-8 0H8M0 -8V8" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+        <path d="M-8 0H8M0 -8V8" stroke="${CURSEUR}" stroke-width="3" stroke-linecap="round"/>` : ""}</svg>`;
     }
     viewMarker.setLngLat(lonlat).setRotation(heading ?? 0);
     if (!viewMarker._map) viewMarker.addTo(map);
@@ -1643,19 +1959,88 @@ const Carte = (() => {
   }
   const SEARCH_LIMIT = 50, SEARCH_LIMIT_FILTERED = 1000;
 
-  /** Fiche STAC d'une photo, par son identifiant. */
-  async function photoById(id) {
-    const response = await fetch(`${apiUrl}/search?ids=${encodeURIComponent(id)}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    return (data.features || [])[0] || null;
+  const PHOTO_CACHE_MAX = 200;
+  const photoCache = new Map();  // `${apiUrl}|${id}` -> fiche STAC (ordre LRU)
+  const photoInFlight = new Map();  // requêtes photoById en cours
+
+  /** Fiche STAC d'une photo, par son identifiant (cache LRU en mémoire et déduplication des requêtes). */
+  function photoById(id) {
+    const key = `${apiUrl}|${id}`;
+    if (photoCache.has(key)) {
+      const found = photoCache.get(key);
+      photoCache.delete(key);
+      photoCache.set(key, found);
+      return Promise.resolve(found);
+    }
+    const pending = photoInFlight.get(key);
+    if (pending) return pending;
+    const req = (async () => {
+      const response = await fetch(`${apiUrl}/search?ids=${encodeURIComponent(id)}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const feature = (data.features || [])[0] || null;
+      if (feature) {
+        if (photoCache.size >= PHOTO_CACHE_MAX) photoCache.delete(photoCache.keys().next().value);
+        photoCache.set(key, feature);
+      }
+      return feature;
+    })().finally(() => {
+      if (photoInFlight.get(key) === req) photoInFlight.delete(key);
+    });
+    photoInFlight.set(key, req);
+    return req;
+  }
+
+  const ESSAIS_PHOTO_ALEATOIRE = 6;  // tirages de séquence avant de renoncer (un tirage tombe souvent hors filtre)
+
+  /**
+   * Photo (fiche STAC) tirée au hasard sur l'instance courante, parmi celles qui passent le filtre `accept`
+   * (fiche -> booléen). Par essai (`ESSAIS_PHOTO_ALEATOIRE` au plus, 2 requêtes chacun) : une séquence au hasard (date de création tirée
+   * entre `since` ou 2022 et maintenant, première séquence créée ensuite, du producteur `producer` si donné),
+   * puis un instant au hasard dans sa durée et 20 photos à partir de lui, dont une est tirée parmi celles qui
+   * passent `accept`. Séquences et instants ne sont pas équiprobables (une séquence isolée dans le temps est plus
+   * souvent tirée) ; rend null si aucun essai n'aboutit.
+   */
+  async function randomPhoto(accept, { since = null, producer = null } = {}) {
+    const get = async (path, params) => {
+      const response = await fetch(`${apiUrl}/${path}?${new URLSearchParams(params)}`);
+      if (!response.ok) {
+        // Détail donné par l'API (« message »), s'il y en a un
+        let detail = "";
+        try { detail = (await response.json()).message || ""; } catch { /* corps absent ou illisible */ }
+        throw new Error(`HTTP ${response.status}${detail ? ` : ${detail}` : ""}`);
+      }
+      return response.json();
+    };
+    const start = since ? Date.parse(since) : Date.UTC(2022, 0, 1);
+    // Producteur : ses séquences sont les « enfants » de sa collection d'utilisateur (le méta-catalogue n'en a pas :
+    // le filtre `accept` seul s'applique alors). Sinon : toutes les séquences de l'instance.
+    const byProducer = producer && apiUrl !== META_API;
+    for (let attempt = 0; attempt < ESSAIS_PHOTO_ALEATOIRE; attempt++) {
+      const created = new Date(start + Math.random() * Math.max(0, Date.now() - start)).toISOString();
+      const params = { limit: 1, sortby: "+created", filter: `created > '${created}'` };
+      const collection = byProducer
+        ? ((await get(`users/${encodeURIComponent(producer)}/collection`, params)).links || []).find((l) => l.rel === "child")
+        : ((await get("collections", params)).collections || [])[0];
+      const [from, to] = ((collection?.extent?.temporal?.interval || [])[0] || []).map((d) => Date.parse(d));
+      if (!collection || !(to >= from)) continue;
+      const at = new Date(from + Math.random() * (to - from)).toISOString();
+      const features = (await get("search", {
+        collections: JSON.stringify([collection.id]), datetime: `${at}/..`, sortby: "+ts", limit: 20,
+      })).features || [];
+      const accepted = features.filter((f) => accept(f));
+      if (accepted.length) return accepted[Math.floor(Math.random() * accepted.length)];
+    }
+    return null;
   }
 
   return {
     PANORAMAX_API: META_API, GEOPF, OFM_STYLE: VECTOR_BASES.ofm.style,
-    createMap, setBackground, setNetworkVisible, showAdmin, setExpressYear, pcrsAt, instances, setInstance, setFilter,
-    showMeasures, showPrevious, showOverlay, showHandles, showView, showMilestones, setMilestones, setCadastre,
+    createMap, setBackground, setNetworkVisible, showAdmin, setExpressYear, instances, setInstance, setFilter, resolveSequence, setSequence,
+    showMeasures, showPrevious, showNez, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
     onAim: (fn) => { aimListener = fn; }, aimedParcel: aimedParcelNow, apiUrl: () => apiUrl,
-    capture, nearestPhoto, photosNear, photoById, metresBetween,
+    capture, nearestPhoto, photosNear, photoById, randomPhoto, metresBetween,
   };
 })();
+
+export { Carte };

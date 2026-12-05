@@ -1,0 +1,171 @@
+<!doctype html><meta charset="utf-8"><title>Images quadrillées de la vue du dessus : flèches de rabattement et photos voisines</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Pas un contrôle : produit, pour lire les flèches à l'œil, une image PNG de la vue du dessus seule (photo projetée au sol, rien
+     d'autre) de chaque flèche de tests/mire-calage.js et de ses voisines -1 et +1 dans la séquence (liens STAC prev / next), photo ouverte
+     avec les clés du navigateur vidées et le tangage du PROFIL de campagne forcé (comme le régime « profil » de essai-calage-reel.html).
+     Image : 800 x 1500 px, 2 cm par pixel ; en travers de -8 à +8 m (positif à droite), le long de +15 m (en haut, devant) à -15 m, dans le
+     repère de la route (cap de la route trouvé par Dessus.roadHeading, à quelques degrés du cap du véhicule). La caméra est en
+     (x0, y0) = (400, 750) : 1 m de grille = 50 px. Grille : trait fin tous les 1 m, trait marqué tous les 5 m, graduations en mètres,
+     tics tous les 10 cm sur les bords. Déposée dans tests/captures/quadrillage-<photo>.png ; une ligne « QUAD {json} » par image.
+     #ids=<id>,… : flèches choisies (début d'identifiant suffisant) ; #dec=0,-1,1 : décalages (défaut : les trois).
+     Lancer : tools/essais.sh essai-calage-quadrillage#ids=… (par lots de 3 flèches). -->
+<iframe id="f" src="about:blank" style="width:1400px;height:900px"></iframe>
+<script src="commun.js"></script>
+<script src="marquages.js"></script>
+<script src="mire-calage.js"></script>
+<script>
+const { log, soon, expect, fail, fin } = Essai;
+const { busy } = Marquages;
+const CHOSEN = /ids=([\w,-]+)/.exec(location.hash)?.[1].split(",");
+const OFFSETS = (/dec=([\d,+-]+)/.exec(location.hash)?.[1] ?? "0,-1,1").split(",").map(Number);
+const WAIT = 90000, W = 800, H = 1500, M = 0.02, ACROSS0 = -8, ALONG0 = 15, PX = Marquages.PX;
+const frame = document.getElementById("f");
+const vehicleOf = (date) => (date >= "2026-01-01" ? "clio-2026" : date < "2025-06-24" ? "clio" : date < "2025-07-10" ? "captur-bleu" : "captur-bicolore");
+const T0 = Date.now(), BUDGET = 780000;
+const elapsed = () => ((Date.now() - T0) / 1000).toFixed(0) + " s";
+const getJson = async (url, what) => {
+  for (let k = 1; k <= 3; k++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return await r.json();
+    } catch (e) { log(`  STAC ${what} : essai ${k}/3 échoué (${e.name === "TimeoutError" ? "délai de 20 s" : e.message})`); }
+  }
+  return null;
+};
+const features = new Map();
+const feature = async (id) => {
+  if (!features.has(id)) features.set(id, (await getJson(`https://panoramax.ign.fr/api/search?ids=${id}`, id))?.features?.[0] ?? null);
+  return features.get(id);
+};
+async function neighbour(id, k) {  // identifiant de la photo k places plus loin dans la séquence (liens STAC prev / next), ou null
+  let cur = await feature(id), found = null;
+  for (let step = 0; step < Math.abs(k) && cur; step++) {
+    const l = cur.links?.find((x) => x.rel === (k < 0 ? "prev" : "next"));
+    if (!l) { cur = null; break; }
+    found = l.id;
+    if (step < Math.abs(k) - 1) cur = await getJson(l.href, `${l.id} (voisine de ${id})`);
+  }
+  return cur ? found : null;
+}
+const status = (w) => w.document.querySelector("#dessus-etat").textContent.replace(/\s+/g, " ");
+async function toRoute(w) {
+  const D = w.modules.Dessus, box = w.document.querySelector("#dessus-verticales");
+  if (D.layersNow().layers[0].pose.groundTilt) return true;
+  if (!box || box.disabled) return false;
+  box.click();
+  return soon(() => !busy(w) && Boolean(D.layersNow()?.layers[0]?.pose.groundTilt), 30000);
+}
+async function forceProfilePitch(w) {
+  const D = w.modules.Dessus, $ = (s) => w.document.querySelector(s), target = D.layersNow().layers[0].pose.pitch_default ?? 0;
+  const box = $("#dessus-tangage-force"), slider = $("#dessus-tangage");
+  if (!(await soon(() => !box.disabled && !busy(w), 30000))) return false;
+  box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true }));
+  if (!(await soon(() => !slider.disabled && !busy(w) && /forcé/.test(status(w)), WAIT))) return false;
+  slider.value = target; slider.dispatchEvent(new Event("input", { bubbles: true })); slider.dispatchEvent(new Event("change", { bubbles: true }));
+  await soon(() => busy(w), 3000);
+  return soon(() => !busy(w) && /forcé/.test(status(w)) && Number(slider.value) === target, WAIT);
+}
+// Vue de la photo seule (comme Marquages.bigView) mais en couleur : échantillonneur (est, nord) -> [r, v, b] ou null
+function colourView(Dessus, layer, terrain) {
+  const canvas = Dessus.render([layer], terrain, layer.pose, null, PX), g = canvas.getContext("webgl2");
+  const rgba = new Uint8Array(4 * PX * PX);
+  g.readPixels(0, 0, PX, PX, g.RGBA, g.UNSIGNED_BYTE, rgba);
+  const step = 2 * Dessus.REACH / PX;
+  return (east, north) => {
+    const x = (east + Dessus.REACH) / step - 0.5, y = (north + Dessus.REACH) / step - 0.5, i = Math.floor(x), j = Math.floor(y);
+    if (i < 0 || j < 0 || i >= PX - 1 || j >= PX - 1) return null;
+    const u = x - i, t = y - j, out = [0, 0, 0];
+    for (const [a, b, wgt] of [[i, j, (1 - u) * (1 - t)], [i + 1, j, u * (1 - t)], [i, j + 1, (1 - u) * t], [i + 1, j + 1, u * t]]) {
+      const k = 4 * (b * PX + a);
+      if (rgba[k + 3] <= 100) return null;
+      for (let c = 0; c < 3; c++) out[c] += wgt * rgba[k + c];
+    }
+    return out;
+  };
+}
+function drawGrid(x) {  // grille sur le canvas : x0 = 400 px, y0 = 750 px (la caméra) ; 1 m = 50 px
+  const x0 = -ACROSS0 / M, y0 = ALONG0 / M, px = 1 / M;
+  const col = (a) => `rgba(255,0,255,${a})`;
+  for (let k = Math.ceil(ACROSS0); k <= -ACROSS0; k++) {  // lignes en travers (verticales)
+    const major = k % 5 === 0;
+    x.fillStyle = col(major ? 0.7 : 0.4);
+    major ? x.fillRect(x0 + k * px - 1, 0, 2, H) : x.fillRect(x0 + k * px, 0, 1, H);
+  }
+  for (let k = -ALONG0; k <= ALONG0; k++) {  // lignes le long (horizontales)
+    const major = k % 5 === 0, y = y0 - k * px;
+    x.fillStyle = col(major ? 0.7 : 0.4);
+    major ? x.fillRect(0, y - 1, W, 2) : x.fillRect(0, y, W, 1);
+  }
+  x.fillStyle = "#ff0";  // tics tous les 10 cm sur les 4 bords (plus longs tous les 50 cm)
+  for (let c = 0; c <= 160; c++) {
+    const q = c * 5, len = c % 5 === 0 ? 12 : 6;
+    x.fillRect(Math.min(q, W - 1), 0, 1, len); x.fillRect(Math.min(q, W - 1), H - len, 1, len);
+  }
+  for (let c = 0; c <= 300; c++) {
+    const r = c * 5, len = c % 5 === 0 ? 12 : 6;
+    x.fillRect(0, Math.min(r, H - 1), len, 1); x.fillRect(W - len, Math.min(r, H - 1), len, 1);
+  }
+  x.font = "bold 12px monospace"; x.textBaseline = "middle";
+  const label = (t, cx, cy, align) => {
+    x.textAlign = align; x.lineWidth = 3; x.strokeStyle = "#000"; x.strokeText(t, cx, cy); x.fillStyle = "#fff"; x.fillText(t, cx, cy);
+  };
+  for (let k = Math.ceil(ACROSS0); k <= -ACROSS0; k++) label((k > 0 ? "+" : "") + k, Math.min(Math.max(x0 + k * px, 12), W - 12), 24, "center");  // en travers : en haut
+  for (let k = -ALONG0; k <= ALONG0; k++) label((k > 0 ? "+" : "") + k, 16, Math.min(Math.max(y0 - k * px, 8), H - 8) + (k === ALONG0 ? 8 : 0), "left");  // le long : à gauche
+  label("travers (m), + = droite", W / 2, 44, "center"); label("le long (m), + = devant", 16, 10, "left");
+  label("caméra (0,0)", x0 + 6, y0 + 14, "left");
+}
+async function image(origin, k, id) {
+  const tag = `${origin.slice(0, 8)}${k >= 0 ? "+" : ""}${k} ${id.slice(0, 8)}`;
+  log(`photo ${id} (${k >= 0 ? "+" : ""}${k} de ${origin}) : début à ${elapsed()}`);
+  const w = await Marquages.open(frame, id, { voisines: false, vider: true });
+  if (!expect(`${tag} : photo ouverte`, Boolean(w))) return false;
+  try {
+    const date = (await feature(id))?.properties?.datetime?.slice(0, 10) ?? null;
+    if (!expect(`${tag} : date STAC connue`, Boolean(date))) return false;
+    const prof = await Marquages.awaitProfile(w, date, id);
+    if (!expect(`${tag} : profil de campagne appliqué (photo ${id} attendue, affichée ${prof.shown} ; attendu ${prof.expected.height} m, ${prof.expected.pitch}° ; vu ${prof.height} m, ${prof.pitch}°)`, prof.ok)) return false;
+    if (!expect(`${tag} : vue calée par la route`, await toRoute(w))) return false;
+    if (!expect(`${tag} : tangage du profil forcé`, await forceProfilePitch(w))) return false;
+    const Dessus = w.modules.Dessus, now = Dessus.layersNow(), main = now.layers[0], pose = main.pose;
+    const view = colourView(Dessus, main, now.terrain);
+    const gray = Marquages.bigView(Dessus, main, now.terrain), th = Dessus.roadHeading(gray, pose.heading);
+    const ua = [Math.sin(th), Math.cos(th)], us = [ua[1], -ua[0]];
+    const c = new OffscreenCanvas(W, H), x = c.getContext("2d"), data = x.createImageData(W, H);
+    for (let r = 0; r < H; r++) for (let q = 0; q < W; q++) {
+      const a = ALONG0 - (r + 0.5) * M, s = ACROSS0 + (q + 0.5) * M, v = view(a * ua[0] + s * us[0], a * ua[1] + s * us[1]), i = 4 * (r * W + q);
+      data.data[i] = v ? v[0] : 40; data.data[i + 1] = v ? v[1] : 40; data.data[i + 2] = v ? v[2] : 40; data.data[i + 3] = 255;
+    }
+    x.putImageData(data, 0, 0);
+    drawGrid(x);
+    const name = `quadrillage-${id}.png`;
+    const res = await fetch(`/capture/${name}`, { method: "POST", body: await c.convertToBlob({ type: "image/png" }) });
+    if (!expect(`${tag} : image déposée`, res.ok)) return false;
+    const st = status(w), inside = /inclinaison de la route \((.*)\), ±/.exec(st)?.[1] || "";
+    const src = /tangage [+-]?[\d,.]+°(.*?)(?:, roulis de la séquence)?$/.exec(inside)?.[1]?.trim();
+    const rec = { origine: origin, photo: id, decalage: k, vehicule: date ? vehicleOf(date) : null, date, hauteur_m: Number(pose.height.toFixed(3)), profil_attendu: prof.expected, photo_affichee: pose.pic,
+      tangage_deg: Number(w.document.querySelector("#dessus-tangage").value), roulis_deg: Number((pose.roll_defect || 0).toFixed(2)),
+      devers: w.document.querySelector("#dessus-part-devers").textContent, source_tangage: "profil forcé" + (src ? ` (lu : ${src})` : ""),
+      m_par_px: M, x0_px: -ACROSS0 / M, y0_px: ALONG0 / M, cap_photo_deg: Number(pose.heading.toFixed(2)), cap_route_deg: Number((th * 180 / Math.PI).toFixed(2)),
+      fichier: name };
+    if (!expect(`${tag} : hauteur et tangage égaux au profil attendu, photo affichée = demandée`, pose.pic === id && rec.hauteur_m === prof.expected.height && rec.tangage_deg === prof.expected.pitch)) return false;
+    log("QUAD " + JSON.stringify(rec));
+    return true;
+  } catch (e) { await fail(`${tag} : ${e.stack || e}`); return false; }
+}
+(async () => {
+  frame.src = "about:blank";
+  const arrows = MireCalage.filter((m) => m.type === "fleche" && (!CHOSEN || CHOSEN.some((c) => m.id.startsWith(c))));
+  log(`démarrage (#ids=${CHOSEN ? CHOSEN.join(",") : "toutes"}) : ${arrows.length} flèches, décalages ${OFFSETS.join(",")}`);
+  const failed = [];
+  for (const m of arrows) for (const k of OFFSETS) {
+    if (Date.now() - T0 > BUDGET) { failed.push(`${m.id} ${k} (temps écoulé)`); continue; }
+    const id = k === 0 ? m.id : await neighbour(m.id, k);
+    if (!id) { log(`ÉCHEC ${m.id} ${k} : aucune voisine dans la séquence`); failed.push(`${m.id} ${k} (aucune voisine)`); continue; }
+    if (!(await image(m.id, k, id))) failed.push(`${m.id} ${k} ${id}`);
+  }
+  log(`ÉCHECS : ${failed.length}${failed.length ? " : " + failed.join(" ; ") : ""}`);
+  await fin();
+})();
+</script>

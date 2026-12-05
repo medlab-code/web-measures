@@ -21,13 +21,9 @@ import geoid
 from core import host
 
 API_URL = "https://api.panoramax.xyz/api"
-# Service d'altimétrie de l'IGN : il refuse les rafales (HTTP 429). Ses requêtes partent une à
-# une, espacées, et un refus est retenté après une pause.
-THROTTLED = "data.geopf.fr/altimetrie/"
-SPACING = 0.25  # s entre deux requêtes au service
-RETRIES = (1.0, 3.0)  # pauses (s) avant de retenter après un refus
 TIMEOUT_MS = 30000  # délai par défaut d'une requête sans délai propre (images : le double), pas d'attente sans fin
-_throttle = None  # verrou des requêtes au service (créé dans la boucle asyncio)
+# La cadence et les reprises sur le service d'altimétrie IGN (et le cache géographie) sont gérées
+# une seule fois côté page par window.fetch (src/app.js : altiFetch, patientFetch).
 
 _local_run = host.run_task  # calcul sur place, sans arrière-plan (valeur par défaut du cœur)
 _geoid = None  # grille RAF20, une fois chargée
@@ -49,23 +45,10 @@ async def _fetch(url, timeout_ms):
     return await (asyncio.wait_for(request, timeout_ms / 1000.0) if timeout_ms else request)
 
 
-async def _fetch_throttled(url, timeout_ms):
-    global _throttle
-    if _throttle is None:
-        _throttle = asyncio.Lock()
-    for pause in RETRIES + (None,):
-        async with _throttle:
-            response = await _fetch(url, timeout_ms)
-            await asyncio.sleep(SPACING)
-        if response.status != 429 or pause is None:
-            return response
-        await asyncio.sleep(pause)
-
-
 async def _get(url, callback, as_json, timeout_ms):
     timeout_ms = timeout_ms or (TIMEOUT_MS if as_json else 2 * TIMEOUT_MS)
     try:
-        response = await (_fetch_throttled if THROTTLED in url else _fetch)(url, timeout_ms)
+        response = await _fetch(url, timeout_ms)
         if not response.ok:
             result = (None, "HTTP {}".format(response.status))
         elif as_json:
@@ -116,13 +99,18 @@ def run_task(function, args, done):
         asyncio.ensure_future(_run(function, args, done))
 
 
-async def load_geoid():
-    """Charge la grille du géoïde (altitude NGF) ; sans elle, pas d'altitude GPS de la caméra."""
+async def load_geoid(url=geoid.URL, data=None):
+    """Charge la grille du géoïde (altitude NGF, fichier du site) ; sans elle, pas d'altitude GPS de la caméra."""
     global _geoid
     try:
-        response = await pyfetch(geoid.URL)
-        if response.ok:
-            _geoid = geoid.Grid(await response.bytes())
+        if data is not None:
+            if hasattr(data, "to_py"):
+                data = data.to_py()
+            _geoid = geoid.Grid(bytes(data))
+        else:
+            response = await pyfetch(url)
+            if response.ok:
+                _geoid = geoid.Grid(await response.bytes())
     except Exception:
         traceback.print_exc()
     return _geoid is not None

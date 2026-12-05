@@ -5,13 +5,18 @@
 // boutons posés sur la carte : mesure de longueur, vue Bird Eye, capture et export géoréférencé.
 // Sorti de la page (app.js) : Resultats.init s'exécute à la même place qu'avant.
 
+import { Attente } from "./attente.js";
+import { Carte } from "./carte.js";
+import { Dessus } from "./dessus.js";
+
 const Resultats = {
   /** Branche les résultats et les boutons de la carte sur la page ; host : etat (état partagé), fonctions de la
    * page, et noms déclarés plus bas (lus à chaque appel). Rend ce dont la page se sert ailleurs. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
+    const $carte = (selector) => map.getContainer().querySelector(selector);  // cadre de la carte, là où elle se trouve (détachée : autre document)
     const {
-      etat, refresh, askFiche, showOverViewer, map, mapBox, setColumnFolded, setFolded, fold, columnFold, notice,
+      etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, notice, nez, saveAs, photoFileName,
     } = host;
 
     // Résultats ------------------------------------------------------------------------------
@@ -19,7 +24,7 @@ const Resultats = {
     let resultsKey = "";  // résultats affichés (sans les commentaires, que l'on est peut-être en train d'écrire)
 
     function showResults(list) {
-      const key = JSON.stringify(list.map((r) => [r.kind, r.id, r.text]));
+      const key = JSON.stringify(list.map((r) => [r.kind, r.id, r.text, r.confiance]));
       if (key === resultsKey) return;
       resultsKey = key;
       const ol = $("#resultats > ol");
@@ -44,14 +49,13 @@ const Resultats = {
         remove.setAttribute("aria-label", `Effacer : ${r.text}`);
         remove.addEventListener("click", () => {
           refresh(etat.app.delete_result(r.kind, r.id));
-          proposeDistance();
         });
         const line = document.createElement("div");
         line.className = "ligne";
         line.append(text);
         if (r.kind === "point" && !r.releve) {  // point de référence : sa fiche PDF, avec ses mesures
           const sheet = Object.assign(document.createElement("button"), {
-            type: "button", className: "fiche", title: "Fiche PDF de ce point et de ses mesures (impression du navigateur)",
+            type: "button", className: "fiche", title: "Fiche PDF de ce point et de ses mesures (enregistrée directement)", disabled: "ficheEnCours" in document.body.dataset,
             innerHTML: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
               + 'aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5" stroke-linejoin="round"/></svg>',
           });
@@ -78,7 +82,7 @@ const Resultats = {
     }
 
     /** Libellé d'un résultat : point de référence (pastille, incertitude) ou mesure (symbole, point
-     * d'arrivée, valeur, incertitude) ; autre forme (distance…) : le texte tel quel. */
+     * d'arrivée, valeur, incertitude) ; autre forme : le texte tel quel. */
     function resultLabel(r) {
       const span = (className, textContent) => Object.assign(document.createElement("span"), { className, textContent });
       const label = span("libelle", "");
@@ -88,6 +92,10 @@ const Resultats = {
       else if (measure) label.append(span("symbole", measure[1]), span("puce-point fin", measure[2]), span("valeur", measure[3]),
         span("incert", measure[4]));
       else label.textContent = r.text;
+      if (r.confiance) {  // inclinaison de la photo : confirmée, en désaccord ou non vérifiable (cœur : Calibration.confidence)
+        const etat = r.confiance.includes("désaccord") ? "desaccord" : r.confiance.includes("confirmée") ? "confirmee" : "non-verifiable";
+        label.append(span(`confiance ${etat}`, r.confiance));
+      }
       label.title = r.text;
       return label;
     }
@@ -100,24 +108,10 @@ const Resultats = {
       const points = measured.filter((r) => r.kind === "point").length, others = measured.length - points;
       const parts = [points && `${points} point${points > 1 ? "s" : ""}`, others && `${others} mesure${others > 1 ? "s" : ""}`]
         .filter(Boolean);
-      const done = Boolean(measured.length) && etat.exported === etat.app.export_geojson();
+      const done = Boolean(measured.length) && etat.exported !== null && etat.exported === etat.app.export_geojson();
       $("#resultats-infos").textContent = parts.length ? `${parts.join(" · ")} · ${done ? "exportés" : "non exportés"}` : "Aucune mesure";
       $("#resultats-infos").classList.toggle("a-exporter", Boolean(measured.length) && !done);
       $("#resultats-vide").hidden = Boolean(list.length);
-    }
-
-    /** Point effacé au milieu d'une chaîne (A–B–C) : propose de mesurer la distance A–C. */
-    function proposeDistance() {
-      const proposal = JSON.parse(etat.app.take_proposal());
-      if (!proposal) return;
-      const [i, j, a, c] = proposal;
-      const dialog = $("#proposer-distance");
-      dialog.querySelector("h2 span").textContent = `${a}–${c}`;
-      dialog.returnValue = "";
-      dialog.addEventListener("close", () => {
-        if (dialog.returnValue === "oui") refresh(etat.app.link_points(i, j));
-      }, { once: true });
-      showOverViewer(dialog);
     }
 
     // Vue du dessus (src/dessus.js) : photo reprojetée au sol sur la mini-carte
@@ -135,21 +129,30 @@ const Resultats = {
       return { near: [prev, next].filter(Boolean), far: far.filter(Boolean) };
     }
     let birdeyeFor = null;  // photo pour laquelle Bird Eye a été allumée : une autre photo l'éteint, rien n'est calculé sans clic
+    let calageFor = null;  // photo dont « Largeur dans la visionneuse » demande le calage Bird Eye, sans affichage (jusqu'à ce qu'il soit fait)
     function updateBirdeye() {
       if ($("#dessus").checked && etat.photo && birdeyeFor && birdeyeFor !== etat.photo.id) $("#dessus").checked = false;
+      if (calageFor && calageFor !== etat.photo?.id) calageFor = null;  // autre photo : calage interrompu avec la vue
+      if (calageFor && etat.app?.birdeye_impossible(calageFor)) {  // pose arrivée impossible : pas d'attente jusqu'à « trop long »
+        const pic = calageFor;
+        calageFor = null;
+        nez.calibrated(pic, false);
+      }
       const pose = etat.app && etat.photo ? JSON.parse(etat.app.birdeye_pose()) : null, shown = pose && pose.pic === etat.photo.id;
       $("#dessus").disabled = !shown;
       const on = shown && $("#dessus").checked;
-      if (etat.photo) Carte.showView(map, etat.photo.geometry.coordinates, host.coneHeading(), host.viewFov());  // cône retiré ou remis
-      const inMap = (selector) => mapBox.querySelector(selector);  // réglages sur la carte, peut-être détachée
-      for (const id of ["#dessus-fine", "#dessus-voisines", "#dessus-position", "#dessus-bords", "#dessus-sans-cache"])
+      const silent = Boolean(shown && !on && calageFor);  // calage seul : les calculs de la vue, sans elle sur la carte
+      if (etat.photo) Carte.showView(map, etat.photo.geometry.coordinates, host.coneHeading(), host.viewFov(), host.viewCross());  // cône retiré ou remis
+      const inMap = (selector) => document.querySelector(selector);  // réglages de Bird Eye : onglet Informations de la page (la carte peut être détachée)
+      for (const id of ["#dessus-fine", "#dessus-voisines", "#dessus-bords", "#dessus-zone", "#dessus-sans-cache"])
         inMap(id).disabled = !on;
+      inMap("#dessus-plat").disabled = !on || Boolean(pose?.flat);  // près d'un pont : sol plat imposé, case grisée (src/dessus.js)
       if (!on) {  // allumée : selon la vue (Dessus)
-        for (const id of ["#dessus-verticales", "#dessus-devers", "#dessus-tangage", "#dessus-tangage-force"]) inMap(id).disabled = true;
+        for (const id of ["#dessus-verticales", "#dessus-caler-ortho", "#dessus-devers", "#dessus-tangage", "#dessus-tangage-force", "#dessus-raz"]) inMap(id).disabled = true;
       }
       inMap("#dessus-reglages").hidden = !on;  // vue du dessus allumée seulement
       showMapMeasureButton();
-      if (on && birdeyeAsked !== etat.photo.id) {
+      if ((on || silent) && birdeyeAsked !== etat.photo.id) {
         birdeyeAsked = etat.photo.id;
         birdeyeNear = null;
         etat.app.birdeye_neighbours("[]");
@@ -168,29 +171,73 @@ const Resultats = {
           updateBirdeye();
         });
       }
-      Dessus.update(on ? etat.photo : null, on ? JSON.parse(etat.app.birdeye_pose()) : null, birdeyeNear);
+      Dessus.update(on || silent ? etat.photo : null, on || silent ? JSON.parse(etat.app.birdeye_pose()) : null, birdeyeNear, silent);
     }
+    // Calage Bird Eye demandé par « Largeur dans la visionneuse » (src/nez.js) : voir Nez.init (setCalage)
+    nez.setCalage({
+      /** { ok } si la photo est déjà calée (par la vue allumée ou par une demande précédente), undefined sinon. */
+      state: (pic) => Dessus.calibrated(pic),
+      /** Lance le calage ; faux si la photo affichée n'est plus celle demandée. Pose Bird Eye pas encore prête (photo tout juste
+       * affichée, calcul en chargement) : le calage est gardé en attente et part dès que la pose arrive (refresh, updateBirdeye),
+       * « Calage Bird Eye en cours… » restant affiché ; une photo dont la pose est impossible (pas 360°, ni cap, ni position :
+       * App.birdeye_impossible) est refusée aussitôt (« impossible »), « trop long » restant le filet de src/nez.js. */
+      start(pic) {
+        if (!etat.app || etat.photo?.id !== pic || etat.app.birdeye_impossible(pic)) return false;
+        calageFor = pic;
+        updateBirdeye();  // sans pose prête : rien de lancé, repris à son arrivée
+        return true;
+      },
+    });
+    // Activation de la largeur ↔ : terrain et panorama de la photo lus à l'avance (en cache), sans lancer le calage, qui ne part
+    // qu'au déplacement d'une poignée latérale
+    document.addEventListener("outil-visionneuse", (event) => {
+      if (event.detail !== "largeur" || !etat.app || !etat.photo) return;
+      const pose = JSON.parse(etat.app.birdeye_pose());
+      if (pose && pose.pic === etat.photo.id) Dessus.prefetch(etat.photo, pose);
+    });
+    Dessus.onCalibrated((pic, ok, final) => {
+      if (final && calageFor === pic) {  // premier signal (final faux) : la largeur s'affiche, le raffinement du tangage continue
+        calageFor = null;
+        updateBirdeye();  // calage seul fini : la vue est mise de côté, rallumée plus tard sans rien refaire
+      }
+      nez.calibrated(pic, ok);
+    });
     // Carte et visionneuse échangées (bouton ⇄ de la carte, ou longueur sur la carte) : la carte prend la place et la taille de
     // la visionneuse, et inversement. Deux gabarits vides gardent la mise en page, #vue et #carte se posent dessus. Carte
     // détachée : déjà à part, rien à échanger.
     const viewerSlot = $("#place-vue"), mapSlot = $("#place-carte");
     function placeSwapped() {
+      const ratio = window.devicePixelRatio || 1;
+      const snap = (v) => Math.round(v * ratio) / ratio;
       const set = (name, rect) => {
-        for (const side of ["left", "top", "width", "height"]) document.body.style.setProperty(`--${name}-${side}`, `${rect[side]}px`);
+        const left = snap(rect.left), top = snap(rect.top);
+        const width = snap(rect.right) - left, height = snap(rect.bottom) - top;
+        for (const [side, val] of [["left", left], ["top", top], ["width", width], ["height", height]]) {
+          document.body.style.setProperty(`--${name}-${side}`, `${val}px`);
+        }
       };
       set("place-vue", viewerSlot.getBoundingClientRect());
       set("place-carte", mapSlot.getBoundingClientRect());
-      map.resize();
+      map.syncPixelRatio(true);
       window.dispatchEvent(new Event("resize"));  // visionneuse à la nouvelle taille
     }
-    const swapWatch = new ResizeObserver(placeSwapped);
+    // Gabarits redimensionnés : positions relues à l'image suivante (relues dans l'observateur même, elles redimensionnent la carte observée par
+    // MapLibre : « ResizeObserver loop completed with undelivered notifications »)
+    let swapFrame = 0;
+    const swapWatch = new ResizeObserver(() => {
+      cancelAnimationFrame(swapFrame);
+      swapFrame = requestAnimationFrame(placeSwapped);
+    });
     let userSwap = false, measureSwap = false;  // échange en cours ; demandé par le bouton ; par la mesure
     function setSwapped(on) {
       if (on === etat.swapped || (on && etat.mapWindow)) return;
+      // Échange dans un sens ou l'autre : rien ne s'arrête (outils, mesures, Bird Eye, tracés) ; la photo et la carte se redessinent à leur
+      // nouvelle taille (resize de la fenêtre, ResizeObserver de la carte).
       etat.swapped = on;
       swapButton.setAttribute("aria-pressed", String(on));
       // carte en grand ou détachée : mesure et Bird Eye d'un clic
-      measureButton.hidden = birdeyeButton.hidden = captureButton.hidden = exportButton.hidden = !on && !etat.mapWindow;
+      measureButton.hidden = exportButton.hidden = !on && !etat.mapWindow;  // faucon et capture : toujours là (showMapMeasureButton)
+      showMapMeasureButton();  // outil de la mesure : avec le bouton
       swapButton.title = on ? "Remettre la carte et la visionneuse à leur place" : "Échanger la carte et la visionneuse (place et taille)";
       if (on) {
         setColumnFolded(false);
@@ -198,20 +245,22 @@ const Resultats = {
         mapSlot.style.height = `${mapBox.getBoundingClientRect().height}px`;
       }
       viewerSlot.hidden = mapSlot.hidden = !on;
-      fold.disabled = columnFold.disabled = on;
       document.body.classList.toggle("carte-en-grand", on);
+      syncSwap();  // boutons de repli : la carte en grand les garde (colonne, petite visionneuse)
       if (on) {
         placeSwapped();
         swapWatch.observe(viewerSlot);
         swapWatch.observe(mapSlot);
       } else {
         swapWatch.disconnect();
+        cancelAnimationFrame(swapFrame);
         map.resize();
         window.dispatchEvent(new Event("resize"));
       }
     }
     const wantSwap = () => setSwapped(!document.fullscreenElement && (userSwap || measureSwap));
-    const swapButton = Object.assign(document.createElement("button"), { type: "button", className: "echanger-vues", textContent: "⇄" });
+    const swapButton = Object.assign(document.createElement("button"), { type: "button", className: "echanger-vues",
+      innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>', ariaLabel: "Échanger la carte et la visionneuse" });
     swapButton.setAttribute("aria-pressed", "false");
     swapButton.title = "Échanger la carte et la visionneuse (place et taille)";
     swapButton.addEventListener("click", () => {
@@ -219,14 +268,29 @@ const Resultats = {
       if (!userSwap) measureSwap = false;  // remis en place à la main, même pendant la mesure
       wantSwap();
     });
+    // Colonne de la carte en une seule étiquette : le bouton rejoint le groupe de MapLibre (sans boutons de zoom) (créé avant, par Carte.createMap) ;
+    // le contrôle ajouté ne garde qu'un conteneur vide
     map.addControl({
-      onAdd: () => Object.assign(document.createElement("div"),
-        { className: "maplibregl-ctrl maplibregl-ctrl-group" }).appendChild(swapButton).parentNode,
+      onAdd: () => {
+        (map.getContainer().querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group") || Object.assign(document.createElement("div"),
+          { className: "maplibregl-ctrl maplibregl-ctrl-group" })).append(swapButton);
+        return Object.assign(document.createElement("div"), { hidden: true });
+      },
       onRemove: () => {},
     }, "top-left");
+    // Règle du bouton de mesure : même dessin que les boutons de la visionneuse (viewBox 24, trait 2, extrémités rondes), partagé avec l'attente (Attente)
+    const RULER = Attente.icones.regle;
     // Carte en grand ou détachée : « Mesurer une longueur », sans passer par le mode du bandeau (même mesure que le mode « carte »)
     const measureButton = Object.assign(document.createElement("button"), { type: "button", className: "mesurer-carte", hidden: true,
-      textContent: "📏 Mesurer une longueur" });
+      innerHTML: RULER + "<span>Mesurer sur la carte</span>" });
+    // Outil du bouton : longueur ou surface (Dessus.setTool)
+    const toolSelect = Object.assign(document.createElement("select"), { className: "outil-carte", hidden: true,
+      title: "Outil de mesure sur la carte : longueur (deux clics) ou surface (contour, refermé en recliquant le dernier sommet)" });
+    toolSelect.append(new Option("Longueur", "longueur"), new Option("Surface", "surface"));
+    toolSelect.addEventListener("change", () => {
+      Dessus.setTool(toolSelect.value);
+      host.applyMeasureUi();
+    });
     measureButton.setAttribute("aria-pressed", "false");
     measureButton.addEventListener("click", () => {
       const on = etat.measuring && $("#mode").value === "carte";
@@ -237,79 +301,172 @@ const Resultats = {
       }
       if (!etat.measuring) $("#mesure").click();
     });
-    // Faucon : Bird Eye de la photo affichée, d'un clic (comme l'interrupteur du bandeau) ; une autre photo l'éteint (updateBirdeye)
+    // Faucon : Bird Eye de la photo affichée, d'un clic (le même que l'interrupteur caché « #dessus ») ; une autre photo l'éteint (updateBirdeye)
+    for (const icon of document.querySelectorAll(".icone-dessus")) icon.innerHTML = Attente.icones.faucon;  // fiches « Vue du dessus » (onglet Informations) : le dessin du bouton de la carte, partagé
     const birdeyeButton = Object.assign(document.createElement("button"), { type: "button", className: "birdeye-carte", hidden: true,
       ariaLabel: "Bird Eye" });
-    birdeyeButton.append(Object.assign(document.createElement("img"), { src: "src/faucon.svg", alt: "" }));
+    birdeyeButton.innerHTML = Attente.icones.faucon;  // même dessin que l'attente de la vue du dessus (Attente)
     birdeyeButton.setAttribute("aria-pressed", "false");
     birdeyeButton.addEventListener("click", () => {
       $("#dessus").checked = !$("#dessus").checked;
       $("#dessus").dispatchEvent(new Event("change"));
     });
-    // Capture de la carte (vue Bird Eye et mesures, étiquettes comprises), téléchargée en PNG ; grisé Bird Eye éteinte
+    const SIZED = (svg) => svg.replace("<svg ", '<svg width="24" height="24" ');  // taille des boutons de la carte
+    // Capture de la carte entière telle qu'affichée (fond, filaire, mesures, vue Bird Eye si elle est allumée), sans les contrôles, téléchargée en PNG
     const captureButton = Object.assign(document.createElement("button"), { type: "button", className: "capture-carte", hidden: true,
-      innerHTML: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
-        + 'stroke-linejoin="round" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>',
-      title: "Capture de la carte : vue Bird Eye et mesures, en image PNG", ariaLabel: "Capture de la carte" });
+      innerHTML: SIZED(Attente.icones.appareil),  // appareil photo, dessin partagé avec l'attente (Attente)
+      title: "Capture de la carte entière en image PNG : fond, tracés, mesures et vue Bird Eye si elle est allumée, sans les boutons ni l'échelle", ariaLabel: "Capture de la carte" });
+    // Attente au centre de la carte (petite, en grand ou détachée : son conteneur, Attente) tant que le fichier se prépare ; coche à la fin,
+    // croix et message visible en cas d'échec
     captureButton.addEventListener("click", async () => {
       captureButton.disabled = true;
+      let attente = null;
       try {
-        const blob = await Carte.capture(map), url = URL.createObjectURL(blob);
-        const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
-        Object.assign(document.createElement("a"),
-          { href: url, download: `bird-eye-${(etat.photo?.id || "carte").slice(0, 8)}-${stamp}.png` }).click();
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        const save = await saveAs(await photoFileName("Carte", "png"), "image/png");  // au clic
+        if (!save) return;
+        attente = Attente.start(map.getContainer(), { icone: Attente.icones.appareil, message: "Capture de la carte…" });
+        const blob = await Carte.capture(map, { nue: true });
+        await save(blob);
+        attente.ok();
       } catch (error) {
         console.warn("Capture de la carte :", error);
+        notice(`Capture de la carte impossible : ${error.message}`);
+        attente?.echec("Capture impossible");
       } finally {
+        captureButton.disabled = false;
         showMapMeasureButton();
       }
     });
     // Export géoréférencé de la vue Bird Eye pour un SIG (GeoTIFF en Lambert 93) ; grisé Bird Eye éteinte
-    const exportButton = Object.assign(document.createElement("button"), { type: "button", className: "capture-carte", hidden: true,
-      // carte pliée et repère (géoréférencée)
-      innerHTML: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
-        + 'stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
+    const exportButton = Object.assign(document.createElement("button"), { type: "button", hidden: true, className: "capture-carte",
+      // fichier dont le coin est replié, marqué « TIF » ; dessin partagé avec l'attente (Attente)
+      innerHTML: SIZED(Attente.icones.tif),
       title: "Vue Bird Eye géoréférencée pour un SIG (QGIS…) : GeoTIFF en Lambert 93, la vue seule, sans fond de carte ni mesures",
       ariaLabel: "Export géoréférencé de la vue Bird Eye" });
+    // Comme la capture : boîte « Enregistrer sous » demandée au clic (avant le calcul, pour garder le geste de l'utilisateur), annulation silencieuse ;
+    // grisé pendant l'export, son état revient avec showMapMeasureButton
     exportButton.addEventListener("click", async () => {
       exportButton.disabled = true;
+      let attente = null;
       try {
+        const save = await saveAs(await photoFileName("Dessus", "tif"), "image/tiff");  // au clic
+        if (!save) return;
+        attente = Attente.start(map.getContainer(), { icone: Attente.icones.tif, message: "Export GeoTIFF…" });
         const file = await Dessus.exportView();
         if (!file) {
           notice("Vue Bird Eye pas encore prête : export géoréférencé impossible pour l'instant.");
+          attente.echec("Vue pas encore prête");
           return;
         }
-        const url = URL.createObjectURL(file.blob);
-        Object.assign(document.createElement("a"), { href: url, download: file.name }).click();
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        await save(file.blob);
+        attente.ok();
       } catch (error) {
         console.warn("Export géoréférencé :", error);
         notice(`Export géoréférencé impossible : ${error.message}`);
+        attente?.echec("Export impossible");
       } finally {
         showMapMeasureButton();
       }
     });
+    const placeBar = Object.assign(document.createElement("div"), { className: "maplibregl-ctrl place-mesurer" });
+    // Annuler, refaire, tout effacer sur la carte en grand ou détachée (les mêmes fonctions que les boutons de la barre de la visionneuse, qui
+    // ne sont plus sous la main) : les boutons de la barre sont cliqués, leur état grisé recopié. Dans l'étiquette de la mesure.
+    const undoGroup = Object.assign(document.createElement("div"), { className: "mesure-annuler" });
+    const undoButtons = [["#effacer", "Annuler le dernier geste de mesure (Ctrl+Z)"], ["#refaire", "Refaire (Ctrl+Y)"],
+      ["#tout-effacer", "Tout effacer : mesures et points de la session"]].map(([id, title]) => {
+      const source = $(id);
+      const button = Object.assign(document.createElement("button"), { type: "button", hidden: true,
+        innerHTML: source.innerHTML, title, ariaLabel: source.getAttribute("aria-label") });
+      button.addEventListener("click", () => source.click());
+      new MutationObserver(() => { button.disabled = source.disabled; }).observe(source, { attributes: true, attributeFilter: ["disabled"] });
+      button.disabled = source.disabled;
+      undoGroup.append(button);
+      return button;
+    });
+    // Étiquette unique (carte en grand ou détachée) : Mesure, outil (quand la mesure est en cours), séparateur, annuler / rétablir / supprimer,
+    // séparateur, vue du dessus, séparateur, capture et export TIF. Deux rangées, côte à côte ; l'une sous l'autre (« deux-lignes ») si la place manque :
+    // 1) Mesure et annulation ; 2) vue du dessus, capture et export.
+    const separateur = () => Object.assign(document.createElement("span"), { className: "separateur" });
+    const measureLabel = Object.assign(document.createElement("div"), { className: "etiquette-mesure" });
+    const toolGroup = document.createElement("div");  // outil, séparateur, annulation
+    toolGroup.append(toolSelect, separateur(), undoGroup);
+    const rowMeasure = document.createElement("div");
+    rowMeasure.append(measureButton, toolGroup);
+    const rowExports = document.createElement("div");  // vue du dessus (placée par showMapMeasureButton), séparateur, capture et export
+    const birdeyeSlot = Object.assign(document.createElement("div"), { className: "emplacement-dessus" });
+    const exportsGroup = document.createElement("div");
+    exportsGroup.append(captureButton, exportButton);
+    rowExports.append(birdeyeSlot, separateur(), exportsGroup);
+    measureLabel.append(rowMeasure, Object.assign(separateur(), { className: "separateur separateur-rangees" }), rowExports);
+    placeBar.append(measureLabel);
     map.addControl({
-      onAdd: () => {
-        const place = Object.assign(document.createElement("div"), { className: "maplibregl-ctrl place-mesurer" });
-        place.append(measureButton, birdeyeButton, captureButton, exportButton);
-        return place;
-      },
+      onAdd: () => placeBar,
       onRemove: () => {},
     }, "top-left");
+    /** Place de l'étiquette de la mesure (carte en grand ou détachée), d'après les largeurs mesurées, sans seuil en dur. Dans l'ordre, le
+     * premier qui tient : 1) rangée du haut, à gauche du filigrane de la carte (collé à la recherche), sur une ligne puis sur deux ;
+     * 2) idem, le filigrane passé sous le requêteur (classe « filigrane-dessous » sur la carte) ; 3) rangée sous le requêteur (et le filigrane),
+     * toute la largeur de la carte. Bird Eye, capture et export sont dans la même étiquette (sur la même ligne, ou la seconde ligne de l'étiquette). Tout est recalculé à partir des largeurs naturelles (classes retirées d'abord) :
+     * pas d'oscillation. */
+    function placeMesure() {
+      const container = map.getContainer(), search = container.querySelector(".recherche");
+      const markNode = $carte("#filigrane-carte"), mark = markNode?.getClientRects().length ? markNode : null;  // masqué (carte détachée) : rien à contourner
+      const request = container.querySelector(".requeteur");
+      if (!search || !request || !measureLabel.getClientRects().length) return;  // carte à sa place, ou étiquette masquée : rien à placer
+      container.classList.remove("filigrane-dessous");
+      measureLabel.classList.remove("deux-lignes");
+      placeBar.style.maxWidth = placeBar.style.top = "";
+      const box = placeBar.getBoundingClientRect(), left = box.left, scale = box.width / (placeBar.offsetWidth || 1) || 1;
+      const searchLeft = search.getBoundingClientRect().left, margin = 8 * scale;
+      const markLeft = searchLeft - (mark ? mark.getBoundingClientRect().width + 6 * scale : 0);
+      const one = measureLabel.getBoundingClientRect().width;
+      measureLabel.classList.add("deux-lignes");
+      const two = measureLabel.getBoundingClientRect().width;
+      measureLabel.classList.remove("deux-lignes");
+      // [filigrane dessous, largeur libre, ligne sous le requêteur] par configuration, dans l'ordre de préférence
+      const configs = [[false, markLeft - left - margin, false], [true, searchLeft - left - margin, false],
+        [true, container.getBoundingClientRect().right - left - 10 * scale, true]];
+      let choice = configs.find(([, width]) => one <= width) || configs.find(([, width]) => two <= width) || configs[2];
+      const [below, width, under] = choice;
+      container.classList.toggle("filigrane-dessous", below);
+      measureLabel.classList.toggle("deux-lignes", one > width);
+      if (under) {
+        const bottom = Math.max(request.getBoundingClientRect().bottom, mark ? mark.getBoundingClientRect().bottom : 0);
+        placeBar.style.top = `${(bottom + 4 * scale - placeBar.getBoundingClientRect().top) / scale}px`;
+      }
+      placeBar.style.maxWidth = `${Math.max(width, 0) / scale}px`;
+    }
+    new ResizeObserver(placeMesure).observe(map.getContainer());
+    new ResizeObserver(placeMesure).observe(measureLabel);
+    new ResizeObserver(placeMesure).observe(birdeyeButton);
+    window.addEventListener("resize", placeMesure);
+
     /** Bouton de la carte en grand : enfoncé pendant la mesure, grisé sans photo 360° (pas de vue du dessus). */
     function showMapMeasureButton() {
+      // Faucon : carte à sa place (à droite), au sommet de l'étiquette verticale (sans capture) ; carte en grand (à gauche) ou détachée, dans la
+      // rangée de la mesure, entre l'outil et la capture, comme avant. Il change de place à chaque échange des vues.
+      const column = map.getContainer().querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group");
+      if (etat.swapped || etat.mapWindow) {
+        if (birdeyeButton.parentNode !== birdeyeSlot) birdeyeSlot.append(birdeyeButton);  // un seul nœud, déplacé : écouteurs gardés
+      } else if (column) {
+        if (birdeyeButton.parentNode !== column || column.firstChild !== birdeyeButton) column.prepend(birdeyeButton);  // au sommet de la pile
+      }
+      captureButton.hidden = !(etat.swapped || etat.mapWindow);
+      for (const button of undoButtons) button.hidden = !(etat.swapped || etat.mapWindow);  // carte à sa place : la barre de la visionneuse les a
+      birdeyeButton.hidden = !(etat.swapped || etat.mapWindow) && !column;
       const on = etat.measuring && $("#mode").value === "carte";
       measureButton.setAttribute("aria-pressed", String(on));
-      measureButton.textContent = on ? "📏 Arrêter la mesure" : "📏 Mesurer une longueur";
-      measureButton.title = on ? "Arrêter la mesure de longueur sur la carte"
-        : "Mesurer une longueur sur la vue Bird Eye : deux clics sur la carte";
-      measureButton.disabled = !on && ($("#dessus").disabled || $("#mode").disabled);
+      measureButton.classList.toggle("mesure-en-cours", on);  // pulse tant que la longueur ou la surface est en cours
+      measureButton.innerHTML = `${RULER}<span>${on ? "Arrêter la mesure" : "Mesurer sur la carte"}</span>`;
+      measureButton.title = on ? "Arrêter la mesure sur la carte"
+        : "Mesurer sur la carte (longueur ou surface), sur la vue Bird Eye si elle est allumée, sinon sur le fond de carte";
+      measureButton.disabled = !on && $("#mode").disabled;
+      toolSelect.hidden = !on || measureButton.hidden;
+      placeMesure();
       const bird = $("#dessus").checked;
       birdeyeButton.setAttribute("aria-pressed", String(bird));
       birdeyeButton.disabled = $("#dessus").disabled;
-      captureButton.disabled = exportButton.disabled = !bird || $("#dessus").disabled;  // rien de Bird Eye à capturer
+      exportButton.disabled = !bird || $("#dessus").disabled;  // rien de Bird Eye à exporter ; la capture, elle, marche toujours
       birdeyeButton.title = bird ? "Éteindre la vue Bird Eye"
         : "Vue Bird Eye de cette photo (calculée pour elle seule : une autre photo l'éteint)";
     }
@@ -317,26 +474,33 @@ const Resultats = {
       measureSwap = on;
       wantSwap();
     });
+    // Inclinaison de la photo tirée de la route par la vue du dessus (calage, curseurs) : reprise par la droite de « Largeur dans
+    // la visionneuse », refaite si elle change (gardée par photo : une autre photo ne la reçoit pas)
+    Dessus.onTilt((pic, tilt) => {
+      if (etat.app?.birdeye_tilt_set(pic, tilt)) nez.changed();
+    });
 
-    /** Mode « Longueur sur la carte » : vue du dessus allumée et clics sur la carte, tant que « Mesure » est enfoncé. */
+    /** Mode « Mesure sur la carte » : clics sur la carte en grand, tant que « Mesure » est enfoncé (Bird Eye s'allume à part). */
     function syncMapMeasure() {
-      const on = etat.measuring && $("#mode").value === "carte";
-      if (on && !$("#dessus").checked && !$("#dessus").disabled) {
-        $("#dessus").checked = true;
-        $("#dessus").dispatchEvent(new Event("change"));
-      }
-      Dessus.setMeasuring(on);
+      Dessus.setMeasuring(etat.measuring && $("#mode").value === "carte");
     }
     $("#dessus").addEventListener("change", (event) => {
-      if (event.target.checked && etat.photo) map.jumpTo({ center: etat.photo.geometry.coordinates });  // le zoom ne bouge pas
+      if (event.target.checked && etat.photo) {
+        const pose = etat.app ? JSON.parse(etat.app.birdeye_pose()) : null;
+        if (pose && pose.pic === etat.photo.id) Dessus.frameCalage(pose);
+        else map.jumpTo({ center: etat.photo.geometry.coordinates });
+      }
       birdeyeFor = event.target.checked && etat.photo ? etat.photo.id : null;
       updateBirdeye();
     });
-    mapBox.querySelector("#dessus-voisines").addEventListener("change", updateBirdeye);  // voisines à lire
+    document.querySelector("#dessus-voisines").addEventListener("change", updateBirdeye);  // voisines à lire
 
+    showMapMeasureButton();  // faucon à sa place de départ
     return {
-      setSwapped, wantSwap, updateBirdeye, showResults, proposeDistance, swapButton, measureButton, birdeyeButton,
+      setSwapped, wantSwap, updateBirdeye, showResults, swapButton, measureButton, birdeyeButton,
       captureButton, exportButton, showMapMeasureButton, syncMapMeasure, showResultsInfo,
     };
   },
 };
+
+export { Resultats };

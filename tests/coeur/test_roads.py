@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Tests de roads.py : axe de la route au point mesuré (BD TOPO, trajectoire de la séquence).
+"""Tests de roads.py : tronçons de la BD TOPO (lecture, pont sous la photo).
 
-Les tronçons et les photos sont placés en mètres (est, nord) autour de support.LON0/LAT0 ;
+Les tronçons sont placés en mètres (est, nord) autour de support.LON0/LAT0 ;
 les services sont simulés."""
 
-import math
 import unittest
 from unittest import mock
 
@@ -21,57 +20,7 @@ def section(*pts, name="D16", level=None):
             "geometry": {"type": "LineString", "coordinates": [list(point(*p)) for p in pts]}}
 
 
-def arc(radius, start, stop, step=5):
-    """Route en arc de cercle de centre (radius, 0), du cap start au cap stop (degrés)."""
-    out = []
-    for a in range(start, stop + 1, step):
-        t = math.radians(a)
-        out.append((radius - radius * math.cos(t), radius * math.sin(t)))
-    return out
-
-
-def axis_diff(a, b):
-    d = abs((a - b) % 180)
-    return min(d, 180 - d)
-
-
-class RoadAxis(unittest.TestCase):
-    def axis(self, features, at=(0.0, 0.0), crossing=90.0):
-        return roads.road_axis(roads.parse_sections({"features": features}), *point(*at), crossing)
-
-    def test_straight(self):
-        res = self.axis([section((0, -50), (30, 50))])
-        self.assertAlmostEqual(res["axis"] % 180, math.degrees(math.atan2(30, 100)), places=4)
-        self.assertEqual(res["source"], "BD TOPO, D16")
-
-    def test_curve_followed(self):
-        # Virage de rayon 40 m : axe local au point mesuré (cap 30°), pas celui de l'entrée
-        bend = arc(40.0, 0, 90, step=3)
-        t = math.radians(30)
-        at = (40 - 40 * math.cos(t), 40 * math.sin(t))
-        res = self.axis([section(*bend)], at=at, crossing=120.0)
-        self.assertLess(axis_diff(res["axis"], 30.0), 1.0)
-
-    def test_crossroads(self):
-        # Carrefour en croix : la largeur traverse la rue nord-sud (segment cliqué est-ouest)
-        features = [section((0, -60), (0, 60), name="D16"), section((-60, 0), (60, 0), name="R DU 8 MAI")]
-        res = self.axis(features, at=(1.0, 2.0), crossing=90.0)
-        self.assertEqual(res["source"], "BD TOPO, D16")
-        res = self.axis(features, at=(2.0, 1.0), crossing=0.0)
-        self.assertEqual(res["source"], "BD TOPO, R DU 8 MAI")
-
-    def test_nearest(self):
-        # Deux rues parallèles traversées par la mesure : la plus proche du milieu des bords
-        features = [section((2, -50), (2, 50), name="D16"), section((-9, -50), (-9, 50), name="R BASSE")]
-        self.assertEqual(self.axis(features)["source"], "BD TOPO, D16")
-        self.assertEqual(self.axis(features[::-1])["source"], "BD TOPO, D16")
-        self.assertAlmostEqual(self.axis(features)["distance"], 2.0, places=3)
-
-    def test_nothing(self):
-        self.assertIsNone(self.axis([section((40, -50), (40, 50))]))  # trop loin
-        self.assertIsNone(self.axis([section((0, -50), (0, 50))], crossing=10.0))  # parallèle au segment
-        self.assertIsNone(self.axis([]))
-
+class Parse(unittest.TestCase):
     def test_parse(self):
         data = {"features": [
             {"properties": {"nom_collaboratif_gauche": "R RENE LAFORGE"},
@@ -81,26 +30,6 @@ class RoadAxis(unittest.TestCase):
         sections = roads.parse_sections(data)
         self.assertEqual([s["name"] for s in sections], ["R RENE LAFORGE"])  # ligne d'un seul point ignorée
         self.assertEqual(roads.parse_sections(None), [])
-
-
-class Trajectory(unittest.TestCase):
-    def photos(self, pts, sequence="seq"):
-        return {"features": [{"collection": sequence, "geometry": {"coordinates": list(point(*p))}} for p in pts]}
-
-    def test_local_direction(self):
-        # Photos tous les 5 m sur une route au cap 60° ; d'autres, loin, sur une autre direction
-        a = math.radians(60)
-        pts = [(d * math.sin(a), d * math.cos(a)) for d in range(-30, 31, 5)] + [(100, y) for y in range(0, 50, 5)]
-        res = roads.trajectory_axis(self.photos(pts), "seq", *point(0, 0))
-        self.assertLess(axis_diff(res["axis"], 60.0), 0.01)
-        self.assertEqual(res["source"], "trajectoire au point mesuré")
-
-    def test_refused(self):
-        self.assertIsNone(roads.trajectory_axis(self.photos([(0, 0), (0, 5)]), "seq", *point(0, 0)))
-        self.assertIsNone(roads.trajectory_axis(self.photos([(0, 0), (0.2, 0.1), (0.1, 0.3)]), "seq",
-                                                *point(0, 0)))  # arrêt
-        self.assertIsNone(roads.trajectory_axis(self.photos([(0, y) for y in range(-15, 16, 5)], "autre"), "seq",
-                                                *point(0, 0)))
 
 
 class Bridge(unittest.TestCase):
@@ -124,21 +53,39 @@ class Bridge(unittest.TestCase):
         self.assertIsNone(self.bridge((12.0, 5.0), 0.0))  # chemin parallèle, à côté
 
 
+class DeckMask(unittest.TestCase):
+    """Points du LiDAR sous l'emprise d'un pont voisin (deck_mask) : sol sous l'ouvrage, à écarter ; le remblai reste lu."""
+
+    SECTIONS = roads.parse_sections({"features": Bridge.FEATURES})  # pont nord-sud de y = -20 à 20, demi-largeur 6 m
+
+    def mask(self, photo, axis, *pts):
+        return roads.deck_mask(self.SECTIONS, *point(*photo), axis, [point(*p) for p in pts])
+
+    def test_under_deck_dropped_embankment_kept(self):
+        """Photo sur le remblai, 30 m avant la culée (hors portée du cœur) : un point sous le tablier est écarté."""
+        self.assertEqual(self.mask((0.0, -30.0), 0.0, (0.0, -25.0), (0.0, -19.0), (5.0, 0.0), (7.0, 0.0), (0.0, 25.0)),
+                         [False, True, True, False, False])  # avant la culée, sous le tablier, à 5 m de l'axe, à 7 m, après le pont
+
+    def test_crossed_road_below_kept(self):
+        """Photo sur la voie franchie (autoroute est-ouest, sous le pont) : son sol sous l'ouvrage est le vrai sol, rien d'écarté."""
+        self.assertEqual(self.mask((-10.0, 0.0), 90.0, (0.0, 0.0), (3.0, 1.0)), [False, False])
+
+    def test_no_bridge_nothing_dropped(self):
+        flat = roads.parse_sections({"features": [Bridge.FEATURES[0], Bridge.FEATURES[2]]})
+        self.assertEqual(roads.deck_mask(flat, *point(0.0, -30.0), 0.0, [point(0.0, -50.0)]), [False])
+
+
 class FakeServices:
-    def __init__(self, sections=(), photos=(), down=()):
-        self.sections, self.photos, self.down = list(sections), list(photos), set(down)
-        self.pending, self.calls = [], []
+    def __init__(self, sections=(), down=False):
+        self.sections, self.down = list(sections), down
+        self.pending, self.calls = [], 0
 
     def __call__(self, url, callback, **kwargs):
-        kind = "wfs" if "WFS" in url else "search"
-        self.calls.append(kind)
-        if kind in self.down:
+        self.calls += 1
+        if self.down:
             self.pending.append(lambda: callback(None, "délai dépassé"))
-        elif kind == "wfs":
-            self.pending.append(lambda: callback({"features": self.sections}, None))
         else:
-            self.pending.append(lambda: callback({"features": [
-                {"collection": "seq", "geometry": {"coordinates": list(point(*p))}} for p in self.photos]}, None))
+            self.pending.append(lambda: callback({"features": self.sections}, None))
 
     def answer(self):
         while self.pending:
@@ -151,39 +98,41 @@ class Provider(unittest.TestCase):
         self.ready = []
         self.provider.ready = lambda: self.ready.append(1)
 
-    def lookup(self, services, at=(0.0, 0.0), crossing=90.0):
+    def bridge(self, services, at=(0.0, 5.0)):
         with mock.patch.object(roads.host, "fetch_json", services):
-            return self.provider.lookup(*point(*at), crossing, "seq")
+            return self.provider.bridge(*point(*at), None)
 
-    def test_bdtopo_then_cache(self):
-        services = FakeServices(sections=[section((0, -50), (0, 50))])
-        self.assertEqual(self.lookup(services), roads.PENDING)
-        self.assertEqual(self.lookup(services), roads.PENDING)  # une seule lecture en cours
+    def test_read_once_then_cache(self):
+        services = FakeServices(sections=Bridge.FEATURES)
+        self.assertEqual(self.bridge(services), roads.PENDING)
+        self.assertEqual(self.bridge(services), roads.PENDING)  # une seule lecture en cours
         services.answer()
         self.assertEqual(self.ready, [1])
-        self.assertEqual(self.lookup(services)["source"], "BD TOPO, D16")
-        self.assertEqual(self.lookup(services, at=(3.0, 20.0))["source"], "BD TOPO, D16")  # même maille
-        self.assertEqual(services.calls, ["wfs"])
+        self.assertEqual(self.bridge(services)["name"], "D111")
+        self.assertEqual(self.bridge(services, at=(3.0, 8.0))["name"], "D111")  # même maille
+        self.assertFalse(self.bridge(services, at=(12.0, 5.0)))  # chemin à côté : pas de pont
+        self.assertEqual(services.calls, 1)
 
-    def test_trajectory_when_no_section(self):
-        services = FakeServices(sections=[], photos=[(0, y) for y in range(-15, 16, 5)])
-        self.lookup(services)
-        services.answer()
-        self.assertEqual(self.lookup(services), roads.PENDING)  # puis les photos de la séquence
-        services.answer()
-        self.assertEqual(self.lookup(services)["source"], "trajectoire au point mesuré")
-        self.assertEqual(services.calls, ["wfs", "search"])
+    def test_sections_and_waiters(self):
+        """sections : tronçons de la maille (PENDING pendant la lecture) ; when_ready : rappel unique à l'arrivée."""
+        services, waited = FakeServices(sections=Bridge.FEATURES), []
+        with mock.patch.object(roads.host, "fetch_json", services):
+            self.assertEqual(self.provider.sections(*point(0.0, 5.0)), roads.PENDING)
+            self.provider.when_ready(lambda: waited.append(1))
+            services.answer()
+            self.assertEqual(waited, [1])
+            self.assertEqual(len(self.provider.sections(*point(0.0, 5.0))), 3)
+            services.answer()
+        self.assertEqual(waited, [1])  # une seule fois
 
     def test_failure_retried_later(self):
-        services = FakeServices(down={"wfs", "search"})
-        self.lookup(services)
+        services = FakeServices(down=True)
+        self.bridge(services)
         services.answer()
-        self.lookup(services)
-        services.answer()
-        self.assertIsNone(self.lookup(services))  # pannes : axe de la caméra
-        self.assertEqual(services.calls, ["wfs", "search"])  # pas de nouvel essai tout de suite
+        self.assertIsNone(self.bridge(services))  # panne : inconnu
+        self.assertEqual(services.calls, 1)  # pas de nouvel essai tout de suite
         with mock.patch.object(roads.time, "monotonic", lambda: 1e12):
-            self.assertEqual(self.lookup(FakeServices()), roads.PENDING)  # plus tard : nouvel essai
+            self.assertEqual(self.bridge(FakeServices()), roads.PENDING)  # plus tard : nouvel essai
 
 
 if __name__ == "__main__":

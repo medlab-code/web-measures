@@ -5,9 +5,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Identifiant du commit mis en ligne (rempli par tools/construire.sh), ajouté en ?v= aux fichiers du site ; vide en local -->
+  <meta name="version-fichiers" content="">
+  <!-- Adresses des modules (src/*.js) avec ?v=<commit> après une mise en ligne : tools/construire.sh remplace le marqueur
+       ci-dessous (en local, sans lui, l'import map reste vide). Doit précéder tout script module. -->
+  <script type="importmap">{"imports":{}}</script>
   <title>Mesures Panoramax</title>
   <!-- Favicon : équerre graduée (ticket #25) -->
   <link rel="icon" type="image/svg+xml" href="src/favicon.svg">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://data.geopf.fr" crossorigin>
+  <link rel="preconnect" href="https://panoramax.ign.fr" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
   <!-- Polices (OFL 1.1), caractères latins : Inter (normal, moyen, demi-gras, gras, italique) ;
        JetBrains Mono pour les textes à chasse fixe (identifiants) -->
@@ -18,138 +26,185 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.3.0/latin-400-italic.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.3.0/latin-400.css">
   <link rel="stylesheet" href="src/style.css">
-  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
-  <!-- QR code du lien vers la photo, en pied de la fiche PDF (src/fiche.js, ficheHtml) -->
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <link rel="stylesheet" href="src/attente.css">
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js" defer></script>
   <!-- Visionneuse officielle Panoramax : paquet autonome au format CommonJS, dont la dernière
        ligne écrit dans `exports` -->
   <script>window.exports = {};</script>
-  <script>  /* téléphone (écran tactile, moins de 768 px de côté) : version mobile, sauf « Version complète » choisie */
-    try {
-      if (localStorage.getItem("web-measures/version") !== "complete" && matchMedia("(pointer: coarse)").matches
-        && Math.min(screen.width, screen.height) < 768) location.replace("mobile.html");
-    } catch { /* sans stockage : page principale */ }
-  </script>
   <script>  /* thème choisi (Réglages), posé avant l'affichage : pas d'éclair clair en mode nuit */
     try {
       const t = localStorage.getItem("web-measures/theme");
       if (t) document.documentElement.dataset.theme = t;
     } catch { /* sans stockage */ }
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/@panoramax/web-viewer@5.3.1/build/cjs/index_photoviewer.js"></script>
-  <script src="https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@panoramax/web-viewer@5.3.1/build/cjs/index_photoviewer.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.js" defer></script>
 </head>
 <body>
-  <header>
-    <div class="marque">
-      <h1>Mesures Panoramax</h1>
-      <span class="essai"
-            title="Preuve de concept (POC) développée à titre personnel : ce n'est pas un outil officiel du Département ni de l'IGN. Les mesures restent à vérifier.">Version test 0.7.9 – projet personnel – POC</span>
-    </div>
-    <!-- Mesure : gros bouton sur les deux rangées ; réglages, puis effacement en dessous -->
-    <div class="bloc mesure carte-barre">
-      <button id="mesure" type="button" aria-pressed="false" disabled
+  <!-- Commandes de mesure pilotées par script, jamais affichées : « Mesure » (entrée et sortie de la mesure) et la liste « Mode ». Les boutons de la
+       visionneuse (↕, relevé, calage : src/mesure.js) et celui de la carte (src/resultats.js) les utilisent. Bird Eye : état de la vue du dessus,
+       allumé par le faucon de la carte ; le fond de carte est dans le panneau du « i » de la carte (src/reglages.js) -->
+  <div id="commandes-mesure" hidden>
+    <button id="mesure" type="button" aria-pressed="false" disabled
               title="Mesurer : un clic dans la photo prend un point au lieu de changer de photo"><svg width="20" height="20"
                   viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd"
                       d="M3 2.5v19h19z M7.5 12.2v4.8h4.8z"/></svg> Mesure</button>
-      <div class="bloc reglages">
-        <div class="rang">
-          <label>Mode
-            <select id="mode" disabled>
-              <optgroup label="Mesures">
-                <option value="height">Hauteur d'un objet</option>
-                <option value="road">Largeur perpendiculaire à la chaussée</option>
-                <option value="tri">Mesure libre (points triangulés)</option>
-                <option value="carte"
-                        title="Segment tracé en deux clics sur la vue Bird Eye (carte en grand, à la place de la visionneuse)">Longueur sur la carte (Bird Eye)</option>
-              </optgroup>
-              <optgroup label="Relevé">
-                <option value="releve">Relevé d'objets (couche SIG)</option>
-              </optgroup>
-              <optgroup label="Calage des photos">
-                <option value="tilt">Calage : inclinaison (objets verticaux)</option>
-              </optgroup>
-            </select>
-          </label>
-          <label title="Sur un pont, le modèle de terrain de l'IGN (LiDAR HD, ou RGE ALTI là où le LiDAR HD n'est pas publié) donne le terrain sous l'ouvrage (la voie franchie), pas le tablier : les points au sol se calent alors sur le sol tiré des photos et l'inclinaison automatique se passe de la pente du terrain">
-            <input id="pont" type="checkbox" class="interrupteur" disabled> Sur un pont</label>
-        </div>
-        <div class="rang">
-          <button id="effacer" type="button" disabled
-                  title="Annule le dernier geste : dernière visée, dernier clic, puis la mesure en cours et le dernier point posé (raccourci Ctrl+Z ; « Refaire » ou Ctrl+Y rétablit)">Effacer</button>
-          <button id="refaire" type="button" disabled
-                  title="Rétablit ce que le dernier « Effacer » a retiré, si rien n'a été fait depuis (raccourci Ctrl+Y)">Refaire</button>
-          <button id="tout-effacer" type="button" disabled>Tout effacer</button>
-        </div>
-      </div>
-    </div>
-    <!-- Bouton « Profils » : chute et dévers des bords de route calculés à l'appui (App.request_edges), jusqu'à la largeur
-         de la réglette -->
-    <div class="bloc bords carte-barre">
-      <button id="bords" type="button" disabled
-              title="Chute et dévers des deux bords de la route, pour la photo affichée (hors pont) : terrain LiDAR HD lu en travers de la route, du bord de la chaussée jusqu'à la distance de la réglette">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"
-             aria-hidden="true"><path d="M2 7h8l6 10h6"/></svg> Profils</button>
-      <!-- Coupe du terrain lue par le calcul de « Profils » (src/profil.js) : grisé tant qu'il n'y en a pas pour la photo -->
-      <button id="profil" type="button" disabled
-              title="Coupe du terrain en travers de la route, telle que « Profils » l'a lue : plateforme, bords, chute et dévers">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"
-             aria-hidden="true"><path d="M2 20V4M2 20h20M5 9l4 0 3 6 4-2 5 0"/></svg> Graphiques</button>
-      <label class="reglette" title="Distance examinée au-delà du bord de la chaussée, au prochain appui sur « Profils »">
-        <span>Jusqu'à <output id="bords-valeur" for="bords-largeur">10 m</output></span>
-        <input id="bords-largeur" type="range" min="2" max="30" step="1" value="10">
-      </label>
-    </div>
-    <!-- Captures, puis fond de carte -->
-    <div class="bloc captures carte-barre">
-      <button id="capture-hd" type="button" disabled title="Vue affichée recalculée en Full HD
-(1920 × 1080) à partir de la photo originale, redressée si l'inclinaison est calée"><span class="icone" aria-hidden="true"><svg width="17"
-    height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"
-        stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5"/></svg></span><span class="libelle">Image seule</span></button>
-      <button id="vignette" type="button" disabled
-              title="La visionneuse telle qu'affichée, annotations comprises (mesures, étiquette de la parcelle visée, objets de la couche),
-enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24"
-    fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z" stroke-linejoin="round"/><circle cx="12" cy="13"
-        r="3.5"/></svg></span><span class="libelle">Avec annotations</span></button>
-    </div>
-    <div class="bloc fond carte-barre">
-      <label for="fond">Fond de carte</label>
-      <select id="fond"><option value="plan">Plan IGN</option><option value="ortho">Orthophoto</option>
-        <option value="noms"
-                title="Orthophoto, noms des lieux et des rues, voies et numéros de route, limites des communes">Orthophoto avec noms</option>
-        <option value="express">Ortho-express (année de la photo)</option>
-        <option value="pcrs" disabled title="Aucun PCRS publié sur la Géoplateforme à cet endroit">PCRS Géoplateforme</option>
-        <option value="mnh"
-                title="Estompage du modèle numérique de hauteur (IGN) : hauteur du sursol (bâtiments, arbres, haies, talus) au-dessus du sol, là où le LiDAR HD est publié">Modèle Numérique de Hauteur</option>
-        <option value="ofm" title="Données OpenStreetMap, tuiles vectorielles d'OpenFreeMap">OpenFreeMap</option></select>
-      <label title="Reprojette le sol de la photo sur la mini-carte, jusqu'à 15 m de la caméra (grisé au-delà de 10 m : peu précis). Seul ce qui est au sol est à sa place. Pour la photo affichée seulement : une autre photo l'éteint (aussi : bouton faucon de la carte en grand ou détachée).">
-        <input type="checkbox" id="dessus" class="interrupteur" disabled> Bird Eye</label>
-      <label title="Séquences et photos Panoramax sur la carte"><input type="checkbox" id="filaire" class="interrupteur"
-          checked> Filaire Panoramax</label>
-    </div>
-  </header>
+    <select id="mode" disabled>
+      <optgroup label="Mesures">
+        <!-- Hauteur : lancée par le bouton ↕ de la visionneuse (src/mesure.js) ; option cachée, mode de départ du calcul -->
+        <option value="height" hidden>Hauteur d'un objet</option>
+        <option value="carte"
+                title="Longueur (deux clics) ou surface (contour) tracée sur la carte en grand, à la place de la visionneuse ; sur la vue Bird Eye si elle est allumée (avec incertitude), sinon sur le fond de carte">Mesure sur la carte (longueur, surface)</option>
+      </optgroup>
+      <optgroup label="Relevé">
+        <option value="releve">Relevé d'objets (couche SIG)</option>
+      </optgroup>
+      <optgroup label="Calage des photos">
+        <option value="tilt">Calage : inclinaison (objets verticaux)</option>
+      </optgroup>
+    </select>
+    <input type="checkbox" id="dessus" hidden disabled aria-hidden="true">
+  </div>
   <main>
     <div id="place-vue" hidden></div>
     <section id="vue">
+      <!-- Liseré de la vue (#vue.visee, .prise, .calage) : les clics y font une mesure, la navigation est désactivée -->
       <p id="invite">Cliquez sur le filaire orange de la carte pour choisir une photo.</p>
-      <!-- Largeur, hauteur, mesure libre : centre de la vue, même cap que le trait de la mini-carte -->
+      <!-- Largeur, hauteur, relevé : centre de la vue, même cap que le trait de la mini-carte -->
       <div id="axe-vue" hidden></div>
       <!-- Cadastre sur la carte : croix discrète au centre de la vue, sur la ligne de cap (parcelle visée) -->
       <div id="croix-cadastre" hidden aria-hidden="true"></div>
       <pnx-photo-viewer id="visionneuse" endpoint="https://api.panoramax.xyz/api" widgets="false"
                         url-parameters="false" keyboard-shortcuts="false" hidden></pnx-photo-viewer>
-      <button id="plein-ecran" type="button" disabled aria-pressed="false" title="Afficher la visionneuse en plein écran">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true"><path class="entrer" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="sortir"
-                 d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
-      <ul id="voyants" hidden></ul>
-      <div class="bas-vue">  <!-- localisation à gauche, lecture de la séquence au centre, producteur à droite -->
-        <div class="lieu-favori">  <!-- étoile des favoris, comme dans la barre d'adresse d'un navigateur -->
-          <button id="etoile-favori" type="button" hidden aria-pressed="false" title="Ajouter cette photo aux favoris">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg></button>
-          <p id="lieu" hidden></p>
+      <!-- Haut de la visionneuse, en grille (style.css, .haut-vue) : barre d'outils à gauche, message et avis au centre sous la barre, captures + version
+           à droite ; aucun des éléments n'en recouvre un autre, quelle que soit la taille des étiquettes -->
+      <div class="haut-vue">
+      <!-- Haut à droite de la visionneuse : filigrane de version (tools/construire.sh y ajoute branche et date) puis boutons, dans un même flux
+           (le filigrane suit la taille des boutons) ; sur la carte quand elle est en grand, le filigrane est celui de la carte -->
+      <div id="haut-droite-vue">
+      <span id="filigrane-vue" class="filigrane" title="Preuve de concept (POC) développée à titre personnel : ce n'est pas un outil officiel du Département ni de l'IGN. Les mesures restent à vérifier.">Version expérimentale 0.8.0</span>
+      <!-- Boutons en haut à droite de la visionneuse : captures (src/fiche.js, « Image seule » et « Avec annotations »), puis plein écran (src/disposition.js) -->
+      <div id="captures-visionneuse" role="group" aria-label="Captures et plein écran de la visionneuse">
+        <button id="capture-hd" type="button" disabled aria-label="Image seule" title="Image seule : vue affichée recalculée en Full HD
+(1920 × 1080) à partir de la photo originale, redressée si l'inclinaison est calée">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+        <button id="vignette" type="button" disabled aria-label="Avec annotations"
+                title="Avec annotations : la visionneuse telle qu'affichée, annotations comprises (mesures, étiquette de la parcelle visée, objets de la couche),
+enregistrée en PNG et copiée dans le presse-papiers">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M8.5 13h7M8.5 11.5v3M15.5 11.5v3"/></svg></button>  <!-- appareil photo, mesure à la place de l'objectif -->
+        <button id="plein-ecran" type="button" disabled aria-pressed="false" title="Afficher la visionneuse en plein écran">  <!-- quatre coins vers l'extérieur, vers l'intérieur en plein écran -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true"><path class="entrer" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="sortir"
+                   d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+      </div>
+      </div>
+      <!-- Luminosité et contraste de l'affichage de la photo seulement (filtre CSS : mesures inchangées ; les captures de la visionneuse reprennent ces réglages) ;
+           un clic sur l'icône remet la valeur à 100 % (disposition.js) -->
+      <div id="reglage-image" role="group" aria-label="Luminosité, contraste, outils de mesure, annuler et effacer dans la visionneuse">
+        <button type="button" id="reglettes-bascule" aria-expanded="false" aria-controls="reglettes-panneau"
+                title="Luminosité et contraste">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
+        <span class="separateur reglettes-separateur" aria-hidden="true"></span>
+        <div id="reglettes-panneau" class="reglettes">  <!-- luminosité et contraste (avec leur séparateur) : groupe qui passe sur une seconde ligne quand la place manque (disposition.js) -->
+          <div>
+            <input type="range" id="luminosite" min="50" max="150" step="1" value="100"
+                   aria-label="Luminosité" title="Luminosité de l'affichage de la photo (molette : ±1 % par cran ; double-clic : 100 %)">
+            <button type="button" id="luminosite-raz" disabled title="Luminosité : remettre à 100 %">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
+          </div>
+          <div>
+            <input type="range" id="contraste" min="50" max="150" step="1" value="100"
+                   aria-label="Contraste" title="Contraste de l'affichage de la photo (molette : ±1 % par cran ; double-clic : 100 %)">
+            <button type="button" id="contraste-raz" disabled title="Contraste : remettre à 100 %">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+          </div>
+          <span class="separateur" aria-hidden="true"></span>
         </div>
+        <!-- Quatre boutons de mesure côte à côte, de gauche à droite : largeur (↔, expérimental, src/nez.js), hauteur (↕, src/mesure.js),
+             profil en travers (src/reglages.js) et relevé d'objets (src/mesure.js) ; bascules, une seule active à la fois, grisées quand la fonction ne s'applique pas -->
+        <div class="outils">
+          <button type="button" id="nez-bords" disabled aria-pressed="false"
+                  title="Largeur dans la visionneuse (expérimental) : droite au sol devant le véhicule, faites glisser ses extrémités jusqu'aux bords de la route">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg></button>  <!-- double flèche ↔ des mesures de largeur -->
+          <button type="button" id="hauteur-visionneuse" disabled aria-pressed="false" aria-label="Hauteur dans la visionneuse"
+                  title="Hauteur d'un objet : visez son pied puis son sommet dans la photo (un second clic arrête la mesure)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v14M8 7l4-4 4 4M8 13l4 4 4-4M5 21h14"/></svg></button>  <!-- double flèche verticale ↕ sur un trait de sol -->
+          <button type="button" id="profil-visionneuse" disabled aria-pressed="false" aria-label="Profil en travers dans la visionneuse"
+                  title="Profil en travers : chute et dévers des bords de la route (hors pont), terrain LiDAR HD lu en travers de la route jusqu'à la distance de la réglette « Jusqu'à » de la fenêtre ; la coupe s'affiche dans cette fenêtre">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 20V4M2 20h20M5 9l4 0 3 6 4-2 5 0"/></svg></button>  <!-- dessin de l'ancien bouton « Graphiques » (axes et coupe du terrain), repris tel quel -->
+          <button type="button" id="releve-visionneuse" disabled aria-pressed="false" aria-label="Relevé d'objets dans la visionneuse"
+                  title="Relevé d'objets (couche SIG) : visez l'objet dans la photo, depuis une ou plusieurs photos, puis validez son point ; recliquer pour arrêter">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><path d="M12 7v6M9 10h6"/></svg></button>  <!-- épingle marquée d'une croix -->
+        </div>
+        <!-- Calage des verticales (src/calage.js), seul entre deux séparateurs : vert si automatique, jaune si manuel, neutre sinon ; panneau au survol -->
+        <span class="separateur" aria-hidden="true"></span>
+        <div class="outils" role="group" aria-label="Calage de l'inclinaison">
+          <button type="button" id="calage-visionneuse" disabled aria-pressed="false" aria-haspopup="dialog" aria-expanded="false"
+                  aria-controls="calage-panneau" aria-label="Calage de l'inclinaison dans la visionneuse"
+                  title="Calage de l'inclinaison sur des objets verticaux : cliquer pour poser des verticales ; survoler pour le détail">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/></svg></button>  <!-- verticale sur un sol, équerre -->
+        </div>
+        <!-- Effacer (↶), refaire (↷), tout effacer (corbeille) (src/mesure.js, grisés par app.js) : toujours là, grisés quand ils n'ont pas d'effet -->
+        <span class="separateur" aria-hidden="true"></span>
+        <div class="outils" role="group" aria-label="Effacer, refaire, tout effacer">
+          <button type="button" id="effacer" disabled aria-label="Effacer le dernier geste"
+                  title="Effacer : annule le dernier geste : dernière visée, dernier clic, puis la mesure en cours et le dernier point posé (raccourci Ctrl+Z ; « Refaire » ou Ctrl+Y rétablit)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+          <button type="button" id="refaire" disabled aria-label="Refaire"
+                  title="Refaire : rétablit ce que le dernier « Effacer » a retiré, si rien n'a été fait depuis (raccourci Ctrl+Y)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+          <button type="button" id="tout-effacer" disabled aria-label="Tout effacer" title="Tout effacer : mesures et points de la session">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button>
+        </div>
+      </div>
+      <!-- Message de mesure puis avis passagers (bulles), en haut au centre, sous la barre ; la carte d'étape de la mesure est dans l'onglet Informations (#fiche-action) -->
+      <div class="haut-centre">
+        <p id="nav-desactivee" class="nav-desactivee" hidden>Navigation désactivée dans la visionneuse pendant une mesure</p>
+        <p id="avis" hidden></p>
+      </div>
+      </div>
+      <!-- Panneau « Calage manuel » (src/calage.js), sous le bouton de calage : verticales de la photo et verdict de chacune -->
+      <div id="calage-panneau" role="dialog" aria-labelledby="calage-titre" hidden>
+        <div class="entete">
+          <p id="calage-titre">Calage manuel</p>
+          <button type="button" id="calage-fermer" aria-label="Fermer le panneau du calage manuel" title="Fermer">✕</button>
+        </div>
+        <p id="calage-confiance" hidden></p>  <!-- confiance de l'inclinaison retenue (cœur : Calibration.confidence) -->
+        <div id="calage-auto-bloc" hidden>
+          <p id="calage-auto"></p>
+          <button type="button" id="calage-auto-off" disabled>Réinitialiser</button>
+        </div>
+        <p id="calage-source" hidden></p>
+        <p id="calage-retenue"></p>
+        <table>
+          <thead><tr><th scope="col" title="Numéro de la verticale, tracé sur la photo">n°</th>
+            <th scope="col" title="Angle du plan de la verticale avec la verticale de la caméra">Angle</th>
+            <th scope="col" title="Écart au consensus des autres verticales">Écart</th>
+            <th scope="col" title="De combien l'inclinaison changerait sans cette verticale">Effet</th>
+            <th scope="col">Verdict</th><th scope="col"><span class="invisible">Retirer</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="calage-note"></p>
+        <div class="boutons">
+          <button type="button" id="calage-ecarter" disabled title="Retire les verticales jugées aberrantes de cette photo">Écarter les aberrantes</button>
+          <button type="button" id="calage-purger" disabled class="destructif" title="Retire toutes les verticales de cette photo">Purger la photo</button>
+        </div>
+      </div>
+      <div class="bas-vue">  <!-- consigne de mesure au-dessus ; localisation à gauche, lecture de la séquence au centre -->
+        <!-- Mesure en cours : consigne courte au-dessus de la rangée du bas (src/mesure.js, showAction) ; le détail est dans l'onglet Informations -->
+        <p id="consigne-vue" hidden></p>
+        <p id="lieu" hidden></p>  <!-- localisation à gauche -->
         <!-- Lecture de la séquence, comme le lecteur de la visionneuse officielle (voir parcours.js) -->
         <div id="lecteur" role="group" aria-label="Lecture de la séquence" hidden>
           <span id="vitesse-arriere" class="vitesse" hidden></span>
@@ -164,53 +219,6 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
             <svg viewBox="0 0 24 16" aria-hidden="true"><path d="M2 1v14l10-7zM13 1v14l10-7z"/></svg></button>
           <span id="vitesse-avant" class="vitesse" hidden></span>
         </div>
-        <p id="producteur-photo" hidden></p>
-      </div>
-      <!-- Hors mesure : avis passagers en haut au centre. En mesure : carte d'étape en bas (style.css,
-           #vue.en-mesure) : mesure et étapes, état, consigne, boutons, messages -->
-      <div class="haut-centre">
-        <div id="entete-etape">
-          <span id="nom-mesure"></span>
-          <ol id="etapes"></ol>
-          <p id="etat-mesure" hidden></p>
-        </div>
-        <p id="mode-mesure" hidden>Mode mesure en cours : désélectionner pour naviguer</p>
-        <p id="avis" hidden></p>
-        <!-- Parcours en regard libre : la vue de la première photo est réglée avant le départ -->
-        <p id="calcul-inclinaison" hidden>Calcul de l'inclinaison en cours : attendez avant de mesurer</p>
-        <!-- Pendant les visées, dès qu'elles donnent un point : le garder -->
-        <button id="garder" type="button" hidden title="Garder le point triangulé par ces visées">✔ Valider le point triangulé</button>
-        <!-- Relevé, une seule visée : garder l'objet sur cette photo, précision affichée (App.releve_single) -->
-        <button id="garder-seul" type="button" hidden
-                title="Garder l'objet là où la visée touche le sol, sans le trianguler : moins précis">✔ Garder sur cette seule photo</button>
-        <!-- Calage de l'inclinaison : pied et sommet placés, ajustables jusqu'à la validation -->
-        <button id="valider-objet" type="button" hidden
-                title="Caler l'inclinaison de la photo sur cet objet vertical">✔ Valider l'objet vertical</button>
-        <!-- Largeur faite d'un clic : proposer de trianguler aussi le bord opposé (Session.start_edge_b) -->
-        <button id="trianguler-b" type="button" hidden
-                title="Viser le bord opposé depuis plusieurs photos, comme le point de référence : largeur plus précise">🎯 Trianguler le point (plus précis)</button>
-        <!-- Hauteur, largeur : photos à viser ensuite (voir Session.guide), proposées par le calcul -->
-        <div id="guide-photos" hidden></div>
-        <!-- Largeur ou hauteur faite : seuls ses points s'ajustent, jusqu'à une nouvelle mesure -->
-        <!-- Point de référence validé : autre mesure depuis A, ou autre point de référence -->
-        <div id="suite-mesure">
-          <button id="nouvelle-mesure" type="button" hidden
-                  title="Mesurer une autre largeur ou hauteur depuis le même point de référence (la mesure faite reste)">↺ Nouvelle mesure depuis A</button>
-          <!-- Largeur, avant la première visée de A : droite de mesure tracée sur la mini-carte (ticket #28) -->
-          <button id="axe-carte" type="button" hidden
-                  title="Giratoire, carrefour, place : avant le premier bord, tracer la droite de mesure sur la mini-carte (deux clics, en travers de la voie) ; les deux bords seront posés dessus">📏 Tracer la droite sur la carte</button>
-          <button id="axe-auto" type="button" hidden
-                  title="Annuler la droite tracée : droite perpendiculaire à l'axe calculé (BD TOPO ou trajectoire de la séquence)">Annuler la droite</button>
-          <!-- Relevé : objet posé d'un clic sur la mini-carte, sans visée (projeté au sol dans les photos) -->
-          <button id="placer-carte" type="button" hidden
-                  title="Poser l'objet d'un clic sur la mini-carte, sans le viser : projeté au sol dans les photos, précision celle de la carte">📍 Placer sur la carte</button>
-          <button id="nouvelle-reference" type="button" hidden
-                  title="Trianguler un autre point de référence : les mesures déjà faites restent">Nouveau point de référence</button>
-        </div>
-      </div>
-      <div class="haut-gauche">
-        <!-- Photo sur un pont : son nom et la hauteur de chute ; ailleurs, chute et dévers des bords après « Profils » (voir App.fall) -->
-        <p id="chute" hidden></p>
       </div>
     </section>
     <div id="poignee-colonne" role="separator" aria-orientation="vertical"
@@ -219,37 +227,8 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
               title="Masquer la carte et le panneau">▸</button>
     </div>
     <aside id="colonne">
-      <div id="carte"><div id="dessus-etat" role="status"></div><button id="dessus-etat-replier" type="button" aria-controls="dessus-etat"
-          aria-expanded="true" title="Replier les messages de Bird Eye (ils cachent le bas de la vue)">▾</button>
-        <!-- Réglages d'essai de la vue du dessus (src/dessus.js), sur la carte en grand ou détachée -->
-        <section id="dessus-reglages" hidden aria-label="Réglages de la vue Bird Eye">
-          <div class="titre"><span>Bird Eye · essai</span><button id="dessus-replier" type="button" aria-expanded="true"
-              title="Replier les réglages">▴</button></div>
-          <div class="corps">
-            <label title="Image de 4 096 px pour 30 m (0,7 cm par pixel) au lieu de 2 048 (1,5 cm) : plus de détail en zoomant, image plus longue à faire (quelques secondes de plus)">
-              <input type="checkbox" id="dessus-fine" class="interrupteur" disabled> Haute résolution</label>
-            <label title="Inclinaison de la photo calée sur ses verticales (façades, poteaux), quand elle en a. Coché d'office en zone d'habitation (bourg, village, hameau), décoché ailleurs (vue meilleure ainsi dans les essais), modifiable pour la photo. Décoché : inclinaison tirée de la route (terrain LiDAR HD), comme sans verticales, et réglable à la main par « Roulis » et « Tangage ». Grisé sans verticales lues ou sans terrain LiDAR HD.">
-              <input type="checkbox" id="dessus-verticales" class="interrupteur" disabled> Calage par les verticales</label>
-            <label class="devers"
-                   title="Sans verticale à lire (ou « Calage par les verticales » décoché) : part du dévers de la route prise comme roulis de la caméra (essai : à caler sur l'orthophoto, retenu pour la séquence dans ce navigateur). Le tangage suit toujours la pente entière.">Roulis <input type="range"
-                       id="dessus-devers" min="0" max="100" step="5" value="70"
-                       disabled> <output id="dessus-devers-valeur">70 %</output></label>
-            <label class="devers"
-                   title="Sans verticale à lire (ou « Calage par les verticales » décoché) : tangage ajouté à la pente de la route, défaut de fixation de la caméra. Lu sur les raccords entre photos voisines (avec « Véhicule masqué », pour chaque photo : il suit une bosse ou un creux), sinon sur les lignes et les bords de la route (médiane de la séquence) ; réglé à la main seulement faute de lecture, ou avec « Forcer le réglage à la main », et retenu pour la séquence dans ce navigateur. Positif : caméra relevée vers l'avant">Tangage <input type="range"
-                       id="dessus-tangage" min="-2" max="2" step="0.1" value="0"
-                       disabled> <output id="dessus-tangage-valeur">0,0°</output></label>
-            <label title="Tangage lu (raccords entre photos, lignes et bords de la route) prioritaire sur le réglage à la main, qui ne sert que faute de lecture ; coché : le curseur « Tangage » prime, retenu pour la séquence dans ce navigateur. Grisé sans inclinaison par la route.">
-              <input type="checkbox" id="dessus-tangage-force" disabled> Forcer le réglage à la main</label>
-            <label title="Recompose la vue avec les photos précédente et suivante pour cacher le véhicule : masque au plus près de son contour, photo affichée intacte autour ; dessous, les voisines, recalées sur la photo affichée (raccords) et accordées à sa luminosité (plus de taches en ellipse autour des raccords) ; le tangage de la photo se lit alors sur les raccords. Plus long : deux photos de plus. Éteint : la photo affichée seule, véhicule visible, sans rien de ce qui a été lu avec les voisines (tangage, hauteur de caméra, contour du véhicule, position calée sur l'orthophoto), gardé pour la rallumer.">
-              <input type="checkbox" id="dessus-voisines" class="interrupteur" disabled> Véhicule masqué</label>
-            <label title="Garde toute la vue sur 15 m autour de la caméra, au lieu de la couper à 8 m de part et d'autre de l'axe de la route : bas-côtés, trottoirs et façades plus loin, déformés et grisés au-delà de 10 m.">
-              <input type="checkbox" id="dessus-bords" class="interrupteur" disabled> Bords gardés</label>
-            <label title="Essai : décale la vue en travers pour poser ses lignes de peinture sur celles de l'orthophoto, si l'écart dépasse 30 cm. En cas d'écart, le GPS est à suspecter avant l'orthophoto (D33, 07/2025 : séquence décalée de 0,75 m, l'orthophoto juste à quelques cm près d'après une autre séquence).">
-              <input type="checkbox" id="dessus-position" class="interrupteur" checked disabled> Position calée sur l'orthophoto</label>
-            <label title="Essais : oublie tout ce que Bird Eye a retenu dans ce navigateur (contours du véhicule, tangages et hauteurs de caméra lus, raccords, terrain, vues déjà faites) et recommence à chaque photo montrée, même déjà vue. Les réglages faits à la main sont gardés. Pas retenu d'une session à l'autre.">
-              <input type="checkbox" id="dessus-sans-cache" class="interrupteur" disabled> Sans cache (essais)</label>
-          </div>
-        </section>
+      <div id="carte"><span id="filigrane-carte" class="filigrane" title="Preuve de concept (POC) développée à titre personnel : ce n'est pas un outil officiel du Département ni de l'IGN. Les mesures restent à vérifier.">Version expérimentale 0.8.0</span><p id="avis-carte" hidden></p>
+        <div id="calage-ortho-barre" hidden role="region" aria-label="Calage sur l'orthophoto"></div>
       </div>
       <div id="place-carte" hidden></div>
       <!-- Carte détachée dans une fenêtre à part (voir app.js : carte détachable) -->
@@ -260,24 +239,151 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
       <div id="poignee-carte" role="separator" aria-orientation="horizontal" aria-controls="carte"
            title="Glisser pour changer la hauteur de la carte (double-clic : taille par défaut)">
         <button id="replier-carte" type="button" aria-expanded="true" title="Masquer la carte">▴</button>
+        <!-- Téléphone en portrait seulement (CSS, disposition.js) : montre ou masque le panneau à onglets par-dessus la carte -->
+        <button id="bouton-onglets" type="button" aria-expanded="false" aria-controls="panneau" title="Afficher les onglets (mesures, réglages…)">▴ Onglets</button>
       </div>
-      <!-- Panneau : ligne d'état, onglets, outils en pied (Filtre, Réglages, Services), une section affichée à la fois
+      <!-- Panneau : onglets, outils en pied (Filtre, Réglages, Services), une section affichée à la fois
            (app.js showPane) -->
       <div id="panneau">
-        <!-- Ligne d'état : une ligne, dépliée d'un clic (calcul, chargement, échec, export) -->
-        <p id="statut" class="statut" role="status" title="Cliquer pour tout lire">Chargement du calcul (Pyodide)…</p>
+        <!-- Ligne d'état cachée (lue par les essais) : les messages s'affichent en bulle passagère (#avis, #avis-carte) -->
+        <p id="statut" class="statut" role="status" hidden>Chargement du calcul (Pyodide)…</p>
         <nav id="onglets" role="tablist" aria-label="Sections du panneau">
+          <button id="onglet-informations" type="button" role="tab" data-panneau="informations"
+                  aria-controls="informations">Informations</button>
           <button id="onglet-resultats" type="button" role="tab" data-panneau="resultats"
-                  aria-controls="resultats">Résultats <span id="compte-resultats" class="compte"></span></button>
+                  aria-controls="resultats">Mesures <span id="compte-resultats" class="compte"></span></button>
           <button id="onglet-photo" type="button" role="tab" data-panneau="photo" aria-controls="photo">Photo</button>
-          <button id="onglet-favoris" type="button" role="tab" data-panneau="favoris"
-                  aria-controls="favoris">Favoris <span id="compte-favoris" class="compte"></span></button>
-          <button id="onglet-couche" type="button" role="tab" data-panneau="couche" aria-controls="couche">Couche</button>
-          <button id="onglet-parcours" type="button" role="tab" data-panneau="parcours" aria-controls="parcours">Vidéo</button>
-          <button id="onglet-mes-parcours" type="button" role="tab" data-panneau="mes-parcours"
-                  aria-controls="mes-parcours">Parcours <span id="compte-mes-parcours" class="compte"></span></button>
+          <button id="onglet-couche" type="button" role="tab" data-panneau="couche" aria-controls="couche">Couche <span id="compte-couche" class="compte"></span></button>
         </nav>
         <div id="contenu-panneau">
+        <!-- Informations : l'action en cours (carte d'étape de la mesure), Bird Eye et les informations de la photo, en fiches ; s'ouvre
+             au lancement d'une mesure (src/mesure.js, showAction). Les éléments qui étaient superposés à la visionneuse et à la carte sont ici -->
+        <section id="informations" role="tabpanel" aria-labelledby="onglet-informations" hidden>
+          <p id="info-repos" class="aide">Aucune mesure en cours : les outils sont dans la barre de la visionneuse.</p>
+          <!-- Action en cours : mesure de hauteur, relevé, calage, ou largeur (src/nez.js y pose #nez-lecture) -->
+          <div id="fiche-action" class="fiche-couche active" hidden>
+            <div id="entete-etape">
+              <span id="icone-action" class="icone-fiche" aria-hidden="true"></span>
+              <div class="nom-couche">
+                <span id="nom-mesure"></span>
+                <ol id="etapes"></ol>
+              </div>
+              <p id="etat-mesure" hidden></p>
+            </div>
+            <div class="corps-fiche">
+              <p id="mode-mesure" class="consigne" hidden>Navigation désactivée dans la visionneuse pendant une mesure</p>
+              <div id="nez-emplacement"></div>
+              <!-- Hauteur terminée : valeur en grand, en attente jusqu'à « Valider la mesure » (App.validate_height) -->
+              <div id="hauteur-lecture" hidden>
+                <div class="valeur-ligne">
+                  <strong class="valeur-forte"></strong>
+                  <button id="hauteur-valider" type="button" disabled title="Envoie cette hauteur dans l'onglet Mesures (liste et exports)">Valider la mesure</button>
+                </div>
+                <span></span>
+              </div>
+              <!-- Pendant les visées, dès qu'elles donnent un point : le garder -->
+              <button id="garder" type="button" hidden title="Garder le point triangulé par ces visées">✔ Valider le point triangulé</button>
+              <!-- Relevé, une seule visée : garder l'objet sur cette photo, précision affichée (App.releve_single) -->
+              <button id="garder-seul" type="button" hidden
+                      title="Garder l'objet là où la visée touche le sol, sans le trianguler : moins précis">✔ Garder sur cette seule photo</button>
+              <!-- Calage de l'inclinaison : pied et sommet placés, ajustables jusqu'à la validation -->
+              <button id="valider-objet" type="button" hidden
+                      title="Caler l'inclinaison de la photo sur cet objet vertical">✔ Valider l'objet vertical</button>
+              <!-- Largeur ou hauteur faite : seuls ses points s'ajustent, jusqu'à une nouvelle mesure ; point de référence validé : autre mesure depuis A, ou autre point de référence -->
+              <div id="suite-mesure">
+                <button id="nouvelle-mesure" type="button" hidden
+                        title="Mesurer une autre largeur ou hauteur depuis le même point de référence (la mesure faite reste)">↺ Nouvelle mesure depuis A</button>
+                <!-- Relevé : objet posé d'un clic sur la mini-carte, sans visée (projeté au sol dans les photos) -->
+                <button id="placer-carte" type="button" hidden
+                        title="Poser l'objet d'un clic sur la mini-carte, sans le viser : projeté au sol dans les photos, précision celle de la carte">📍 Placer sur la carte</button>
+                <button id="nouvelle-reference" type="button" hidden
+                        title="Trianguler un autre point de référence : les mesures déjà faites restent">Nouveau point de référence</button>
+              </div>
+              <!-- Hauteur, largeur : photos à viser ensuite (voir Session.guide), proposées par le calcul -->
+              <div id="guide-photos" hidden></div>
+            </div>
+          </div>
+          <!-- Bird Eye (src/dessus.js, src/resultats.js) : allumé par le faucon de la carte ; son état en sous-titre, les réglages courants, puis les rares -->
+          <section id="dessus-reglages" class="fiche-couche bird" hidden aria-label="Réglages de la vue du dessus">
+            <span class="icone-fiche icone-dessus" aria-hidden="true"></span>
+            <div class="nom-couche">
+              <p class="titre-fiche">Vue du dessus</p>
+              <!-- Résumé visible : tangage, dévers, hauteur de caméra (src/dessus.js, say) ; #dessus-etat, caché, garde le texte complet que lisent les essais -->
+              <div id="dessus-resume" role="status"></div>
+              <div id="dessus-etat" hidden></div>
+            </div>
+            <button id="dessus-replier" type="button" class="icone replier" aria-expanded="true" title="Replier les réglages">▴</button>
+            <div class="corps corps-fiche">
+              <!-- Plus d'étiquette d'informations sur la carte : l'interrupteur est gardé, caché et coché (essais) -->
+              <input type="checkbox" id="dessus-infos" class="interrupteur" checked hidden>
+              <!-- Ancien interrupteur « Forcer le tangage à la main » : gardé caché, porteur de l'état (cocher = tangage à la main) pour les essais -->
+              <input type="checkbox" id="dessus-tangage-force" class="interrupteur" hidden disabled>
+              <div class="boutons action-principale">
+                <button type="button" id="dessus-caler-ortho" class="dessus-action" disabled
+                        title="Caler visuellement le roulis et le tangage sur l'orthophoto à l'aide de deux lignes guides (2 étapes)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v18M17 3v18M4 12h16"/></svg>Caler sur l'orthophoto</button>
+                <button type="button" id="dessus-raz" class="dessus-raz" disabled
+                        title="Tout recaler comme par défaut : tangage et roulis calculés, calage sur l'orthophoto annulé">RAZ</button>
+              </div>
+              <label class="devers reglette ajoute" title="Le tangage de « Cette photo » y ajoute la pente de la route sous la caméra. Tangage ajouté à la pente de la route (défaut de fixation de la caméra), en degrés. Montre la valeur en usage (lue sur les raccords, les lignes et les bords de la route, ou celle du profil de la campagne). Y toucher (glissement, molette ±0,05° par cran, clavier) passe le tangage à la main, retenu pour la séquence dans ce navigateur ; double-clic : retour au calcul. Positif : caméra relevée vers l'avant"><span>Tangage ajouté</span><input type="range"
+                     id="dessus-tangage" min="-3" max="3" step="0.05" value="0"
+                     disabled> <output id="dessus-tangage-valeur">0,00°</output></label>
+              <label class="devers reglette ajoute" title="Le roulis de « Cette photo » y ajoute le défaut de montage de la campagne et 70 % du dévers. Sans verticale à lire (ou « Calage par les verticales » décoché) : roulis ajouté à celui tiré de la route (70 % de son dévers, plus le défaut de la campagne), en degrés ; 0° : rien d'ajouté. Positif : penché à droite (côté droit plus bas, vu dans le sens de la marche) ; négatif : à gauche. Y toucher le passe à la main, retenu pour la séquence dans ce navigateur ; molette : ±0,05° par cran ; double-clic : retour à 0° (calcul). Le tangage suit toujours la pente entière."><span>Roulis ajouté</span><input type="range"
+                     id="dessus-devers" min="-3" max="3" step="0.05" value="0"
+                     disabled> <output id="dessus-devers-valeur">0,00°</output></label>
+              <div class="bascules">
+              <label class="bascule" title="Image de 4 096 px pour 30 m (0,7 cm par pixel) au lieu de 2 048 (1,5 cm) : plus de détail en zoomant, image plus longue à faire (quelques secondes de plus)">
+                <input type="checkbox" id="dessus-fine" class="interrupteur compact" disabled> Haute résolution</label>
+              <label class="bascule" title="Calage par les verticales. Inclinaison de la photo calée sur ses verticales (façades, poteaux), quand elle en a. Coché d'office en zone d'habitation (bourg, village, hameau), décoché ailleurs (vue meilleure ainsi dans les essais), modifiable pour la photo. Décoché : inclinaison tirée de la route (terrain LiDAR HD), comme sans verticales, et réglable à la main par « Roulis » et « Tangage ». Grisé sans verticales lues ou sans terrain LiDAR HD.">
+                <input type="checkbox" id="dessus-verticales" class="interrupteur compact" disabled> Verticales</label>
+              <label class="bascule" title="Recompose la vue avec les photos précédente et suivante pour cacher le véhicule : masque au plus près de son contour, photo affichée intacte autour ; dessous, les voisines, recalées sur la photo affichée (raccords) et accordées à sa luminosité (plus de taches en ellipse autour des raccords) ; le tangage de la photo se lit alors sur les raccords. Plus long : deux photos de plus. Éteint : la photo affichée seule, véhicule visible, sans rien de ce qui a été lu avec les voisines (tangage, hauteur de caméra, contour du véhicule, position calée sur l'orthophoto), gardé pour la rallumer.">
+                <input type="checkbox" id="dessus-voisines" class="interrupteur compact" disabled> Véhicule masqué</label>
+              <label class="bascule" title="Garde toute la vue sur 15 m autour de la caméra, au lieu de la couper à 8 m de part et d'autre de l'axe de la route : bas-côtés, trottoirs et façades plus loin, déformés et grisés au-delà de 10 m.">
+                <input type="checkbox" id="dessus-bords" class="interrupteur compact" disabled> Bords gardés</label>
+              </div>
+              <details class="plus">
+                <summary>Plus de réglages (3)</summary>
+                <div class="bascules">
+                  <label class="bascule" title="Projette la vue et ses mesures sur un sol plat (plan horizontal à la hauteur de caméra), sans le relief du LiDAR HD ni du RGE ALTI. Éteint par défaut ; choix retenu dans ce navigateur. Imposé près d'un pont (à moins de 15 m).">
+                <input type="checkbox" id="dessus-plat" class="interrupteur compact" disabled> Sol plat</label>
+                  <label class="bascule" title="Limiter à la zone mesurable. Coupe nettement la vue (sans fondu) à la zone que l'outil de largeur peut mesurer sur la photo, + 0,5 m, pour voir les raccords avec l'orthophoto au bord et caler à la main. Éteint par défaut ; choix retenu dans ce navigateur. Les points hors de la zone sont « hors vue » pour les mesures, et l'export suit l'image coupée.">
+                <input type="checkbox" id="dessus-zone" class="interrupteur compact" disabled> Zone mesurable</label>
+                  <label class="bascule" title="Essais : oublie tout ce que Bird Eye a retenu dans ce navigateur (contours du véhicule, tangages et hauteurs de caméra lus, raccords, terrain, vues déjà faites) et recommence à chaque photo montrée, même déjà vue. Les réglages faits à la main sont gardés. Pas retenu d'une session à l'autre.">
+                <input type="checkbox" id="dessus-sans-cache" class="interrupteur compact" disabled> Sans cache (essais)</label>
+                </div>
+                <label class="devers part-devers" title="Roulis tiré du dévers de la route sous la caméra : 70 % du dévers du plan ajusté sur le LiDAR HD, en degrés. Positif : penché à droite (côté droit plus bas, vu dans le sens de la marche) ; négatif : à gauche. Ajouté au défaut de la campagne et au réglage « Roulis » ci-dessous quand l'inclinaison est tirée de la route. « — » : pas de LiDAR HD, ou calcul en cours.">Part du dévers : <output id="dessus-part-devers">—</output></label>
+              </details>
+            </div>
+          </section>
+          <div id="dessus-eteint" class="fiche-couche eteinte">
+            <span class="icone-fiche icone-dessus" aria-hidden="true"></span>
+            <div class="nom-couche"><p class="titre-fiche">Vue du dessus éteinte</p><p>s'allume par le faucon de la carte</p></div>
+          </div>
+          <!-- Cette photo : pont et hauteur de chute, inclinaison, lieu, date et producteur, services sans réponse -->
+          <h3 class="intertitre">Cette photo</h3>
+          <div class="grille-fiches">
+            <!-- Photo sur un pont : son nom et la hauteur de chute ; ailleurs, chute et dévers des bords après « Profils » (voir App.fall) ; survol : explication -->
+            <div id="fiche-chute" class="fiche-couche large chute-fiche">
+              <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h20M4 9v10M20 9v10M4 15c4-5 12-5 16 0"/></svg></span>
+              <div class="nom-couche"><p id="chute" hidden></p></div>
+            </div>
+            <!-- Inclinaison retenue pour la photo (src/calage.js) et rappel quand elle n'est pas calée ; un clic ouvre le panneau du calage -->
+            <div id="calcul-inclinaison" class="fiche-couche large" role="button" tabindex="0" aria-controls="calage-panneau"
+                 title="Inclinaison totale de la caméra retenue pour cette photo, par rapport à la verticale vraie (source indiquée dessous). Avec la vue du dessus, elle ajoute aux réglettes la pente et le dévers de la route. Un clic ouvre le détail du calage par les verticales.">
+              <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/></svg></span>
+              <div class="nom-couche"><p id="inclinaison-valeur"></p><p id="inclinaison-source"></p><p id="inclinaison-message" hidden></p></div>
+            </div>
+            <div id="fiche-lieu" class="fiche-couche large" hidden>
+              <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></span>
+              <div class="nom-couche"><p id="info-lieu"></p></div>
+            </div>
+            <div id="fiche-producteur" class="fiche-couche large">
+              <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
+              <div class="nom-couche"><p id="producteur-photo" hidden></p><p>date · producteur</p></div>
+            </div>
+            <!-- Services sans réponse (src/app.js, showLights) -->
+            <ul id="voyants" hidden></ul>
+          </div>
+        </section>
         <section id="resultats" role="tabpanel" aria-labelledby="onglet-resultats">
           <!-- En-tête : nombre de points et de mesures, exportées ou non ; exports -->
           <div class="fiche-couche fiche-resultats">
@@ -355,6 +461,15 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
           <ul id="qualite" class="etats"></ul>
           <h3>Détails</h3>
           <div id="fiche"><p class="aide">Aucune photo choisie.</p></div>
+          <!-- Photo tirée au hasard parmi celles qui passent le filtre (src/favoris.js, Carte.randomPhoto) -->
+          <div id="photo-hasard" class="encart-calage">
+            <h3>Photo au hasard</h3>
+            <div class="boutons">
+              <button id="photo-aleatoire" type="button"
+                      title="Ouvrir une photo tirée au hasard de l'instance choisie, selon le filtre (producteur, date, type, précision GPS)">Photo aléatoire</button>
+            </div>
+            <p class="aide" hidden></p>
+          </div>
           <!-- Photo retrouvée par son identifiant (collé d'un collègue, d'un lien Panoramax) -->
           <form id="aller-photo" class="encart-calage">
             <h3><label for="id-photo">Aller à une photo</label></h3>
@@ -377,12 +492,13 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
           </div>
         </section>
         <!-- Photos favorites, gardées dans ce navigateur, nommées d'après leur lieu -->
-        <section id="favoris" role="tabpanel" aria-labelledby="onglet-favoris" hidden>
+        <section id="favoris" role="tabpanel" aria-label="Favoris" hidden>
           <!-- Photos favorites, gardées dans ce navigateur, nommées d'après leur lieu ; export pour un autre poste -->
           <div class="fiche-couche fiche-favoris">
-            <span class="icone-fiche" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="1.8"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"
-                    stroke-linejoin="round"/></svg></span>
+            <button id="favoris-ajouter" type="button" class="icone" disabled aria-label="Ajouter la photo affichée aux favoris"
+                    title="Aucune photo affichée"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"
+                    stroke-linejoin="round"/></svg></button>
             <div class="nom-couche">
               <p id="favoris-titre">Favoris</p>
               <p id="favoris-infos">Aucune photo</p>
@@ -404,39 +520,6 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
               <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" stroke-linejoin="round"/></svg>
             <p class="titre-accueil">Aucun favori</p>
             <p class="aide">L'étoile de la photo, ou celle de l'onglet Photo, la garde ici pour la retrouver d'un clic.</p>
-          </div>
-        </section>
-        <!-- Parcours gardés : départ, arrivée et réglages de la vidéo, rouverts d'un clic ; export de la liste ou d'un seul -->
-        <section id="mes-parcours" role="tabpanel" aria-labelledby="onglet-mes-parcours" hidden>
-          <div class="fiche-couche fiche-favoris">
-            <span class="icone-fiche" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="1.8"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6"
-                    r="2.5"/><path d="M8.5 18H15a3 3 0 000-6H9a3 3 0 010-6h6.5" stroke-linecap="round"/></svg></span>
-            <div class="nom-couche">
-              <p id="mes-parcours-titre">Parcours</p>
-              <p id="mes-parcours-infos">Aucun parcours</p>
-            </div>
-            <button id="mes-parcours-exporter" type="button" class="icone" disabled aria-label="Exporter les parcours"
-                    title="Exporter tous les parcours : fichier à importer sur un autre poste ou navigateur"><svg width="18" height="18"
-                        viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                        aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" stroke-linecap="round"
-                            stroke-linejoin="round"/></svg></button>
-            <button id="mes-parcours-importer" type="button" class="icone" aria-label="Importer des parcours"
-                    title="Importer : parcours d'un fichier exporté (la liste ou un seul), ajoutés à ceux-ci"><svg width="18" height="18"
-                        viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                        aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 20h14" stroke-linecap="round"
-                            stroke-linejoin="round"/></svg></button>
-            <input id="mes-parcours-fichier" type="file" accept=".json,application/json" hidden>
-          </div>
-          <ol></ol>
-          <!-- Sans parcours : comment en garder un (masqué dès qu'il y en a un) -->
-          <div class="accueil aide">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 000-6H9a3 3 0 010-6h6.5"
-                  stroke-linecap="round"/></svg>
-            <p class="titre-accueil">Aucun parcours</p>
-            <p class="aide">« ☆ Garder » dans l'onglet Vidéo le garde ici avec tous ses réglages, pour le rouvrir d'un clic ;
-              ⤓ sur une ligne l'exporte seul, pour l'envoyer à un collègue.</p>
           </div>
         </section>
         <!-- Couche importée (src/couche.js) : sur la carte et, au sol, dans la photo -->
@@ -578,299 +661,6 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
           </div>
           <input id="couche-fichier" type="file" multiple accept=".geojson,.json,.zip,.shp,.dbf,.prj,.cpg,.shx,.gpkg,.csv,.txt" hidden>
         </section>
-        <!-- Parcours : route, PR de départ et d'arrivée (Requeteur.travelForm), lecture accélérée, export du dernier parcours -->
-        <section id="parcours" role="tabpanel" aria-labelledby="onglet-parcours" hidden>
-          <!-- Sans tracé : accueil, comme l'onglet Couche -->
-          <div id="video-accueil" class="accueil">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg>
-            <p class="titre-accueil">Filmer un itinéraire</p>
-            <p class="aide">Tracez le parcours : les photos sont recherchées d'elles-mêmes. Ou indiquez une route et ses PR.</p>
-          </div>
-          <button id="parcours-tracer" type="button" aria-pressed="false"
-            title="Enchaîner les clics sur la mini-carte : le départ, l'arrivée, puis les étapes éventuelles ; Échap pour terminer">📍 Tracer sur la carte</button>
-          <div class="champs-route">
-            <div class="ligne"><span>Route</span><div class="champ route"><input placeholder="D115D" aria-label="Numéro de route"
-              autocomplete="off" spellcheck="false"><ul role="listbox" hidden></ul></div></div>
-            <div class="ligne"><span><span class="pastille depart"
-                aria-hidden="true"></span>Départ</span><div class="champ pr"><span class="prefixe" aria-hidden="true">PR</span><input
-              placeholder="n°" aria-label="PR de départ" inputmode="numeric" autocomplete="off"><ul role="listbox" hidden></ul></div>
-              + <input class="distance" type="text" maxlength="4" value="0" inputmode="numeric" autocomplete="off"
-              aria-label="Distance depuis le PR de départ (m)"> m
-              <button type="button" class="sur-carte" data-cote="start" aria-pressed="false"
-                title="Choisir le départ d'un clic sur la mini-carte (Échap : annuler)">📍</button></div>
-            <div class="ligne"><span><span class="pastille arrivee"
-                aria-hidden="true"></span>Arrivée</span><div class="champ pr"><span class="prefixe"
-                    aria-hidden="true">PR</span><input placeholder="n°"
-              aria-label="PR d'arrivée" inputmode="numeric" autocomplete="off"><ul role="listbox" hidden></ul></div>
-              + <input class="distance" type="text" maxlength="4" value="0" inputmode="numeric" autocomplete="off"
-              aria-label="Distance depuis le PR d'arrivée (m)"> m
-              <button type="button" class="sur-carte" data-cote="end" aria-pressed="false"
-                title="Choisir l'arrivée d'un clic sur la mini-carte (Échap : annuler)">📍</button></div>
-            <!-- Étapes de la vidéo (parcours.js planLegs) : repères bleus, dans l'ordre de pose ; case cachée tenue par placePoint -->
-            <div id="parcours-ligne-etapes" class="ligne"><span><span class="pastille etape" aria-hidden="true"></span>Étapes</span>
-              <span id="parcours-etapes-infos" class="aide">aucune</span>
-              <button type="button" class="sur-carte" data-cote="waypoint" aria-pressed="false"
-                title="Ajouter une étape d'un clic sur la mini-carte, sur une route photographiée : la vidéo y passe, dans l'ordre de pose des étapes ; clic sur son repère : la retirer (Échap : annuler)">📍</button>
-              <input id="parcours-etapes" type="checkbox" hidden></div>
-          </div>
-          <!-- Parcours trouvé : séquences, dates et raccords (parcours.js showVideoPlan) -->
-          <div id="video-bandeau" class="bandeau-video" role="status" hidden></div>
-          <!-- Mode : réglages de départ des options (parcours.js VIDEO_MODES), retouchables ensuite ; liste cachée gardée avec le parcours -->
-          <select id="video-mode" hidden aria-label="Mode de la vidéo"
-                  title="Présentation de l'itinéraire : vue rapide, compteurs PR et vitesse, sans option coûteuse ; Revue détaillée : vitesse fixe, tous les compteurs">
-              <option value="brouillon">Brouillon</option>
-              <option value="presentation" selected>Présentation de l'itinéraire</option>
-              <option value="revue">Revue détaillée</option></select>
-          <div class="modes-video" role="group" aria-label="Mode de la vidéo">
-            <button type="button" data-mode="brouillon" aria-pressed="false"
-                    title="Vérifier vite le trajet : allure de la présentation, image 960 × 540, titre et compteur de vitesse">Brouillon</button>
-            <button type="button" data-mode="presentation" aria-pressed="true"
-                    title="Montrer l'itinéraire : vitesse selon les virages, compteurs PR et vitesse">Présentation</button>
-            <button type="button" data-mode="revue" aria-pressed="false"
-                    title="Étudier la route : vitesse fixe, compteurs PR et vitesse, accélération latérale, V max ARP">Revue détaillée</button>
-          </div>
-          <p id="video-mode-aide" class="aide"></p>
-          <div class="action-video"><button id="parcours-video" type="button" class="principal" disabled
-              title="Vidéo MP4 du départ à l'arrivée, sans lire le parcours (1080p, 720p ou 480p au choix ; 30 images/s), calculée depuis les tuiles HD : « Préparer » cherche les photos et prévient d'un changement de séquence, « Enregistrer » la calcule">🎬 Préparer la vidéo</button>
-            <button id="parcours-video-arret" type="button" class="principal" hidden>■ Arrêter</button></div>
-          <progress id="video-barre" max="1" value="0" hidden aria-label="Avancement du calcul de la vidéo"></progress>
-          <p id="video-info" class="aide"></p>
-          <div class="secondaires-video"><button id="parcours-apercu" type="button" disabled
-              title="Aperçu sur la mini-carte, sans calculer la vidéo : un repère parcourt le tracé en temps réel, à l'allure de la vidéo (virages, arrêts, tours d'horizon), avec sa vitesse et le temps écoulé ; le tracé est coloré selon la vitesse (bleu lent, vert, jaune, rouge rapide) et suit les réglages">▶ Aperçu</button>
-            <button id="parcours-garder" type="button" disabled
-              title="Garder ce parcours et tous ses réglages (départ, arrivée, options, endroits, zone et cible, filtre de date, instance, producteur de la photo affichée) dans l'onglet Parcours, pour le rouvrir d'un clic">☆ Garder</button>
-            <button id="parcours-raz" type="button" disabled
-              title="Remise à zéro : départ et arrivée effacés, options et réglettes à leur valeur par défaut, endroits des tonneaux, planètes et tours retirés, zone du point d'intérêt effacée (le filtre des photos et les parcours gardés ne changent pas)">↺ Effacer</button></div>
-          <details id="video-avancees"><summary>Options</summary>
-          <details class="theme-video" open><summary>Compteurs</summary>
-          <div class="options">
-            <label class="option"
-                   title="Compteur PR en bas à gauche : route et PR, les mètres défilent en continu comme un compteur kilométrique">
-              <span class="texte-option">Compteur PR<span class="aide">En bas à gauche, mètres qui défilent.</span></span>
-              <input id="video-compteur" type="checkbox" class="interrupteur" checked>
-            </label>
-            <label class="option"
-                   title="Compteur de vitesse en bas à droite : vitesse de la vidéo à chaque instant (rampe, ralentissements, arrêts du tour d'horizon), lissée comme une aiguille, les chiffres défilent en continu comme le compteur PR ">
-              <span class="texte-option">Compteur de vitesse<span class="aide">En bas à droite, km/h qui défilent.</span></span>
-              <input id="video-compteur-vitesse" type="checkbox" class="interrupteur" checked>
-            </label>
-            <label class="option"
-                   title="Accélération latérale ressentie à la vitesse de la vidéo, en millièmes de g : v² / rayon du virage (trajectoire lissée) moins le dévers (lu sur le LiDAR HD, compté nul s'il manque), en bas à droite (à gauche du compteur de vitesse s'il est affiché) ; chiffre vert, jaune ou rouge selon le frottement transversal mobilisé (accélération moins dévers), comparé aux rayons de l'ARP (SETRA, 1994) : rayon non déversé, rayon minimal ; dévers lu sur le LiDAR HD">
-              <span class="texte-option">Accélération latérale
-                <span class="aide">Ressentie (moins le dévers), en millièmes de g, couleur selon l'ARP. Lent : dévers lu sur le LiDAR HD
-                  (1 min environ pour 5 km).</span></span>
-              <input id="video-acceleration" type="checkbox" class="interrupteur">
-            </label>
-            <label class="option"
-                   title="Vitesse max ARP, en bas à droite, au-dessus du compteur de vitesse, la plus basse sur 30 m (point critique du virage) : la plus haute vitesse à laquelle le virage resterait vert pour l'ARP (SETRA, 1994), c'est-à-dire dont le frottement transversal mobilisé (accélération latérale moins dévers) ne dépasse pas celui du rayon non déversé de l'ARP à cette vitesse ; dévers lu sur le LiDAR HD ; « — » en ligne droite et dans les grandes courbes (150 km/h ou plus)">
-              <span class="texte-option">Vitesse max ARP
-                <span class="aide">Plus haute vitesse où le virage reste vert. Lent : dévers lu sur le LiDAR HD
-                  (1 min environ pour 5 km).</span></span>
-              <input id="video-vmax-arp" type="checkbox" class="interrupteur">
-            </label>
-            <div class="option"
-                 title="Titre : carton au début de la vidéo (bandeau sombre au tiers inférieur, trait de couleur, glissé à l'entrée, fondu à la sortie vers 4 s), texte libre ou, laissé vide, route et PR de départ et d'arrivée, date des photos ; rappel : le titre en petit en haut à gauche pendant toute la vidéo">
-              <span class="texte-option">Titre<span class="aide">Carton au début ; vide : route, PR et date.</span>
-                <span class="reglette-option champ-titre"><input id="video-titre-texte" type="text" maxlength="80"
-                    placeholder="Titre (route et PR)" aria-label="Titre de la vidéo (vide : route et PR)"></span>
-                <span class="reglette-option champ-titre"><input id="video-titre-sous" type="text" maxlength="120"
-                    placeholder="Sous-titre (date des photos)" aria-label="Sous-titre de la vidéo (vide : date des photos)"></span>
-                <label class="reglette-option champ-titre"
-                       title="Le titre en petit en haut à gauche pendant toute la vidéo, après le carton"><input id="video-titre-rappel"
-                           type="checkbox" class="interrupteur"> Rappel en incrustation</label>
-              </span>
-              <input id="video-titre" type="checkbox" class="interrupteur" checked aria-label="Titre">
-            </div>
-          </div>
-          </details>
-          <details class="theme-video" open><summary>Allure</summary>
-          <div class="options">
-            <div class="option"
-                 title="Allure de la présentation : très vite dans les lignes droites, ralentie dans les virages selon leur rayon, 2 s avant leur entrée (grande courbe : presque pas ; virage serré : beaucoup), jamais sous la vitesse au plus bas ; départ, arrivée, arrêts et changements d'allure rapides (réglette Transitions). Réglages provisoires, à affiner.">
-              <span class="texte-option">Allure<span class="aide">Réglages provisoires, à affiner ensemble.</span>
-                <span class="reglette-option">Lignes droites <output id="pres-vmax-valeur" for="pres-vmax">400 km/h</output>
-                  <input id="pres-vmax" type="range" min="50" max="600" step="10" value="400"
-                         aria-label="Vitesse dans les lignes droites (km/h)"></span>
-                <span class="reglette-option">Virages, rotation <output id="pres-virage-valeur" for="pres-virage">12 °/s</output>
-                  <input id="pres-virage" type="range" min="4" max="40" step="2" value="12"
-                         aria-label="Rotation de la vue au plus dans les virages (°/s ; moins : plus lent)"></span>
-                <span class="reglette-option">Au plus bas <output id="pres-vmin-valeur" for="pres-vmin">15 km/h</output>
-                  <input id="pres-vmin" type="range" min="10" max="70" step="5" value="15"
-                         aria-label="Vitesse au plus bas, hors arrêts (km/h)"></span>
-                <span class="reglette-option">Transitions <output id="pres-transition-valeur" for="pres-transition">0,5 s</output>
-                  <input id="pres-transition" type="range" min="0.25" max="3" step="0.25" value="0.5"
-                         aria-label="Durée des changements d'allure (s ; la vitesse varie d'un facteur 2,7 dans ce temps)"></span>
-              </span>
-            </div>
-            <div class="option"
-                 title="Arrêts : aux endroits choisis sur la mini-carte (📍, à moins de 30 m du parcours), la vidéo ralentit progressivement, s'arrête le temps choisi, puis repart progressivement (même accélération que l'allure)">
-              <span class="texte-option">Arrêts<span class="aide">Ralentir, s'arrêter, repartir, aux endroits choisis.</span>
-                <span class="reglette-option">Durée <output id="arret-valeur" for="arret-duree">3 s</output>
-                  <input id="arret-duree" type="range" min="1" max="10" step="1" value="3" aria-label="Durée de chaque arrêt (s)"></span>
-              </span>
-              <button type="button" class="sur-carte" data-cote="stop" aria-pressed="false"
-                title="Choisir l'endroit d'un arrêt d'un clic sur la mini-carte (Échap : annuler)">📍</button>
-              <input id="video-arret" type="checkbox" class="interrupteur" aria-label="Arrêts">
-            </div>
-            <div class="option"
-                 title="Ralentir aux croisements et aux ouvrages d'art : croisements de routes revêtues de la BD TOPO (départementales, voies communales, giratoires ; pas les chemins ni les routes empierrées) et tronçons hors du sol (ponts, passages supérieurs, tunnels), à moins de 15 m du parcours, posés d'eux-mêmes à la préparation (repères orange : clic pour en retirer un, 📍 pour en ajouter) ; vitesse tenue à ± 15 m, freinage et reprise progressifs">
-              <span class="texte-option">Croisements et ouvrages d'art
-                <span class="aide">Ralentir aux croisements et aux ponts. Repères orange : clic pour en retirer un, 📍 pour en
-                  ajouter.</span>
-                <span class="reglette-option">Vitesse <output id="ralenti-vitesse-valeur" for="ralenti-vitesse">50 km/h</output>
-                  <input id="ralenti-vitesse" type="range" min="20" max="90" step="5" value="50"
-                         aria-label="Vitesse aux croisements et aux ouvrages d'art (km/h)"></span>
-              </span>
-              <button type="button" class="sur-carte" data-cote="slow" aria-pressed="false"
-                title="Ajouter un point de ralentissement d'un clic sur la mini-carte (Échap : annuler)">📍</button>
-              <input id="video-ralenti" type="checkbox" class="interrupteur" aria-label="Ralentir aux croisements et aux ouvrages d'art">
-            </div>
-            <div class="option" title="Vitesse simulée de la vidéo, en mode Revue détaillée">
-              <span class="texte-option">Vitesse fixe<span class="aide">Mode Revue détaillée.</span></span>
-              <select id="video-vitesse" aria-label="Vitesse simulée" title="Vitesse simulée de la vidéo">
-              <option value="30">30 km/h</option><option value="50">50 km/h</option><option value="70">70 km/h</option><option value="90"
-                  selected>90 km/h</option>
-                  <option value="130">130 km/h</option>
-                  <option value="180">180 km/h</option>
-                  <option value="360">360 km/h</option>
-                  <option value="720">720 km/h</option>
-                  <option value="1235">Mach 1 (1 235 km/h)</option>
-                  <option value="2470">Mach 2 (2 470 km/h)</option></select>
-            </div>
-            <label class="option"
-                   title="Rampe de vitesse : la vitesse choisie dans les lignes droites, ralentie dans les virages et aux carrefours (jusqu'à 35 %), départ et arrivée en douceur sur 50 m">
-              <span class="texte-option">Rampe de vitesse<span class="aide">Ralentit dans les virages et aux carrefours.</span></span>
-              <input id="video-rampe" type="checkbox" class="interrupteur">
-            </label>
-          </div>
-          </details>
-          <details class="theme-video" open><summary>Réglages qualité</summary>
-          <div class="options">
-            <div class="option"
-                 title="Format du fichier MP4. Définition plus basse : calcul plus rapide, fichier plus léger. H.265 : fichier plus léger, pas lu par tous les lecteurs. VP9 : calcul plus long, peut-être pas lu par PowerPoint. Brouillon : toujours 960 × 540">
-              <span class="texte-option">Format
-                <span class="aide">Vert : encodeur matériel. Jaune : encodeur logiciel, plus lent. Grisé : pas disponible sur ce
-                  poste.</span></span>
-              <select id="video-codec" hidden><option value="h264"
-                  selected>H.264</option><option value="h265">H.265</option><option value="vp9">VP9</option></select>
-              <select id="video-definition" hidden><option value="1080"
-                  selected>1080p</option><option value="720">720p</option><option value="480">480p</option></select>
-              <div id="video-formats" role="group" aria-label="Codec et définition de la vidéo"></div>
-            </div>
-            <div class="option"
-                 title="Photos de la séquence prises pour la vidéo : toutes, une sur 2, 4 ou 8 (plus d'écart, moins de téléchargement)">
-              <span class="texte-option">Part des photos<span class="aide">Moins de photos : moins de téléchargement.</span></span>
-              <select id="video-photos" aria-label="Photos de la séquence"
-                      title="Photos de la séquence prises pour la vidéo : toutes (une tous les 5 m pour le CD21), une sur 2, 4 ou 8 (plus d'écart, moins de téléchargement)">
-              <option value="1"
-                      selected>Photos 1/1</option>
-                      <option value="2">Photos 1/2</option>
-                      <option value="4">Photos 1/4</option>
-                      <option value="8">Photos 1/8</option></select>
-            </div>
-            <label class="option"
-                   title="Stabilisation : les photos ne donnent ni tangage ni roulis, et la caméra bouge d'une prise à l'autre. Le décalage entre deux photos voisines est mesuré sur leur image SD, et les petits sauts retirés du tangage et du roulis ; une photo mal mesurée reste non corrigée. Le cap n'est pas corrigé">
-              <span class="texte-option">Stabilisation
-                <span class="aide">Moins de sauts d'une photo à l'autre ; une image SD de plus à télécharger par photo.</span></span>
-              <input id="video-stabilisation" type="checkbox" class="interrupteur" checked>
-            </label>
-            <label class="option"
-                   title="Flou cinétique : chaque image est la moyenne de 8 vues réparties depuis l'image précédente ; ce qui défile vite près de la caméra (chaussée, poteaux) s'étale dans le sens du mouvement, le lointain reste net">
-              <span class="texte-option">Flou cinétique<span class="aide">Le proche s'étire dans le sens du mouvement.</span></span>
-              <input id="video-flou" type="checkbox" class="interrupteur">
-            </label>
-            <label class="option"
-                   title="Corrections de luminosité : une photo isolée nettement plus claire ou plus sombre que ses voisines (± 0,6 s) y est ramenée (pas de clignotement). Une vignette mesurée par photo à la préparation, gardée dans le navigateur. Les changements de séquence sont accordés dans tous les cas">
-              <span class="texte-option">Corrections de luminosité
-                <span class="aide">Photos isolées (raccords de séquence : toujours accordés).</span></span>
-              <input id="video-expo" type="checkbox" class="interrupteur">
-            </label>
-            <!-- Tenue par le mode Brouillon (VIDEO_MODES) -->
-            <input id="video-brouillon" type="checkbox" hidden>
-          </div>
-          </details>
-          <details class="theme-video" open><summary>Effets spéciaux</summary>
-          <div class="options">
-            <label class="option"
-                   title="Regard aux croisements : à l'approche d'un carrefour avec une route revêtue (BD TOPO), la vue se tourne vers la voie croisée, regarde dans son axe dès 0,9 s avant le carrefour et au passage (gauche puis droite s'il y en a des deux côtés), puis revient dans l'axe du parcours deux fois plus vite ; la vidéo ralentit autour du regard jusqu'à la vitesse de regard (presque rien en dessous, plafond progressif au-dessus : à 70 km/h, 90 → 62, 360 → 70 km/h)">
-              <span class="texte-option">Regard aux croisements<span class="aide">Dans l'axe de la voie croisée, en ralentissant.</span>
-                <span class="reglette-option">Vitesse de regard <output id="regard-valeur" for="regard-vitesse">70 km/h</output>
-                  <input id="regard-vitesse" type="range" min="30" max="130" step="10" value="70"
-                         aria-label="Vitesse de regard aux croisements (km/h)"></span></span>
-              <input id="video-regard" type="checkbox" class="interrupteur">
-            </label>
-            <div class="option"
-                 title="Point d'intérêt : la cible est un objet du relevé (onglet Résultats), triangulé dans Mesure → Relevé d'objets : sa position et son altitude font viser juste, jusqu'en hauteur. Zone de l'effet : ✏ Zone puis deux clics sur la mini-carte le long de la route (extrémités ramenées sur le parcours, à 30 m au plus ; portion en violet une fois la vidéo préparée ; clic sur le trait : le retirer) ; sans trait, 150 m avant et après le passage au plus près. Dans la zone, la vue se tourne vers la cible en 1 s et la suit, puis revient dans l'axe deux fois plus vite.">
-              <span class="texte-option">Point d'intérêt<span class="aide">La vue suit la cible dans la zone tracée.</span>
-                <span class="reglette-option">Cible <select id="interet-cible" aria-label="Cible : objet du relevé"
-                    disabled></select></span>
-                <span id="interet-aucun"
-                      class="aide avertissement-option">Aucun objet relevé : créez la cible dans Mesure → Relevé d'objets, visez-la depuis
-                        au moins deux photos, puis « Valider le point triangulé ».</span>
-                <span class="reglette-option">Vitesse <output id="interet-vitesse-valeur" for="interet-vitesse">sans ralentir</output>
-                  <input id="interet-vitesse" type="range" min="30" max="140" step="10" value="140"
-                         aria-label="Vitesse pendant l'effet (km/h ; au bout : sans ralentir)"></span>
-                <span class="reglette-option">Zoom max <output id="interet-zoom-valeur" for="interet-zoom">× 1</output>
-                  <input id="interet-zoom" type="range" min="1" max="3" step="0.1" value="1"
-                         aria-label="Zoom au plus fort (net jusqu'à × 1,4 environ)"></span>
-                <label class="reglette-option"
-                       title="Zoom lié à la distance : la cible garde à peu près sa taille à l'écran (zoom plus fort de loin, × 1 au plus près), dans la limite du zoom max ; sinon le zoom monte jusqu'au passage au plus près puis redescend">
-                  <input id="interet-zoom-distance" type="checkbox" class="interrupteur petit"> Zoom lié à la distance</label>
-                <label class="reglette-option"
-                       title="Tonneau au passage au plus près de la cible (durée et alternance des sens : ceux des tonneaux)">
-                  <input id="interet-tonneau" type="checkbox" class="interrupteur petit"> Tonneau au plus près</label>
-              </span>
-              <button type="button" class="sur-carte" data-cote="poiZone" aria-pressed="false"
-                title="Tracer la zone de l'effet : deux clics sur la mini-carte le long de la route (Échap : annuler)">✏ Zone</button>
-              <input id="video-interet" type="checkbox" class="interrupteur" aria-label="Point d'intérêt">
-            </div>
-            <label class="option"
-                   title="Tonneau (barrel roll) : à l'endroit choisi sur la mini-carte (📍, à moins de 30 m du parcours), l'image fait un tour complet de roulis (durée réglable, 3 s par défaut), lent au départ et à l'arrivée, pendant que la caméra continue d'avancer">
-              <span class="texte-option">Tonneau<span class="aide">Tour complet de roulis, à l'endroit choisi.</span>
-                <span class="reglette-option">Durée <output id="tonneau-valeur" for="tonneau-duree">3 s</output>
-                  <input id="tonneau-duree" type="range" min="1" max="10" step="0.5" value="3"
-                         aria-label="Durée du tonneau (s)"></span></span>
-              <button type="button" class="sur-carte" data-cote="roll" aria-pressed="false"
-                title="Choisir l'endroit du tonneau d'un clic sur la mini-carte (Échap : annuler)">📍</button>
-              <input id="video-tonneau" type="checkbox" class="interrupteur">
-            </label>
-            <div class="option"
-                 title="Tour d'horizon : à l'endroit choisi sur la mini-carte (📍, à moins de 30 m du parcours), la vue fait un tour complet dans le plan de l'horizon, lent au départ et à l'arrivée, pour montrer les espaces plats ; sens alterné d'un tour au suivant">
-              <span class="texte-option">Tour d'horizon<span class="aide">Tour complet à l'horizontale, à l'endroit choisi.</span>
-                <span class="reglette-option">Durée <output id="tour-valeur" for="tour-duree">8 s</output>
-                  <input id="tour-duree" type="range" min="2" max="20" step="1" value="8" aria-label="Durée du tour d'horizon (s)"></span>
-                <label class="reglette-option"
-                       title="Arrêt pendant le tour : la caméra s'arrête sur la photo la plus proche le temps du tour (image nette, la vidéo s'allonge d'autant) ; sinon elle continue d'avancer">
-                  <input id="tour-arret" type="checkbox" class="interrupteur petit" checked> Arrêt pendant le tour</label>
-              </span>
-              <button type="button" class="sur-carte" data-cote="tour" aria-pressed="false"
-                title="Choisir l'endroit du tour d'horizon d'un clic sur la mini-carte (Échap : annuler)">📍</button>
-              <input id="video-tour" type="checkbox" class="interrupteur" aria-label="Tour d'horizon">
-            </div>
-            <div class="option"
-                 title="Petite planète : sur le tronçon tracé sur la mini-carte (📍 : début puis fin, à moins de 30 m du parcours ; 50 m au moins), la vue descend vers le sol en s'élargissant jusqu'à enrouler le paysage en boule (projection stéréographique, route vers le haut, la planète tourne avec la route), tient, puis se déroule à la fin du tronçon (réglette « Transition » : 0 à 3 s, 1 s par défaut ; 0 : planète d'emblée), la caméra continue d'avancer">
-              <span class="texte-option">Petite planète<span class="aide">Le paysage s'enroule en boule, sur le tronçon tracé.</span>
-                <label class="reglette-option" title="Petite planète sur tout le parcours, du départ à l'arrivée (tronçons tracés ignorés)">
-                  <input id="planete-tout" type="checkbox" class="interrupteur petit"> Tout le parcours</label>
-                <span class="reglette-option">Transition <output id="planete-transition-valeur" for="planete-transition">1 s</output>
-                  <input id="planete-transition" type="range" min="0" max="3" step="1" value="1"
-                         aria-label="Durée de l'enroulement et du déroulement de la petite planète (s ; 0 : planète d'emblée)"></span>
-                <label class="reglette-option"
-                       title="Tonneau (tour complet de roulis) pendant l'enroulement, puis en sens inverse pendant le déroulement ; grisé sans transition">
-                  <input id="planete-tonneau" type="checkbox" class="interrupteur petit"> Tonneau pendant la transition</label>
-                <span class="reglette-option">Rotation <output id="planete-rotation-valeur" for="planete-rotation">20 °/s</output>
-                  <input id="planete-rotation" type="range" min="0" max="90" step="5" value="20"
-                         aria-label="Vitesse de rotation de la planète sur elle-même (°/s ; 0 : sans)"></span>
-              </span>
-              <button type="button" class="sur-carte" data-cote="planet" aria-pressed="false"
-                title="Tracer le tronçon de la petite planète sur la mini-carte : un clic au début, un à la fin (Échap : annuler)">📍</button>
-              <input id="video-planete" type="checkbox" class="interrupteur" aria-label="Petite planète">
-            </div>
-          </div>
-          </details>
-          </details>
-        </section>
         <section id="filtre" hidden>
           <!-- Résumé du filtre actif (app.js applyFilter) -->
           <div class="fiche-couche fiche-filtre">
@@ -897,6 +687,16 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
               <select id="type"><option value="">Tous types</option><option value="360">360°</option>
                 <option value="flat">Classiques</option></select></div>
             <div class="champ"><label for="depuis">Depuis le</label><input id="depuis" type="date"></div>
+            <div class="champ large" title="Ne garde sur la carte que cette séquence (lignes et photos) et la cadre. Collez l'identifiant (UUID) d'une séquence, un lien Panoramax qui le contient, ou l'identifiant d'une photo (sa séquence est retrouvée). Non mémorisé.">
+              <label for="sequence">Séquence</label>
+              <div class="ligne-sequence">
+                <input id="sequence" type="text" spellcheck="false" autocomplete="off" placeholder="UUID de la séquence ou de la photo"
+                       aria-label="Identifiant de la séquence à afficher seule sur la carte">
+                <button id="sequence-appliquer" type="button" disabled title="Afficher cette séquence seule sur la carte">Afficher</button>
+                <button id="sequence-retirer" type="button" disabled title="Retirer le filtre par séquence : tout le filaire est de nouveau affiché">Retirer</button>
+              </div>
+              <p id="sequence-message" class="aide" hidden></p>
+            </div>
           </div>
           <div class="encart-calage">
             <p class="aide">S'applique au filaire et aux photos ouvertes par un clic sur la carte ; aux petites
@@ -918,7 +718,7 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
           <!-- Dossier de travail (releve.js workFolder, importFolder) : tout le travail gardé ici en un fichier -->
           <h3>Dossier de travail</h3>
           <p class="aide">Couche, relevé, calage, parcours, favoris et modèles de champs en un seul fichier, pour
-            passer la main à un collègue ou sauvegarder la séance. Sans les mesures : exportez-les à part (Résultats).</p>
+            passer la main à un collègue ou sauvegarder la séance. Sans les mesures : exportez-les à part (Mesures).</p>
           <div class="boutons dossier">
             <button id="dossier-exporter" type="button" disabled
                     title="Un seul fichier avec tout le travail gardé dans ce navigateur">Exporter le dossier…</button>
@@ -926,9 +726,15 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
                     title="Dossier d'un collègue, ou sauvegarde : vous choisissez ce qui est repris (un dossier peut aussi être glissé sur la page)">Importer un dossier…</button>
           </div>
           <input id="dossier-fichier" type="file" accept=".json" hidden>
+          <h3>Calage manuel</h3>
+          <p class="aide">Verticales tracées à la main sur les photos (inclinaison), gardées dans ce navigateur.</p>
+          <div class="boutons">
+            <button id="calage-purger-tout" type="button" disabled
+                    title="Retire les verticales tracées à la main sur toutes les photos (le calage automatique et les hauteurs de caméra restent)">Purger tout</button>
+          </div>
           <h3>Mesure</h3>
           <div class="reglage-couche reglage-instance">
-            <label for="camera">Hauteur de caméra</label>
+            <label for="camera" title="Hauteur de caméra saisie à la main (réglage), dernier rang : pour une photo, la hauteur retenue est d'abord calée, puis celle de la monture du véhicule (profil de campagne), puis l'écart RTK − sol LiDAR (borne), enfin ce réglage. Toutes les mesures, le profil en long et l'export prennent cette hauteur. Le champ est grisé quand la photo en a une autre ; l'infobulle du champ donne la hauteur utilisée">Hauteur de caméra (réglage)</label>
             <input id="camera" type="number" min="0.3" max="6" step="0.05" value="1.90" disabled>
             <span class="unite">m du sol</span>
           </div>
@@ -938,6 +744,10 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
             <label for="theme">Thème</label>
             <select id="theme"><option value="">Automatique (comme le système)</option>
               <option value="light">Jour</option><option value="dark">Nuit</option></select>
+          </div>
+          <div class="reglage-couche">
+            <label for="echelle-ui" title="Grossit les boutons et les étiquettes au style commun : boutons en haut de la visionneuse (réglages de l'image, hauteur, profil, largeur, captures, plein écran), trois pastilles du bas (lieu, lecteur, attribution) et boutons de la carte">Taille des boutons et étiquettes</label>
+            <select id="echelle-ui"><option value="1">Petite</option><option value="1.25">Normale</option><option value="1.5">Grande</option></select>
           </div>
           <div class="options">
             <label class="option">
@@ -971,13 +781,6 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
             <h3>Expérimental</h3>
             <div class="options">
             <label class="option"
-                   title="Expérimental (ticket #28). En largeur, avant le premier bord : bouton « Tracer la droite sur la carte » (giratoire, carrefour, place) ; les deux bords sont posés sur la droite tracée sur la mini-carte au lieu de la perpendiculaire à l'axe calculé. Décochée : le bouton n'est pas proposé.">
-              <span class="texte-option">Droite de mesure tracée sur la carte
-                <span class="aide">Largeur dans un giratoire, un carrefour ou sur une place : les bords posés sur une droite tracée sur la
-                  mini-carte.</span></span>
-              <input id="droite-carte" type="checkbox" class="interrupteur">
-            </label>
-            <label class="option"
                    title="Expérimental (ticket #29). Quand les verticales de la photo manquent (rase campagne), l'inclinaison est tirée de la pente et du dévers du terrain LiDAR HD sous la caméra et du décalage de la fixation de la caméra, appris sur des photos de village de la même séquence (téléchargées en arrière-plan, environ 45 Mo par séquence). Incertitude d'environ ±0,6° au lieu de ±2°.">
               <span class="texte-option">Inclinaison par le terrain hors agglomération
                 <span class="aide">Sans verticales dans la photo : inclinaison tirée du terrain LiDAR HD (±0,6° au lieu de ±2°) ; environ 45
@@ -986,10 +789,6 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
             </label>
             </div>
           </div>
-          <!-- Retour vers mobile.html : choix « Version complète » oublié -->
-          <p><a href="mobile.html"
-              onclick="try { localStorage.removeItem('web-measures/version'); }
-                catch {}">Version mobile (consultation sur téléphone)</a></p>
         </section>
         <section id="reseau" hidden>
           <!-- Bilan des services vérifiés depuis ce navigateur (proxy et pare-feu du poste compris) -->
@@ -1013,6 +812,11 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
         </section>
         </div>
         <nav id="outils" aria-label="Outils">
+          <button type="button" data-panneau="favoris" aria-controls="favoris">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" stroke-linejoin="round"/></svg>
+            Favoris <span id="compte-favoris" class="compte compte-pied"></span>
+          </button>
           <button type="button" data-panneau="filtre" aria-controls="filtre">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M4 5h16l-6 7v6l-4 2v-8z" stroke-linejoin="round"/></svg>
@@ -1034,24 +838,6 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
       </div>
     </aside>
   </main>
-  <dialog id="proposer-distance" class="avertissement">
-    <h2>Mesurer la distance <span></span> ?</h2>
-    <p>Le point effacé reliait ces deux points : leur distance peut être mesurée directement.</p>
-    <form method="dialog">
-      <button value="non" class="non">Non</button>
-      <button value="oui" class="oui">Mesurer la distance</button>
-    </form>
-  </dialog>
-  <!-- Photo à plus de 100 m des mesures : proposer de repartir de zéro (une fois par éloignement) -->
-  <dialog id="loin-mesures" class="avertissement">
-    <h2>⚠ Mesures loin d'ici</h2>
-    <p>Les mesures et points triangulés sont à <span></span> de cette photo. Tout effacer pour repartir de
-      zéro ? Exportez-les d'abord (CSV, GeoJSON) si vous voulez les garder.</p>
-    <form method="dialog">
-      <button value="non" class="oui">Garder</button>
-      <button value="oui" class="non">Tout effacer</button>
-    </form>
-  </dialog>
   <!-- Séquence sans position RTK vérifiée : une fois par séquence, en mesure -->
   <!-- Fiche PDF : photo cadrée automatiquement sur la mesure, ou la vue telle qu'affichée -->
   <dialog id="choix-fiche" class="avertissement">
@@ -1133,7 +919,7 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
       recalages compris) ?</p>
     <form method="dialog">
       <button value="" class="non">Annuler</button>
-      <button value="remplacer" class="non">Remplacer sans enregistrer</button>
+      <button value="remplacer" class="non destructif">Remplacer sans enregistrer</button>
       <button value="enregistrer" class="oui">Enregistrer puis remplacer</button>
     </form>
   </dialog>
@@ -1153,7 +939,7 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
     <p></p>
     <form method="dialog">
       <button value="" class="oui">Garder</button>
-      <button value="supprimer" class="non">Supprimer</button>
+      <button value="supprimer" class="non destructif">Supprimer</button>
     </form>
   </dialog>
   <dialog id="fichier-change" class="avertissement">
@@ -1181,18 +967,16 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
     <p>Le modèle « <span></span> » sera retiré de ce navigateur (exporté, il reste dans son fichier).</p>
     <form method="dialog">
       <button value="" class="oui">Garder</button>
-      <button value="retirer" class="non">Retirer</button>
+      <button value="retirer" class="non destructif">Retirer</button>
     </form>
   </dialog>
-  <!-- « ☆ Enregistrer… » : parcours gardé rouvert puis modifié -->
-  <dialog id="enregistrer-parcours" class="avertissement">
-    <h2>Parcours modifié</h2>
-    <p>Le parcours « <span></span> » a été modifié depuis son ouverture. Enregistrer les modifications dans ce parcours,
-      ou en créer un nouveau (celui-ci reste tel quel) ?</p>
+  <dialog id="purger-calage" class="avertissement">
+    <h2>Purger le calage manuel ?</h2>
+    <p>Les <span></span> tracées à la main sur toutes les photos seront retirées, et les mesures de ces photos
+      recalculées sans elles. Cette action ne peut pas être annulée ; un calage exporté peut être réimporté.</p>
     <form method="dialog">
-      <button value="" class="non">Annuler</button>
-      <button value="nouveau" class="non">Créer un nouveau parcours</button>
-      <button value="remplacer" class="oui">Enregistrer dans ce parcours</button>
+      <button value="" class="oui">Garder</button>
+      <button value="purger" class="non destructif">Purger tout</button>
     </form>
   </dialog>
   <dialog id="vider-releve" class="avertissement">
@@ -1200,7 +984,7 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
     <p>Les <span></span> retirés du relevé ne pourront pas être rétablis. Envoyés dans Couche, ils y restent.</p>
     <form method="dialog">
       <button value="" class="oui">Garder</button>
-      <button value="vider" class="non">Vider</button>
+      <button value="vider" class="non destructif">Vider</button>
     </form>
   </dialog>
 
@@ -1224,52 +1008,128 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
       <button value="ok" class="oui">J'ai compris</button>
     </form>
   </dialog>
-  <!-- Bouton « Graphiques » : coupe du terrain en travers de la route (src/profil.js) -->
+  <!-- Bouton « Profil en travers » de la visionneuse : coupe du terrain en travers de la route (src/profil.js) -->
   <dialog id="fenetre-profil" class="profil">
     <h2></h2>
+    <!-- Près d'un pont, profil désactivé (option décochée) : la fenêtre s'ouvre sans calcul, avec ce message et la case pour autoriser le profil -->
+    <div id="profil-pont-bloque" class="profil-bloque" hidden>
+      <p>Profil désactivé sur les ponts (relief LiDAR peut-être faux : dessous du pont ou abords).</p>
+      <label title="Même choix que « Autoriser le profil sur les ponts » des options avancées (retenu) : cocher lance aussitôt le calcul du profil">
+        <input type="checkbox" class="interrupteur" id="profil-pont-fenetre"> Autoriser le profil sur les ponts</label>
+    </div>
     <div class="graphique"></div>
     <div class="legende"></div>
     <!-- « Analyse fine » : avancement puis bilan, sur sa propre ligne (masquée sans rien à dire) -->
     <p class="nuage-etat"><progress id="profil-nuage-barre" max="1" hidden aria-label="Avancement de la lecture du nuage LiDAR"></progress>
       <span id="profil-nuage-etat" class="aide" aria-live="polite"></span></p>
+    <!-- Commandes en trois groupes (piste G6) : affichage du graphique, analyse fine, enregistrement -->
     <form method="dialog">
-      <label title="Hauteurs à la même échelle que les distances, sans exagération : le relief tel qu'il est, caméra à sa hauteur (cochée à chaque ouverture)">
-        <input id="profil-echelle" type="checkbox" checked class="interrupteur"> Hauteurs à l'échelle</label>
-      <label title="Végétation lue par l'analyse fine : ligne verte (hauteur maximale) et herbe au sol (choix retenu pour les profils suivants)">
-        <input id="profil-vegetation" type="checkbox" class="interrupteur" checked disabled> Végétation</label>
-      <button id="profil-nuage" type="button"
-              title="Lire le nuage de points LiDAR HD de l'IGN sur ce travers (une vingtaine de secondes) : lignes blanches et nature du sol (enrobé, herbe, gravillons), pour placer le bord de chaussée et le séparateur de chaussée">Analyse fine</button>
-      <button id="profil-legende" type="button" aria-pressed="true"
-              title="Déplier ou replier la légende sous le graphique (repliée à chaque ouverture) ; l'image PNG et le PDF la gardent">Déplier la légende</button>
-      <button id="profil-loupe" type="button" aria-pressed="false" aria-label="Agrandir le graphique"
-              title="Agrandir le graphique au mieux dans la visionneuse, sans la légende ; à nouveau : taille normale"><svg width="18"
-                  height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                  aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button>
-      <button id="profil-png" type="button"
-              title="Enregistrer le graphique, avec son titre et sa légende, en image PNG">Enregistrer en PNG</button>
-      <button id="profil-pdf" type="button"
-              title="Graphique et légende sur une page A4 paysage, à enregistrer en PDF dans la boîte d'impression">Enregistrer en PDF</button>
-      <label title="Ajouter au PDF une 2e page avec le profil en long (choix retenu pour les profils suivants)"><input id="profil-pdf-long"
-          type="checkbox" class="interrupteur"> Profil en long (2e page)</label>
-      <button value="ok">Fermer</button>
+      <fieldset class="groupe">
+        <legend>Affichage</legend>
+        <label title="Accotements : traits verts, noms, largeurs et flèches sur le graphique, curseurs verts sur la carte (choix retenu pour les profils suivants) ; décochée, les largeurs recalées sont gardées et reviennent en recochant">
+          <input id="profil-accotements" type="checkbox" class="interrupteur" checked disabled> Accotements</label>
+        <label title="Végétation lue par l'analyse fine : ligne verte (hauteur maximale) et herbe au sol (choix retenu pour les profils suivants)">
+          <input id="profil-vegetation" type="checkbox" class="interrupteur" checked disabled> Végétation</label>
+        <button id="profil-legende" type="button" aria-pressed="true"
+                title="Déplier ou replier la légende sous le graphique (repliée à chaque ouverture) ; l'image PNG et le PDF la gardent">Déplier la légende</button>
+        <button id="profil-loupe" type="button" aria-pressed="false" aria-label="Agrandir le graphique"
+                title="Agrandir le graphique au mieux dans la visionneuse, sans la légende ; à nouveau : taille normale"><svg width="18"
+                    height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button>
+      </fieldset>
+      <fieldset class="groupe">
+        <legend>Nuage LiDAR</legend>
+        <button id="profil-nuage" type="button"
+                title="Lire le nuage de points LiDAR HD de l'IGN sur ce travers (une vingtaine de secondes) : lignes blanches et nature du sol (enrobé, herbe, gravillons), pour placer le séparateur de chaussée">Analyse fine</button>
+      </fieldset>
+      <fieldset class="groupe">
+        <legend>Bords</legend>
+        <button id="profil-bords-auto" type="button" disabled
+                title="Remettre les bords calculés, les accotements à 3 m et les talus calculés (grisé tant qu'aucun bord, accotement ni talus n'a été recalé à la main : on les recale en glissant les curseurs de la droite de coupe, sur la carte, cyan pour les bords, verts et plus fins pour les accotements) ; les talus se recalent par les poignées rouges du graphique)">Bords automatiques</button>
+      </fieldset>
+      <fieldset class="groupe">
+        <legend>Enregistrer</legend>
+        <button id="profil-png" type="button"
+                title="Enregistrer le graphique, avec son titre et sa légende, en image PNG">PNG</button>
+        <button id="profil-pdf" type="button"
+                title="Graphique et légende sur une page A4 paysage, à enregistrer en PDF dans la boîte d'impression">PDF</button>
+        <label title="Ajouter au PDF une 2e page avec le profil en long (choix retenu pour les profils suivants)"><input id="profil-pdf-long"
+            type="checkbox" class="interrupteur"> Profil en long (2e page)</label>
+      </fieldset>
     </form>
-  </dialog>
-  <!-- Photo sur un pont d'après la BD TOPO : proposer « Sur un pont », une fois par pont -->
-  <!-- Vidéo : serveur d'images bloqué (parcours.js, VIDEO_STALL) -->
-  <dialog id="video-attente" class="avertissement">
-    <h2>⚠ Serveur d'images sans réponse</h2>
-    <p></p>
-    <form method="dialog">
-      <button value="annuler" class="non">Annuler la vidéo</button>
-      <button value="" class="oui">Attendre</button>
-    </form>
-  </dialog>
-  <dialog id="alerte-pont" class="avertissement">
-    <h2>⚠ Photo sur un pont</h2>
-    <p></p>
-    <form method="dialog">
-      <button value="non" class="non">Non</button>
-      <button value="oui" class="oui">Oui</button>
+    <!-- « Options avancées » (src/reglages.js) : une case par élément du graphique, cochées par défaut et retenues. Coupes voisines :
+         décochées, elles sont retirées de l'affichage ET du calcul (bords, plateforme, dévers, chute, talus, refaits avec les seules
+         coupes retenues). Autres cases : élément masqué du graphique, de l'image PNG et du PDF (il n'est pas créé : les étiquettes ne lui
+         réservent pas de place) ; aucune n'entre dans un calcul. Grisée : rien de tel sur ce profil -->
+    <details id="profil-options" class="options-profil">
+      <summary title="Choisir les éléments du graphique : coupes voisines, mesures, terrain et objets, repères (replié par défaut ; choix retenus)">Options avancées</summary>
+      <div class="options-colonnes">
+        <fieldset class="groupe">
+          <legend>Coupes</legend>
+          <label title="Coupes à 5 m devant et derrière la photo : décochées, elles sont retirées du graphique et du calcul (bords, plateforme, dévers, chute, talus refaits sans elles)">
+            <input type="checkbox" class="interrupteur" data-coupe="5" checked> Coupes à ±5 m</label>
+          <label title="Coupes à 10 m devant et derrière la photo : décochées, elles sont retirées du graphique et du calcul (bords, plateforme, dévers, chute, talus refaits sans elles)">
+            <input type="checkbox" class="interrupteur" data-coupe="10" checked> Coupes à ±10 m</label>
+          <label title="Décochée (par défaut) : Décochée, près d'un pont (à moins de 15 m), la fenêtre du profil s'ouvre sans calcul avec un message et cette case. Cochée : le profil est calculé sur le pont et à ses abords (à moins de 15 m) comme ailleurs, avec un avertissement dans le graphique : le relief LiDAR y donne le dessous du pont, pas le tablier.">
+            <input type="checkbox" class="interrupteur" id="profil-pont"> Autoriser le profil sur les ponts</label>
+        </fieldset>
+        <fieldset class="groupe">
+          <legend>Mesures</legend>
+          <label title="Flèche, repère et étiquette de la hauteur de chute (affichage seul : le calcul reste le même)">
+            <input type="checkbox" class="interrupteur" data-option="chute" checked> Chute</label>
+          <label title="Étiquette du dévers de la plateforme (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="devers" checked> Dévers de la plateforme</label>
+          <label title="Droite du talus et son étiquette « dévers … % » ou « paroi » (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="talus" checked> Talus (dévers)</label>
+          <label title="Étiquette « plateforme … m » entre les deux bords (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="largeurs" checked> Largeur de la plateforme</label>
+          <label title="Pente du profil en long, en étiquette et dans le titre (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="pentes" checked> Pente en long</label>
+          <label title="Petit trait de la cassure du profil en long, quand deux pentes nettes se dessinent (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="cassure" checked> Repère de cassure</label>
+        </fieldset>
+        <fieldset class="groupe">
+          <legend>Terrain et objets</legend>
+          <label title="Cours d'eau et surfaces d'eau de la BD TOPO, surface de l'eau lue dans le nuage LiDAR (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="eau" checked> Cours d'eau</label>
+          <label title="Herbe au sol lue par l'analyse fine (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="herbe" checked> Herbe</label>
+          <label title="Ligne verte de la hauteur maximale de la végétation, lue par l'analyse fine (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="vegetation" checked> Végétation</label>
+          <label title="Mention « canopée +… m » des arbres hors du cadre (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="canopee" checked> Canopée</label>
+          <label title="Ponts, creux comblés et tunnels du profil en long : tablier en tirets et nom (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="ponts" checked> Ponts</label>
+          <label title="Fond brut du LiDAR sous les ponts du profil en long : remplissage plus clair sous le tablier, nommé « surface de l'eau » ou « terrain naturel » (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="fond" checked> Terrain sous les ponts</label>
+          <label title="Peintures : lignes blanches lues par l'analyse fine (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="peintures" checked> Peintures</label>
+          <label title="Séparateur de chaussée (chaussées séparées) : barre verticale et nom (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="separateur" checked> Séparateur</label>
+          <label title="Bande grise de la plateforme entre les deux bords (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="plateforme" checked> Plateforme grise</label>
+        </fieldset>
+        <fieldset class="groupe">
+          <legend>Repères</legend>
+          <label title="Traits verticaux des deux bords et leurs noms (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="bords" checked> Bords</label>
+          <label title="Caméra à sa hauteur (ou repère de l'axe) sur le profil en travers, pointillé du point 0 sur le profil en long (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="camera" checked> Caméra et point 0</label>
+          <label title="Repères pointillés du profil en long : carrefours et fins de route (affichage seul)">
+            <input type="checkbox" class="interrupteur" data-option="carrefours" checked> Carrefours et fins de route</label>
+        </fieldset>
+      </div>
+    </details>
+    <!-- Réglette de la distance examinée (src/reglages.js), en haut à droite, avant la croix de fermeture : chute, dévers et
+         graphique s'arrêtent là ; un changement (au lâcher) refait le calcul de la photo, la dernière valeur gagnant -->
+    <label class="reglette" title="Distance examinée de part et d'autre du milieu de la chaussée (1 m au moins au-delà du bord) : un changement refait le calcul">
+      <span>Jusqu'à <output id="bords-valeur" for="bords-largeur">10 m</output></span>
+      <input id="bords-largeur" type="range" min="5" max="30" step="5" value="10">
+    </label>
+    <!-- Croix de fermeture en haut à droite de la fenêtre (après la rangée de commandes dans la page : « form » désigne
+         d'abord celle-ci pour les essais) -->
+    <form method="dialog" class="fermer-coin">
+      <button value="ok" class="fermer" aria-label="Fermer" title="Fermer la fenêtre (les profils restent calculés)">✕</button>
     </form>
   </dialog>
   <!-- Objets de la couche recalés sur une autre séquence de la voie : y aller ? (choix.js proposeRecaledPhoto) -->
@@ -1304,32 +1164,7 @@ enregistrée en PNG et copiée dans le presse-papiers"><span class="icone" aria-
       <button value="suivant" class="oui">Suivant</button>
     </form>
   </dialog>
-  <!-- Scripts ordinaires (pas de modules) : la page s'ouvre aussi en double-cliquant -->
-  <script src="py/sources.js"></script>
-  <script src="src/carte.js"></script>
-  <script src="src/services.js"></script>
-  <script src="src/lieu.js"></script>
-  <script src="src/recherche.js"></script>
-  <script src="src/requeteur.js"></script>
-  <script src="src/video.js"></script>
-  <script src="src/calcul.js"></script>
-  <script src="src/traits.js"></script>
-  <script src="src/couche.js"></script>
-  <script src="src/profil.js"></script>
-  <script src="src/nuage.js"></script>
-  <script src="src/dessus.js"></script>
-  <script src="src/vignette.js"></script>
-  <script src="src/disposition.js"></script>
-  <script src="src/parcours.js"></script>
-  <script src="src/mesure.js"></script>
-  <script src="src/visionneuse.js"></script>
-  <script src="src/releve.js"></script>
-  <script src="src/objets.js"></script>
-  <script src="src/resultats.js"></script>
-  <script src="src/choix.js"></script>
-  <script src="src/reglages.js"></script>
-  <script src="src/favoris.js"></script>
-  <script src="src/fiche.js"></script>
-  <script src="src/app.js"></script>
+  <!-- Modules ES : src/app.js importe tous les autres (src/*.js) ; les fichiers Python sont lus par fetch (src/calcul.js) -->
+  <script type="module" src="src/app.js"></script>
 </body>
 </html>

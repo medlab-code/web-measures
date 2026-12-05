@@ -2,7 +2,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Captures de la visionneuse (« Image seule », « Avec annotations ») et fiches PDF des points de référence et des
-// objets de la couche, sortis de la page (app.js) : état et fonctions de la page lus par Fiche.init.
+// objets de la couche (mise en page : src/fiche-pdf.js), sortis de la page (app.js) : état et fonctions de la page lus par Fiche.init.
+
+import { Attente } from "./attente.js";
+import { Calcul } from "./calcul.js";
+import { Carte } from "./carte.js";
+import { Couche } from "./couche.js";
+import { FichePdf } from "./fiche-pdf.js";
+import { Lieu } from "./lieu.js";
+import { Pdf } from "./pdf.js";
+import { Services } from "./services.js";
+import { Traits } from "./traits.js";
+import { Vignette } from "./vignette.js";
 
 const Fiche = (() => {
   const $ = (selector) => document.querySelector(selector);
@@ -10,8 +21,65 @@ const Fiche = (() => {
   const { sequenceApis } = Services;
 
   // Captures ----------------------------------------------------------------------------------
+  // Chaque export (suivi par run) travaille sur ses propres copies : paramètres de la photo, image téléchargée, localisation et
+  // vue relues au clic, fichier choisi avant le calcul. Fermer la visionneuse ou changer de photo ne le casse donc pas : il va
+  // à son terme tout seul. Seule la fermeture de l'onglet l'interromprait : le navigateur demande alors confirmation.
 
-  $("#capture-hd").addEventListener("click", async () => {
+  let running = 0;  // exports en cours (les deux boutons)
+
+  window.addEventListener("beforeunload", (event) => {
+    if (!running) return;
+    event.preventDefault();  // capture en cours : l'onglet ne se ferme pas sans confirmation
+    event.returnValue = "";
+  });
+
+  /** « Image seule » : actif avec une photo ouverte et le calcul en arrière-plan prêt, sauf export en cours. */
+  function updateCaptureButton() {
+    const button = $("#capture-hd");
+    button.disabled = button.dataset.etat === "en-cours" || !host?.photo || !Calcul.hasWorker();
+  }
+  document.addEventListener("calcul-worker", updateCaptureButton);  // calcul prêt après l'ouverture de la photo : bouton réveillé
+
+  /** Suit un export : bouton grisé pendant l'export (non relançable, infobulle « Capture en cours… »), animation d'attente « Capture… »
+   * au centre de la visionneuse (Attente : coche en cas de réussite, croix et message en cas d'échec). task rend le nom du fichier
+   * écrit, ou null si l'utilisateur renonce (rien à signaler) ; elle reçoit `commencer`, à appeler quand le calcul démarre (après la
+   * boîte « Enregistrer sous », que l'animation ne doit pas accompagner). refresh recalcule l'état grisé du bouton une fois fini. */
+  async function run(button, label, task, refresh) {
+    if (button.dataset.etat === "en-cours") return;
+    const title = button.dataset.titre ?? button.title;
+    button.dataset.titre = title;
+    button.dataset.etat = "en-cours";
+    button.disabled = true;
+    button.title = "Capture en cours…";
+    button.setAttribute("aria-busy", "true");
+    running++;
+    let attente = null;
+    const commencer = () => { attente ??= Attente.start($("#vue"), { icone: button.querySelector("svg")?.outerHTML, message: "Capture…" }); };
+    try {
+      const file = await task(commencer);
+      if (file) {
+        const message = `Capture « ${label} » enregistrée : ${file}`;
+        host.setStatus(message);
+        attente?.ok();
+      } else {
+        attente?.fin();  // renoncement : rien à signaler
+      }
+    } catch (error) {
+      console.warn(`Capture « ${label} » :`, error);
+      const message = `Capture « ${label} » impossible : ${error.message}`;
+      host.setStatus(message, "echec");
+      attente?.echec("Capture impossible");
+    } finally {
+      running--;
+      button.removeAttribute("aria-busy");
+      delete button.dataset.etat;
+      delete button.dataset.titre;
+      button.title = title;
+      refresh();
+    }
+  }
+
+  $("#capture-hd").addEventListener("click", () => {
     if (!host.app || !host.psv) return;
     const { yaw, pitch } = host.psv.getPosition();
     const text = host.app.capture_args(yaw, pitch, host.viewFov(true));
@@ -19,13 +87,11 @@ const Fiche = (() => {
       host.setStatus("Pas de photo HD pour cette photo : capture impossible.");
       return;
     }
-    const params = JSON.parse(text);
-    const save = await host.saveAs(`${params.name}.jpg`, "image/jpeg");  // au clic, avant la capture (longue)
-    if (!save) return;
-    const button = $("#capture-hd");
-    button.disabled = true;
-    button.querySelector(".libelle").textContent = "Capture en cours…";
-    try {
+    const params = JSON.parse(text), place = placeText();  // localisation lue maintenant : la visionneuse peut être fermée ensuite
+    run($("#capture-hd"), "Image seule", async (commencer) => {
+      const save = await host.saveAs(await host.photoFileName("Capture", "jpg"), "image/jpeg");  // au clic, avant la capture (longue)
+      if (!save) return null;
+      commencer();
       const response = await fetch(params.href);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const jpeg = await Calcul.capture(params, new Uint8Array(await response.arrayBuffer()));
@@ -36,69 +102,71 @@ const Fiche = (() => {
       await image.decode();
       const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
       const ctx = canvas.getContext("2d");
+      ctx.filter = filtrePhoto();  // luminosité et contraste de l'écran, sur la photo seule (pas sur les cartouches)
       ctx.drawImage(image, 0, 0);
+      ctx.filter = "none";
       await fontReady();
-      drawCartouches(ctx, canvas, Math.max(14, Math.round(canvas.height / 54)), params.caption, placeText());
-      await save(await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92)));
-    } catch (error) {
-      host.setStatus(`Capture « Image seule » impossible : ${error.message}`, "echec");
-    } finally {
-      button.disabled = !host.photo || !Calcul.hasWorker();  // photo fermée pendant la capture : reste inactif
-      button.querySelector(".libelle").textContent = "Image seule";
-    }
+      drawCartouches(ctx, canvas, Math.max(14, Math.round(canvas.height / 54)), params.caption, place);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+      if (!blob) throw new Error("image non encodée");
+      await save(blob);
+      return save.fileName;
+    }, updateCaptureButton);
   });
 
-  $("#vignette").addEventListener("click", async () => {
+  $("#vignette").addEventListener("click", () => {
     if (!host.psv) return;
-    try {
-      const date = (host.photo?.properties?.datetime || "").replace(/[^0-9]/g, "").slice(0, 8) || "sansdate";
-      const save = await host.saveAs(`panoramax_vignette_${date}_${(host.photo?.id || "").slice(0, 8)}.png`, "image/png");
-      if (!save) return;
+    run($("#vignette"), "Avec annotations", async (commencer) => {
       await fontReady();
-      const canvas = thumbnail();
+      const canvas = thumbnail();  // la vue au clic, avant la boîte « Enregistrer sous » : fermer la visionneuse ensuite est sans effet
+      const save = await host.saveAs(await host.photoFileName("Capture", "png"), "image/png");
+      if (!save) return null;
+      commencer();
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("image non encodée");
       await save(blob);
       try {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        host.setStatus("Vignette enregistrée et copiée dans le presse-papiers.");
-        host.noticeInFullscreen("Vignette enregistrée et copiée dans le presse-papiers.");
+        return `${save.fileName} (copiée dans le presse-papiers)`;
       } catch {
-        host.setStatus("Vignette enregistrée (copie dans le presse-papiers refusée par le navigateur).");
-        host.noticeInFullscreen("Vignette enregistrée (copie dans le presse-papiers refusée par le navigateur).");
+        return `${save.fileName} (copie dans le presse-papiers refusée par le navigateur)`;
       }
-    } catch (error) {
-      host.setStatus(`Capture « Avec annotations » impossible : ${error.message}`, "echec");
-    }
+    }, () => document.dispatchEvent(new Event("annotations-changed")));
   });
 
   // Fiche PDF d'un point de référence ---------------------------------------------------------
   // Une page A4 : photo de la visionneuse en pleine largeur, cadrée sur la plus grande mesure du
-  // point (10 % de marge), puis ses résultats et la méthode à côté de la mini-carte. Fenêtre à
-  // part, imprimée par le navigateur (« Enregistrer au format PDF »).
+  // point (10 % de marge), puis ses résultats et la méthode à côté de la mini-carte. Le PDF est
+  // fabriqué dans la page (src/fiche-pdf.js) et enregistré directement, sans fenêtre ni impression.
   const FICHE_PHOTO = { width: 698, height: 356 }, FICHE_MAP = { width: 230, height: 300 };
-  // Polices de la page (Inter, JetBrains Mono), pour la fenêtre de la fiche, document à part
-  const FICHE_FONTS = ["inter@5.3.0/latin-400", "inter@5.3.0/latin-500", "inter@5.3.0/latin-700", "jetbrains-mono@5.3.0/latin-400"]
-    .map((font) => `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/${font}.css">`).join("");
   const FICHE_UNZOOM = 10;  // largeur : niveaux de zoom ôtés après le cadrage, 2 crans de molette (5 chacun)
 
   /** Image (data: JPEG) d'une zone du canevas source au rapport largeur / hauteur aspect, de size px de
    * large au plus (sinon la plus grande possible), centrée sur center ([x, y] px du canevas, gardée
    * dedans), par défaut sur le milieu. */
   function cropCenter(source, aspect, size = Infinity, center = null) {
-    let w = Math.min(source.width, size), h = source.height;
-    if (w / h > aspect) w = Math.round(h * aspect);
-    else h = Math.round(w / aspect);
-    const [cx, cy] = center || [source.width / 2, source.height / 2];
-    const left = Math.max(0, Math.min(source.width - w, cx - w / 2)), top = Math.max(0, Math.min(source.height - h, cy - h / 2));
+    const { left, top, w, h } = cropBox(source, aspect, size, center);
     const out = Object.assign(document.createElement("canvas"), { width: w, height: h });
     out.getContext("2d").drawImage(source, left, top, w, h, 0, 0, w, h);
     return out.toDataURL("image/jpeg", 0.9);
   }
 
+  /** Rectangle { left, top, w, h } (px du canevas source) que cropCenter découpe. */
+  function cropBox(source, aspect, size = Infinity, center = null) {
+    let w = Math.min(source.width, size), h = source.height;
+    if (w / h > aspect) w = Math.round(h * aspect);
+    else h = Math.round(w / aspect);
+    const [cx, cy] = center || [source.width / 2, source.height / 2];
+    return { w, h, left: Math.max(0, Math.min(source.width - w, cx - w / 2)), top: Math.max(0, Math.min(source.height - h, cy - h / 2)) };
+  }
+
+  /** Cap moyen (radians) d'un ensemble de repères [[cap, élévation]] : celui où la visionneuse se centre pour les cadrer (frameView). */
+  const meanYaw = (ends) => Math.atan2(ends.reduce((t, p) => t + Math.sin(p[0]), 0), ends.reduce((t, p) => t + Math.cos(p[0]), 0));
+
   /** Cône de la vue de la photo (comme Carte.showView, élément HTML hors de l'image WebGL de la
    * carte) dessiné sur ctx : sommet à la photo, ouverture fov, rayon 70 px écran ; carte au nord. */
   function drawViewCone(ctx, scale) {
-    const heading = host.viewHeading();
+    const heading = host.viewHeading(), bearing = host.map.getBearing();  // carte tournée : le cône l'est aussi, comme Carte.showView
     if (!host.photo || heading == null) return;
     const p = host.map.project(host.photo.geometry.coordinates), x = p.x * scale, y = p.y * scale, r = 70 * scale;
     const half = Math.min(host.viewFov(), 170) / 2, rad = (d) => ((d - 90) * Math.PI) / 180;
@@ -108,13 +176,13 @@ const Fiche = (() => {
     ctx.lineWidth = 1.5 * scale;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.arc(x, y, r, rad(heading - half), rad(heading + half));
+    ctx.arc(x, y, r, rad(heading + bearing - half), rad(heading + bearing + half));
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     // Croix bleue liserée de blanc, tournée avec la vue, comme sur la mini-carte (Carte.showView)
     ctx.translate(x, y);
-    ctx.rotate(heading * Math.PI / 180);
+    ctx.rotate((heading + bearing) * Math.PI / 180);
     ctx.lineCap = "round";
     for (const [color, width] of [["#ffffff", 6], ["#0078ff", 3]]) {
       ctx.beginPath();
@@ -132,25 +200,36 @@ const Fiche = (() => {
   /** Mini-carte centrée sur bounds ([[lon, lat], [lon, lat]]) au zoom choisi dans la page, en image à
    * la même échelle (FICHE_MAP px d'écran), avec le cône de vue ; null si elle est repliée, ou si le
    * fond refuse d'être lu (CORS). La vue de la carte est remise comme avant. */
-  async function mapSnapshot(bounds, asShown = false) {  // asShown : sans la recentrer sur bounds
+  // type : { lon, lat, zoom, bearing, dx, dy } (cadrage type) : la carte au zoom et à l'orientation validés, centrée pour que l'objet (lon, lat)
+  // soit à (dx, dy) px du centre de la carte, comme l'objet de référence l'était dans le cadre validé ; rend alors { image, repere, zoom }
+  // (repere : place de l'objet dans l'image, en fractions de sa largeur et de sa hauteur) au lieu de l'image seule
+  async function mapSnapshot(bounds, asShown = false, type = null) {  // asShown : sans la recentrer sur bounds
     const canvas = host.map.getCanvas();
     if (!canvas.clientWidth || !canvas.clientHeight) return null;
     const before = { center: host.map.getCenter(), zoom: host.map.getZoom(), bearing: host.map.getBearing() };
     try {
       const [[w, south], [e, north]] = bounds;
-      if (!asShown) host.map.jumpTo({ center: [(w + e) / 2, (south + north) / 2], zoom: before.zoom, bearing: 0 });
+      if (type) {
+        host.map.jumpTo({ center: [type.lon, type.lat], zoom: type.zoom, bearing: type.bearing });
+        host.map.panBy([-type.dx, -type.dy], { animate: false });
+      } else if (!asShown) host.map.jumpTo({ center: [(w + e) / 2, (south + north) / 2], zoom: before.zoom, bearing: 0 });
       // carte déjà immobile (vue actuelle, sans jumpTo) : « idle » ne viendrait plus, 8 s d'attente pour rien
       if (!asShown || !host.map.loaded())
         await Promise.race([new Promise((resolve) => host.map.once("idle", resolve)), new Promise((r) => setTimeout(r, 8000))]);
       return await new Promise((resolve) => {  // image WebGL lue juste après son rendu
         host.map.once("render", () => {
           try {
+            const k = canvas.width / canvas.clientWidth;
             const copy = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
             const ctx = copy.getContext("2d");
             ctx.drawImage(canvas, 0, 0);
-            drawViewCone(ctx, canvas.width / canvas.clientWidth);
-            drawScreenLabels(ctx, host.map.getContainer(), canvas.getBoundingClientRect(), canvas.width / canvas.clientWidth);
-            resolve(cropCenter(copy, FICHE_MAP.width / FICHE_MAP.height, FICHE_MAP.width * canvas.width / canvas.clientWidth));
+            drawViewCone(ctx, k);
+            drawScreenLabels(ctx, host.map.getContainer(), canvas.getBoundingClientRect(), k);
+            const aspect = FICHE_MAP.width / FICHE_MAP.height, size = FICHE_MAP.width * k;
+            const image = cropCenter(copy, aspect, size);
+            if (!type) return resolve(image);
+            const box = cropBox(copy, aspect, size), at = host.map.project([type.lon, type.lat]);
+            resolve({ image, repere: [(at.x * k - box.left) / box.w, (at.y * k - box.top) / box.h], zoom: host.map.getZoom() });
           } catch { resolve(null); }
         });
         host.map.triggerRepaint();
@@ -160,8 +239,8 @@ const Fiche = (() => {
     }
   }
 
-  /** Choix de la photo de la fiche (cadrage automatique ou vue actuelle), puis la fiche : la fenêtre
-   * s'ouvre au clic du choix, geste de l'utilisateur (sinon bloquée par le navigateur). */
+  /** Choix de la photo de la fiche (cadrage automatique ou vue actuelle), puis la fiche : la boîte « Enregistrer sous »
+   * s'ouvre au clic du choix, geste de l'utilisateur (sinon refusée par le navigateur). */
   // k : n° du point de référence, ou { objet : n° de l'objet de la couche } (clic droit dans la photo),
   // ou { tous : true } (bouton de la couche : tous ses objets, en cadrage automatique seulement)
   function askFiche(k, text) {
@@ -211,13 +290,19 @@ const Fiche = (() => {
     if (first.photo && host.photo?.id !== first.photo) await host.openPhotoReady(first.photo);
     host.frameView(host.overlayEnds(ids[0]));
     reframeFiche(showFicheFrame(), () => {  // photo choisie lue dans la visionneuse (flèches comprises)
+      const ends = host.overlayEnds(ids[0]), position = host.psv.getPosition();  // décalage de cap choisi, relatif à l'objet : repris pour chacun
+      const dyaw = ends.length ? Math.atan2(Math.sin(position.yaw - meanYaw(ends)), Math.cos(position.yaw - meanYaw(ends))) : 0;
+      // Cadre « Fiche » de la carte : zoom, orientation et place de l'objet de référence par rapport au centre de la carte (px), reprises pour chaque objet
+      const canvas = host.map.getCanvas(), at = canvas.clientWidth ? host.map.project([first.lon, first.lat]) : null;
+      const carte = at ? { zoom: host.map.getZoom(), bearing: host.map.getBearing(), dx: at.x - canvas.clientWidth / 2, dy: at.y - canvas.clientHeight / 2 } : null;
       makeFiches(ids, champs, title,
-        { pitch: host.psv.getPosition().pitch, zoom: host.psv.getZoomLevel(),
+        { pitch: position.pitch, zoom: host.psv.getZoomLevel(), dyaw, carte,
         chosen: host.psv.getPictureMetadata?.()?.id || host.photo?.id });
     });
-    host.setStatus(`Cadrage type sur l'objet ${host.overlayObjectName(ids[0])} : réglez le zoom et la hauteur de vue (molette, glisser), `
+    cadrageMsg = `Cadrage type sur l'objet ${host.overlayObjectName(ids[0])} : réglez le zoom et la hauteur de vue (molette, glisser), `
       + "changez de photo dans la séquence si besoin ; repris pour tous les objets, le cap tourné vers chacun. "
-      + "Puis « Valider le cadrage » (Échap pour annuler).");
+      + "Puis « Valider le cadrage » (Échap pour annuler).";
+    host.setStatus(cadrageMsg, "", { tenir: true });
   }
 
   /** Identifiant de la photo offset rangs plus loin que la photo id dans sa séquence (lue comme la lecture rapide,
@@ -234,6 +319,7 @@ const Fiche = (() => {
 
   /** « Vue actuelle » : fenêtre fermée, la vue se recadre dans la visionneuse (glisser, molette) sous le cadre
    * de la fiche, puis « Valider le cadrage » lance la fiche (go) ; « Annuler » ou Échap y renoncent. */
+  let cadrageMsg = null;  // consigne de cadrage tenue affichée (effacée à la fin du cadrage, si elle est encore là)
   function reframeFiche(frame, go) {
     const bar = Object.assign(document.createElement("div"), { className: "cadre-boutons" });
     const button = (text, cls, action) => {
@@ -247,6 +333,7 @@ const Fiche = (() => {
       end();
     };
     const end = () => {
+      host.setStatus("", "", { fin: cadrageMsg });  // fin du cadrage : valider, annuler ou Échap
       dropFrame(frame);
       document.removeEventListener("keydown", onKey, true);
     };
@@ -255,8 +342,9 @@ const Fiche = (() => {
     const below = frame.offsetHeight - (frame.firstChild.offsetTop + frame.firstChild.offsetHeight);
     if (below >= 56) Object.assign(bar.style, { bottom: "auto", top: `${frame.offsetHeight - below + 10}px` });  // sous le cadre
     document.addEventListener("keydown", onKey, true);
-    host.setStatus("Fiche : recadrez la vue dans la visionneuse et la mini-carte (glisser, molette) ; seul l'intérieur des cadres "
-      + "sera repris. Puis « Valider le cadrage » (Échap pour annuler).");
+    cadrageMsg = "Fiche : recadrez la vue dans la visionneuse et la mini-carte (glisser, molette) ; seul l'intérieur des cadres "
+      + "sera repris. Puis « Valider le cadrage » (Échap pour annuler).";
+    host.setStatus(cadrageMsg, "", { tenir: true });
   }
 
   /** Cadre de la photo que retiendrait « Vue actuelle » (cropCenter de la vue entière, au format de la
@@ -381,76 +469,98 @@ const Fiche = (() => {
     count();
   }
 
-  // build(step) : HTML de la fiche ; par défaut, celle de k (buildFiche) ; counted : pourcentage donné par build seul,
-  // sans décompte fictif (fiches de plusieurs objets : part des fiches déjà faites)
-  async function makeFiche(k, auto = true, title = "", build = (step) => buildFiche(k, auto, title, step), counted = false) {
-    if (!host.app || !host.psv) return;
-    // Ouverte tout de suite (après une attente, bloquée), en petite fenêtre à part : dans un onglet, la page
-    // passerait en arrière-plan, où Chrome et Edge arrêtent requestAnimationFrame et la capture attendrait
-    const win = window.open("", "_blank", "popup,width=520,height=420");
-    if (!win) {
-      host.setStatus("Fiche : fenêtre bloquée par le navigateur (autorisez les fenêtres de cette page).", "echec");
-      return;
+  let busy = false;  // une fiche en préparation (une seule à la fois : la visionneuse et la carte sont reprises pour la capture)
+
+  /** Boutons de fiche (points des résultats, fiches de la couche) grisés pendant la préparation d'une fiche ; ceux créés
+   * pendant ce temps (liste des résultats refaite) le lisent sur body.dataset.ficheEnCours. */
+  function setBusy(on) {
+    busy = on;
+    if (on) document.body.dataset.ficheEnCours = "1";
+    else delete document.body.dataset.ficheEnCours;
+    for (const button of document.querySelectorAll("#resultats .fiche")) button.disabled = on;
+    const all = $("#couche-fiches");
+    if (all) all.disabled = on || !host.overlay?.features.length;
+  }
+
+  /** Nom du PDF d'un point ou d'un objet : « Fiche_<commune>_<route>_<PR>_<JJ-MM-AAAA>.pdf » d'après la photo de la fiche
+   * (celle de la mesure en cadrage automatique, lue sans l'ouvrir), sinon la photo affichée ; objet : « Fiche-objet-<nom> ». */
+  async function ficheFileName(k, auto) {
+    const layered = typeof k === "object";
+    let photo = host.photo;
+    if (auto) {
+      try {
+        const id = layered ? (await host.overlayFicheData(k.objet, [], true)).photo : JSON.parse(host.app.fiche(k)).photo;
+        if (id && id !== host.photo?.id) {
+          photo = await Promise.race([Carte.photoById(id), new Promise((resolve) => setTimeout(resolve, 1500))]) || host.photo;
+        }
+      } catch { /* photo affichée */ }
     }
-    win.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fiche — préparation</title>${FICHE_FONTS}<style>
-body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
-  font-family: Inter, Arial, sans-serif; color: #1c1c1c; background: #f5f5f3; }
-.cercle { position: relative; width: 78px; height: 78px; }
-.roue { position: absolute; inset: 0; border: 7px solid #ffd8bf; border-top-color: #e65100; border-radius: 50%;
-  animation: tour 0.9s linear infinite; }
-#pourcent { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  font-size: 17px; font-weight: 700; color: #e65100; }
-@keyframes tour { to { transform: rotate(360deg); } }
-h1 { margin: 0; font-size: 28px; } #etape { font-size: 17px; color: #444; min-height: 1.4em; }
-p.aide { margin: 0; font-size: 14px; color: #555; }
-@media (prefers-reduced-motion: reduce) { .roue { animation-duration: 3s; } }
-</style></head><body><div class="cercle"><div class="roue"></div>
-<div id="pourcent" role="progressbar" aria-label="Préparation en cours"
-  aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0 %</div></div>
-<h1>Préparation de la fiche…</h1><div id="etape" aria-live="polite">Ouverture de la photo de la mesure</div>
-<p class="aide">Quelques secondes : la photo est cadrée et capturée, puis la boîte d'impression s'ouvre.</p></body></html>`);
-    win.document.close();
-    let tick = null;
+    return host.photoFileName(layered ? `Fiche-objet-${host.overlayObjectName(k.objet)}` : "Fiche", "pdf", { photo });
+  }
+
+  /** Nom du PDF des fiches de plusieurs objets : « Fiches_<couche>_<n>-objets_<JJ-MM-AAAA>.pdf ». */
+  function fichesFileName(n) {
+    const clean = (text) => String(text || "").trim().replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").slice(0, 60);
+    const date = new Date().toLocaleDateString("fr-FR").replaceAll("/", "-");
+    return `${["Fiches", clean(host.overlay?.name), `${n}-objets`, date].filter(Boolean).join("_")}.pdf`;
+  }
+
+  /** Fiche d'un point ou d'un objet (k : voir askFiche), enregistrée en PDF. */
+  function makeFiche(k, auto = true, title = "") {
+    return generate(() => ficheFileName(k, auto), (step) => buildFiche(k, auto, title, step));
+  }
+
+  /** Prépare puis enregistre un PDF : name() donne son nom, build(step) rend le modèle de la fiche (ou la liste des modèles : un
+   * PDF, une fiche à la suite de l'autre). La boîte « Enregistrer sous » est demandée tout de suite, au clic de l'utilisateur
+   * (après une attente, elle serait refusée) ; fermée sans enregistrer : rien d'autre. Animation d'attente au centre de la
+   * visionneuse, boutons de fiche grisés ; counted : pourcentage donné par build seul, sans décompte fictif (fiches de
+   * plusieurs objets : part des fiches déjà faites). Échec (bibliothèques du PDF non chargées, photo introuvable…) : dit en français. */
+  async function generate(name, build, counted = false) {
+    if (!host.app || !host.psv) return;
+    if (busy) return host.setStatus("Une fiche est déjà en préparation.");
+    setBusy(true);
+    let attente = null, tick = null;
     try {
+      const save = await host.saveAs(await name(), "application/pdf");
+      if (!save) return;  // boîte fermée : rien à signaler
+      attente = Attente.start($("#vue"), { icone: Attente.icones.document, message: "Préparation de la fiche…" });
       // Pourcentage : décompte fictif de 5 % toutes les 2 s (95 % au plus), remonté sur chaque étape
       // atteinte en avance sur lui (jamais redescendu)
-      let percent = 0;
+      let percent = 0, step = "Ouverture de la photo de la mesure";
       const show = (value) => {
         percent = value;
-        const bar = win.document.getElementById("pourcent");
-        bar?.replaceChildren(`${value} %`);
-        bar?.setAttribute("aria-valuenow", String(value));
+        attente.etape(`${step} · ${percent} %`);
       };
+      show(0);
       if (!counted) tick = setInterval(() => show(Math.min(95, percent + 5)), 2000);
-      const html = await build((text, value) => {
-        const step = win.document.getElementById("etape");
-        if (step) step.textContent = text;
+      const models = [].concat(await build((text, value) => {
+        step = text;
         show(Math.max(percent, value));
-      });
+      }));
       clearInterval(tick);
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
-      await Promise.all([...win.document.images].map((img) => img.decode().catch(() => null)));
-      await win.document.fonts.ready;  // hauteurs définitives avant le découpage
-      for (const page of [...win.document.querySelectorAll(".page")]) paginateFiche(win.document, page);
-      win.resizeTo(Math.min(900, screen.availWidth), screen.availHeight);  // la fiche entière, à lire avant d'imprimer
-      win.focus();
-      win.print();
+      attente.etape("Mise en page du PDF");
+      const several = models.length > 1;
+      const { blob } = await FichePdf.make(models, { titre: models[0].titreDocument || `Fiche ${models[0].nom} — Mesures Panoramax` });
+      await save(blob);
+      attente.ok();
+      host.setStatus(`Fiche${several ? "s" : ""} enregistrée${several ? "s" : ""} en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
     } catch (error) {
-      win.document.body.textContent = `Fiche impossible : ${error.message}`;
+      console.warn("Fiche PDF :", error);
+      attente?.echec("Fiche impossible");
+      host.setStatus(`Fiche impossible : ${error.message}`, "echec");
     } finally {
       clearInterval(tick);
+      setBusy(false);
     }
   }
 
-  /** Fiches des objets ids de la couche (retenus dans askFiche) en un seul document, une page chacun (et ses suites), en
+  /** Fiches des objets ids de la couche (retenus dans askFiche) en un seul PDF, une page chacun (et ses suites), en
    * cadrage automatique, ou type (view : { pitch, zoom, chosen }, voir modelFiche) ; champs : données choisies (askFiche),
    * title : celui de la couche. Toutes les photos d'une même séquence : celle de la photo choisie (cadrage type), sinon
    * celle de la photo du 1er objet retenu ; chaque objet sur la plus proche de cette séquence, décalée comme la photo choisie
    * l'est de celle du 1er objet. */
   function makeFiches(ids, champs, title, view = true) {
-    return makeFiche(null, true, title, async (step) => {  // lu ici : la fenêtre s'ouvre d'abord, au clic
+    return generate(async () => fichesFileName(ids.length), async (step) => {  // lu ici : la boîte d'enregistrement s'ouvre d'abord, au clic
       step("Séquence des photos", 0);
       const read = (id) => (id ? Carte.photoById(id).catch(() => null) : null);
       const rank = (f) => Number(f?.properties?.["geovisio:rank_in_collection"]);
@@ -461,17 +571,13 @@ p.aide { margin: 0; font-size: 14px; color: #555; }
         const base = await read((await host.overlayFicheData(ids[0], null, true, seq)).photo);
         view = { ...view, offset: base?.collection === seq ? rank(chosen) - rank(base) || 0 : 0 };
       }
-      let doc = null;
-      const n = ids.length, missed = [];
+      const models = [], n = ids.length, missed = [];
       for (const [i, id] of ids.entries()) {
         const name = host.overlayObjectName(id);
         try {
           // own : la photo de chaque objet, pas celle affichée (où des objets proches seraient tous dessinés)
-          const html = await buildFiche({ objet: id, champs, own: true, seq }, view, `${title || host.overlay.name}, objet ${name}`,
-            (text) => step(`Objet ${name} (${i + 1} / ${n}) : ${text.toLowerCase()}`, Math.round(i / n * 100)));
-          const page = new DOMParser().parseFromString(html, "text/html");
-          if (doc) doc.body.append(page.querySelector(".page"));
-          else doc = page;
+          models.push(await buildFiche({ objet: id, champs, own: true, seq }, view, `${title || host.overlay.name}, objet ${name}`,
+            (text) => step(`Objet ${name} (${i + 1} / ${n}) : ${text.toLowerCase()}`, Math.round(i / n * 100))));
         } catch (error) {  // objet sans fiche : les suivants quand même, puis la liste
           console.warn(`Fiche de l'objet ${name} :`, error);
           missed.push(`${name} (${error.message})`);
@@ -481,8 +587,9 @@ p.aide { margin: 0; font-size: 14px; color: #555; }
       if (missed.length) {
         host.setStatus(`Fiches : ${missed.length} objet${missed.length > 1 ? "s" : ""} sans fiche : ${missed.join(" ; ")}.`, "echec");
       }
-      if (!doc) throw new Error(`aucun objet n'a pu avoir sa fiche (${missed[0] || "couche vide"})`);
-      return `<!doctype html>${doc.documentElement.outerHTML}`;
+      if (!models.length) throw new Error(`aucun objet n'a pu avoir sa fiche (${missed[0] || "couche vide"})`);
+      models[0].titreDocument = `${title || host.overlay.name} : fiches de ${models.length} objet${models.length > 1 ? "s" : ""} — Mesures Panoramax`;
+      return models;
     }, true);
   }
 
@@ -508,11 +615,11 @@ p.aide { margin: 0; font-size: 14px; color: #555; }
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));  // image et repères à jour
   }
 
-  /** Page de la fiche du point gardé n° k (HTML complet) : photo d'où sa plus grande mesure a été prise ouverte et
+  /** Modèle de la fiche (voir ficheModel) du point gardé n° k : photo d'où sa plus grande mesure a été prise ouverte et
    * cadrée, puis capturée avec la mini-carte. */
   // auto : photo de la mesure, cadrée dessus ; { pitch, zoom, offset } (makeFiches) : de même, mais cadrage type (élévation et zoom
   // donnés, cap tourné vers l'objet, photo offset rangs plus loin dans la séquence) ; sinon la vue actuelle telle qu'affichée.
-  // step(texte, %) : étape en cours, pour la fenêtre d'attente
+  // step(texte, %) : étape en cours, pour l'animation d'attente
   async function buildFiche(k, auto = true, title = "", step = () => {}) {  // title : après « Fiche de mesure — »
     const layered = typeof k === "object";  // objet de la couche (voir askFiche)
     const data = layered ? await host.overlayFicheData(k.objet, k.champs, k.own, k.seq) : JSON.parse(host.app.fiche(k));
@@ -532,7 +639,7 @@ p.aide { margin: 0; font-size: 14px; color: #555; }
     // Hauteur : la mesure sur 75 % de la hauteur de l'image ; largeur : 10 % de marge de chaque côté ;
     // objet de la couche : centré, champ de vue d'un point seul
     if (auto?.zoom !== undefined && ends.length) {
-      host.psv.rotate({ yaw: ends[0][0], pitch: auto.pitch });
+      host.psv.rotate({ yaw: meanYaw(ends) + (auto.dyaw || 0), pitch: auto.pitch });  // le cap validé (même décalage par rapport à l'objet), l'élévation validée
       host.psv.zoom(auto.zoom);
     } else host.frameView(ends, false,
     layered ? null : { aspect: FICHE_PHOTO.width / FICHE_PHOTO.height, margin: data.kind === "height" ? 1 / 0.75 : 1.25 });
@@ -546,15 +653,25 @@ p.aide { margin: 0; font-size: 14px; color: #555; }
     // Recadrée autour de la mesure : au bord de la photo, la vue ne peut pas se centrer dessus
     const view = thumbnail(), scale = view.width / host.psv.container.clientWidth;
     const xy = ends.map(([yaw, pitch]) => host.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch }));
-    const center = xy.length
+    const at = xy.length
       ? [xy.reduce((t, p) => t + p.x, 0) / xy.length * scale, xy.reduce((t, p) => t + p.y, 0) / xy.length * scale] : null;
-    const picture = cropCenter(view, FICHE_PHOTO.width / FICHE_PHOTO.height, Infinity, center);
+    // Cadrage type validé par l'utilisateur : l'image est le cadre tracé au milieu de la visionneuse, tel qu'il l'a vu (l'objet n'y est
+    // pas forcément au centre) ; sinon l'image est recentrée sur la mesure (au bord de la photo, la vue ne peut pas s'y centrer)
+    const center = auto?.zoom !== undefined ? null : at;
+    const aspect = FICHE_PHOTO.width / FICHE_PHOTO.height, crop = cropBox(view, aspect, Infinity, center);
+    const picture = cropCenter(view, aspect, Infinity, center);
+    // place de l'objet dans l'image (fractions de sa largeur et de sa hauteur depuis le coin haut gauche), pour les essais
+    data.repere = at ? [(at[0] - crop.left) / crop.w, (at[1] - crop.top) / crop.h] : null;
     step("Capture de la mini-carte", 75);
     if (layered && host.photo) {  // l'objet et la photo de la fiche
       const [lon, lat] = host.photo.geometry.coordinates;
       data.bounds = [[Math.min(lon, data.lon), Math.min(lat, data.lat)], [Math.max(lon, data.lon), Math.max(lat, data.lat)]];
     }
-    const mapImage = await mapSnapshot(data.bounds, !auto);  // vue actuelle : la carte telle que recadrée
+    // Cadrage type : la carte au zoom et à l'orientation validés, l'objet à la place qu'avait l'objet de référence dans le cadre tracé sur la carte
+    const typed = auto?.zoom !== undefined && auto.carte && layered;
+    const snap = await mapSnapshot(data.bounds, !auto, typed ? { ...auto.carte, lon: data.lon, lat: data.lat } : null);
+    const mapImage = typed ? snap?.image ?? null : snap;  // vue actuelle : la carte telle que recadrée
+    data.repereCarte = typed && snap ? { repere: snap.repere, zoom: snap.zoom } : null;
     step("Mise en page", 95);
     // déjà lu : sans requête
     if (host.photo) data.place = (await Lieu.describe(...host.photo.geometry.coordinates.slice(0, 2), host.photo).catch(() => ({}))).parts;
@@ -562,135 +679,60 @@ p.aide { margin: 0; font-size: 14px; color: #555; }
     const onBridge = JSON.parse(host.app.fall_json());
     const [bridge, ...more] = (onBridge?.edges ? "" : onBridge?.text || "").split("\n");
     data.bridge = bridge ? [bridge.replace(/\s*\([^)]*\)$/, ""), more.find((t) => t.startsWith("Au-dessus"))].filter(Boolean) : [];
-    return ficheHtml(data, picture, mapImage, JSON.parse(host.app.state()));
+    return ficheModel(data, picture, mapImage, JSON.parse(host.app.state()));
   }
 
   /** Fond de la mini-carte pour la fiche : nom officiel de la couche (titre publié par la Géoplateforme,
-   * couche affichée pour l'ortho-express et le PCRS) et producteur. */
+   * couche affichée pour l'ortho-express) et producteur. */
   function backgroundName() {
-    const value = $("#fond").value;
+    const value = host.map.getContainer().querySelector("#fond").value;  // la carte, détachée ou non
     if (value === "ofm") return "OpenFreeMap (contributeurs d'OpenStreetMap)";
     const layer = (/LAYER=([^&]+)/.exec(host.map.getStyle()?.sources?.[value]?.tiles?.[0] || "") || [])[1] || "";
     const year = (/EXPRESS\.(\d{4})/.exec(layer) || [])[1];
     const name = value === "plan" ? "Plan IGN"
       : value === "express" && year ? `Ortho-express ${Number(year) >= 2025 ? "RVB " : ""}${year}`
-      : value === "pcrs" ? (layer === "PCRS.LAMB93" || !layer ? "PCRS" : layer)
+      : value === "mnt" ? "Modèle Numérique de Terrain LiDAR HD"
+      : value === "mns" ? "Modèle Numérique de Surface LiDAR HD"
       : value === "mnh" ? "Modèle Numérique de Hauteur LiDAR HD"
       : "Photographies aériennes";  // orthophoto, avec ou sans noms
     return `${name} (IGN)`;
   }
 
-  /** Page de la fiche (voir la maquette du 24/10/2026) : HTML complet, styles compris. */
-  function ficheHtml(data, picture, mapImage, state) {
-    const e = host.escapeHtml, now = new Date();
+  /** Modèle de la fiche (décrit en tête de src/fiche-pdf.js), dessiné ensuite par FichePdf : textes, tableau, QR code (lien vers la
+   * photo ; sans lui si qrcode-generator ne se charge pas), photo et mini-carte en images JPEG. */
+  async function ficheModel(data, picture, mapImage, state) {
+    const now = new Date(), layered = Boolean(data.attributes);
     const date = `${now.toLocaleDateString("fr-FR")} · ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
-    const place = placeText() || "Lieu inconnu";
-    const placeHtml = [host.placeMarkup(place, data.place),  // route et commune en gras, comme dans la visionneuse
-      ...data.bridge.map((t, i) => e(i ? t[0].toLowerCase() + t.slice(1) : t))].join(" – ");  // pont, au-dessus de…
-    const background = backgroundName();
+    // Lieu : route et commune en gras, comme dans la visionneuse ; sur un pont, son nom puis ce qu'il franchit
+    const hold = document.createElement("div");
+    hold.innerHTML = host.placeMarkup(placeText() || "Lieu inconnu", data.place);
+    const place = [...hold.childNodes].map((n) => ({ text: n.textContent, bold: n.nodeName === "B" }));
+    data.bridge.forEach((t, i) => place.push({ text: " – " }, { text: i ? t[0].toLowerCase() + t.slice(1) : t }));
     const coords = `${data.lat.toFixed(5).replace(".", ",")}° N · ${data.lon.toFixed(5).replace(".", ",")}° E`;
-    const api = Carte.apiUrl();
-    const link = `${api.replace(/\/api\/?$/, "")}/#focus=pic&pic=${data.photo || host.photo?.id || ""}`;
-    let qrSvg = "";  // lien vers la photo en QR code (bibliothèque qrcode-generator ; sans elle, pas de QR)
-    try {
-      const qr = qrcode(0, "M");
-      qr.addData(link);
-      qr.make();
-      qrSvg = qr.createSvgTag(2, 0);
-    } catch { /* bibliothèque non chargée */ }
+    const api = Carte.apiUrl(), photoId = data.photo || host.photo?.id || "";
+    const link = Pdf.photoLink(api, photoId);
     // Objet de la couche : ses attributs ; sinon les points (A, puis le point d'arrivée de chaque mesure),
-    // la mesure en gras sur sa ligne, dessous
-    const table = data.attributes
-      ? `<thead><tr><th>Champ</th><th>Valeur</th></tr></thead><tbody>${data.attributes.map(([k, v]) =>
-        `<tr><td class='pt'>${e(k)}</td><td>${e(Couche.format(v))}</td></tr>`).join("")}</tbody>`
-      : null;
-    const rows = data.rows.map((r) => `<tr class='${r.kind}'><td class='pt'>${e(r.point)}</td><td>${e(r.mesure)}</td>`
-      + `<td class='num'>${e(r.valeur || "—")}</td><td class='num'>${e(r.incert || "—")}</td>`
-      + `<td class='com'>${e(r.commentaire || "")}</td></tr>`).join("");
+    // la mesure en gras sur sa ligne
+    const table = layered
+      ? { colonnes: [{ titre: "Champ", sansCoupure: true, gras: true }, { titre: "Valeur" }],
+        lignes: data.attributes.map(([k, v]) => ({ type: "", cellules: [k, Couche.format(v)] })) }
+      : { colonnes: [{ titre: "Point", sansCoupure: true, gras: true }, { titre: "Mesure" },
+        { titre: "Valeur", droite: true, sansCoupure: true }, { titre: "Incertitude", droite: true, sansCoupure: true },
+        { titre: "Commentaire", gris: true }],
+      lignes: data.rows.map((r) => ({ type: r.kind, cellules: [r.point, r.mesure, r.valeur || "—", r.incert || "—", r.commentaire || ""] })) };
     // Position de la photo, puis une ligne courte par mesure
     // (sans l'état de l'inclinaison ni son alerte : position seulement)
     const position = (state.quality || "").replace(/^⚠\s*/, "").split(" · ").filter((t) => !t.startsWith("inclinaison")).join(" · ");
-    const lines = [position, ...data.texts].filter(Boolean).map((t) => `<li>${e(t)}</li>`).join("");
-    return `<!doctype html><html lang="fr"><head><meta charset="utf-8">`
-      + `<title>Fiche ${e(data.name)} — Mesures Panoramax</title>${FICHE_FONTS}
-<style>
-@page { size: A4 portrait; margin: 0; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: Inter, Arial, sans-serif; color: #1c1c1c; background: #fff; }
-.page { width: 210mm; height: 297mm; padding: 11.6mm 12.7mm; display: flex; flex-direction: column; gap: 18px; overflow: hidden; }
-.page + .page { break-before: page; }  /* suite d'une fiche trop longue (paginateFiche), fiche de l'objet suivant (makeFiches) */
-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #e65100; padding-bottom: 12px; }
-h1 { margin: 0; font-size: 26px; letter-spacing: -0.3px; } .sous-titre { font-size: 15px; font-weight: 500; color: #444; margin-top: 4px; }
-.date { align-self: center; font-size: 14px; font-weight: 500; }  /* centrée sur la hauteur du titre */
-.lieu { font-size: 13px; } .lieu .ou { font-size: 16px; margin-bottom: 3px; } .lieu span { color: #444; }
-figure { margin: 0; display: flex; flex-direction: column; gap: 5px; }
-figure img { display: block; width: 100%; border-radius: 4px; } figcaption { font-size: 12px; color: #555; text-align: center; }
-/* jusqu'au pied : mini-carte centrée dans cette hauteur */
-.bas { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) ${FICHE_MAP.width}px; gap: 24px; align-items: center; }
-.textes { align-self: start; display: flex; flex-direction: column; gap: 16px; min-width: 0; }  /* tableau sous la photo */
-h2 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.6px; color: #e65100; }
-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-th { text-align: left; font-weight: 500; padding: 5px 6px; border-bottom: 1.5px solid #1c1c1c; }
-td { padding: 6px; border-bottom: 1px solid #c8c8c8; vertical-align: top; } tr.point td { background: #f5f5f3; }
-tr.mesure td { font-weight: 700; }
-td.pt { font-weight: 700; white-space: nowrap; } .num { text-align: right; white-space: nowrap; } td.com { color: #444; }
-ul { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.5; }
-.carte-vide { height: ${FICHE_MAP.height}px; border: 1.5px dashed #888; border-radius: 4px; display: flex; align-items: center;
-  justify-content: center; font-size: 12px; color: #555; text-align: center; padding: 8px; }
-footer { margin-top: auto; border-top: 1px solid #c8c8c8; padding-top: 10px; font-size: 11.5px; color: #444;
-  display: flex; align-items: center; gap: 16px; }
-.pied { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-.qr { flex: none; } .qr svg { display: block; width: 72px; height: 72px; }
-footer a { color: #1a56c4; word-break: break-all; } .mono { font-family: "JetBrains Mono", monospace; color: #1c1c1c; }
-@media screen { body { background: #888; } .page { margin: 16px auto; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.4); } }
-</style></head><body><div class="page">
-<header><div><h1>Mesures Panoramax</h1>
-<div class="sous-titre">${data.attributes ? "Fiche d'objet" : "Fiche de mesure"} — ${e(data.title)}</div></div>
-<div class="date">${e(date)}</div></header>
-<section class="lieu"><div class="ou">${placeHtml}</div>
-<span>${data.attributes ? "Objet" : "Point"} ${e(data.name)} : ${e(coords)}</span></section>
-<figure><img src="${picture}" alt="Photo de la mesure, annotée"></figure>
-<section class="bas"><div class="textes">
-<div><h2>${data.attributes ? "Attributs" : "Résultats"}</h2><table>${table || `<thead><tr><th>Point</th><th>Mesure</th>
-<th class="num">Valeur</th><th class="num">Incertitude</th><th>Commentaire</th></tr></thead><tbody>${rows}</tbody>`}</table></div>
-<div><h2>Méthode et précision</h2><ul>${lines}</ul></div></div>
-<figure>${mapImage ? `<img src="${mapImage}" alt="Mini-carte : ${data.attributes ? "objet" : "point"} ${e(data.name)}${
-  data.attributes ? "" : " et ses mesures"}">` : "<div class='carte-vide'>Mini-carte indisponible (carte repliée, ou fond illisible)</div>"}
-<figcaption>Fond de carte ${e(background)}</figcaption></figure></section>
-<footer><div class="pied"><div>Photo <span class="mono">${e(data.photo || "")}</span> · ${e(host.app.caption())} · instance ${e(api)}</div>
-<a href="${e(link)}">${e(link)}</a></div>
-${qrSvg ? `<div class="qr" title="Photo dans Panoramax">${qrSvg}</div>` : ""}</footer>
-</div></body></html>`;
-  }
-
-  /** Fiche plus haute qu'une page A4 (ticket #32) : la fin de ses listes (lignes du tableau, puis de
-   * « Méthode et précision ») passe sur la page suivante, sous le même en-tête, et ainsi de suite.
-   * Jamais une ligne seule d'un côté : au moins deux, sinon la liste entière. */
-  function paginateFiche(doc, page = doc.querySelector(".page"), depth = 0) {
-    const fits = () => page.scrollHeight <= page.clientHeight;
-    if (!page || fits()) return;
-    const suite = (el) => el.textContent.endsWith(" (suite)") || el.append(" (suite)");
-    const next = doc.createElement("div"), texts = doc.createElement("div");
-    next.className = "page suite";
-    texts.className = "textes";
-    next.append(page.querySelector("header").cloneNode(true), texts);
-    suite(next.querySelector(".sous-titre"));
-    page.after(next);
-    for (const section of [...page.querySelectorAll(".textes > div")].reverse()) {  // de la fin de la page
-      const list = section.querySelector("tbody, ul"), rest = section.cloneNode(true);
-      const moved = rest.querySelector("tbody, ul");
-      moved.replaceChildren();
-      texts.prepend(rest);
-      while (!fits() && list.children.length) moved.prepend(list.lastElementChild);
-      if (moved.children.length === 1 && list.children.length) moved.prepend(list.lastElementChild);
-      if (list.children.length < 2) {
-        moved.prepend(...list.children);
-        section.remove();
-      } else if (moved.children.length) suite(rest.querySelector("h2"));
-      else rest.remove();
-      if (fits()) break;
-    }
-    if (depth < 9) paginateFiche(doc, next, depth + 1);  // 10 pages au plus par fiche : ligne trop haute
+    return {
+      nom: data.name, objet: layered, titre: "Mesures Panoramax",
+      sousTitre: `${layered ? "Fiche d'objet" : "Fiche de mesure"} — ${data.title}`, date,
+      lieu: place, position: `${layered ? "Objet" : "Point"} ${data.name} : ${coords}`,
+      photo: picture, carte: mapImage, fond: backgroundName(),
+      sections: [{ titre: layered ? "Attributs" : "Résultats", tableau: table },
+        { titre: "Méthode et précision", liste: [position, ...data.texts].filter(Boolean) }],
+      pied: { photo: data.photo || "", legende: host.app.caption(), instance: api, lien: link },
+      qr: await Pdf.qr(link), repere: data.repere ?? null, repereCarte: data.repereCarte ?? null,
+    };
   }
 
   /** Étiquettes de la couche importée visibles dans root (visionneuse, carte) recopiées sur ctx : même
@@ -716,6 +758,14 @@ ${qrSvg ? `<div class="qr" title="Photo dans Panoramax">${qrSvg}</div>` : ""}</f
     }
   }
 
+  /** Filtre canvas (même formule et même ordre que le filtre CSS de #vue, style.css) des curseurs de luminosité et de contraste ;
+   * « none » aux valeurs neutres. */
+  function filtrePhoto() {
+    const css = getComputedStyle($("#vue"));
+    const [luminosite, contraste] = ["--luminosite", "--contraste"].map((nom) => Number.parseFloat(css.getPropertyValue(nom)) || 1);
+    return luminosite === 1 && contraste === 1 ? "none" : `brightness(${luminosite}) contrast(${contraste})`;
+  }
+
   /** La visionneuse telle qu'affichée, avec ses annotations (mesures, couche, parcelle visée) et l'attribution. */
   function thumbnail() {
     const r = host.psv.renderer;
@@ -725,7 +775,9 @@ ${qrSvg ? `<div class="qr" title="Photo dans Panoramax">${qrSvg}</div>` : ""}</f
     canvas.width = gl.width;
     canvas.height = gl.height;
     const ctx = canvas.getContext("2d");
+    ctx.filter = filtrePhoto();  // luminosité et contraste de l'écran (filtre CSS, pas dans les pixels WebGL) : la photo seule
     ctx.drawImage(gl, 0, 0);
+    ctx.filter = "none";  // traits, étiquettes et cartouches gardent leurs couleurs
     const scale = gl.width / gl.clientWidth;
     const view = host.psv.getPosition();
     const screen = ([yaw, pitch]) => {
@@ -796,7 +848,7 @@ ${qrSvg ? `<div class="qr" title="Photo dans Panoramax">${qrSvg}</div>` : ""}</f
     return canvas;
   }
 
-  const drawCartouches = Vignette.cartouches;  // src/vignette.js, partagé avec la page mobile
+  const drawCartouches = Vignette.cartouches;  // src/vignette.js
 
   /** Police Inter chargée, pour le texte dessiné dans les captures (sinon police de repli). */
   function fontReady() {
@@ -811,6 +863,8 @@ ${qrSvg ? `<div class="qr" title="Photo dans Panoramax">${qrSvg}</div>` : ""}</f
   return {
     /** Branche l'objet sur la page : host donne l'état courant (photo, visionneuse…) et ses fonctions. */
     init: (page) => { host = page; },
-    askFiche, buildFiche, paginateFiche, photoAtOffset, thumbnail, FICHE_FONTS,
+    askFiche, buildFiche, photoAtOffset, thumbnail, updateCaptureButton,
   };
 })();
+
+export { Fiche };

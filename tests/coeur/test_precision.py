@@ -207,7 +207,6 @@ class Check(unittest.TestCase):
         self.assertFalse(res["precise"])
         self.assertIsNone(res["lidar"])  # inconnu
         self.assertTrue(precision.degraded(res))  # position non vérifiée
-        self.assertIn("non vérifié (service d'altimétrie indisponible)", precision.degraded_reasons(res)[-1])
 
 
     def test_camera_suggestion(self):
@@ -268,12 +267,12 @@ class Texts(unittest.TestCase):
     def test_computed(self):
         self.assertEqual(precision.computed_text(None), "en cours…")
         res = precision.result(True, 0.1, True, "vérifiée", count=20, spread=0.06, height=2.0, terrain="RGE ALTI")
-        self.assertEqual(precision.computed_text(res), "±0,10 m (hauteur de caméra constante à 6 cm, RGE ALTI)")
+        self.assertEqual(precision.computed_text(res), "±0,10 m (écart RTK − sol constant à 6 cm, RGE ALTI)")
         res = precision.result(True, 0.05, True, "précision déclarée")
         self.assertEqual(precision.computed_text(res), "±0,05 m (précision déclarée dans la photo)")
-        res = precision.result(False, lidar=True, reason="position non vérifiée : hauteur de caméra variable de 35 cm "
+        res = precision.result(False, lidar=True, reason="position non vérifiée : écart RTK − sol variable de 35 cm "
                                                           "sur 20 photos")
-        self.assertEqual(precision.computed_text(res), "non vérifiée (hauteur de caméra variable de 35 cm sur 20 photos)")
+        self.assertEqual(precision.computed_text(res), "non vérifiée (écart RTK − sol variable de 35 cm sur 20 photos)")
         res = precision.result(False, lidar=True, reason="pas de correction différentielle déclarée")
         self.assertEqual(precision.computed_text(res), "non vérifiée (pas de correction différentielle déclarée)")
         self.assertEqual(precision.computed_text(precision.result(False, lidar=False)),
@@ -283,14 +282,10 @@ class Texts(unittest.TestCase):
     def test_full_mode(self):
         res = precision.result(True, 0.1, True, "vérifiée")
         self.assertFalse(precision.degraded(res))
-        self.assertEqual(precision.degraded_reasons(res), [])
         self.assertEqual(precision.state_text(res), "Position GPS vérifiée (±0,10 m) · LiDAR HD")
 
     def test_degraded(self):
         res = precision.result(False, lidar=False, reason="pas de correction différentielle déclarée")
-        self.assertEqual(precision.degraded_reasons(res), [
-            "position GPS non vérifiée au décimètre (pas de correction différentielle déclarée)",
-            "pas de modèle de terrain (LiDAR HD, RGE ALTI) à cet endroit"])
         self.assertEqual(precision.state_text(res, 4.0),
                          "⚠ Position GPS non vérifiée (±4 m annoncés) · pas de modèle de terrain : mode de mesure dégradé")
         self.assertFalse(precision.degraded(None))  # vérification en cours

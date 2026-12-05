@@ -5,6 +5,11 @@
 // d'étape (valider, garder, nouvelle mesure…), visées guidées (photos proposées), mode et réglages de la mesure.
 // Sorti de la page (app.js) : Mesure.init s'exécute à la même place qu'avant.
 
+import { Carte } from "./carte.js";
+import { Couche } from "./couche.js";
+import { Dessus } from "./dessus.js";
+import { Traits } from "./traits.js";
+
 const Mesure = {
   /** Branche la prise de mesure sur la page ; host : etat (état partagé) et fonctions de la page. Rend ce dont
    * la page se sert ailleurs. */
@@ -12,8 +17,8 @@ const Mesure = {
     const $ = (selector) => document.querySelector(selector);
     const {
       etat, showMapMeasureButton, viewer, stopPlayer, syncMapMeasure, updatePlayer, refresh, overlayAt, overlayHiddenTest,
-      movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, showDrawnLine, store, editReleve, startLineDraft,
-      proposeDistance, escapeHtml,
+      movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store, setStatus, editReleve,
+      escapeHtml,
     } = host;
 
     // Bouton « Mesure » ------------------------------------------------------------------------
@@ -36,14 +41,6 @@ const Mesure = {
      * photos, flèches gardées. Suit l'état du calcul (voir refresh).
      */
 
-    /**
-     * Flèches masquées en mesure (elles gênent les clics de mesure), sauf pour viser, ce qui
-     * demande de changer de photo. Pendant la prise de mesure, on change de photo par la carte.
-     */
-    function hidesArrows() {
-      return etat.measuring && !etat.aiming;
-    }
-
     /** Clic sur une flèche de la visionneuse (photo suivante, précédente…) : il navigue. */
     function onArrow(event) {
       const target = event.data?.target;
@@ -61,11 +58,130 @@ const Mesure = {
       + "<path d='M16.5 2v11M16.5 20v11M2 16.5h11M20 16.5h11' stroke='#ff8a80' stroke-width='1.5'/>"
       + "<circle cx='16.5' cy='16.5' r='1' fill='white'/></svg>";
     const reticleColor = (tilted, calibrating, sighting) => calibrating ? CALAGE : sighting ? VISEE : tilted ? "#2ecc40" : "#ffeb00";
-    // .sur-droite : réticule tenu sur la droite de mesure (slideOnGuide), qui remplace le pointeur
+    // .sur-droite : réticule tenu sur l'axe de la hauteur (slideOnGuide), qui remplace le pointeur
     const cursorCss = (tilted, calibrating, sighting) => `.psv-container, .psv-container * { cursor: url("data:image/svg+xml;utf8,${
       encodeURIComponent(reticle(reticleColor(tilted, calibrating, sighting)))}") 16 16, crosshair !important; }
       .psv-container .psv-virtual-tour-link, .psv-container .psv-virtual-tour-link * { cursor: pointer !important; }
       .psv-container.sur-droite, .psv-container.sur-droite * { cursor: none !important; }`;
+
+    /** Flèches de navigation au sol (ellipse violette, triangle blanc) : masquées pendant une mesure (visée comprise, la photo
+     * se change par le lecteur ou la carte) et pendant la largeur dans la visionneuse (bouton « Largeur dans la visionneuse » enfoncé, lu sans toucher à nez.js) ;
+     * visibles hors mesure. Une seule décision : classe « sans-fleches » sur le conteneur (règle CSS posée par attachViewer). */
+    function syncArrows() {
+      const hidden = (etat.measuring && $("#mode").value !== "carte") || $("#nez-bords")?.getAttribute("aria-pressed") === "true";
+      etat.psv?.container.classList.toggle("sans-fleches", hidden);
+    }
+    // La largeur dans la visionneuse change le bouton sans passer par applyMeasureUi : on suit son attribut
+    const bords = $("#nez-bords");
+    // et le lecteur de séquence (◀◀ ▶ ▶▶) est grisé tant que la largeur est active : la photo ne change plus
+    if (bords) new MutationObserver(() => { syncArrows(); syncFrame(); updatePlayer(); showAction(); }).observe(bords, { attributes: true, attributeFilter: ["aria-pressed"] });
+
+    // Boutons « mode + mesure » de la visionneuse : hauteur (↕), relevé d'objets et calage de l'inclinaison. Chacun met le mode voulu dans
+    // la liste (cachée) Mode, puis lance la mesure (comme le bouton caché « Mesure ») ; déjà en mesure dans un autre mode, il change
+    // seulement de mode ; enfoncé tant que la mesure est en cours dans son mode, un second clic l'arrête. Hauteur : même mesure que le
+    // mode « Hauteur d'un objet » d'autrefois (option cachée, mode de départ du calcul).
+    // Une seule fonction à la fois parmi hauteur, relevé, calage, profil en travers et largeur : « outil-visionneuse » annonce celle qui démarre.
+    const modeButtons = [["#hauteur-visionneuse", "height", "hauteur"], ["#releve-visionneuse", "releve", "releve"],
+      ["#calage-visionneuse", "tilt", "calage"]].map(([selector, mode, name]) => {
+      const button = $(selector);
+      const isOn = () => etat.measuring && $("#mode").value === mode;
+      let was = false;
+      const show = () => {
+        const on = isOn();
+        button.setAttribute("aria-pressed", String(on));
+        button.classList.toggle("actif", on);
+        button.classList.toggle("mesure-en-cours", on);  // pulse tant que sa mesure est en cours
+        button.disabled = !on && ($("#mesure").disabled || !etat.photo);  // comme « Mesure », et une photo à mesurer
+        if (on && !was) document.dispatchEvent(new CustomEvent("outil-visionneuse", { detail: name }));
+        was = on;
+      };
+      button.addEventListener("click", () => {
+        if (!isOn()) {  // lance : le mode, puis la mesure (comme le bouton « Mesure »)
+          if ($("#mode").value !== mode) {
+            $("#mode").value = mode;
+            $("#mode").dispatchEvent(new Event("change"));
+          }
+          if (!etat.measuring) $("#mesure").click();
+          else show();
+        } else {
+          $("#mesure").click();  // arrête : comme le bouton « Mesure »
+        }
+      });
+      document.addEventListener("outil-visionneuse", (event) => { if (isOn() && event.detail !== name) $("#mesure").click(); });
+      return show;
+    });
+    // Largeur ↔ ou profil lancé pendant une mesure sans bouton dans la visionneuse (longueur ou surface sur la carte, mode « tri ») : la mesure
+    // s'arrête aussi, sinon son réticule (vert une fois la photo calée) resterait sous la souris et le clic serait pris pour un point
+    document.addEventListener("outil-visionneuse", (event) => {
+      if (etat.measuring && ["largeur", "profil"].includes(event.detail) && !["height", "releve", "tilt"].includes($("#mode").value)) $("#mesure").click();
+    });
+    const showModeButtons = () => modeButtons.forEach((show) => show());
+    new MutationObserver(showModeButtons).observe($("#mesure"), { attributes: true, attributeFilter: ["disabled"] });
+
+    /** Liseré de la vue où les clics font une mesure (la navigation y est désactivée) et message « Navigation désactivée dans la visionneuse pendant une
+     * mesure » : une seule règle, une seule couleur (jaune). Visionneuse : visées de triangulation (hauteur, relevé), prise de mesure
+     * (hauteur), largeur ↔ (nez.js, suivie par l'attribut du bouton : ni clic au sol ni changement de photo) et calage de l'inclinaison
+     * (classes distinctes gardées pour la lecture des essais). Mesure sur la carte (longueur, surface) : la visionneuse reste
+     * libre, donc ni liseré ni message ici ; c'est la carte ou la vue du dessus qui prend le liseré (Dessus.setMeasuring, sans
+     * message : le glisser-déplacer et la molette y restent actifs). */
+    function syncFrame() {
+      const mode = $("#mode").value;
+      const sighting = etat.measuring && etat.aiming && mode !== "carte";  // longueur sur la carte : le cœur reste en mode « tri », sans visée
+      const taking = etat.measuring && !etat.aiming && mode === "height";
+      const calibrating = etat.measuring && mode === "tilt";
+      const width = $("#nez-bords")?.getAttribute("aria-pressed") === "true";
+      $("#vue").classList.toggle("visee", sighting);
+      $("#vue").classList.toggle("prise", taking || width);
+      $("#vue").classList.toggle("calage", calibrating);
+      $("#nav-desactivee").hidden = !(sighting || taking || calibrating || width);
+      return { sighting, taking, calibrating };
+    }
+
+    const ACTION_ICONS = {
+      height: '<path d="M12 3v14M8 7l4-4 4 4M8 13l4 4 4-4M5 21h14"/>',
+      releve: '<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><path d="M12 7v6M9 10h6"/>',
+      tilt: '<path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/>',
+      width: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
+    };
+
+    /** Fiche « Action en cours » de l'onglet Informations (carte d'étape : nom, étapes, consigne, boutons) et consigne courte posée sur la
+     * visionneuse. Une action : hauteur, relevé, calage (applyMeasureUi) ou largeur dans la visionneuse (nez.js) ; longueur ou surface sur la
+     * carte : rien ici (l'aide est sur la carte). Ouvre l'onglet Informations au lancement d'une action, sans le refermer ensuite. */
+    let actionShown = false;
+    function showAction() {
+      const mode = $("#mode").value;
+      const width = $("#nez-bords")?.getAttribute("aria-pressed") === "true";
+      const measure = etat.measuring && mode !== "carte";
+      const on = measure || width;
+      const fiche = $("#fiche-action");
+      fiche.hidden = !on;
+      $("#info-repos").hidden = on;
+      if (width && !measure) {  // largeur : mêmes éléments de la carte d'étape, remplis ici (la droite et sa valeur : #nez-lecture)
+        $("#nom-mesure").textContent = "Largeur";
+        $("#etapes").replaceChildren(Object.assign(document.createElement("li"), { textContent: "Glisser les extrémités", className: "courante" }));
+        const state = $("#etat-mesure");
+        state.hidden = false;
+        state.className = "prise";
+        state.textContent = "Mesure en cours";
+        $("#mode-mesure").hidden = false;
+        $("#mode-mesure").textContent = "Glissez les extrémités de la droite verte jusqu'aux bords de la route.";
+      }
+      const key = measure ? mode : width ? "width" : "";
+      $("#icone-action").innerHTML = key ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ACTION_ICONS[key]}</svg>` : "";
+      // consigne courte : nom de la mesure et première proposition de la consigne (avant « ( », « ; », « , » ou « puis « »)
+      const hint = $("#consigne-vue");
+      hint.hidden = !on;
+      if (on) {
+        const clause = $("#mode").value === "tilt" ? "visez le pied puis le sommet d'un objet vertical"  // consigne générale du calage : trop longue pour la pastille
+          : $("#mode-mesure").textContent.split(/\s*(?:\(|;|,|\s:\s|puis «)/)[0];
+        const texte = document.createElement("span");  // une ligne, coupée par « … » si trop longue (infobulle : texte entier)
+        texte.append(Object.assign(document.createElement("b"), { textContent: $("#nom-mesure").textContent }), ` ${clause.charAt(0).toLowerCase()}${clause.slice(1)}`);
+        hint.replaceChildren(texte);
+        hint.title = `${texte.textContent} · détails dans Informations`;
+      }
+      if (on && !actionShown) host.showPane?.("informations");
+      actionShown = on;
+    }
 
     /** Navigation, flèches, curseur au sol et pointeur de la visionneuse selon le bouton « Mesure ». */
     function applyMeasureUi() {
@@ -75,80 +191,60 @@ const Mesure = {
       const mode = $("#mode").value;
       // Longueur sur la carte : tout se fait sur la carte, pas d'aide dans la visionneuse
       $("#mode-mesure").hidden = !etat.measuring || mode === "carte";
-      $("#entete-etape").hidden = mode === "carte";
-      // Liseré autour de la visionneuse : bleu pendant les visées de triangulation, jaune pendant la
-      // prise de mesure (couleurs de leurs croix)
-      // longueur sur la carte : le cœur reste en mesure libre, sans visée
-      const sighting = etat.measuring && etat.aiming && mode !== "carte";
-      const taking = etat.measuring && !etat.aiming && ["road", "height", "carte"].includes(mode);
-      const calibrating = etat.measuring && mode === "tilt";
-      $("#vue").classList.toggle("visee", sighting);
-      $("#vue").classList.toggle("prise", taking);
-      $("#vue").classList.toggle("calage", calibrating);
-      // Largeur, hauteur, mesure libre : trait vertical au centre de la vue, le cap tracé sur la
+      const { sighting, taking, calibrating } = syncFrame();
+      // Largeur, hauteur, relevé : trait vertical au centre de la vue, le cap tracé sur la
       // carte ; la vue tournée vers le point à viser (take_aim_frame), il le désigne (ticket #26)
-      $("#axe-vue").hidden = !etat.measuring || !["road", "height", "tri", "releve"].includes(mode) || viewer.hidden;
+      $("#axe-vue").hidden = !etat.measuring || !["height", "releve"].includes(mode) || viewer.hidden;
       $("#croix-cadastre").hidden = !$("#cadastre").checked || !$("#cadastre-visionneuse").checked || viewer.hidden;
       // Même état en toutes lettres, sous le rappel du mode (comme les voyants)
       // Carte d'étape (en bas, en mesure) : nom de la mesure et ses étapes, la courante en couleur
-      $("#vue").classList.toggle("en-mesure", etat.measuring);
+      $("#vue").classList.toggle("en-mesure", etat.measuring && mode !== "carte");  // mesure sur la carte : la visionneuse reste libre
       const [title, steps, current] = mode === "height" ? ["Hauteur", ["Pied", "Sommet"], etat.aiming ? 0 : etat.newMeasure ? 2 : 1]
-        : mode === "road" ? ["Largeur", ["Premier bord", "Bord opposé"], etat.aiming && !etat.edgeBAiming ? 0 : etat.newMeasure ? 2 : 1]
-        : mode === "tri" ? ["Mesure libre", ["Points visés depuis plusieurs photos"], 0]
         : mode === "releve" ? ["Relevé d'objets", ["Objet visé", "Ses champs"], 0]
-        : mode === "carte" ? ["Longueur sur la carte", ["Départ", "Arrivée"], Dessus.hasStart() ? 1 : 0]
+        : mode === "carte" ? Dessus.tool() === "surface" ? ["Surface sur la carte", ["Sommets", "Fermeture"], Dessus.hasStart() ? 1 : 0]
+          : ["Longueur sur la carte", ["Départ", "Arrivée"], Dessus.hasStart() ? 1 : 0]
         : ["Calage de l'inclinaison", ["Deux objets verticaux"], 0];
       $("#nom-mesure").textContent = title;
       $("#etapes").replaceChildren(...steps.map((step, k) => Object.assign(document.createElement("li"), {
-        textContent: step, className: k < current ? "faite" : k === current ? "courante" : "" })));
+        textContent: steps.length > 1 ? `${k + 1} · ${step}` : step, className: k < current ? "faite" : k === current ? "courante" : "" })));
       const state = $("#etat-mesure");
       state.hidden = !sighting && !taking;
       state.className = sighting ? "visee" : taking ? "prise" : "";
       state.textContent = sighting ? "Triangulation en cours" : taking ? "Mesure en cours" : "";
-      $("#mode-mesure").textContent = mode === "tri"
-        ? "Mesure libre : visez chaque point depuis plusieurs photos (flèches), puis « Valider le point triangulé »"
-        : mode === "releve"
+      $("#mode-mesure").textContent = mode === "releve"
           ? "Relevé d'objets : visez l'objet depuis plusieurs photos puis « Valider le point triangulé », ou gardez-le sur une seule photo"
         : mode === "height" && etat.aiming
-          ? "Hauteur, étape 1 : visez le pied depuis plusieurs photos (flèches), puis « Valider le point triangulé »"
+          ? "Hauteur, étape 1 : visez le pied depuis plusieurs photos (lecteur, carte), puis « Valider le point triangulé »"
+        : mode === "height" && etat.newMeasure && etat.height?.validee
+          ? `Mesure envoyée dans l'onglet Mesures. Autre hauteur depuis ce point : « Nouvelle mesure depuis ${etat.newMeasure} » ; autre objet : « Nouveau point de référence ».`
         : mode === "height" && etat.newMeasure
-          ? `Hauteur faite : cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`
+          ? `Hauteur faite : « Valider la mesure » l'envoie dans l'onglet Mesures (sans validation, elle est abandonnée) ; cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`
         : mode === "height" ? "Hauteur, étape 2 : cliquez le sommet (le pied est le point visé) ; autre photo : par la carte"
-        : mode === "road" && etat.edgeBAiming ? "Largeur, bord opposé : le clic de la mesure est la 1re visée ; photo suivante, même bord "
-          + "(réticule calé sur le trait vert, Maj : visée libre), puis « Valider le point triangulé »"
-        : mode === "road" && etat.aiming ? "Largeur, étape 1 : visez le premier bord depuis plusieurs photos (flèches), de préférence un "
-          + "repère net (fin de tiret, joint, regard) ; réticule calé sur le trait vert, Maj : visée libre ; "
-          + "puis « Valider le point triangulé »"
-        : mode === "road" && etat.newMeasure
-          ? `Largeur faite : cliquez une de ses croix pour l'ajuster ; autre largeur : « Nouvelle mesure depuis ${etat.newMeasure} »`
-        : mode === "road" ? "Largeur, étape 2 : cliquez le bord opposé ; autre photo, prise avant ou après : par la carte"
-        : mode === "carte" ? `Longueur sur la carte : cliquez ${Dessus.hasStart() ? "l'arrivée" : "le départ"} sur la vue Bird Eye, `
-          + "de préférence en face de la caméra ; Échap : retirer le départ"
-        : mode === "tilt" ? "Calage de l'inclinaison : pied puis sommet de deux objets verticaux, à 90° l'un de l'autre"
-        : "Mode mesure en cours : désélectionner pour naviguer";
+        : mode === "carte" && Dessus.tool() === "surface"
+          ? "Surface sur la carte : cliquez les sommets, puis le dernier (ou le premier) pour fermer ; Échap : tout retirer, Effacer : le dernier"
+        : mode === "carte" ? `Longueur sur la carte : cliquez ${Dessus.hasStart() ? "l'arrivée" : "le départ"}, `
+          + "de préférence sur la vue Bird Eye (allumée : avec incertitude), en face de la caméra ; Échap : retirer le départ"
+        : mode === "tilt" ? "Choisissez des objets verticaux pour effectuer un calage de l'image. Visez d'abord le pied puis le sommet de l'objet vertical pour le valider. Essayez de caler au moins deux objets à 90° l'un de l'autre. La précision augmente avec le nombre d'objets calés."
+        : "Navigation désactivée dans la visionneuse pendant une mesure";
       // Nom de la mesure et étape déjà dans l'en-tête de la carte d'étape (« Hauteur, étape 1 : »…) : retirés
-      const MODE_NAMES = /^(?:Hauteur|Largeur|Mesure libre|Relevé d'objets|Longueur sur la carte|Calage de l'inclinaison)[^:]*: /;
+      const MODE_NAMES = /^(?:Hauteur|Largeur|Relevé d'objets|Longueur sur la carte|Surface sur la carte|Calage de l'inclinaison)[^:]*: /;
       const tip = $("#mode-mesure").textContent.replace(MODE_NAMES, "");
       $("#mode-mesure").textContent = tip[0].toUpperCase() + tip.slice(1);
       showModeOptions();
+      showModeButtons();
+      showAction();
       const box = etat.psv?.container;
       if (!box) return;
-      for (const arrows of box.querySelectorAll(".psv-virtual-tour-arrows")) {
-        if (hidesArrows()) arrows.style.setProperty("visibility", "hidden", "important");
-        else arrows.style.removeProperty("visibility");
-      }
-      // Curseur « aller ici » qui suit la souris sur le sol : image du moteur 360°, sans souris
-      for (const img of box.querySelectorAll(":scope > img")) {
-        if (img.style.pointerEvents !== "none" || img.style.position !== "absolute") continue;
-        if (etat.measuring) img.style.setProperty("visibility", "hidden", "important");
-        else img.style.removeProperty("visibility");
-      }
+      syncArrows();  // flèches au sol : masquées en mesure et en largeur dans la visionneuse
+      // Curseur « aller ici » du moteur 360° : masqué par la règle CSS « sans-fleches » (syncArrows), comme les flèches au sol
       const root = box.getRootNode();
       let style = root.getElementById ? root.getElementById("mesure-pointeur") : null;
-      if (etat.measuring && !style) {
+      // Mode « carte » (longueur, surface) : le réticule de mesure ne concerne que le curseur de la carte, jamais la visionneuse, où que soit la carte
+      const onPhoto = etat.measuring && $("#mode").value !== "carte";
+      if (onPhoto && !style) {
         style = Object.assign(document.createElement("style"), { id: "mesure-pointeur" });
         (root === document ? document.head : root).append(style);
-      } else if (!etat.measuring && style) {
+      } else if (!onPhoto && style) {
         style.remove();
       }
       if (style?.isConnected) {
@@ -217,8 +313,11 @@ const Mesure = {
           return false;
         }
       })();
-      $("#vignette").disabled = !etat.photo || !(measureShown || parcel || markIds.some((id) => id.startsWith(`${MARK}couche-`)));
+      $("#vignette").disabled = $("#vignette").dataset.etat === "en-cours"  // capture en cours : pas relançable (fiche.js)
+        || !etat.photo || !(measureShown || parcel || Traits.hasExtra() || markIds.some((id) => id.startsWith(`${MARK}couche-`)));
     }
+
+    document.addEventListener("annotations-changed", updateAnnotationsButton);  // largeur dans la visionneuse tracée ou retirée
 
     function drawViewerMarks(marks) {
       etat.currentMarks = marks;
@@ -246,6 +345,12 @@ const Mesure = {
             lines.push({ points: mark.points, color: mark.vertical || mark.epipolar ? "#2ecc40" : "#00bce6", width: 2,
               dash: mark.epipolar ? null : [8, 5] });
           }
+          return;
+        }
+        if (mark.trace) {  // verticale du panneau « Calage manuel » (src/calage.js) : trait de la couleur de son verdict, numéro à côté
+          lines.push({ points: mark.points, color: mark.trace, width: mark.sel ? 5 : 2, dash: null });
+          const mid = middle(points);
+          labels.push({ at: [mid.yaw, mid.pitch], type: "mesure", place: "cote", text: mark.label });
           return;
         }
         if (mark.name) {  // nom d'un point triangulé : étiquette seule, du côté opposé à la mesure ;
@@ -312,7 +417,7 @@ const Mesure = {
     /**
      * Étiquettes des points d'arrivée qui se chevauchent (sommets ou bords proches) : écartées
      * vers le bas, de la plus haute à la plus basse, l'ordre gardé ; un trait relie l'étiquette
-     * écartée à sa croix. Les autres étiquettes (noms, mesures libres) restent en place et sont
+     * écartée à sa croix. Les autres étiquettes (noms) restent en place et sont
      * évitées. Refait quand la vue tourne ou zoome.
      */
     function declutterLabels() {
@@ -358,7 +463,7 @@ const Mesure = {
     }
 
     /**
-     * Étiquette d'une mesure dans la photo, comme celle d'une mesure libre sur la carte : noms des
+     * Étiquette d'une mesure dans la photo, comme celle d'une longueur sur la carte : noms des
      * points aux extrémités du trait, dans l'ordre alphabétique, de part et d'autre du symbole
      * (« B↔C 4,84 m ± 0,33 m »). Un point est nommé quand une croix nommée est à moins de 0,1°.
      */
@@ -421,9 +526,9 @@ const Mesure = {
         // Incertitude attendue du point avec cette visée en plus (voir App.guide)
         const m = (v) => v.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const label = choice.expect == null ? choice.label
-          : `${choice.label} · ±${m(choice.expect)} m${choice.across ? " en travers" : ""}`;
+          : `${choice.label} · ±${m(choice.expect)} m`;
         const title = choice.expect == null ? choice.title
-          : `${choice.title}. Incertitude attendue ${choice.across ? "en travers de la route" : "du point"} : `
+          : `${choice.title}. Incertitude attendue du point : `
           + (choice.now == null ? `±${m(choice.expect)} m` : `±${m(choice.now)} m → ±${m(choice.expect)} m`);
         const button = Object.assign(document.createElement("button"), { type: "button",
           textContent: arrow === "◀" ? `◀ ${label}` : arrow ? `${label} ${arrow}` : label, title });
@@ -491,25 +596,27 @@ const Mesure = {
       $("#garder-seul").hidden = !etat.measuring || mode !== "releve" || etat.singleM == null || viewer.hidden;
       if (etat.singleM != null)
         $("#garder-seul").textContent = `✔ Garder sur cette seule photo (± ${String(etat.singleM).replace(".", ",")} m)`;
-      $("#valider-objet").hidden = !etat.measuring || !etat.tiltReady || viewer.hidden;
+      $("#valider-objet").hidden = !etat.measuring || !etat.tiltPlaced || viewer.hidden;
+      $("#valider-objet").disabled = !etat.tiltReady;  // grisé tant que l'objet serait refusé (sommet trop proche du pied…)
       $("#nouvelle-mesure").hidden = !etat.measuring || !etat.newMeasure || viewer.hidden;
       $("#placer-carte").hidden = !etat.measuring || mode !== "releve" || viewer.hidden;
       if (etat.placing && $("#placer-carte").hidden) setPlacing(false);  // mesure arrêtée, autre mode
-      $("#trianguler-b").hidden = !etat.measuring || !etat.edgeBOffered || viewer.hidden;
-      // Largeur, avant la première visée du point A : droite de mesure à tracer sur la carte (#28) ;
-      // tracée, « Annuler la droite » jusqu'au point A
-      const axis = etat.app && mode === "road" ? JSON.parse(etat.app.axis_state()) : {};
-      etat.lineDrawn = Boolean(axis.drawn);
-      $("#axe-carte").hidden = !$("#droite-carte").checked || !etat.measuring || !axis.can || viewer.hidden || etat.lineDraft !== null;
-      $("#axe-auto").hidden = !etat.measuring || !axis.drawn || viewer.hidden;
-      if (etat.lineDraft === null) showDrawnLine(etat.measuring && axis.drawn ? axis.line : null);  // jusqu'au point A
-      if (etat.edgeBOffered) $("#trianguler-b").textContent = `🎯 Trianguler le point ${etat.edgeBOffered} (plus précis)`;
       $("#nouvelle-mesure").textContent = `↺ Nouvelle mesure depuis ${etat.newMeasure || "A"}`;
+      // Hauteur terminée : valeur en grand, « Valider la mesure » (grisé une fois validée : pas de doublon)
+      const height = etat.height;
+      const card = $("#hauteur-lecture");
+      card.hidden = !etat.measuring || mode !== "height" || !height || viewer.hidden;
+      if (height) {
+        card.querySelector("strong").textContent = height.texte;
+        card.querySelector("span").textContent = `Hauteur${height.nom ? ` jusqu'au point ${height.nom}` : ""}${height.validee ? " · gardée dans l'onglet Mesures" : " · en attente de validation"}`;
+        $("#hauteur-valider").disabled = height.validee;
+      }
     }
 
     $("#mode").addEventListener("change", (event) => {
       syncMapMeasure();
       applyMeasureUi();  // triangulation : navigation rétablie
+      if (etat.psv) updatePlayer();  // lecteur libre en mode carte
       refresh(etat.app.set_mode(event.target.value));
     });
     function setCamera() {
@@ -520,12 +627,15 @@ const Mesure = {
       }
     }
     $("#camera").addEventListener("change", setCamera);
-    $("#pont").addEventListener("change", (event) => refresh(etat.app.set_bridge(event.target.checked)));
     $("#camera-gps").addEventListener("click", (event) => {
       $("#camera").value = Number(event.target.dataset.value).toFixed(2);
       setCamera();
     });
-    $("#valider-objet").addEventListener("click", () => refresh(etat.app.validate_tilt()));
+    $("#valider-objet").addEventListener("click", () => {
+      refresh(etat.app.validate_tilt());
+      const refus = etat.app.take_refusal();  // refus restant : sa raison dans la bulle de la visionneuse
+      if (refus) setStatus(refus, "echec");
+    });
     $("#garder").addEventListener("click", () => {
       const before = etat.app.has_releve() ? etat.app.releve_json() : "";
       refresh(etat.app.keep_point());
@@ -537,22 +647,18 @@ const Mesure = {
       refresh(etat.app.keep_single());
       editReleve(null, true);
     });
+    $("#hauteur-valider").addEventListener("click", () => refresh(etat.app.validate_height()));
     $("#nouvelle-mesure").addEventListener("click", () => refresh(etat.app.new_measure()));
-    $("#trianguler-b").addEventListener("click", () => refresh(etat.app.start_edge_b()));
-    $("#axe-carte").addEventListener("click", () => startLineDraft());
-    $("#axe-auto").addEventListener("click", () => refresh(etat.app.cancel_measure_line()));
     $("#nouvelle-reference").addEventListener("click", () => refresh(etat.app.new_reference()));
     $("#effacer").addEventListener("click", () => {  // comme Ctrl+Z : le dernier geste (onUndoKey)
-      if (Dessus.cancelStart()) {
+      if (Dessus.cancelStart(false)) {
         refresh();
         return applyMeasureUi();
       }
       refresh(etat.app.undo());
-      proposeDistance();
     });
     $("#refaire").addEventListener("click", () => {  // comme Ctrl+Y : ce que le dernier « Effacer » a retiré
       refresh(etat.app.redo());
-      proposeDistance();
     });
     $("#tout-effacer").addEventListener("click", () => refresh(etat.app.clear_all()));
     new MutationObserver(showModeOptions).observe(viewer, { attributes: true, attributeFilter: ["hidden"] });
@@ -563,3 +669,5 @@ const Mesure = {
     };
   },
 };
+
+export { Mesure };

@@ -1,0 +1,108 @@
+<!doctype html><meta charset="utf-8"><title>Essai de la disposition</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Disposition de la page principale sur une fenêtre d'ordinateur (1400 × 1000) : l'initialisation va jusqu'au bout (window.modules
+     posé, aucune erreur JavaScript ensuite) et chaque bouton de repli des panneaux latéraux (colonne de droite, carte) replie puis
+     rouvre son panneau sous un vrai clic (événements de souris envoyés à l'élément qui est sous le bouton : un bouton recouvert
+     ou sans gestionnaire échoue). Sans réseau utile, quelques secondes. Lancer comme les autres pages (voir CLAUDE.md). -->
+<script>try { localStorage.clear(); } catch {}</script>
+<iframe id="f" src="../index.html" style="width:1400px;height:1000px;border:0;display:block"></iframe><pre id="log"></pre>
+<script src="commun.js"></script>
+<script>
+const { sleep, until, expect, expectSoon, fail, fin } = Essai;
+(async () => {
+  const w = document.getElementById("f").contentWindow;
+  try {
+    await until(() => w.modules, 120000, "window.modules (initialisation de la page)");
+    const doc = w.document;
+    let step = "démarrage";
+    const errors = [];  // erreurs JavaScript de la page après le démarrage
+    w.addEventListener("error", (e) => errors.push(`${e.message} (${step})`));
+    w.addEventListener("unhandledrejection", (e) => errors.push(String(e.reason?.message ?? e.reason)));
+    expect("initialisation complète : tous les modules sont là", ["Carte", "Disposition", "Visionneuse", "Resultats", "Choix"].every((n) => w.modules[n]),
+      Object.keys(w.modules).join(" "));
+    await sleep(500);
+    for (const d of doc.querySelectorAll("dialog[open]")) d.close();  // première utilisation : réglages par défaut
+
+    // Vrai clic : événements de pointeur et de souris envoyés à l'élément qui se trouve sous le centre du bouton
+    const click = (button) => {
+      const r = button.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const target = doc.elementFromPoint(x, y);
+      const covered = target !== button && !button.contains(target);
+      const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, view: w };
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        const Type = type.startsWith("pointer") ? w.PointerEvent : w.MouseEvent;
+        (target || button).dispatchEvent(new Type(type, { ...init, pointerType: "mouse", isPrimary: true }));
+      }
+      return covered ? `recouvert par ${target?.id || target?.tagName}` : "";
+    };
+    const cases = [
+      { nom: "colonne de droite", bouton: "#replier-colonne", panneau: "aside" },
+      { nom: "carte", bouton: "#replier-carte", panneau: "#carte" },
+    ];
+    for (const c of cases) {
+      const button = doc.querySelector(c.bouton), panel = doc.querySelector(c.panneau);
+      expect(`${c.nom} : bouton visible et cliquable, panneau déployé`, button.getBoundingClientRect().width > 0 && !button.disabled && !panel.hidden
+        && button.getAttribute("aria-expanded") === "true");
+      const cover = click(button);
+      await expectSoon(`${c.nom} : un clic replie le panneau`, () => panel.hidden && button.getAttribute("aria-expanded") === "false", cover);
+      expect(`${c.nom} : bouton encore visible, panneau replié`, button.getBoundingClientRect().width > 0 && panel.hidden);
+      const cover2 = click(button);
+      await expectSoon(`${c.nom} : un second clic rouvre le panneau`, () => !panel.hidden && button.getAttribute("aria-expanded") === "true", cover2);
+    }
+    // Carte en grand (bouton ⇄ de la carte) : les deux boutons de repli restent actifs ; celui de la carte replie la petite visionneuse
+    const swapButton = doc.querySelector("button.echanger-vues");
+    const column = doc.querySelector("aside"), colButton = doc.querySelector("#replier-colonne"), viewerButton = doc.querySelector("#replier-carte");
+    const shown = (e) => { const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== "none" && r.width > 0 && r.height > 0; };
+    const rect = (e) => e.getBoundingClientRect();
+    step = "échange";
+    const swapCover = click(swapButton);
+    await expectSoon("carte en grand : échange fait", () => doc.body.classList.contains("carte-en-grand"), swapCover);
+    await sleep(500);
+    const big = doc.querySelector("#carte"), small = doc.querySelector("#vue"), panel = doc.querySelector("#panneau");
+    expect("carte en grand : boutons de repli actifs (non grisés)", !colButton.disabled && !viewerButton.disabled);
+    expect("carte en grand : bouton de la visionneuse, titre et aria-label",
+      viewerButton.title === "Masquer la visionneuse" && viewerButton.getAttribute("aria-label") === "Masquer la visionneuse"
+      && viewerButton.getAttribute("aria-expanded") === "true", `${viewerButton.title} / ${viewerButton.getAttribute("aria-label")}`);
+    expect("carte en grand : petite visionneuse affichée", shown(small));
+    const panelHeight = rect(panel).height, bigWidth = rect(big).width;
+    step = "repli de la visionneuse";
+    const c1 = click(viewerButton);
+    await expectSoon("carte en grand : un clic replie la petite visionneuse", () => !shown(small) && viewerButton.getAttribute("aria-expanded") === "false"
+      && viewerButton.title === "Afficher la visionneuse", c1);
+    await expectSoon("carte en grand : les onglets gagnent la hauteur", () => rect(panel).height > panelHeight + 20, `${panelHeight} -> ${rect(panel).height}`);
+    expect("carte en grand : la grande carte reste affichée", shown(big) && rect(big).width > 300);
+    const c2 = click(viewerButton);
+    await expectSoon("carte en grand : un second clic rouvre la petite visionneuse", () => shown(small) && viewerButton.getAttribute("aria-expanded") === "true"
+      && viewerButton.title === "Masquer la visionneuse" && Math.abs(rect(panel).height - panelHeight) < 3, c2);
+    step = "repli de la colonne";
+    const c3 = click(colButton);
+    await expectSoon("carte en grand : un clic replie la colonne", () => column.hidden && colButton.getAttribute("aria-expanded") === "false", c3);
+    await expectSoon("carte en grand : la carte prend toute la largeur, sans visionneuse", () => shown(big) && rect(big).width > bigWidth + 150 && !shown(small),
+      `${bigWidth} -> ${rect(big).width}`);
+    await expectSoon("carte en grand : la carte est redessinée à sa taille", () => Math.abs(big.querySelector("canvas").getBoundingClientRect().width - rect(big).width) < 3);
+    const c4 = click(colButton);
+    await expectSoon("carte en grand : un second clic rouvre la colonne et la visionneuse", () => !column.hidden && shown(small) && shown(panel)
+      && colButton.getAttribute("aria-expanded") === "true" && Math.abs(rect(big).width - bigWidth) < 3, c4);
+    // Retour à la disposition normale : tout y fonctionne encore
+    click(viewerButton);  // visionneuse repliée juste avant de revenir : l'état ne doit pas suivre dans la disposition normale
+    await expectSoon("carte en grand : visionneuse repliée", () => !shown(small));
+    step = "retour";
+    const c5 = click(swapButton);
+    await expectSoon("retour à la disposition normale", () => !doc.body.classList.contains("carte-en-grand"), c5);
+    await sleep(500);
+    expect("disposition normale : carte, colonne et visionneuse affichées, boutons actifs", shown(doc.querySelector("#carte")) && shown(small) && !column.hidden
+      && !colButton.disabled && !viewerButton.disabled && viewerButton.title === "Masquer la carte" && viewerButton.getAttribute("aria-label") === "Masquer la carte"
+      && viewerButton.getAttribute("aria-expanded") === "true");
+    for (const c of cases) {
+      const button = doc.querySelector(c.bouton), p = doc.querySelector(c.panneau);
+      const cv1 = click(button);
+      await expectSoon(`après l'échange, ${c.nom} : un clic replie`, () => p.hidden && button.getAttribute("aria-expanded") === "false", cv1);
+      const cv2 = click(button);
+      await expectSoon(`après l'échange, ${c.nom} : un second clic rouvre`, () => !p.hidden && button.getAttribute("aria-expanded") === "true", cv2);
+    }
+    expect("aucune erreur JavaScript pendant les clics", errors.length === 0, errors.join(" | "));
+  } catch (e) { fail("exception : " + (e.stack || e)); }
+  await fin();
+})();
+</script>

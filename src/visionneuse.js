@@ -5,13 +5,16 @@
 // (chargement des photos, flèches, clics dans la photo, recalage des objets de la couche).
 // Sorti de la page (app.js) : Visionneuse.init s'exécute à la même place qu'avant.
 
+import { Carte } from "./carte.js";
+import { Traits } from "./traits.js";
+
 const Visionneuse = {
   /** Branche la visionneuse sur la page ; host : etat (état partagé), fonctions de la page, et noms déclarés plus
    * bas dans la page (lus à chaque appel). Rend ce dont la page se sert ailleurs. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, map, viewer, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, refresh, remindZoom,
+      etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, refresh, remindZoom,
       passesFilter, setPhoto, notice,
     } = host;
 
@@ -37,9 +40,13 @@ const Visionneuse = {
     /** Cap du cône de la vue sur la carte ; null (croix seule) avec Bird Eye, qui couvrirait la vue du dessus. */
     function coneHeading() { return $("#dessus").checked ? null : viewHeading(); }
 
+    /** Croix de la caméra sur la carte : retirée quand Bird Eye est allumé avec « Véhicule masqué » (la vue du dessus montre alors le
+     * sol sans véhicule : la croix bleue le recouvrirait) ; remise dès que l'une des deux cases est décochée. */
+    function viewCross() { return !($("#dessus").checked && document.querySelector("#dessus-voisines").checked); }
+
     let guideHeading = null;
     function updateCursor() {
-      if (etat.photo) Carte.showView(map, etat.photo.geometry.coordinates, coneHeading(), viewFov());
+      if (etat.photo) Carte.showView(map, etat.photo.geometry.coordinates, coneHeading(), viewFov(), viewCross());
       // Flèches des photos proposées : refaites quand la vue a tourné de plus de 5°
       const heading = viewHeading();
       if (etat.guideShown && heading != null
@@ -83,40 +90,8 @@ const Visionneuse = {
       });
     }
 
-    /** Largeur, visée suivante : point du trait d'une visée déjà faite (vert, ligne épipolaire) le plus proche de (x, y)
-     * dans la visionneuse, à SIGHT_PX pixels au plus, ou null. Un bord n'a pas de repère le long de son tracé : sur ce
-     * trait, la visée retombe au même endroit du bord que les précédentes. */
-    const SIGHT_PX = 12;
-    function onSighting(x, y) {
-      if (!etat.measuring || $("#mode").value !== "road" || !etat.aiming) return null;
-      const view = etat.psv?.getPosition?.();
-      if (!view) return null;
-      const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-      let best = null, bestD = SIGHT_PX;
-      for (const mark of etat.currentMarks.filter((m) => m.epipolar)) {
-        for (let i = 1; i < mark.points.length; i++) {
-          const [y0, p0] = mark.points[i - 1], [y1, p1] = mark.points[i];
-          const visible = [[y0, p0], [y1, p1]].every(([yaw, pitch]) =>
-            Math.sin(pitch) * Math.sin(view.pitch) + Math.cos(pitch) * Math.cos(view.pitch) * Math.cos(yaw - view.yaw) > 0.05);
-          if (!visible) continue;
-          const a = etat.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw: y0, pitch: p0 });
-          const b = etat.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw: y1, pitch: p1 });
-          const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
-          const t = length2 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length2)) : 0;
-          const d = Math.hypot(a.x + t * dx - x, a.y + t * dy - y);
-          if (d <= bestD) {
-            bestD = d;
-            best = { yaw: y0 + t * wrap(y1 - y0), pitch: p0 + t * (p1 - p0) };
-          }
-        }
-      }
-      return best;
-    }
-    let freeAim = false;  // touche Maj tenue au dernier mouvement du pointeur : visée libre, hors du trait
-
     function slideOnGuide(event) {
       if (!etat.psv) return;
-      freeAim = !!event?.shiftKey;
       // Hauteur suivante depuis A : réticule sur l'axe de la première, sauf sur une croix (sélection)
       const box = event && etat.psv.container.getBoundingClientRect();
       const onPhoto = event?.target?.closest?.(".psv-canvas-container, .psv-markers")
@@ -130,28 +105,7 @@ const Visionneuse = {
           return;
         }
       }
-      if (event && onPhoto && !freeAim) {
-        const position = onSighting(event.clientX - box.left, event.clientY - box.top);
-        if (position) return showSlide(position, "visée");
-      }
-      // Seulement quand un clic poserait le bord (largeur pas encore faite, ou bord sélectionné à
-      // recaler), et sur la photo : pas sur les boutons et flèches de la visionneuse
-      const line = event && etat.measuring && $("#mode").value === "road" && (!etat.aiming || etat.lineDrawn) && !etat.edgeBAiming
-        && (!etat.newMeasure || etat.pointSelected) && event.target?.closest?.(".psv-canvas-container, .psv-markers")
-        && !event.target.closest(".psv-virtual-tour-link")
-        && (etat.pointSelected || !nearCross(event.clientX - box.left, event.clientY - box.top))  // sur une croix : sélection
-        && etat.currentMarks.find((m) => m.guide && !m.vertical && !m.epipolar);
-      let position = null;
-      if (line) {
-        const yaw = etat.psv.dataHelper?.viewerCoordsToSphericalCoords?.({ x: event.clientX - box.left, y: event.clientY - box.top })?.yaw;
-        const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-        for (let i = 1; yaw != null && i < line.points.length && !position; i++) {  // tronçon de la droite sous ce cap
-          const [y0, p0] = line.points[i - 1], [y1, p1] = line.points[i];
-          const span = wrap(y1 - y0), t = span ? wrap(yaw - y0) / span : -1;
-          if (t >= 0 && t <= 1) position = { yaw: y0 + t * span, pitch: p0 + t * (p1 - p0) };
-        }
-      }
-      showSlide(position, position && "largeur");
+      showSlide(null);
     }
 
     /** Réticule glissant à position (ou retiré si null) ; hauteur : trait jaune en travers de l'axe
@@ -159,7 +113,7 @@ const Visionneuse = {
     function showSlide(position, kind, angle = 0) {
       if (position || etat.slideKind) {  // dessiné en WebGL (Traits), comme les mesures ; couleur hors visée et calage
         Traits.attach(etat.psv);
-        Traits.setSlide(position && { at: [position.yaw, position.pitch], color: host.reticleColor(etat.tilted, false, kind === "visée"),
+        Traits.setSlide(position && { at: [position.yaw, position.pitch], color: host.reticleColor(etat.tilted, false, false),
           angle: kind === "hauteur" ? angle : null });
       }
       etat.slideKind = position ? kind : null;
@@ -173,6 +127,19 @@ const Visionneuse = {
         if (!viewer.psv) return;
         clearInterval(timer);
         etat.psv = viewer.psv;
+        // Flèches de navigation au sol de la visite virtuelle (ellipse violette, triangle blanc) et curseur « aller ici » : masqués pendant les mesures et
+        // la largeur dans la visionneuse seulement (classe « sans-fleches » sur le conteneur, posée par applyMeasureUi), visibles sinon.
+        // Aucune option de la bibliothèque ne les retire sans couper aussi le lecteur de séquence (« pictures-navigation »
+        // = « pic » grise suivant/précédent) : règle CSS dans la racine de la visionneuse ; le calque, recréé à chaque photo, la suit.
+        const tourRoot = etat.psv.container.getRootNode();
+        if (!tourRoot.getElementById?.("fleches-masquees")) {
+          const hide = Object.assign(document.createElement("style"), { id: "fleches-masquees" });
+          // Même classe pour le curseur « aller ici » (image ronde violette à triangle, enfant direct du conteneur, sans souris, recréée par
+          // le composant) : masqué par règle CSS, donc aussi s'il est créé ou réaffiché après le changement d'outil (largeur ↔ comprise).
+          hide.textContent = ".sans-fleches .psv-virtual-tour-arrows { visibility: hidden !important; }\n"
+            + ".sans-fleches > img[style*='pointer-events: none'][style*='position: absolute'] { visibility: hidden !important; }";
+          (tourRoot === document ? document.head : tourRoot).append(hide);
+        }
         // Pendant une mesure, le clic ne va pas à la visionneuse (elle irait à la photo voisine
         // dans la direction cliquée, ou suivrait une flèche) : il devient un point de mesure.
         const dispatch = etat.psv.dispatchEvent;
@@ -192,7 +159,9 @@ const Visionneuse = {
               return true;
             }
           }
-          if (event?.type === "click" && etat.measuring && !host.onArrow(event)) {
+          // Panneau « Calage manuel » ouvert : un clic sur le trait d'une verticale choisit sa ligne (src/calage.js)
+          if (event?.type === "click" && !etat.measuring && !host.onArrow(event) && etat.calagePick?.(event.data)) return true;
+          if (event?.type === "click" && etat.measuring && $("#mode").value !== "carte" && !host.onArrow(event)) {
             // croix sous le clic, en pixels (voir CROSS_PX) ; sans position dans la vue (clic simulé) : le calcul en juge
             const box = etat.psv.container.getBoundingClientRect(), d = event.data;
             const [x, y] = [d.viewerX ?? d.clientX - box.left, d.viewerY ?? d.clientY - box.top];
@@ -202,12 +171,14 @@ const Visionneuse = {
               refresh(host.photoReady() ? etat.app.select_point(event.data.yaw, event.data.pitch, onCross) : host.LOADING);
             } else if (etat.app) {
               if (host.photoReady()) remindZoom();
-              const held = inside && !freeAim ? onSighting(x, y) : null;  // comme le réticule (slideOnGuide)
-              refresh(host.photoReady()
-                ? etat.app.click(held?.yaw ?? event.data.yaw, held?.pitch ?? event.data.pitch, onCross) : host.LOADING);
+              refresh(host.photoReady() ? etat.app.click(event.data.yaw, event.data.pitch, onCross) : host.LOADING);
+              const refus = host.photoReady() ? etat.app.take_refusal() : "";  // clic refusé : sa raison dans la bulle de la visionneuse
+              if (refus) host.setStatus(refus, "echec");
             }
             return true;
           }
+          // Largeur ↔ : la photo ne change pas (clic au sol, flèche, double clic) ; la rotation de la vue et le zoom restent permis
+          if (event?.type === "click" && $("#nez-bords")?.getAttribute("aria-pressed") === "true") return true;
           return dispatch.call(this, event);
         };
         etat.psv.container.addEventListener("pointermove", slideOnGuide);
@@ -255,11 +226,14 @@ const Visionneuse = {
         host.applyMeasureUi();
         refresh();
         updateCursor();
+        nez.update();  // visionneuse prête : bouton « Largeur dans la visionneuse »
       }, 200);
     }
 
     return {
-      slideOnGuide, coneHeading, viewFov, attachViewer, viewHeading,
+      slideOnGuide, coneHeading, viewCross, viewFov, attachViewer, viewHeading,
     };
   },
 };
+
+export { Visionneuse };

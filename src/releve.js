@@ -5,15 +5,19 @@
 // import), modèles de champs, résultats gardés d'une séance à l'autre, import des calages.
 // Sorti de la page (app.js) : Releve.init s'exécute à la même place qu'avant.
 
+import { Carte } from "./carte.js";
+import { Couche } from "./couche.js";
+import { Lieu } from "./lieu.js";
+
 const Releve = {
   /** Branche le relevé et le dossier de travail sur la page ; host : etat (état partagé) et fonctions de la page.
    * Rend ce dont la page se sert ailleurs. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      store, etat, parcours, refreshPoiTargets, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
-      setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map, savedRoutes,
-      favorites, overlaySaved, notice, applySavedOverlay, importRoutes, importFavorites, UUID, goToPhoto,
+      store, etat, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
+      setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map,
+      favorites, overlaySaved, notice, applySavedOverlay, importFavorites, UUID, goToPhoto,
     } = host;
 
     // Relevé d'objets ---------------------------------------------------------------------------
@@ -30,13 +34,12 @@ const Releve = {
       try { return JSON.parse(store.get("releve-champs") || "[]"); } catch { return []; }
     }
 
-    function saveReleve() {
-      const n = JSON.parse(etat.app.results()).filter((r) => r.releve).length;
+    function saveReleve(resultsList = JSON.parse(etat.app.results())) {
+      const n = resultsList.filter((r) => r.releve).length;
       $("#releve-couche").disabled = !n;
       $("#releve-vider").disabled = !n;
       $("#releve-infos").textContent = n ? `${n} objet${n > 1 ? "s" : ""}` : "Aucun objet";
       const json = n ? etat.app.releve_json() : "";
-      if (json !== releveSaved || !parcours.poiTargets.size !== !n) refreshPoiTargets(json);
       if (json === releveSaved) return;
       releveSaved = json;
       store.set("releve", json);
@@ -61,7 +64,13 @@ const Releve = {
         if (typeof f.properties.z_ngf === "number") f.geometry.coordinates.push(f.properties.z_ngf);
       }
       const name = `Relevé du ${new Date().toLocaleDateString("fr-FR")}`;
-      const n = loadOverlay(name, Couche.read(JSON.stringify(data)), "", "", true);
+      let n;
+      try {
+        n = loadOverlay(name, Couche.read(JSON.stringify(data)), "", "", true);
+      } catch (error) {  // par ex. aucun objet avec une géométrie : rien n'est changé
+        notice(`Relevé non envoyé dans la couche : ${error.message}`);
+        return;
+      }
       setOverlayFile(null);
       setOverlayChanged(true);  // dans aucun fichier encore
       const kept = await saveOverlay();
@@ -250,7 +259,7 @@ const Releve = {
       dialog.addEventListener("close", () => {
         if (dialog.returnValue === "retirer") setReleveModels(releveModels().filter((m) => m.nom !== name));
       }, { once: true });
-      dialog.showModal();
+      showOverViewer(dialog);
     });
     $("#releve-modeles-exporter").addEventListener("click", async () => download(
       JSON.stringify({ format: MODELES_FORMAT, modeles: releveModels() }, null, 2),
@@ -341,10 +350,16 @@ const Releve = {
     // affichés en lecture seule et proposés à l'export, pendant cette session seulement.
     // shortcut: deux onglets ouverts à la fois écrivent au même endroit ; à revoir si l'on
     // travaille en plusieurs onglets.
-    let savedKey = null;
+    let savedKey = "";
     function saveResults() {  // à chaque rafraîchissement : écrit seulement ce qui a changé
       clearTimeout(etat.saveTimer);
       if (!etat.app) return;
+      if (!etat.app.has_results()) {
+        if (savedKey === "") return;
+        savedKey = "";
+        store.set("resultats", "");
+        return;
+      }
       const geojson = etat.app.export_geojson(), key = geojson + (geojson === etat.exported);  // exporté depuis : réécrit
       if (key === savedKey) return;
       savedKey = key;
@@ -371,11 +386,12 @@ const Releve = {
      * où les points et distances sont hors de la liste), dessin gris sur la carte, exports ; origin(date) : leur origine. */
     function showPrevious(previous, origin) {
       const num = (v) => (v == null ? "?" : Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 }));
+      const pm = (v) => (v == null ? "" : ` ± ${num(v)} m`);  // incertitude non calculable (null) : rien
       const geojson = JSON.parse(previous.geojson);
       $("#precedents ol").replaceChildren(...geojson.features.map(({ properties: p }) => {
-        const text = p.type === "point triangulé" ? `Point ${p.nom} ±${num(p.incert_m)} m`
-          : p.type.startsWith("distance") ? `${p.points} ${num(p.valeur_m)} m ± ${num(p.incert_m)} m`
-          : `${p.type[0].toUpperCase()}${p.type.slice(1)} : ${num(p.valeur_m)} m ± ${num(p.incert_m)} m`;
+        const text = p.type === "point triangulé" ? `Point ${p.nom}${p.incert_m == null ? "" : ` ±${num(p.incert_m)} m`}`
+          : p.type.startsWith("distance") ? `${p.points} ${num(p.valeur_m)} m${pm(p.incert_m)}`
+          : `${p.type[0].toUpperCase()}${p.type.slice(1)} : ${num(p.valeur_m)} m${pm(p.incert_m)}`;
         return Object.assign(document.createElement("li"), { textContent: text + (p.commentaire ? ` — ${p.commentaire}` : "") });
       }));
       Carte.showPrevious(map, geojson);
@@ -392,7 +408,7 @@ const Releve = {
       };
     }
     // Dossier de travail : tout ce qui est gardé dans ce navigateur en un fichier (couche et réglages, relevé, calage,
-    // parcours, favoris, modèles de champs, photo ouverte), pour passer la main ou sauvegarder la séance. Sans les mesures :
+    // favoris, modèles de champs, photo ouverte), pour passer la main ou sauvegarder la séance. Sans les mesures :
     // reprises en lecture seule, elles n'avaient pas de sens (second bord d'une largeur affiché seul, 15/11/2026) ; à y
     // mettre avec leur reprise modifiable (pour plus tard, docs/analyses/pistes-partage.md). Réglages personnels non repris.
     const DOSSIER_FORMAT = "web-measures/dossier";
@@ -401,8 +417,7 @@ const Releve = {
     /** « Exporter le dossier » grisé tant qu'il n'y a rien à y mettre (à l'ouverture des réglages, et après un import). */
     function showFolderExport() {
       $("#dossier-exporter").disabled = !etat.app || !(etat.overlay || releveCount()
-        || calibrationCount(JSON.parse(etat.app.calibration_json())) || savedRoutes().length
-          || favorites().length || releveModels().length);
+        || calibrationCount(JSON.parse(etat.app.calibration_json())) || favorites().length || releveModels().length);
     }
     /** Dossier de travail (objet du fichier) : seules les parties non vides. */
     function workFolder() {
@@ -411,7 +426,6 @@ const Releve = {
         ...(etat.overlay && { couche: overlaySaved() }),
         ...(releveCount() && { releve: { objets: JSON.parse(etat.app.releve_json()), champs: releveFields() } }),
         ...(calibrationCount(calibration) && { calage: calibration }),
-        ...(savedRoutes().length && { parcours: savedRoutes() }),
         ...(favorites().length && { favoris: favorites() }),
         ...(releveModels().length && { modeles: releveModels() }),
         ...(etat.photo && { photo: etat.photo.id }) };
@@ -450,8 +464,6 @@ const Releve = {
         calibrationCount(d.calage) && { key: "calage", checked: true,
           text: `Calage (${n(calibrationCount(d.calage), "photo ou séquence", "photos ou séquences")})`,
           help: "complétera le vôtre", apply: () => importCalibration(JSON.stringify(d.calage)) },
-        d.parcours?.length && { key: "parcours", checked: true, text: n(d.parcours.length, "parcours", "parcours"),
-          help: "ajoutés aux vôtres", apply: () => importRoutes({ parcours: d.parcours }) },
         d.favoris?.length && { key: "favoris", checked: true, text: n(d.favoris.length, "favori"),
           help: "ajoutés aux vôtres", apply: () => importFavorites(d.favoris) },
         d.modeles?.length && { key: "modeles", checked: true, text: n(d.modeles.length, "modèle de champs", "modèles de champs"),
@@ -505,3 +517,5 @@ const Releve = {
     };
   },
 };
+
+export { Releve };

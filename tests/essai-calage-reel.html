@@ -1,0 +1,257 @@
+<!doctype html><meta charset="utf-8"><title>Essai de calage sur photos réelles : flèches de rabattement et passages piétons</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Étude (niveau 2, photos réelles, réseau) : un tangage faux d'environ 1° donne 7 à 8 % d'écart entre l'échelle en travers et
+     l'échelle en long de la vue du dessus ; une hauteur fausse est isotrope. Pour les photos de tests/mire-calage.js (flèches de
+     rabattement de 6,00 m : échelle EN LONG ; bandes de passage piéton de 0,50 m : échelle EN TRAVERS) et les passages de
+     tests/passages-pietons.js du même jour (à défaut, du même véhicule), même vue (calée par la route) dans deux régimes :
+     « lu » : tangage lu par l'application (raccords avec voisines, puis lignes de la séquence, puis lignes de la photo, comportement
+     par défaut) ; « profil » : sans voisines, avec le tangage du profil de campagne seul (réglage forcé à la valeur du profil,
+     clés de mémoire vidées). Les clés du navigateur (tangages, hauteurs, réglages) sont vidées avant chaque ouverture.
+     Résultats, pas contrôles : seuls le fonctionnement (photo ouverte, flèche trouvée) est contrôlé. Captures des flèches dans
+     tests/captures/calage-fleche-<identifiant>-<régime>.png. #ids=<id>,… : photos choisies (début d'identifiant suffisant).
+     Lancer : tools/essais.sh essai-calage-reel (hors des listes rapide et complet). -->
+<iframe id="f" src="about:blank" style="width:1400px;height:900px"></iframe>
+<script src="commun.js"></script>
+<script src="marquages.js"></script>
+<script src="passages-pietons.js"></script>
+<script src="mire-calage.js"></script>
+<script>
+const { log, soon, expect, fail, fin } = Essai;
+const { f3, med, busy, bigView, measure, findArrow, captureArrow, capture } = Marquages, S = Marquages.state;
+const CHOSEN = /ids=([\w,-]+)/.exec(location.hash)?.[1].split(",");
+const WAIT = 90000, ARROW = 6, STRIPE = 0.5, MAX_PASSAGES = 8;
+S.captures = true;  // marquages.js : image de repli quand rien n'est trouvé
+const frame = document.getElementById("f");
+const REGIMES = ["lu", "profil"];
+const chosen = (id) => !CHOSEN || CHOSEN.some((c) => id.startsWith(c));
+// Véhicule d'après la date (py/web_profils.py : CAMPAIGN_PROFILES) : Clio (2025 avant le 24/06), Clio 2026, Captur bleu (24/06 au 09/07/2025), Captur bicolore (dès le 10/07/2025)
+const vehicleOf = (date) => (date >= "2026-01-01" ? "clio-2026" : date < "2025-06-24" ? "clio" : date < "2025-07-10" ? "captur-bleu" : "captur-bicolore");
+const groupOf = vehicleOf;
+const T0 = Date.now(), BUDGET = 780000;  // le serveur d'essai s'arrête à 900 s : au-delà de 780 s, plus de nouvelle photo, bilan avec ce qui est fait
+const elapsed = () => ((Date.now() - T0) / 1000).toFixed(0) + " s";
+const getJson = async (url, what) => {  // JSON d'une URL STAC : délai de 20 s par essai, 3 essais, journal de chaque échec (jamais muet)
+  for (let k = 1; k <= 3; k++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return await r.json();
+    } catch (e) { log(`  STAC ${what} : essai ${k}/3 échoué (${e.name === "TimeoutError" ? "délai de 20 s" : e.message})`); }
+  }
+  return null;
+};
+const features = new Map();  // fiches STAC déjà lues, par identifiant
+const feature = async (id) => {
+  if (!features.has(id)) features.set(id, (await getJson(`https://panoramax.ign.fr/api/search?ids=${id}`, id))?.features?.[0] ?? null);
+  return features.get(id);
+};
+const stac = async (id) => (await feature(id))?.properties?.datetime?.slice(0, 10) ?? null;  // date de prise de vue (AAAA-MM-JJ)
+const neighbours = new Map();
+async function neighbour(id, k) {  // identifiant de la photo k places plus loin dans la séquence (liens STAC prev / next), ou null
+  const key = `${id}|${k}`;
+  if (neighbours.has(key)) return neighbours.get(key);
+  let cur = await feature(id), found = null;
+  for (let step = 0; step < Math.abs(k) && cur; step++) {
+    const l = cur.links?.find((x) => x.rel === (k < 0 ? "prev" : "next"));
+    if (!l) { cur = null; break; }
+    found = l.id;
+    if (step < Math.abs(k) - 1) cur = await getJson(l.href, `${l.id} (voisine de ${id})`);
+  }
+  const result = cur ? found : null;
+  neighbours.set(key, result);
+  return result;
+}
+const WGS84_A = 6378137, WGS84_E2 = 0.00669437999014, DEG = Math.PI / 180;
+const radii = (lat) => {  // m par degré vers l'est et vers le nord (comme src/dessus.js)
+  const w = 1 - WGS84_E2 * Math.sin(lat * DEG) ** 2;
+  return [WGS84_A / Math.sqrt(w) * Math.cos(lat * DEG) * DEG, WGS84_A * (1 - WGS84_E2) / (w * Math.sqrt(w)) * DEG];
+};
+const distance = (a, b) => { const [e, n] = radii(a[1]); return Math.hypot((a[0] - b[0]) * e, (a[1] - b[1]) * n); };
+const status = (w) => w.document.querySelector("#dessus-etat").textContent.replace(/\s+/g, " ");
+const sign = (v, n = 2) => (Number.isNaN(v) || v == null ? "-" : (v > 0 ? "+" : "") + v.toFixed(n));
+
+async function toRoute(w) {  // la vue calée par la route : seule celle où le tangage joue (avec les verticales il ne sert pas)
+  const D = w.modules.Dessus, box = w.document.querySelector("#dessus-verticales");
+  if (D.layersNow().layers[0].pose.groundTilt) return true;
+  if (!box || box.disabled) return false;
+  box.click();
+  return soon(() => !busy(w) && Boolean(D.layersNow()?.layers[0]?.pose.groundTilt), 30000);
+}
+async function forceProfilePitch(w) {  // tangage forcé à la valeur du profil de campagne
+  const D = w.modules.Dessus, $ = (s) => w.document.querySelector(s), target = D.layersNow().layers[0].pose.pitch_default ?? 0;
+  const box = $("#dessus-tangage-force"), slider = $("#dessus-tangage");
+  if (!(await soon(() => !box.disabled && !busy(w), 30000))) return false;
+  box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true }));
+  if (!(await soon(() => !slider.disabled && !busy(w) && /forcé/.test(status(w)), WAIT))) return false;
+  slider.value = target; slider.dispatchEvent(new Event("input", { bubbles: true })); slider.dispatchEvent(new Event("change", { bubbles: true }));
+  await soon(() => busy(w), 3000);
+  return soon(() => !busy(w) && /forcé/.test(status(w)) && Number(slider.value) === target, WAIT);
+}
+const applied = (w) => {  // ce que la vue applique
+  const pose = w.modules.Dessus.layersNow().layers[0].pose, st = status(w), inside = /inclinaison de la route \((.*)\), ±/.exec(st)?.[1] || "";
+  const pitch = /tangage [+-]?[\d,.]+°(.*?)(?:, roulis de la séquence)?$/.exec(inside);
+  return { H: pose.height, pitch: Number(w.document.querySelector("#dessus-tangage").value), pitchSource: pitch ? pitch[1].trim() || "défaut" : "aucun",
+    roll: `défaut ${sign(pose.roll_defect || 0, 1)}° + dévers ${w.document.querySelector("#dessus-part-devers").textContent}`, state: inside };
+};
+
+const REAL = /raccords|lignes/;  // source de tangage réellement lue (sinon : repli sur le profil de campagne)
+async function run(item, regime) {
+  const { id } = item, tag = `${id} ${regime}`;
+  const rec = { id, type: item.type, regime, vehicle: item.vehicule, date: item.date, valid: false, why: "", origin: item.origin, offset: item.offset };
+  S.tag = `${id.slice(0, 8)}-${regime}`;
+  log(`photo ${id} (${regime}) : début à ${elapsed()}`);
+  const w = await Marquages.open(frame, id, { voisines: regime === "lu", vider: true });
+  if (!expect(`${tag} : photo ouverte`, Boolean(w))) return { ...rec, why: "photo non ouverte" };
+  try {
+    const prof = await Marquages.awaitProfile(w, item.date, id);
+    if (!expect(`${tag} : profil de campagne appliqué (photo ${id} attendue, affichée ${prof.shown} ; attendu ${prof.expected.height} m, ${prof.expected.pitch}° ; vu ${prof.height} m, ${prof.pitch}°)`, prof.ok)) return { ...rec, why: "photo ou profil de campagne non appliqués" };
+    if (!expect(`${tag} : vue calée par la route`, await toRoute(w))) return { ...rec, why: "vue calée par la route non obtenue" };
+    if (regime === "profil" && !expect(`${tag} : tangage du profil forcé`, await forceProfilePitch(w))) return { ...rec, why: "tangage du profil non forcé" };
+    const Dessus = w.modules.Dessus, now = Dessus.layersNow(), main = now.layers[0];
+    Object.assign(rec, applied(w));
+    rec.cam = [main.pose.lon, main.pose.lat];
+    rec.real = regime === "lu" && REAL.test(rec.pitchSource);  // « profil » : toujours le profil
+    if (item.type === "fleche") {
+      const found = findArrow(Dessus, bigView(Dessus, main, now.terrain), main.pose.heading);
+      await captureArrow(found, `calage-fleche-${id}-${regime}.png`).catch((e) => log("capture : " + e));
+      if (!item.origin) expect(`${tag} : flèche trouvée`, found.found, found.found ? "" : `candidates ${JSON.stringify(found.candidates.map((c) => [c.length.toFixed(2), c.width.toFixed(2)]))}`);
+      Object.assign(rec, { length: found.found ? found.length : NaN, ratio: found.found ? found.length / ARROW : NaN, along: found.along, across: found.across,
+        cut: found.cut, width: found.width });
+      rec.found = found.found;
+      if (found.found) {  // centre de la flèche en longitude, latitude : caméra + (le long, en travers) dans le repère de la route
+        const [e, n] = radii(main.pose.lat), ua = [Math.sin(found.theta), Math.cos(found.theta)], us = [ua[1], -ua[0]];
+        rec.lonlat = [main.pose.lon + (found.along * ua[0] + found.across * us[0]) / e, main.pose.lat + (found.along * ua[1] + found.across * us[1]) / n];
+      }
+      rec.valid = found.found && !found.cut;  // une flèche coupée (bord de la vue ou véhicule) est exclue de la synthèse
+      rec.why = !found.found ? "non trouvée" : found.cut ? "coupée (bord de la vue ou cachée par le véhicule)" : "";
+    } else {
+      S.lastImage = null;
+      const m = measure(Dessus, item);
+      if (S.lastImage) await capture(S.lastImage.img, `calage-passage-${id}-${regime}.png`).catch((e) => log("capture : " + e));
+      Object.assign(rec, { median: m.median ?? NaN, ratio: m.median ? m.median / STRIPE : NaN, rollLeft: m.roll, n: m.n,
+        along: m.stripes ? med(m.stripes.map((s) => s.a)) : NaN });
+      rec.valid = Boolean(m.stripes) && m.n >= 4;  // au moins 4 bandes entières
+      rec.why = rec.valid ? "" : `${m.n} bande(s) entière(s) (4 au moins)`;
+      expect(`${tag} : passage mesuré`, rec.valid, rec.why);
+    }
+    log(`${tag}${item.origin ? ` [voisine ${sign(item.offset, 0)} de ${item.origin}]` : ""} (${item.vehicule}, ${item.date}) : tangage ${sign(rec.pitch)}° (${rec.pitchSource}), H ${f3(rec.H)} m, roulis ${rec.roll}`
+      + (rec.type === "fleche" ? ` → flèche ${f3(rec.length)} m (rapport ${f3(rec.ratio)}), devant ${f3(rec.along)} m, en travers ${f3(rec.across)} m, largeur ${f3(rec.width)} m`
+        : ` → ${rec.n} bandes, médiane ${f3(rec.median)} m (rapport ${f3(rec.ratio)}), roulis restant ${sign(rec.rollLeft)}°, devant ${f3(rec.along)} m`)
+      + (rec.why ? ` ; EXCLUE : ${rec.why}` : ""));
+    return rec;
+  } catch (e) { await fail(`${tag} : ${e.stack || e}`); return { ...rec, why: "erreur" }; }
+}
+
+// Photos voisines (même séquence, ±1 puis ±2 : -1, +1, -2, +2) quand la flèche d'une photo est coupée ou non trouvée dans un régime : la
+// première où elle est trouvée et entière, et c'est la même flèche (à moins de 2 m de celle vue sur la photo d'origine si elle y était au
+// moins en partie trouvée ; sinon à moins de 15 m de la caméra d'origine : elle aurait été dans sa vue). Mesurée dans les deux régimes.
+const SAME = 2, VIEW = 15;
+async function useNeighbour(item, pair) {
+  const origin = await feature(item.id), cam = origin?.geometry?.coordinates;
+  const ref = [pair.lu, pair.profil].find((r) => r?.lonlat);
+  log(`voisines de ${item.id} (flèche ${pair.lu.valid ? "" : "lu : " + pair.lu.why}${pair.profil.valid ? "" : " ; profil : " + pair.profil.why}) : ${ref ? "référence vue sur la photo d'origine" : "flèche absente de la photo d'origine, repère : caméra d'origine"}`);
+  for (const k of [-1, 1, -2, 2]) {
+    if (Date.now() - T0 > BUDGET - 60000) { log(`  voisine ${sign(k, 0)} : temps presque écoulé (${elapsed()}), recherche abandonnée`); return null; }
+    const id = await neighbour(item.id, k);
+    if (!id) { log(`  voisine ${sign(k, 0)} : aucune dans la séquence`); continue; }
+    const nitem = { ...item, id, origin: item.id, offset: k };
+    const lu = await run(nitem, "lu");
+    const where = lu.lonlat ? (ref ? distance(lu.lonlat, ref.lonlat) : distance(lu.lonlat, cam ?? lu.cam)) : NaN;
+    const same = lu.lonlat && (ref ? where < SAME : where < VIEW);
+    log(`  voisine ${sign(k, 0)} ${id} : ${lu.found ? "trouvée" : "non trouvée"}${lu.found && !lu.valid ? " mais coupée" : ""}`
+      + (lu.lonlat ? `, ${f3(where)} m ${ref ? "de la flèche d'origine" : "de la caméra d'origine"} (${same ? "même flèche" : "autre flèche : écartée"})` : ""));
+    if (!lu.valid || !same) continue;
+    const profil = await run(nitem, "profil");
+    return { id, offset: k, lu, profil };
+  }
+  log(`voisines de ${item.id} : aucune flèche entière trouvée`);
+  return null;
+}
+
+(async () => {
+  log(`démarrage de la page (#ids=${CHOSEN ? CHOSEN.join(",") : "toutes"}) : ${MireCalage.length} photos de référence, ${PassagesPietons.length} passages de l'auteur`);
+  frame.src = "about:blank";  // la page testée s'ouvre dans Marquages.open (une iframe vide partage le stockage local de la page d'essai)
+  // Date et véhicule : toujours d'après la fiche STAC (profils de campagne), jamais d'après la note de MireCalage
+  const resolve = async (m) => {
+    const date = await stac(m.id) || m.date, vehicule = vehicleOf(date);
+    if (date !== m.date || vehicule !== m.vehicule) log(`CONTRADICTION ${m.id} : MireCalage dit ${m.vehicule} le ${m.date}, la fiche STAC dit ${vehicule} le ${date} (STAC retenu)`);
+    return { ...m, date, vehicule };
+  };
+  const arrows = [], given = [], chosenOnes = MireCalage.filter((m) => chosen(m.id));
+  log(`fiches STAC des ${chosenOnes.length} photos choisies : lecture`);
+  for (const m of chosenOnes) (m.type === "fleche" ? arrows : given).push(await resolve(m));
+  log(`fiches STAC lues à ${elapsed()}`);
+  const arrowDates = new Set(arrows.map((m) => m.date)), arrowVehicles = new Set(arrows.map((m) => m.vehicule));
+  const known = new Set(MireCalage.map((m) => m.id)), extra = [];
+  const authors = PassagesPietons.filter((p) => p.essai !== null && !known.has(p.id) && chosen(p.id));
+  if (authors.length) log(`fiches STAC de ${authors.length} passages de l'auteur : lecture`);
+  for (const p of authors) {
+    const date = await stac(p.id);
+    if (date) extra.push({ id: p.id, type: "passage", date, vehicule: vehicleOf(date), note: p.note });
+    else log(`${p.id} : date STAC introuvable, passage écarté`);
+  }
+  const sameDay = extra.filter((p) => arrowDates.has(p.date)), sameVehicle = extra.filter((p) => !arrowDates.has(p.date) && arrowVehicles.has(p.vehicule));
+  log(`passages de l'auteur du même jour que les flèches : ${sameDay.length} ; du même véhicule un autre jour : ${sameVehicle.length} (au plus ${MAX_PASSAGES} passages au total)`);
+  const passages = [...given, ...sameDay, ...sameVehicle].slice(0, Math.max(MAX_PASSAGES, given.length));
+  const items = [...arrows, ...passages], results = [], keep = (rec) => {
+    results.push(rec);
+    const { cam, lonlat, ...flat } = rec;
+    log("RESULT " + JSON.stringify({ ...flat, lon: lonlat?.[0], lat: lonlat?.[1] }));
+  };
+  const skipped = [];
+  for (const item of items) {
+    if (Date.now() - T0 > BUDGET) { skipped.push(item.id); continue; }
+    const pair = {};
+    for (const regime of REGIMES) {
+      const t0 = Date.now(), rec = await run(item, regime);
+      pair[regime] = rec;
+      keep(rec);
+      log(`  ${item.id} ${regime} : ${((Date.now() - t0) / 1000).toFixed(1)} s (page : ${elapsed()})`);
+    }
+    if (item.type === "fleche" && REGIMES.some((g) => !pair[g].valid)) {
+      const got = await useNeighbour(item, pair);
+      if (got) for (const g of REGIMES) {
+        const rec = got[g];
+        rec.valid = rec.valid && !pair[g].valid;  // la voisine ne compte que dans les régimes où la photo d'origine est exclue
+        if (rec.valid) pair[g].recovered = true;
+        keep(rec);
+      }
+    }
+  }
+  if (skipped.length) { log(`TEMPS ÉCOULÉ (${elapsed()}) : ${skipped.length} photo(s) non traitée(s) : ${skipped.join(" ")}`); await fail(`${skipped.length} photo(s) non traitée(s) faute de temps`); }
+  // Bilan
+  const pad = (v, n) => String(v).padEnd(n);
+  log("\nBILAN PAR PHOTO ET PAR RÉGIME (rapport : mesure / valeur vraie ; flèche 6,00 m en long, bande 0,50 m en travers)");
+  log(pad("photo", 38) + pad("type", 8) + pad("véhicule", 16) + pad("date", 11) + pad("régime", 7) + pad("tangage", 9) + pad("H (m)", 7) + pad("rapport", 8) + "détail [source du tangage]");
+  for (const r of results) {
+    log(pad(r.id, 38) + pad(r.type, 8) + pad(r.vehicle, 16) + pad(r.date, 11) + pad(r.regime, 7) + pad(sign(r.pitch) + "°", 9) + pad(f3(r.H), 7) + pad(f3(r.ratio), 8)
+      + (r.type === "fleche" ? `${f3(r.length)} m, devant ${f3(r.along)}, travers ${f3(r.across)}` : `${f3(r.median)} m, ${r.n ?? "-"} bandes, devant ${f3(r.along)}, roulis restant ${sign(r.rollLeft)}°${Math.abs(r.rollLeft) > 2 ? " ABERRANT" : ""}`)
+      + (r.origin ? `  [voisine ${sign(r.offset, 0)} de ${r.origin}]` : "") + `  [${r.pitchSource}]${r.valid ? "" : `  EXCLUE : ${r.why}`}${r.regime === "lu" && !r.real && r.valid ? "  (repli sur le profil : hors synthèse « lu »)" : ""}`);
+  }
+  // Sensibilité au tangage : même photo, profil moins lu ; attendu pour une flèche centrée à a m devant : environ 2 a δ / H (δ en radians)
+  log("\nSENSIBILITÉ AU TANGAGE PAR PHOTO (profil - lu ; valides dans les deux régimes ; attendu en long : 2 a δ / H)");
+  for (const id of [...new Set(results.map((r) => r.id))]) {
+    const lu = results.find((r) => r.id === id && r.regime === "lu"), pr = results.find((r) => r.id === id && r.regime === "profil");
+    if (!lu?.valid || !pr?.valid) continue;
+    const d = pr.pitch - lu.pitch, rel = 100 * (pr.ratio / lu.ratio - 1), expected = 100 * 2 * lu.along * (d * Math.PI / 180) / lu.H;
+    log(`${pad(id, 38)} ${pad(lu.type, 8)} δ tangage ${sign(d)}° ; ${lu.type === "fleche" ? "longueur" : "largeur"} ${sign(pr.ratio - lu.ratio, 3)} (${sign(rel, 1)} %) ; a ${f3(lu.along)} m`
+      + (lu.type === "fleche" ? ` ; attendu ${sign(expected, 1)} %` : "") + (lu.real ? "" : " ; « lu » en repli sur le profil"));
+  }
+  log("\nSYNTHÈSE PAR VÉHICULE, PUIS PAR JOURNÉE, ET PAR RÉGIME (médianes des rapports ; écart = long / travers - 1 ; flèches coupées et passages sous 4 bandes exclus ; en « lu », seulement les tangages réellement lus)");
+  const groups = ["clio", "clio-2026", "captur-bleu", "captur-bicolore"];
+  const lines = groups.flatMap((g) => [g, ...[...new Set(results.filter((r) => groupOf(r.date) === g).map((r) => r.date))].sort().map((d) => `${g} ${d}`)]);
+  for (const key of lines) for (const regime of REGIMES) {  // chaque véhicule, puis chacune de ses journées
+    const all = results.filter((r) => (/\d{4}-/.test(key) ? `${groupOf(r.date)} ${r.date}` : groupOf(r.date)) === key && r.regime === regime);
+    if (!all.length) continue;
+    const kept = all.filter((r) => r.valid && (regime === "profil" || r.real));
+    const fallback = all.filter((r) => r.valid && regime === "lu" && !r.real).length, cut = all.filter((r) => r.type === "fleche" && !r.valid && !r.recovered && !r.origin).length;
+    const out = all.filter((r) => r.type === "passage" && !r.valid).length;
+    const arrow = kept.filter((r) => r.type === "fleche"), stripe = kept.filter((r) => r.type === "passage");
+    const long = med(arrow.map((r) => r.ratio)), across = med(stripe.map((r) => r.ratio));
+    log(`${pad(key, 27)} ${pad(regime, 7)} en long (${arrow.length} flèches, a médian ${f3(med(arrow.map((r) => r.along)))} m) ${f3(long)} ; en travers (${stripe.length} passages, a médian ${f3(med(stripe.map((r) => r.along)))} m) ${f3(across)} ; écart `
+      + `${Number.isFinite(long / across) ? sign(100 * (long / across - 1), 1) + " %" : "-"} ; tangage médian ${sign(med(kept.map((r) => r.pitch)))}° ; exclus : ${cut} flèche(s) coupée(s)/non trouvée(s), ${out} passage(s) sous 4 bandes`
+      + (regime === "lu" ? `, ${fallback} en repli sur le profil` : ""));
+  }
+  await fin();
+})();
+</script>

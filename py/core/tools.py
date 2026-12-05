@@ -105,6 +105,15 @@ def tilt_state(cal, pic, pending=False):
     return "inclinaison non calée", True
 
 
+# Noms des sources d'inclinaison donnés par l'hôte, identiques à ceux de l'interface (table SOURCES de src/calage.js)
+TILT_SOURCE_NAMES = {
+    "verticales (seuil élargi)": "verticales (seuil élargi)", "vue du dessus": "route (vue du dessus)",
+    "vue du dessus (réglée à la main)": "route (vue du dessus)", "route (LiDAR HD) + profil": "route (LiDAR HD) + profil",
+    "tangage lu sur les raccords": "tangage lu sur les raccords", "roulis de campagne": "roulis par défaut",
+}
+TERRAIN_SOURCES = ("lidar", "terrain web")
+
+
 def calibration_text(cal, pic, sequence, lon, lat):
     """Calage de la photo et de la séquence affichées (texte, vide sans calage)."""
     parts = []
@@ -122,11 +131,19 @@ def calibration_text(cal, pic, sequence, lon, lat):
         parts.append("inclinaison {:.1f}° corrigée automatiquement ({} verticales de la photo, ±{:.1f}°)".format(
             tilt["tilt"], tilt["count"], max(tilt["sigma"], 0.1)).replace(".", ","))
     elif tilt:
-        parts.append("inclinaison {:.1f}° estimée par la pente et le dévers du terrain IGN (±{:.1f}°, modèle vérifié "
-                     "sur {} photos de la séquence)".format(tilt["tilt"], tilt["sigma"], tilt["count"]).replace(".", ","))
+        # « count » : photos de la séquence qui ont vérifié le modèle (terrain) ; None pour une inclinaison donnée par l'hôte
+        verified = ", modèle vérifié sur {} photos de la séquence".format(tilt["count"]) if tilt.get("count") else ""
+        if tilt["source"] in TERRAIN_SOURCES:
+            how = "la pente et le dévers du terrain IGN"
+        elif tilt["source"] in TILT_SOURCE_NAMES:
+            how = TILT_SOURCE_NAMES[tilt["source"]]
+        else:
+            how = None
+        parts.append("inclinaison {:.1f}° estimée{} (±{:.1f}°{})".format(
+            tilt["tilt"], " par " + how if how else "", tilt["sigma"], verified).replace(".", ","))
     camera = cal.camera(sequence) if sequence else None
     if camera:
-        text = "caméra à {:.2f} m (±{:.2f} m, {} référence{})".format(
+        text = "caméra à {:.2f} m, calée (±{:.2f} m, {} référence{})".format(
             camera["height"], camera["sigma"], camera["count"], "s" if camera["count"] > 1 else "").replace(".", ",")
         if camera.get("legacy"):
             text += (", dont {} d'une version précédente, sans l'inclinaison automatique : refaites le calage"
@@ -187,7 +204,7 @@ class Triangulator:
 
     def __init__(self):
         self.sightings = []  # dicts : pic, lon, lat, heading, accuracy, precise (voir photo_sighting)
-        self.ground = False  # point visé au sol (bord de chaussée, pied) : voir triangulation.solve
+        self.ground = False  # point visé au sol (pied) : voir triangulation.solve
         self.result = None
         self.error = None
         self.item = None
@@ -199,7 +216,6 @@ class Triangulator:
         self.ground_lookup = None
         self.ground_changed = lambda: None
         self._ground_ticket = None
-        self.across = lambda: None  # direction en travers de la route (est, nord) quand un bord est visé, ou None
         self.lidar = True  # False sur un pont : sol tiré des photos (voir session.Session.set_bridge)
 
     def new_item(self):
@@ -283,19 +299,15 @@ class Triangulator:
         if self.error:
             return "{} visées : {}".format(n, self.error)
         r = self.result
-        text = "{} visées : point à {} m · croisement {}° · incertitude ±{} m".format(
-            n, " / ".join(_num(d) for d in r["distances"]), _num(r["angle"], 0), _num(r["uncertainty"]))
+        text = "{} visées : point à {} m · croisement {}° · {}".format(
+            n, " / ".join(_num(d) for d in r["distances"]), _num(r["angle"], 0),
+            "incertitude non calculable" if r["uncertainty"] is None else "incertitude ±{} m".format(_num(r["uncertainty"])))
         if n > 2:
             text += " · écart des visées {} m".format(_num(r["rms"]))
             if r["spread"] > triangulation.SPREAD_WARNING:
                 text += (" ⚠ Une visée s'écarte nettement des autres : elle vise peut-être un autre objet (un "
                          "poteau voisin, par exemple). Revisez-la depuis sa photo : la nouvelle visée remplace "
                          "l'ancienne")
-        across = self.across() if self.ground else None
-        spread = triangulation.sight_spread(self.sightings, r["lon"], r["lat"], self.ground_z, *across) if across else 0.0
-        if spread > triangulation.SIGHT_WARNING:
-            text += (" ⚠ Les visées ne tombent pas au même endroit du bord (±{} m en travers) : revisez-en une, "
-                     "sur le trait vert ou sur un repère net, au besoin depuis une photo plus proche").format(_num(spread, 2))
         text += " · GPS ±{} m".format(_num(r["gps"]))
         if r["gps_assumed"]:
             text += " (précision inconnue pour certaines photos : {} m supposés)".format(
@@ -321,7 +333,7 @@ class Triangulator:
         return {
             "nb_visees": len(self.sightings),
             "angle": round(r["angle"], 1),
-            "incert_m": round(r["uncertainty"], 2),
+            "incert_m": None if r["uncertainty"] is None else round(r["uncertainty"], 2),
             "ecart_m": round(r["rms"], 2),
             "dist_max_m": round(max(r["distances"]), 1),
             "gps_m": round(r["gps"], 1),

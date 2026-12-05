@@ -5,11 +5,10 @@
      de peinture à des positions connues, depuis trois caméras penchées chacune à sa façon, avec leur véhicule ; les traits
      doivent se retrouver à leur place, aussi sous le véhicule et d'une photo à l'autre. -->
 <div id="dessus-etat"></div>
-<script src="../src/video.js"></script>
-<script src="../src/nuage.js"></script>
-<script src="../src/dessus.js"></script>
 <script src="commun.js"></script>
-<script>
+<script type="module">
+import { Dessus } from "../src/dessus.js";
+import { Nuage } from "../src/nuage.js";
 const { log, expect, fin } = Essai;
 Essai.verbose = true;  // chaque contrôle journalisé
 const toRad = Math.PI / 180;
@@ -144,6 +143,13 @@ function centre(pixels, line, around) {
   await expect("part du dévers à 0 : pas de roulis", Math.abs(pitchOnly[0] * Math.cos(h37) - pitchOnly[1] * Math.sin(h37)) < 1e-9);
   const flat = Array.from({ length: cells * cells }, () => 100), raised = Dessus.groundUp(flat, [0, 0], 0, 1, 1);
   await expect("tangage ajouté : verticale penchée vers l'avant", Math.abs(raised[1] - Math.sin(1 * toRad)) < 1e-6 && Math.abs(raised[0]) < 1e-12);
+  {  // Accord avec le rang 6 « route (LiDAR HD) + profil » de Calibration.tilt (py/web_pose.py, tests/test_calculs.py test_route_au_rang_6) : même
+    // verticale pour la même scène (pente 3° vers le nord, dévers 2° montant vers l'est, tangage du profil +0,2°, défaut de roulis +1°, 70 % du dévers)
+    const t3 = Math.tan(3 * toRad), t2 = Math.tan(2 * toRad);
+    const road = Array.from({ length: cells * cells }, (_, k) => 100 + t2 * ((k % cells) - Dessus.REACH) + t3 * (Math.floor(k / cells) - Dessus.REACH));
+    const same = Dessus.groundUp(road, [0, 0], 0, 0.7, 0.2, 1.0), want = [0.006978410, 0.055809966, 0.998417022];
+    await expect("route (LiDAR HD) + profil : même verticale que le rang 6 des mesures", want.every((v, k) => Math.abs(same[k] - v) < 1e-6), same.map((v) => v.toFixed(7)).join(" "));
+  }
   const [, normal] = Dessus.view(-0.03, 0.02, 1, { ...pose, offset: 0, up });  // la perpendiculaire à la route doit être l'axe vertical de la caméra
   await expect("route en pente : perpendiculaire vue à la verticale de la caméra", normal > 89.99, normal.toFixed(3));
   await expect("incertitude affichée : au moins 5 % de la longueur", Math.abs(Dessus.shownError([0, 0], [0, 10], [{ pose: { ...pose, sigma: 0, height_sigma: 0 }, at: [0, 0] }], 0) - 0.5) < 1e-9);
@@ -186,6 +192,40 @@ function centre(pixels, line, around) {
   const ringLayers = ring.map((l) => ({ ...l, at: offsetOf(l.pose) }));
   await expect("contour : sous le véhicule, une voisine ; à 3 m, la principale",
     Dessus.sourceOf([0, 0], ringLayers).pose !== ring[0].pose && Dessus.sourceOf([0, 3], ringLayers).pose === ring[0].pose);
+  {  // « Limiter à la zone mesurable » : un seul rectangle net autour de la photo principale (width_depth + 0,5 m le long de l'axe, devant
+    // comme derrière ; width_reach + 0,5 m en travers), toutes photos confondues, sans grisé ni transparence
+    const shot = (layers, zone) => {
+      const canvas = Dessus.render(layers, terrain, pose, null, Dessus.SIZE, 0, null, Dessus.REACH, zone), gl = canvas.getContext("webgl2");
+      const rgba = new Uint8Array(4 * Dessus.SIZE ** 2);
+      gl.readPixels(0, 0, Dessus.SIZE, Dessus.SIZE, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+      return rgba;
+    };
+    const px = (rgba, [e, n]) => rgba.subarray(4 * (cell(n) * Dessus.SIZE + cell(e)), 4 * (cell(n) * Dessus.SIZE + cell(e)) + 4);
+    const sameImage = (x, y) => x.length === y.length && x.every((v, k) => v === y[k]);
+    const trio = poses.map((p, k) => ({ pose: { ...p, width_depth: 8, width_reach: 7 }, pano: panos[k], at: offsetOf(p) }));  // rectangle : 8,5 m en long, 7,5 m en travers
+    const zone = Dessus.zoneRect(trio), axis = zone.axis, side = [-axis[1], axis[0]];
+    const at = (t, u) => [t * axis[0] + u * side[0], t * axis[1] + u * side[1]];
+    await expect("zone : demi-longueur et demi-largeur (butée et portée de la pose + 0,5 m)", zone.along === 8.5 && zone.across === 7.5);
+    await expect("zone : sans butée dans la pose, pas de rectangle", Dessus.zoneRect([{ pose, at: [0, 0] }]) === null);
+    const plain = shot(trio, null), cut = shot(trio, zone);
+    await expect("zone décochée : image identique à celle sans butée", sameImage(plain, shot(trio.map((l) => ({ ...l, pose: { ...l.pose, width_depth: undefined } })), null)));
+    await expect("zone : à 8 m devant et derrière, 7 m de côté, l'image est là (opaque, ni grisée ni transparente)",
+      [at(8, 0), at(-8, 0), at(0, 7), at(0, -7), at(8, 7), at(-8, -7)].every((p) => px(cut, p)[3] === 255));
+    await expect("zone : à 9 m devant et derrière, 8 m de côté, rien (net)", [at(9, 0), at(-9, 0), at(0, 8), at(0, -8), at(9, 8)].every((p) => px(cut, p)[3] === 0));
+    await expect("sans zone, points à 12 m vus mais fondus (transparents en partie)", [at(12, 0), at(-12, 0), at(0, 12)].every((p) => px(plain, p)[3] > 0 && px(plain, p)[3] < 255));
+    let holes = 0, kept = 0;
+    for (let j = 0; j < Dessus.SIZE; j++) for (let i = 0; i < Dessus.SIZE; i++) {
+      const e = -Dessus.REACH + (i + 0.5) * m, n = -Dessus.REACH + (j + 0.5) * m, along = Math.abs(e * axis[0] + n * axis[1]), across = Math.abs(e * axis[1] - n * axis[0]);
+      if (along < 8.4 && across < 7.4 && Math.hypot(e, n) < Dessus.REACH - 0.1) { kept++; if (cut[4 * (j * Dessus.SIZE + i) + 3] !== 255) holes++; }
+    }
+    await expect("zone : aucun trou ni transparence dans le rectangle", holes === 0 && kept > 10000, `${holes} trous sur ${kept} px`);
+    const alone = shot([trio[0]], zone);
+    await expect("zone, photo seule : même coupure nette", px(alone, at(8, 0))[3] === 255 && px(alone, at(9, 0))[3] === 0);
+    // Mesures : hors du rectangle, hors vue
+    await expect("mesure : dans le rectangle, une photo ; au-delà devant, derrière et de côté : hors vue",
+      Dessus.sourceOf(at(8, 0), trio, zone) !== null && Dessus.sourceOf(at(9, 0), trio, zone) === null && Dessus.sourceOf(at(-9, 0), trio, zone) === null
+      && Dessus.sourceOf(at(0, 8), trio, zone) === null && Dessus.sourceOf(at(0, 7), trio, zone) !== null && Dessus.sourceOf(at(9, 0), trio, null) !== null);
+  }
   await expect("sans terrain : pas de mesure", Dessus.estimateHeight({ pano: pano0, pose: p0 }, [{ pano: pano1, pose: p1 }], null) === null);
   await expect("sans inclinaison : pas de mesure", Dessus.estimateHeight({ pano: pano0, pose: { ...p0, up: null } }, [{ pano: pano1, pose: p1 }], terrain) === null);
   // Tangage lu sur les lignes en long (linesPitch) : route au cap 0, traits en long à -3, 0,8 et 2,5 m ; vue dessinée avec un
@@ -229,6 +269,47 @@ function centre(pixels, line, around) {
     const centre = gap(l93(w / 2, h / 2), Nuage.toL93(pose.lon, pose.lat));
     await expect("GeoTIFF : coins et centre (caméra) à leur place, à 1 mm", Math.max(...placed, centre) < 1e-3,
       [...placed, centre].map((d) => (1000 * d).toFixed(2)).join(" / ") + " mm");
+  }
+  {  // Diagnostic du relief LiDAR HD (#67) : grilles synthétiques de 31 × 31 points (±15 m), cap au nord
+    const M = 31, grid = (f) => Array.from({ length: M * M }, (_, k) => f((k % M) - 15, Math.floor(k / M) - 15));
+    const plane = Dessus.diagnoseRelief(grid((e, n) => 100 + 0.03 * n + 0.01 * e), M, 0);
+    await expect("Relief : grille plane (pente 3 %) → écart au plan nul, 100 % des points, rien d'anormal",
+      plane.valid === 1 && plane.rms < 1e-6 && Math.abs(plane.slope - 3.16) < 0.05 && plane.reasons.length === 0, JSON.stringify(plane));
+    const holes = Dessus.diagnoseRelief(grid((e, n) => (e + n) % 3 === 0 || e % 4 === 0 ? -9999 : 100), M, 0);
+    await expect("Relief : grille avec trous → partielle", holes.valid < 0.6 && holes.reasons.some((r) => r.startsWith("grille partielle")), JSON.stringify(holes));
+    const step = Dessus.diagnoseRelief(grid((e, n) => 100 + (n > 6 ? 0.1 * (n - 6) : 0)), M, 0);
+    await expect("Relief : pente qui change à 6 m (0 puis 10 %) → rupture de pente d'environ 5,7°",
+      Math.abs(step.rupture - 5.7) < 0.7 && step.reasons.some((r) => r.startsWith("rupture de pente")), JSON.stringify(step));
+    const rough = Dessus.diagnoseRelief(grid((e, n) => 100 + ((e * 7 + n * 3) % 2 ? 0.25 : -0.25)), M, 0);
+    await expect("Relief : bruit de 25 cm → relief irrégulier", rough.reasons.some((r) => r.startsWith("relief irrégulier")), JSON.stringify(rough));
+    const slope = Dessus.diagnoseRelief(grid((e, n) => 100 + 0.09 * n), M, 0);
+    await expect("Relief : pente de 9 % → pente forte, sans rupture", slope.reasons.length === 1 && slope.reasons[0].startsWith("pente forte"), JSON.stringify(slope));
+  }
+  {  // Ligne « Profil » de l'étiquette (#70) : dates en français, fin = veille du jour de fin exclu ; rien sans profil
+    const line = Dessus.profileLine({ label: "CD21 2025, Renault Captur bleu", first: "2025-06-24", end: "2025-07-10", method: "m", provenance: "p" });
+    await expect("Profil : ligne « Profil : … (du 24/06/2025 au 09/07/2025) »",
+      line?.text === "Profil : CD21 2025, Renault Captur bleu (du 24/06/2025 au 09/07/2025)" && line.title === "Méthode : m. Provenance : p.", JSON.stringify(line));
+    await expect("Profil : aucune ligne sans profil", Dessus.profileLine(null) === null);
+  }
+  {  // Tangage par défaut du profil de campagne : celui de la pose, 0 sans profil (groundUp l'ajoute comme un tangage réglé : voir plus haut)
+    await expect("Tangage par défaut : celui du profil, 0 sans profil", Dessus.pitchDefaultOf({ pitch_default: 0.7 }) === 0.7 && Dessus.pitchDefaultOf({}) === 0
+      && Dessus.pitchDefaultOf(null) === 0);
+  }
+  {  // Ligne « Hauteur » de l'étiquette (#59) : hauteurs côte à côte, termes absents omis, alerte au-delà de HEIGHT_ALERT
+    const all = Dessus.heightLine(2.07, "Renault Captur bleu", 2.05, 2.09);
+    await expect("Hauteur : texte complet, sans alerte (écarts de 2 cm)",
+      all.text === "Hauteur : 2,07 m (Renault Captur bleu) ; lue entre photos 2,05 m ; écart RTK − sol 2,09 m (borne)" && !all.alert, JSON.stringify(all));
+    const alone = Dessus.heightLine(2.07, "Renault Captur bleu");
+    await expect("Hauteur : termes absents omis", alone.text === "Hauteur : 2,07 m (Renault Captur bleu)" && !alone.alert, JSON.stringify(alone));
+    const rtkOnly = Dessus.heightLine(1.93, "calée pour la séquence", null, 2.11);
+    await expect("Hauteur : seul l'écart RTK − sol, 18 cm : alerte",
+      rtkOnly.text === "Hauteur : 1,93 m (calée pour la séquence) ; écart RTK − sol 2,11 m (borne) ; écart de plus de 15 cm à la hauteur retenue"
+      && rtkOnly.alert, JSON.stringify(rtkOnly));
+    const readFar = Dessus.heightLine(2.07, "Renault Captur bleu", 1.9, 2.05);
+    await expect("Hauteur : hauteur lue à 17 cm : alerte", readFar.alert && readFar.text.endsWith("à la hauteur retenue"), JSON.stringify(readFar));
+    const edge = Dessus.heightLine(2.0, "réglage", 2.0 + Dessus.HEIGHT_ALERT, null);
+    await expect("Hauteur : écart égal au seuil : pas d'alerte", !edge.alert, JSON.stringify(edge));
+    await expect("Hauteur : infobulle (borne RTK, étude du 27/11/2026)", /borne/.test(all.title) && /27\/11\/2026/.test(all.title), all.title);
   }
   await fin();
 })().catch(async (error) => { await log("ERREUR " + error); });

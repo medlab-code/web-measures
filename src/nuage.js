@@ -5,7 +5,7 @@
 // l'IGN, lu à la volée (dalles COPC, lecture partielle par Range) sur une bande de ±STRIP m le long de la route au
 // travers de la photo. Le terrain (MNT) du calcul « Profils » ne voit ni la peinture ni la nature du sol ; l'intensité
 // du retour laser des points du sol, si : enrobé sombre, lignes blanches très claires, herbe, gravillons et béton
-// clairs. D'où le bord de chaussée (ligne de rive, sinon fin de l'enrobé) et le séparateur de chaussée (bande non
+// clairs. D'où les lignes blanches, l'herbe et le séparateur de chaussée (bande non
 // revêtue entre les deux chaussées, glissières comprises). Lecteur repris de l'essai de faisabilité du
 // 2026-10-27 (tests/essai-lidar.html, retiré) ; décompression par laz-perf, chargé au premier usage. Le même lecteur
 // donne la hauteur de chute d'un pont (bridgeFall) : points classés pont (17), sol (2) et eau (9).
@@ -13,6 +13,25 @@
 const Nuage = (() => {
   const WFS = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&OUTPUTFORMAT=application/json"
     + "&TYPENAMES=IGNF_LIDAR-HD_METADONNEE:metadata";
+
+  /** Dalles du nuage LiDAR HD autour de (lon, lat), à d degrés : métadonnées IGN (WFS). La Géoplateforme renvoie parfois, en
+   * passant, autre chose que du JSON (page de statistiques « # HELP jmx… », 20/11/2026 : 5331221f-7a1f-4ace-b4de-9cf94a57e4d2)
+   * ou une erreur HTTP : jusqu'à 3 essais, 2 s d'écart, sans le cache HTTP. */
+  async function tilesAround(lon, lat, d) {
+    let problem = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 2000));
+      try {
+        const response = await fetch(`${WFS}&BBOX=${lat - d},${lon - d},${lat + d},${lon + d},urn:ogc:def:crs:EPSG::4326`,
+          attempt ? { cache: "no-store" } : {});
+        if (!response.ok) { problem = `HTTP ${response.status}`; continue; }
+        const text = await response.text();
+        try { return JSON.parse(text).features || []; } catch { problem = "réponse illisible"; }
+      } catch (error) { problem = error.message; }
+    }
+    throw new Error(`nuage LiDAR : le service de l'IGN qui situe les dalles ne répond pas correctement (${problem}, 3 essais) ;`
+      + " panne passagère en général, réessayer dans un moment");
+  }
   const LAZ = "https://cdn.jsdelivr.net/npm/laz-perf@0.0.7/lib/web/laz-perf.js";
   const HALF = 32, STRIP = 1.0, BIN = 0.25;  // m : ±HALF en travers, ±STRIP le long de la route, cases de BIN m
   const ROAD = 1.6;  // intensité de l'enrobé : sous ROAD fois celle sous l'origine
@@ -20,18 +39,20 @@ const Nuage = (() => {
   const VERGE = 1.0;  // m : surface non revêtue (herbe, gravillons) d'au moins cette largeur : l'enrobé s'arrête là
   const GRASS = 3.5;  // herbe : bande non revêtue (VERGE m au moins) en moyenne GRASS fois plus claire que l'enrobé (le laser,
   // en proche infrarouge, est très renvoyé par la végétation ; gravillons et béton : 2 à 3 fois)
-  // Ligne blanche : au moins LINE_CONTRAST fois ses cases voisines (D903bis 1640bc3f : surface du séparateur à 3,0 et
+  // Herbe par la végétation (second critère, relevés du 20/11/2026 : D119E 1d23f3f9-f4b7-4d2e-8658-500a748ccecc droit dès +2,75 m,
+  // D33 6c6e4972-f565-4198-84fe-24ab72d95398 droit dès +4,25 m) : part des points d'une case (sol et végétation basse, classes 2 à 5)
+  // à retours multiples (NumberOfReturns > 1) ou classés végétation à GRASS_NEAR m au plus du sol de la case : 0 % sur l'enrobé,
+  // 29 à 78 % sur l'herbe haute, rien sur l'herbe rase (D16, D70, D115 : relevé d'hiver, 0,6 à 1,9 fois l'enrobé, sans couleur dans
+  // le LiDAR HD). Case jugée à partir de GRASS_POINTS points (6 à 18 points du sol par case de 0,25 m sur ±1 m d'habitude).
+  const GRASS_SHARE = 0.25, GRASS_POINTS = 8, GRASS_NEAR = 0.5;
+  // Ligne blanche : au moins LINE_CONTRAST fois ses cases voisines (D903bis 1640bc3f-e948-4239-a4c1-548dd748a16d :
+  // surface du séparateur à 3,0 et
   // 2,9 fois l'enrobé, pas une ligne)
   const LINE_CONTRAST = 2;
   // ligne à tirets vue ailleurs qu'au travers de la photo : sur 2 travers au moins, à 0,5 m près
   const LINE_SECTIONS = 2, LINE_MATCH = 0.5;
-  const AXIS = 1.2;  // m : ligne blanche aussi près de l'axe d'une chaussée : ligne entre voies, pas de rive
-  // abords de l'enrobé : VERGE m au moins, chaque case à PAVED_RISE fois l'enrobé ou plus (essai du 05/11/2026, 13 photos)
-  const PAVED_RISE = 2.2;
-  // m : l'enrobé peut finir loin du bord du calcul (bande d'arrêt d'urgence, rupture de pente sur la chaussée : D70
-  // 9b97c187, bord à 2 m, enrobé à 5,2 m)
-  const PAVED_REACH = 12, PAVED_BEYOND = 3;
-  const PAVED_STEPS = [-4, -2, 0, 2, 4];  // m le long de la route : travers de ±STRIP dont le bord d'enrobé est la médiane
+  const SECTION_STEPS = [-4, -2, 0, 2, 4];  // m le long de la route : travers de ±STRIP où les tirets sont cherchés
+  const SOIL_ALONG = Math.max(...SECTION_STEPS.map(Math.abs)) + STRIP;  // m le long de la route : sol gardé pour ces travers
   const SEPARATOR = [0.5, 12];  // m : largeurs possibles du séparateur, et son milieu à 2 m au plus de celui du calcul
   // Hauteur de chute d'un pont (bridgeHeight, bridgeFall)
   const DECK_CELL = 2;  // m : côté des cases du tablier et du dessous
@@ -109,12 +130,13 @@ const Nuage = (() => {
     return tile;
   }
 
-  /** Nœuds non vides (d, x, y, z, offset, taille, points) qui touchent le rectangle box [xmin, ymin, xmax, ymax]. */
-  async function nodesIn(tile, box) {
+  /** Nœuds non vides (d, x, y, z, offset, taille, points) qui touchent le rectangle box [xmin, ymin, xmax, ymax] et, s'il est
+   * donné, strip(x0, y0, côté) : test d'un rectangle tourné (voir stripTest). */
+  async function nodesIn(tile, box, strip = null) {
     const out = [];
     const touches = (d, x, y) => {
       const size = 2 * tile.half / 2 ** d, x0 = tile.center[0] - tile.half + x * size, y0 = tile.center[1] - tile.half + y * size;
-      return x0 <= box[2] && x0 + size >= box[0] && y0 <= box[3] && y0 + size >= box[1];
+      return x0 <= box[2] && x0 + size >= box[0] && y0 <= box[3] && y0 + size >= box[1] && (!strip || strip(x0, y0, size));
     };
     async function page(offset, size) {
       const key = offset + ":" + size;
@@ -132,6 +154,14 @@ const Nuage = (() => {
     return out;
   }
 
+  /** Test « le carré (x0, y0, côté) touche la bande » : centre o, demi-longueur `across` le long de (ux, uy), demi-largeur
+   * `along` le long de la perpendiculaire (séparation par les axes de la bande ; ceux du carré sont ceux de la boîte). */
+  const stripTest = (o, [ux, uy], across, along) => (x0, y0, size) => {
+    const cx = x0 + size / 2 - o[0], cy = y0 + size / 2 - o[1], half = size / 2;
+    return Math.abs(cx * ux + cy * uy) <= across + half * (Math.abs(ux) + Math.abs(uy))
+      && Math.abs(cy * ux - cx * uy) <= along + half * (Math.abs(ux) + Math.abs(uy));
+  };
+
   let lazPerf = null;
   async function laz() {
     if (lazPerf) return lazPerf;
@@ -143,7 +173,7 @@ const Nuage = (() => {
     return lazPerf;
   }
 
-  /** Points du sol (classe 2), de la végétation (3 basse, 4 moyenne, 5 haute) et de l'eau (9) d'un nœud : [x, y, z, intensité, classe]
+  /** Points du sol (classe 2), de la végétation (3 basse, 4 moyenne, 5 haute) et de l'eau (9) d'un nœud : [x, y, z, intensité, classe, nombre de retours]
    * (Lambert 93, altitude IGN69 comme le terrain du calcul) ; keep : autres classes à garder. */
   async function ground(tile, node, keep = (cls) => (cls >= 2 && cls <= 5) || cls === 9) {
     const lib = await laz();
@@ -159,15 +189,43 @@ const Nuage = (() => {
         decoder.getPoint(output);
         const v = new DataView(lib.HEAPU8.buffer, output, tile.length);  // HEAPU8 peut changer en grandissant
         const cls = tile.format >= 6 ? v.getUint8(16) : v.getUint8(15) & 31;
+        // nombre de retours du pulse : octet 14, bits 4-7 (formats 6 et plus) ou 3-5 (formats 0 à 5)
+        const returns = tile.format >= 6 ? v.getUint8(14) >> 4 : (v.getUint8(14) >> 3) & 7;
         if (keep(cls)) {
           out.push([v.getInt32(0, true) * sx + ox, v.getInt32(4, true) * sy + oy, v.getInt32(8, true) * sz + oz,
-            v.getUint16(12, true), cls]);
+            v.getUint16(12, true), cls, returns]);
         }
       }
     } finally {
       decoder.delete();
       lib._free(input);
       lib._free(output);
+    }
+    return out;
+  }
+
+  /** Herbe au sol : intervalles [début, fin] (m) des bandes « autre » (cases kind, i, tot : points, veg : points de végétation) d'au
+   * moins VERGE m, dont l'intensité médiane atteint GRASS fois ref (ref : intensité de l'enrobé), ou dont la part médiane de
+   * points de végétation (cases de GRASS_POINTS points au moins, la moitié des cases de la bande au moins) atteint GRASS_SHARE.
+   * Les intervalles qui se touchent sont fusionnés. */
+  function grassRuns(cells, ref) {
+    const out = [];
+    for (let k = 0; k < cells.length; k++) {
+      if (cells[k].kind !== "autre") continue;
+      let w = k;
+      while (w + 1 < cells.length && cells[w + 1].kind === "autre" && cells[w + 1].x - cells[w].x <= BIN + 1e-6) w++;
+      const run = cells.slice(k, w + 1);
+      if (cells[w].x - cells[k].x + BIN >= VERGE) {
+        const rich = run.filter((c) => (c.tot ?? 0) >= GRASS_POINTS);
+        const bright = median(run.map((c) => c.i)) >= GRASS * ref;
+        const leafy = rich.length * 2 >= run.length && median(rich.map((c) => c.veg / c.tot)) >= GRASS_SHARE;
+        if (bright || leafy) {
+          const a = cells[k].x - BIN / 2, b = cells[w].x + BIN / 2;
+          if (out.length && a <= out[out.length - 1][1] + 1e-6) out[out.length - 1][1] = b;
+          else out.push([a, b]);
+        }
+      }
+      k = w;
     }
     return out;
   }
@@ -209,56 +267,6 @@ const Nuage = (() => {
     return out;
   }
 
-  /** Bord de chaussée d'un côté (sign : -1 à gauche, 1 à droite), de from à limit m de l'origine : fin de l'enrobé
-   * (première bande non revêtue de VERGE m au moins), ligne de rive (ligne blanche au début de cette bande, sinon la
-   * dernière avant elle, hors des lignes entre voies : à moins de AXIS m d'un axe, axes en m signés) ; { x, comment }
-   * en m signés, ou null. */
-  function edge(cells, sign, from, limit, axes) {
-    const side = cells.filter((c) => sign * c.x >= from - 1e-6 && sign * c.x <= limit + 1e-6).sort((p, q) => sign * (p.x - q.x));
-    const lane = (c) => axes.some((a) => a !== null && Math.abs(c.x - a) <= AXIS);
-    let line = null;
-    for (let k = 0; k < side.length; k++) {
-      if (side[k].kind === "enrobé") continue;
-      let w = k;
-      while (w + 1 < side.length && side[w + 1].kind !== "enrobé") w++;
-      const run = side.slice(k, w + 1);
-      if (Math.abs(side[w].x - side[k].x) + BIN >= VERGE) {  // fin de l'enrobé : ligne de rive à son début, ou avant
-        const start = run.find((c) => c.kind === "peinture" && Math.abs(c.x - side[k].x) <= PAINT_WIDTH && !lane(c));
-        if (start || line) return { x: (start || line).x, comment: "ligne de rive" };
-        return { x: side[k].x - sign * BIN / 2, comment: "fin de l'enrobé" };
-      }
-      for (const c of run) if (c.kind === "peinture" && !lane(c)) line = c;
-      k = w;
-    }
-    return line ? { x: line.x, comment: "ligne de rive" } : null;
-  }
-
-  /** Bord de l'enrobé d'un côté d'un travers (rows : case -> intensité, sign : -1 à gauche, 1 à droite), de from à limit m
-   * de l'origine, ref : intensité de l'enrobé : début de la première bande claire d'au moins VERGE m (ni une ligne blanche
-   * ni une reprise d'enrobé), à mi-hauteur entre l'enrobé et ces abords, interpolé ; m signés, ou null. */
-  function pavedEdge(rows, sign, from, limit, ref) {
-    const first = Math.ceil(from / BIN);
-    let start = null, found = false;
-    for (let k = first; !found && k * BIN <= limit + VERGE; k++) {
-      const v = rows.get(sign * k);
-      if (v === undefined) continue;
-      if (v < PAVED_RISE * ref) start = null;
-      else {
-        start ??= k;
-        found = (k - start + 1) * BIN >= VERGE;
-      }
-    }
-    if (!found) return null;
-    const verge = median([...Array(Math.round(1.5 / BIN)).keys()].map((j) => rows.get(sign * (start + j))).filter((v) => v !== undefined));
-    const level = (ref + verge) / 2;
-    let j = start;
-    while ((rows.get(sign * j) ?? -Infinity) < level) j++;
-    while (j > first && (rows.get(sign * (j - 1)) ?? -Infinity) >= level) j--;
-    const [a, b] = [rows.get(sign * (j - 1)) ?? ref, rows.get(sign * j)];
-    const x = (j - 1 + (level - a) / ((b - a) || 1)) * BIN;
-    return x <= limit ? sign * x : null;
-  }
-
   /** Analyse fine du profil (voir App._compute_edges : profile.repere, profils, bords, séparateur) ; progress(texte,
    * part lue de 0 à 1, ou absente tant que le nombre de blocs n'est pas connu) pendant la lecture. Résultat en m signés
    * comme le graphique (négatif à gauche). */
@@ -267,35 +275,41 @@ const Nuage = (() => {
     const [[lon, lat], right] = profile.repere;
     const o = toL93(lon, lat), p = toL93(...right);
     const t = Math.hypot(p[0] - o[0], p[1] - o[1]), [ux, uy] = [(p[0] - o[0]) / t, (p[1] - o[1]) / t];
+    // Seule une bande sert : ±HALF en travers, le long de la route STRIP et les travers voisins (SECTION_STEPS) ; le reste du carré
+    // de 68 m de côté n'était lu que pour rien (une requête de plus par bloc, une seconde chacune : voir download)
     const box = [o[0] - HALF - 2, o[1] - HALF - 2, o[0] + HALF + 2, o[1] + HALF + 2];
+    const strip = stripTest(o, [ux, uy], HALF + 2, STRIP + Math.max(...SECTION_STEPS) + 1);
     progress("Recherche des dalles du nuage LiDAR HD…");
-    const d = 0.0005, response = await fetch(`${WFS}&BBOX=${lat - d},${lon - d},${lat + d},${lon + d},urn:ogc:def:crs:EPSG::4326`);
-    if (!response.ok) throw new Error(`nuage LiDAR : métadonnées IGN, HTTP ${response.status}`);
-    const meta = (await response.json()).features || [];
+    const meta = await tilesAround(lon, lat, 0.0005);
     if (!meta.length) throw new Error("pas de nuage LiDAR HD ici");
     // case -> intensités du sol ; altitude la plus haute de la végétation ; altitudes des points d'eau
-    const bins = new Map(), plants = new Map(), water = new Map(), soil = [];
+    const bins = new Map(), mix = new Map(), plants = new Map(), water = new Map(), soil = [];
     let points = 0;
     // Blocs à lire, dalle par dalle (hiérarchie d'abord : leur nombre fait l'avancement de la barre)
     // shortcut: les deux niveaux les plus fins (9/10 des points, 1/4 des octets : essai du 2026-10-27)
     const todo = [];
     for (const m of meta) {
       const tile = await openTile(m.properties.url_npl);
-      const nodes = await nodesIn(tile, box), deepest = Math.max(...nodes.map((n) => n.d));
+      const nodes = await nodesIn(tile, box, strip), deepest = Math.max(...nodes.map((n) => n.d));
       todo.push(...nodes.filter((n) => n.d >= deepest - 1).map((n) => [tile, n]));
     }
     for (const [done, [tile, n]] of todo.entries()) {
       progress(`Lecture du nuage LiDAR HD… ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
         done / todo.length);
-      for (const [x, y, z, intensity, cls] of await ground(tile, n)) {
+      for (const [x, y, z, intensity, cls, returns] of await ground(tile, n)) {
         const ex = x - o[0], ey = y - o[1], across = ex * ux + ey * uy, along = ey * ux - ex * uy;
-        if (cls === 2 && Math.abs(across) <= HALF) soil.push([along, across, intensity]);
+        // sol des travers voisins seulement (SECTION_STEPS, ±STRIP chacun) : le reste des blocs lus n'y sert pas
+        if (cls === 2 && Math.abs(across) <= HALF && Math.abs(along) <= SOIL_ALONG) soil.push([along, across, intensity]);
         if (Math.abs(along) > STRIP || Math.abs(across) > HALF) continue;
         const k = Math.round(across / BIN);
         if (cls === 9) {
           if (!water.has(k)) water.set(k, []);
           water.get(k).push(z);
           continue;
+        }
+        if (cls <= 5) {
+          if (!mix.has(k)) mix.set(k, []);
+          mix.get(k).push([z, cls, returns]);  // sol et végétation basse : part de végétation de la case (GRASS_SHARE)
         }
         if (cls !== 2) {
           plants.set(k, Math.max(plants.get(k) ?? -Infinity, z));
@@ -307,6 +321,11 @@ const Nuage = (() => {
       }
     }
     const cells = [...bins].sort((a, b) => a[0] - b[0]).map(([k, v]) => ({ x: k * BIN, i: median(v), n: v.length }));
+    for (const c of cells) {  // points de végétation de la case : retours multiples, ou classe 3 à 5 près du sol de la case
+      const pts = mix.get(Math.round(c.x / BIN)), soil2 = median(pts.filter((q) => q[1] === 2).map((q) => q[0]));
+      c.tot = pts.length;
+      c.veg = pts.filter((q) => q[2] > 1 || (q[1] >= 3 && q[1] <= 5 && q[0] - soil2 <= GRASS_NEAR)).length;
+    }
     const ref = median(cells.filter((c) => Math.abs(c.x) <= (profile.origine === "caméra" ? 1.5 : 3)).map((c) => c.i));
     if (!ref) throw new Error("nuage LiDAR : pas de points du sol sous l'origine");
     // Nature du sol : enrobé, peinture (bande claire étroite), autre (herbe, gravillons, béton)
@@ -317,28 +336,18 @@ const Nuage = (() => {
       for (let j = k; j <= w; j++) cells[j].kind = "peinture";
       lines.push((cells[k].x + cells[w].x) / 2);
     }
-    // Herbe au sol (l'IGN la classe « sol ») : bandes « autre » larges et très claires
-    const grass = [];
-    for (let k = 0; k < cells.length; k++) {
-      if (cells[k].kind !== "autre") continue;
-      let w = k;
-      while (w + 1 < cells.length && cells[w + 1].kind === "autre" && cells[w + 1].x - cells[w].x <= BIN + 1e-6) w++;
-      const run = cells.slice(k, w + 1);
-      if (cells[w].x - cells[k].x + BIN >= VERGE && median(run.map((c) => c.i)) >= GRASS * ref) {
-        grass.push([cells[k].x - BIN / 2, cells[w].x + BIN / 2]);
-      }
-      k = w;
-    }
+    // Herbe au sol (l'IGN la classe « sol ») : bandes « autre » larges, très claires ou riches en végétation (grassRuns)
+    const grass = grassRuns(cells, ref);
     // Séparateur : bande continue non revêtue (peinture comprise) autour du milieu de celui du calcul
     const main = profile.profils.filter((e) => e.le_long === 0);
     const sepEntry = main.find((e) => e.separateur), out = { points, ref, requetes: count.requests - r0,
       octets: count.bytes - b0, secondes: Math.round((Date.now() - t0) / 1000),
       cases: cells.map((c) => [c.x, Math.round(10 * c.i / ref) / 10]),
-      lignes: lines, herbe: grass, separateur: null, bords: {},
+      lignes: lines, herbe: grass, separateur: null,
       vegetation: [...plants].sort((a, b) => a[0] - b[0]).map(([k, z]) => [k * BIN, Math.round(z * 100) / 100]),
       // surface de l'eau : altitude médiane des points classés eau par l'IGN, case par case
       eau: [...water].sort((a, b) => a[0] - b[0]).map(([k, zs]) => [k * BIN, Math.round(median(zs) * 100) / 100]) };
-    let sepSign = 0, sepEnd = 0;
+    let sepSign = 0;
     if (sepEntry) {
       sepSign = sepEntry.cote === "gauche" ? -1 : 1;
       const mid = sepSign * (sepEntry.separateur[0] + sepEntry.separateur[1]) / 2;
@@ -355,11 +364,10 @@ const Nuage = (() => {
         a <= mid && mid <= b ? 0 : Infinity) <= 2).sort((p, q) => Math.abs((p[0] + p[1]) / 2 - mid) - Math.abs((q[0] + q[1]) / 2 - mid));
       if (near.length) {
         out.separateur = near[0];
-        sepEnd = Math.max(Math.abs(near[0][0]), Math.abs(near[0][1]));
       }
     }
-    // Travers voisins pour le bord d'enrobé : chacun sa case et son enrobé (la route peut tourner sous ±STRIP)
-    const sections = PAVED_STEPS.map((at) => {
+    // Travers voisins pour les tirets : chacun sa case et son enrobé (la route peut tourner sous ±STRIP)
+    const sections = SECTION_STEPS.map((at) => {
       const near = new Map();
       for (const [along, across, i] of soil) {
         if (Math.abs(along - at) > STRIP) continue;
@@ -371,9 +379,8 @@ const Nuage = (() => {
       return { at, rows,
         ref: median([...rows].filter(([k]) => Math.abs(k * BIN) <= (profile.origine === "caméra" ? 1.5 : 3)).map(([, i]) => i)) };
     }).filter((s) => s.ref);
-    // Bords de chaussée : jusqu'au bord du calcul (plateforme) + 1 m ; du côté du séparateur, au-delà de lui. Bord de
-    // l'enrobé si au moins 3 travers le trouvent, sinon ligne de rive (tirets vus sur les travers voisins compris) ou fin de l'enrobé
-    const found = {};
+    // Tirets (lignes blanches vues sur les travers voisins) de chaque côté, sur la chaussée seulement (hors séparateur) :
+    // l'herbe est mouchetée de cases claires ; jusqu'au bord du calcul + 1 m
     const dashes = dashedLines(sections.map((s) => {
       const row = [...s.rows].sort((a, b) => a[0] - b[0]).map(([k, i]) => ({ x: k * BIN, i }));
       return [s.at, brightRuns(row, s.ref).filter(([, , narrow]) => narrow).map(([k, w]) => (row[k].x + row[w].x) / 2)];
@@ -381,31 +388,13 @@ const Nuage = (() => {
     for (const [name, sign] of [["gauche", -1], ["droit", 1]]) {
       const e = main.find((m) => m.cote === name);
       if (!e) continue;
-      const from = sign === sepSign && out.separateur ? sepEnd : 1.0;
-      found[name] = sections.map((s) => pavedEdge(s.rows, sign, from, Math.max(PAVED_REACH, e.bord + PAVED_BEYOND), s.ref));
-      const xs = found[name].filter((x) => x !== null);
-      // Tirets de ce côté, sur la chaussée seulement (hors séparateur) : l'herbe est mouchetée de cases claires
-      const reach = xs.length >= 3 ? Math.abs(median(xs)) : e.bord + 1;
+      const reach = e.bord + 1;
       for (const x of dashes) {
         if (sign * x < 0 || sign * x > reach || lines.some((l) => Math.abs(l - x) <= LINE_MATCH)) continue;
         if (out.separateur && x >= out.separateur[0] && x <= out.separateur[1]) continue;
         lines.push(x);
         const cell = cells.find((c) => Math.abs(c.x - x) <= BIN / 2);
         if (cell?.kind === "enrobé") cell.kind = "peinture";
-      }
-      out.bords[name] = xs.length >= 3 ? { x: median(xs), comment: "enrobé" }
-        : edge(cells, sign, from, e.bord + 1, [profile.axe ?? null, e.autre_axe ? sign * e.autre_axe : null]);
-    }
-    // Largeur d'enrobé de la chaussée de l'origine, travers par travers : du séparateur, s'il est de ce côté, au bord opposé
-    const inner = out.separateur ? Math.min(Math.abs(out.separateur[0]), Math.abs(out.separateur[1])) : null;
-    if (!out.separateur || out.separateur[0] > 0 || out.separateur[1] < 0) {
-      const [left, right] = ["gauche", "droit"]
-        .map((name) => (out.separateur && name === (sepSign < 0 ? "gauche" : "droit") ? null : found[name]));
-      const widths = sections.map((_, k) => (left ? left[k] : -inner) === null || (right ? right[k] : inner) === null ? null
-        : (right ? right[k] : inner) - (left ? left[k] : -inner)).filter((w) => w !== null && !Number.isNaN(w));
-      if (widths.length >= 3) {
-        const m = median(widths);
-        out.largeur = { m, plus: Math.max(0.1, 1.48 * median(widths.map((w) => Math.abs(w - m)))) };
       }
     }
     return out;
@@ -476,10 +465,8 @@ const Nuage = (() => {
       const room = DECK_REACH + 2 * DECK_CELL, xs = seeds.map((p) => p[0]), ys = seeds.map((p) => p[1]);
       const box = [Math.min(...xs) - room, Math.min(...ys) - room, Math.max(...xs) + room, Math.max(...ys) + room];
       const d = Math.max(box[2] - o[0], o[0] - box[0], box[3] - o[1], o[1] - box[1]) / 70000;  // degrés : large partout en métropole
-      const response = await fetch(`${WFS}&BBOX=${lat - d},${lon - d},${lat + d},${lon + d},urn:ogc:def:crs:EPSG::4326`);
-      if (!response.ok) throw new Error(`nuage LiDAR : métadonnées IGN, HTTP ${response.status}`);
       const points = [];
-      for (const m of (await response.json()).features || []) {
+      for (const m of await tilesAround(lon, lat, d)) {
         const tile = await openTile(m.properties.url_npl), nodes = await nodesIn(tile, box);
         const deepest = Math.max(...nodes.map((n) => n.d));
         // shortcut: les deux niveaux les plus fins, comme l'analyse fine ; tout lire si un tablier peu dense manque
@@ -504,5 +491,7 @@ const Nuage = (() => {
     return { height: found.height, below: found.below };
   }
 
-  return { analyse, toL93, pavedEdge, brightRuns, dashedLines, bridgeFall, useGeoCache };
+  return { analyse, toL93, tilesAround, brightRuns, grassRuns, dashedLines, stripTest, bridgeFall, useGeoCache };
 })();
+
+export { Nuage };

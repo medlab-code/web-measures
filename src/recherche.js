@@ -4,6 +4,8 @@
 // Recherche de lieux sur la carte : commune, lieu-dit, voie ou adresse, par l'autocomplétion
 // du service de géocodage de la Géoplateforme (adresses de la BAN et toponymes de l'IGN).
 
+import { Attente } from "./attente.js";
+
 const Recherche = (() => {
   const COMPLETION = "https://data.geopf.fr/geocodage/completion";
   const WFS = "https://data.geopf.fr/wfs/ows";
@@ -47,9 +49,13 @@ const Recherche = (() => {
   function attach(map) {
     const box = document.createElement("div");
     box.className = "recherche";
-    box.innerHTML = '<input type="search" placeholder="Rechercher un lieu…" aria-label="Rechercher un lieu"'
+    box.innerHTML = '<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
+      + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'
+      + '<input type="search" placeholder="Rechercher un lieu…" aria-label="Rechercher un lieu"'
       + ' autocomplete="off" spellcheck="false"><ul role="listbox" hidden></ul>';
     map.getContainer().append(box);
+    const filigrane = map.getContainer().querySelector("#filigrane-carte");
+    if (filigrane) box.append(filigrane);  // collé à gauche de la recherche (style.css), quelle que soit la taille des boutons
     const input = box.querySelector("input");
     const list = box.querySelector("ul");
     let results = [], active = -1, timer = null, asked = 0, chosen = 0;
@@ -97,13 +103,22 @@ const Recherche = (() => {
       const commune = r.kind === "municipality" || (r.poiType || []).includes("commune");
       map.flyTo({ center: [r.x, r.y], zoom, duration: FLIGHT });  // tout de suite, sans attendre le contour
       if (!commune) return;
-      // Commune : son contour tracé, puis la carte cadrée dessus quand il arrive
+      // Commune : son contour tracé, puis la carte cadrée dessus quand il arrive ; attente au centre de la carte (Attente) : coche à l'arrivée,
+      // croix et message visible si le contour manque (la carte reste sur le lieu). Pas d'animation pendant la frappe des suggestions.
+      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.loupe, message: "Recherche du lieu…" });
       communeOutline(r.x, r.y).then((feature) => {
-        if (ticket !== chosen) return;  // autre lieu choisi entre-temps
+        if (ticket !== chosen) {  // autre lieu choisi entre-temps
+          attente.fin();
+          return;
+        }
         if (!feature) throw new Error("contour introuvable");
         outline?.setData({ type: "FeatureCollection", features: [feature] });
         map.fitBounds(bounds(feature.geometry), { padding: 30, duration: FLIGHT });
-      }).catch((error) => console.warn("Contour de la commune :", error));
+        attente.ok();
+      }).catch((error) => {
+        console.warn("Contour de la commune :", error);
+        attente.echec("Contour de la commune introuvable");
+      });
     }
 
     input.addEventListener("input", () => {
@@ -155,3 +170,5 @@ const Recherche = (() => {
 
   return { attach, communeOutline };
 })();
+
+export { Recherche };

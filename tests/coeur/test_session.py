@@ -10,6 +10,7 @@ Scène : deux photos 360° à 6 m l'une de l'autre sur une route nord-sud (cap 0
 
 import math
 import unittest
+from unittest import mock
 
 from support import distance, module, point
 
@@ -62,7 +63,7 @@ class TiltOnClick(Base):
     def test_started_by_click(self):
         asked = []
         self.s.tilts.check = lambda item, cal, done=None: asked.append(item["id"])
-        self.s.set_mode("road")
+        self.s.set_mode("height")
         self.s.set_picture(self.p1)
         self.assertEqual(asked, [])  # arrivée sur la photo : rien
         self.s.click(*direction(0.0, (4.0, 9.0, 0.0)))
@@ -72,11 +73,11 @@ class TiltOnClick(Base):
 
 
 class Epipolar(Base):
-    """Visées des autres photos tracées dans la photo affichée (largeur, mesure libre)."""
+    """Visées des autres photos tracées dans la photo affichée (relevé de points)."""
 
     def test_target_on_the_line(self):
         edge = (4.0, 9.0, 0.0)
-        self.s.set_mode("road")
+        self.s.set_mode("tri")
         self.aim(self.p1, 0.0, edge)
         self.s.set_picture(self.p2)
         lines = [m for m in self.s.viewer_marks() if m["epipolar"]]
@@ -99,7 +100,7 @@ class Epipolar(Base):
 
 
 class UndoLastPoint(Base):
-    """« Effacer » sans rien en cours : le dernier point posé (sommet, bord, A, point gardé)."""
+    """« Effacer » sans rien en cours : le dernier point posé (sommet, A, point gardé)."""
 
     def test_height_then_reference(self):
         foot = (5.0, 3.0, 0.0)
@@ -122,45 +123,18 @@ class UndoLastPoint(Base):
         self.s.keep_point()
         self.assertEqual(self.s.ref_point["name"], "A")  # lettre réutilisée
 
-    def test_free_measure(self):
+    def test_kept_points(self):
         self.s.set_mode("tri")
         for target in ((5.0, 3.0, 0.0), (5.0, 8.0, 0.0)):
             self.aim(self.p1, 0.0, target)
             self.aim(self.p2, 6.0, target)
             self.s.keep_point()
-        self.assertEqual((len(self.s.points), len(self.s.links)), (2, 1))
+        self.assertEqual(len(self.s.points), 2)
         self.assertIn("Point B effacé", self.s.clear())
-        self.assertEqual((len(self.s.points), len(self.s.links)), (1, 0))
+        self.assertEqual(len(self.s.points), 1)
         self.aim(self.p1, 0.0, (5.0, 3.0, 0.0))
         self.s.clear()  # visée en cours : seulement elle
         self.assertEqual(len(self.s.points), 1)
-
-
-class WidthReference(Base):
-    """Largeur : croix A et droite de mesure là où A a été visé (croix bleue de la visée)."""
-
-    def test_cross_where_aimed(self):
-        # Bord visé 15 cm sous le sol supposé (caniveau) : la projection au sol plat tomberait à
-        # côté ; la croix A reste sur la visée, et la droite de mesure passe par elle
-        edge = (4.0, 9.0, -0.15)
-        self.s.set_mode("road")
-        self.aim(self.p1, 0.0, edge)
-        self.aim(self.p2, 6.0, edge)
-        self.s.keep_point()
-        ref = self.s.ref_point
-        ref["road"] = {"axis": 0.0, "source": "BD TOPO"}  # pas de lecture réseau dans les tests
-        self.s.set_picture(self.p2)
-        aimed = direction(6.0, edge)
-        mark = self.s._reference_mark()["points"][0]
-        self.assertAlmostEqual(mark["yaw"], aimed[0], places=6)
-        self.assertAlmostEqual(mark["pitch"], aimed[1], places=6)
-        flat = self.s._project(ref["lon"], ref["lat"])
-        self.assertGreater(abs(flat["pitch"] - aimed[1]), math.radians(0.3))  # projection : à côté
-        guide = self.s._guide_mark(ref["road"])["points"]
-        near = min(guide, key=lambda p: math.hypot(p["yaw"] - aimed[0], p["pitch"] - aimed[1]))
-        self.assertLess(math.hypot(near["yaw"] - aimed[0], near["pitch"] - aimed[1]), math.radians(0.3))
-        ref["moved"] = True  # déplacé à la main le long de la droite : projection
-        self.assertAlmostEqual(self.s._reference_mark()["points"][0]["pitch"], flat["pitch"], places=6)
 
 
 class NameSide(unittest.TestCase):
@@ -175,111 +149,6 @@ class NameSide(unittest.TestCase):
         self.assertEqual(beside({"yaw": r(10), "pitch": 0.0}, [horizontal]), "below")
         self.assertIsNone(beside({"yaw": 0.0, "pitch": r(20)}, [vertical]))  # bout du trait
         self.assertIsNone(beside({"yaw": r(3), "pitch": r(10)}, [vertical]))  # à côté
-
-
-class EdgeB(Base):
-    """Largeur : bord B triangulé à son tour, après le clic simple."""
-
-    def width(self):
-        a, b = (4.0, 9.0, 0.0), (-3.5, 9.6, 0.0)  # bords opposés, la route nord-sud (axe 0°)
-        self.s.set_mode("road")
-        self.aim(self.p1, 0.0, a)
-        self.aim(self.p2, 6.0, a)
-        self.s.keep_point()
-        self.s.ref_point["road"] = {"axis": 0.0, "source": "BD TOPO"}  # pas de lecture réseau
-        self.s.set_picture(self.p1)
-        yaw, pitch = direction(0.0, b)
-        self.s.click(yaw + math.radians(1.5), pitch)  # clic simple un peu à côté du bord
-        return a, b
-
-    def test_offer_then_triangulate(self):
-        a, b = self.width()
-        m = self.s._widths()[0]
-        clicked = m.result["value"]
-        self.assertEqual(self.s.state()["edge_b"], "B")  # bouton proposé après le clic simple, avec la lettre
-        self.s.start_edge_b()
-        state = self.s.state()
-        self.assertTrue(state["edge_b_aiming"] and state["aiming"])
-        self.assertFalse(state["edge_b"])
-        self.assertIsNone(state["new_measure"])
-        self.assertIn("passez à la photo suivante", self.s.status().lower())
-        # Le clic rapide est déjà la première visée, depuis la photo de la mesure
-        self.assertEqual([s["pic"] for s in self.s.triangulator.sightings], ["p1"])
-        self.assertEqual(self.s.state()["guide"]["reference"], "p1")
-        self.assertTrue(any(m["sighting"] for m in self.s.viewer_marks()))
-        self.aim(self.p1, 0.0, b)  # visée refaite sur le bord exact (elle remplace le clic)
-        self.s.set_picture(self.p2)
-        # Autre photo : seulement les visées (et le trait de celle de la photo de la mesure)
-        self.assertTrue(all(m["sighting"] or m["epipolar"] for m in self.s.viewer_marks()))
-        self.aim(self.p2, 6.0, b)
-        marks = self.s.viewer_marks()
-        self.assertTrue(marks and all(m["sighting"] or m["epipolar"] for m in marks))  # sans droite ni largeur
-        self.s.keep_point()
-        self.assertEqual(self.s.take_goto(), "p1")  # retour sur la photo de référence
-        self.assertIsNone(self.s.take_frame())  # pas encore sur la photo de référence
-        self.s.set_picture(self.p1)
-        frame = self.s.take_frame()  # largeur entière : A et B
-        self.assertEqual(len(frame), 2)
-        on_line = direction(0.0, (b[0], a[1], 0.0))  # B ramené sur la droite passant par A (#37)
-        self.assertAlmostEqual(frame[1][0], on_line[0], places=6)
-        self.assertIsNone(self.s.take_frame())  # une seule fois
-        marks = self.s.viewer_marks()
-        self.assertTrue(any(m["guide"] for m in marks))  # droite de mesure de retour
-        # Une seule croix pour B : celle de la largeur, sur la droite de mesure, pas là où B a été visé (#37)
-        width = next(mk for mk in marks if mk["label"].startswith("↔"))
-        self.assertAlmostEqual(width["points"][1][0], on_line[0], places=6)
-        self.assertAlmostEqual(width["points"][1][1], on_line[1], places=6)
-        self.assertGreater(abs(width["points"][1][0] - direction(0.0, b)[0]), 0.01)
-        lone = [mk for mk in marks if not mk["label"] and not mk["guide"] and not mk["name"] and not mk["sighting"]]
-        self.assertEqual(lone, [])  # pas de croix « B » à part (point gardé)
-        self.assertIsNotNone(m.edge_b)
-        self.assertEqual(m.edge_b["name"], "B")
-        self.assertAlmostEqual(m.result["value"], 7.5, places=2)  # 4 − (−3,5), perpendiculaire à l'axe
-        self.assertNotAlmostEqual(clicked, m.result["value"], places=2)
-        self.assertIn("entre les points triangulés A et B", m.status())
-        self.assertEqual([v["nom"] for _, _, v in self.s.points], ["A", "B"])
-        self.assertFalse(self.s.state()["edge_b"])  # déjà triangulé
-        triangulation = module("core.triangulation")
-        bx, by = triangulation._local(*m.result["points"][1], *point(0.0, 0.0))
-        self.assertAlmostEqual(by, 9.0, places=2)  # B ramené sur la droite passant par A
-
-    def test_provisional_name(self):
-        # Bord cliqué : nom provisoire (lettre suivante), gardé quand le bord est triangulé
-        a, b = self.width()
-        ends = lambda: [(mk["end"], mk["names"]) for mk in self.s.viewer_marks() if mk["end"]]
-        # Nom du bord dans l'étiquette de la largeur, pas à part
-        self.assertEqual(ends(), [({"name": "B", "provisional": True}, ["A", "B"])])
-        self.assertEqual([mk["label"] for mk in self.s.viewer_marks() if mk["name"]], ["A"])
-        self.s.start_edge_b()
-        self.aim(self.p2, 6.0, b)
-        self.s.keep_point()
-        self.s.set_picture(self.p1)
-        self.assertEqual(ends(), [({"name": "B", "provisional": False}, ["A", "B"])])  # même lettre, triangulé
-        self.assertEqual([mk["label"] for mk in self.s.viewer_marks() if mk["name"]], ["A"])  # B dans l'étiquette
-        self.assertEqual([v["nom"] for _, _, v in self.s.points], ["A", "B"])
-        self.assertEqual(self.s.named, 2)  # point suivant : C
-
-    def test_undo_triangulated_edge(self):
-        # « Effacer » après le bord triangulé : la largeur et son point B gardé partent ensemble
-        a, b = self.width()
-        self.s.start_edge_b()
-        self.aim(self.p2, 6.0, b)
-        self.s.keep_point()
-        self.assertEqual([v["nom"] for _, _, v in self.s.points], ["A", "B"])
-        self.assertIn("Bord opposé effacé", self.s.clear())
-        self.assertEqual(self.s._widths(), [])
-        self.assertEqual([v["nom"] for _, _, v in self.s.points], ["A"])
-
-    def test_cancel_keeps_click(self):
-        self.width()
-        m = self.s._widths()[0]
-        value = m.result["value"]
-        self.s.start_edge_b()
-        self.aim(self.p1, 0.0, (-3.5, 9.6, 0.0))
-        self.assertIn("abandonnée", self.s.clear())
-        self.assertIsNone(m.edge_b)
-        self.assertEqual(m.result["value"], value)
-        self.assertTrue(self.s.state()["edge_b"])  # de nouveau proposé
 
 
 class Guided(Base):
@@ -316,26 +185,40 @@ class Guided(Base):
         self.assertIsNone(self.s.take_goto())  # une seule fois
         self.assertIsNone(self.s.state()["guide"])
 
-    def test_width_goes_towards_the_point(self):
-        # Bord visé devant (vers le nord, sens de la séquence) : photos suivantes, jamais en arrière
-        p0, p1, p2, p3 = linked(("p0", 0.0), ("p1", 5.0), ("p2", 10.0), ("p3", 15.0))
-        edge = (3.0, 13.0, 0.0)
-        self.s.set_mode("road")
-        self.aim(p1, 5.0, edge)
-        self.assertEqual([c["id"] for c in self.s.state()["guide"]["choices"]], ["p2"])
-        self.assertEqual(self.s.state()["guide"]["choices"][0]["label"], "Photo suivante")
-        self.aim(p2, 10.0, edge)
-        self.assertEqual([c["id"] for c in self.s.state()["guide"]["choices"]], ["p3"])
-        self.assertEqual(self.s.state()["guide"]["choices"][0]["label"], "3e visée : photo suivante")
-        self.s.set_picture(p1)  # revenu sur la référence
-        self.assertEqual(self.s.state()["guide"]["choices"][0]["label"], "3e visée : 2 photos en avant")
-        # Visé vers l'arrière : on remonte la séquence
-        self.s.clear_all()
-        self.aim(p2, 10.0, (3.0, -2.0, 0.0))
-        self.assertEqual([c["id"] for c in self.s.state()["guide"]["choices"]], ["p1"])
-
-
 class Height(Base):
+    def test_far_reference_top_not_refused(self):
+        # Point de référence triangulé à plus de 60 m (portée du sol) : le pied est le point
+        # triangulé, la hauteur n'en dépend pas ; le sommet n'est pas refusé
+        far = linked(("f1", 0.0), ("f2", 60.0))
+        foot, top = (60.0, 90.0, 0.0), (60.0, 90.0, 4.0)
+        self.s.set_mode("height")
+        self.aim(far[0], 0.0, foot)
+        self.aim(far[1], 60.0, foot)
+        self.s.keep_point()
+        self.assertGreater(math.hypot(60.0, 30.0), 60.0)
+        text = self.s.click(*direction(60.0, top))
+        self.assertTrue(text.startswith("Hauteur : "), text)
+        self.assertAlmostEqual(self.s._heights()[0].result["value"], 4.0, delta=0.3)
+
+    def test_refused_top_gives_step_message(self):
+        # Sommet cliqué derrière la photo : refusé ; take_refusal donne la raison et la consigne
+        # de l'étape du sommet (pas celle du pied), une seule fois
+        foot = (5.0, 3.0, 0.0)
+        self.s.set_mode("height")
+        self.aim(self.p1, 0.0, foot)
+        self.aim(self.p2, 6.0, foot)
+        self.s.keep_point()
+        yaw, pitch = direction(6.0, (5.0, 3.0, 4.0))
+        self.assertEqual(self.s.take_refusal(), "")
+        self.s.click(yaw + math.pi, 0.3)
+        text = self.s.take_refusal()
+        self.assertIn("sommet", text)
+        self.assertNotIn("au pied de l'objet", text)
+        self.assertEqual(self.s.take_refusal(), "")
+        text = self.s.click(yaw, pitch)  # clic valable : plus de refus
+        self.assertTrue(text.startswith("Hauteur : 4,00 m"), text)
+        self.assertEqual(self.s.take_refusal(), "")
+
     def test_reference_then_top(self):
         foot, top = (5.0, 3.0, 0.0), (5.0, 3.0, 4.0)
         self.s.set_mode("height")
@@ -535,7 +418,7 @@ class Height(Base):
     def test_reference_moved_by_hand_stays(self):
         self.reference_and_height()
         ref = self.s.ref_point
-        ref["moved"] = True  # recalé à la main (largeur : le long de la droite de mesure)
+        ref["moved"] = True  # recalé à la main
         start = (ref["lon"], ref["lat"])
         self.tilt("p2", 90.0)
         self.assertEqual((ref["lon"], ref["lat"]), start)
@@ -626,7 +509,7 @@ class Height(Base):
         foot = (3.0, 20.0, 0.0)
         with mock.patch.object(tools.host, "ngf_altitude", lambda lon, lat, h: 300.0 + CAMERA), \
                 mock.patch.object(session.host, "fetch_json", fetch):
-            self.s.set_mode("road")
+            self.s.set_mode("height")
             self.aim(self.p1, 0.0, foot)
             self.aim(self.p2, 6.0, foot)
             self.s.keep_point()
@@ -676,7 +559,7 @@ class Height(Base):
         foot = (3.0, 20.0, 0.0)
         with mock.patch.object(tools.host, "ngf_altitude", lambda lon, lat, h: 300.0 + CAMERA), \
                 mock.patch.object(session.host, "fetch_json", lambda url, cb, **kw: pending.append(cb)):
-            self.s.set_mode("road")
+            self.s.set_mode("height")
             self.aim(self.p1, 0.0, foot)
             self.aim(self.p2, 6.0, foot)
             self.s.keep_point()
@@ -777,6 +660,27 @@ class BridgeAlert(Base):
         self.s.set_picture(self.p2)  # même pont, 6 m plus loin
         self.assertIsNone(self.s.take_bridge_alert())
 
+    def test_photo_marked_on_opening(self):
+        """Photo sur un pont : marquée dès son ouverture, hors mesure (LiDAR écarté) ; démarquée au-delà du pont."""
+        self.s.set_active(False)
+        self.s.set_picture(self.p1)
+        self.assertIn(self.p1["id"], self.s.calibration.bridge_pics)
+        self.s.set_picture(self.far)
+        self.assertNotIn(self.far["id"], self.s.calibration.bridge_pics)
+        self.assertFalse(self.s.bridge)  # la case « Sur un pont » n'est pas cochée pour autant
+
+    def test_neighbour_marked_without_display(self):
+        """mark_bridge marque une photo voisine (vue du dessus) sans l'afficher ; marque inchangée, None, pendant la lecture."""
+        self.s.set_active(False)
+        self.assertTrue(self.s.mark_bridge(self.p2))
+        self.assertIn(self.p2["id"], self.s.calibration.bridge_pics)
+        self.assertFalse(self.s.mark_bridge(self.far))
+        self.assertNotIn(self.far["id"], self.s.calibration.bridge_pics)
+        self.s.roads._sections.clear()
+        with mock.patch.object(self.s.roads, "bridge", return_value=module("core.roads").PENDING):
+            self.assertIsNone(self.s.mark_bridge(self.far))
+        self.assertIn(self.far["id"], self.s._bridge_waiting_items)  # refait à l'arrivée des tronçons
+
     def test_not_when_checked_or_inactive(self):
         self.s.set_picture(self.p1)
         self.s.set_active(False)
@@ -822,90 +726,20 @@ class BridgeAlert(Base):
         self.assertIsNone(self.s.take_bridge_alert())
 
 
-class Width(Base):
-    def test_locked_until_new_measure(self):
-        # Bord A à 5 m à l'est, route nord-sud : droite de mesure est-ouest à 3 m au nord
-        a = (5.0, 3.0, 0.0)
-        self.s.set_mode("road")
-        self.aim(self.p1, 0.0, a)
-        self.aim(self.p2, 6.0, a)
-        self.s.keep_point()
-        self.assertIsNone(self.s.state()["new_measure"])
-        text = self.s.click(*direction(6.0, (-3.0, 3.0, 0.0)))
-        self.assertIn("Nouvelle mesure depuis A", text)
-        self.assertEqual(self.s.state()["new_measure"], "A")
-        # Vue vers le sud depuis (0, 6) : A (est) à gauche de B (ouest), son nom à sa gauche
-        # A seul à part ; le bord cliqué, nom provisoire, dans l'étiquette de la largeur
-        self.assertEqual([(m["label"], m["side"]) for m in self.s.viewer_marks() if m["name"]], [("A", "left")])
-        self.assertEqual([m["end"] for m in self.s.viewer_marks() if m["end"]], [{"name": "B", "provisional": True}])
-        # Autre clic hors des croix : pas d'autre largeur, consigne d'ajustement
-        text = self.s.click(*direction(6.0, (-6.0, 3.0, 0.0)))
-        self.assertTrue(text.startswith("Largeur mesurée depuis le point A"), text)
-        self.assertEqual(len(self.s._widths()), 1)
-        # Les points restent ajustables : croix du bord, flèche, Entrée
-        self.s.click(*direction(6.0, (-3.0, 3.0, 0.0)))
-        self.assertTrue(self.s.state()["point_sel"])
-        self.s.nudge_point("up")
-        self.s.finish_point()
-        self.assertEqual(len(self.s._widths()), 1)
-        # « Nouvelle mesure depuis A » : le clic suivant donne une seconde largeur
-        self.s.new_measure()
-        self.assertIsNone(self.s.state()["new_measure"])
-        self.s.click(*direction(6.0, (-6.0, 3.0, 0.0)))
-        self.assertEqual(len(self.s._widths()), 2)
-        self.assertEqual(self.s.state()["new_measure"], "A")
-        # Nouveau point de référence : plus de verrou
-        self.s.new_reference()
-        self.assertIsNone(self.s.state()["new_measure"])
+class KeptPoints(Base):
+    """Points gardés du mode « tri » du cœur (relevé d'objets) : nommés, sans distance entre eux."""
 
-
-    def test_reference_recaled_on_the_line(self):
-        # A visé à (5, 3), route nord-sud : droite de mesure y = 3. Recalé depuis la visionneuse,
-        # A glisse sur la droite (jamais retriangulé ailleurs), avant comme après la largeur
-        a = (5.0, 3.0, 0.0)
-        self.s.set_mode("road")
-        self.aim(self.p1, 0.0, a)
-        self.aim(self.p2, 6.0, a)
-        self.s.keep_point()
-        ref = self.s.ref_point
-        self.s.set_picture(self.p1)  # photo à (0, 0) : voit la droite assez en biais
-        self.s.click(*direction(0.0, a))  # clic sur la croix de A : sélectionné
-        self.assertTrue(self.s.state()["point_sel"])
-        self.assertTrue(any(p[2] for m in self.s.viewer_marks() for p in m["points"]))
-        # Clic visant (10, 5), hors de la droite : A va où la visée la coupe, en (6, 3)
-        text = self.s.click(*direction(0.0, (10.0, 5.0, 0.0)))
-        self.assertIn("le long de la droite de mesure", text)
-        self.assertFalse(self.s.state()["point_sel"])
-        self.assertLess(distance((ref["lon"], ref["lat"]), point(6.0, 3.0)), 0.01)
-        self.assertEqual(self.s.points[0][:2], (ref["lon"], ref["lat"]))  # le point gardé suit
-        # Largeur depuis A recalé, puis A recalé : la largeur suit, le bord reste
-        self.s.click(*direction(0.0, (-3.0, 3.0, 0.0)))
-        self.assertAlmostEqual(self.s._widths()[0].result["value"], 9.0, places=2)
-        self.s.select_point(*direction(0.0, (6.0, 3.0, 0.0)))
-        self.assertEqual(self.s.width_sel[1], 0)
-        self.s.click(*direction(0.0, (5.0, 3.0, 0.0)))
-        self.assertAlmostEqual(self.s._widths()[0].result["value"], 8.0, places=2)
-        # Au clavier : 1 cm le long de la droite
-        self.s.select_point(*direction(0.0, (5.0, 3.0, 0.0)))
-        self.s.nudge_point("up")
-        self.s.finish_point()
-        self.assertAlmostEqual(abs(self.s._widths()[0].result["value"] - 8.0), 0.01, places=4)
-        self.assertLess(distance((ref["lon"], ref["lat"]), point(5.0, 3.0)), 0.02)
-
-
-class FreeMeasure(Base):
-    def test_distance_between_points(self):
+    def test_points_without_distance(self):
         a, b = (5.0, 3.0, 0.0), (5.0, 7.0, 0.0)
         self.s.set_mode("tri")
         for target in (a, b):
             self.aim(self.p1, 0.0, target)
             self.aim(self.p2, 6.0, target)
             text = self.s.keep_point()
-        self.assertIn("Distance A–B : 4,00 m", text)
+        self.assertIn("Point B gardé", text)
+        self.assertNotIn("Distance", text)
         self.assertEqual(sorted(m["label"] for m in self.s.viewer_marks() if m["name"]), ["A", "B"])
-        self.assertEqual([r["kind"] for r in self.s.results()], ["point", "point", "distance"])
-        # Carte cadrée sur le segment qui vient d'être mesuré
-        self.assertEqual(self.s.focus()[-1], "segment")
+        self.assertEqual([r["kind"] for r in self.s.results()], ["point", "point"])
 
     def test_one_sighting_per_photo(self):
         self.s.set_mode("tri")
@@ -920,12 +754,12 @@ if __name__ == "__main__":
 
 
 class CameraOf(Base):
-    """Hauteur de caméra d'une photo (Session.camera_of) : mesurée, calée, monture du véhicule, puis le réglage."""
+    """Hauteur de caméra d'une photo (Session.camera_of) : calée, monture du véhicule, écart RTK − sol, puis le réglage (#59)."""
 
     def test_ordre(self):
         s, item = self.s, {"collection": "s1"}
         measured = {"precise": True, "count": 0, "lidar": True, "height": 2.4, "spread": 0.02}
-        self.assertEqual(s.camera_of(item, measured), (2.4, "altitude GPS", 0.02))
+        self.assertEqual(s.camera_of(item, measured), (2.4, "altitude GPS", 0.02))  # sans monture ni calée : l'écart RTK − sol
         self.assertEqual(s.camera_of(item, measured, sequence_only=True)[1], None)  # photo seule : pas sur la séquence
         self.assertEqual(s.camera_of(item, {"precise": True, "lidar": False, "height": 2.4})[:2], (CAMERA, None))
         s._mount_height = lambda it: (2.07, 0.04)  # véhicule connu (la page : monture du CD21 d'après la date)
@@ -933,4 +767,25 @@ class CameraOf(Base):
         self.assertEqual(s.camera_of(item, None, mount=False)[:2], (CAMERA, None))
         s.calibration.camera = lambda seq: {"height": 1.95, "sigma": 0.1} if seq == "s1" else None
         self.assertEqual(s.camera_of(item, None), (1.95, "calée", 0.1))  # calée : avant la monture
-        self.assertEqual(s.camera_of(item, measured)[1], "altitude GPS")  # mesurée : avant tout
+        self.assertEqual(s.camera_of(item, measured)[1], "calée")  # calée : avant l'écart RTK − sol
+        s.calibration.camera = lambda seq: None
+        self.assertEqual(s.camera_of(item, measured), (2.07, "monture", 0.04))  # monture : avant l'écart RTK − sol (borne, #59)
+        self.assertEqual(s.camera_of(item, measured, mount=False)[:2], (2.4, "altitude GPS"))  # sans monture : l'écart RTK − sol
+
+    def test_clic_de_sa_photo(self):
+        """Les mesures dépendantes de H prennent la hauteur de la photo de chaque clic (monture, écart RTK − sol, calée), pas le
+        réglage seul (#59, étape 2) : p1 de monture 2,07 m, p2 sans monture ; texte, source et incertitude suivent."""
+        s = self.s
+        s._mount_height = lambda it: (2.07, 0.04) if it["id"] == "p1" else None
+        s.set_picture(self.p1)
+        s.set_picture(self.p2)  # p1 reste connue (photo_items) : son clic garde sa hauteur
+        c1 = {"pic": "p1", "sequence": "s1"}
+        c2 = {"pic": "p2", "sequence": "s1"}
+        self.assertEqual(s.tool.camera_full(c1), (2.07, "monture", 0.04))
+        self.assertEqual(s.tool.camera_for(c1), 2.07)  # ancien code : le réglage, 1,90
+        self.assertEqual(s.tool.camera_full(c2), (CAMERA, None, 0.15))
+        s.calibration.camera = lambda seq: {"height": 1.95, "sigma": 0.1}
+        self.assertEqual(s.tool.camera_full(c1), (1.95, "calée", 0.1))
+        s.calibration.camera = lambda seq: None
+        s.tool.camera_host = None  # cœur seul : réglage
+        self.assertEqual(s.tool.camera_full(c1), (CAMERA, None, 0.15))

@@ -5,6 +5,8 @@
 
 Liste du 15/11/2026 : P2 et P5 faites, P1 écartée, P3 pour la phase de déploiement, le reste à faire. Point de départ : ce que la page exporte et importe ce jour-là.
 
+Note du 04/12/2026 : l'onglet Parcours et la vidéo ont été retirés du site le 03/12/2026 (#44) ; ce qui concerne les parcours exportés ou importés ci-dessous est historique.
+
 Ordre proposé :
 1. P2 faite (P1 écartée, P3 au déploiement).
 2. P4 si des couches à vérifier se partagent entre collègues, P5 si l'on se passe la main sur des chantiers.
@@ -49,7 +51,7 @@ sans la mesure), indépendant de l'adresse du site, que « Aller à la photo » 
   (favoris, parcours, calage, modèles, couche, mesures) et rangé au bon endroit, avec un message (« 3 parcours
   ajoutés »). Les boutons actuels peuvent rester.
 - **Noms** : type, lieu, date, éventuellement initiales (P3) : `mesures RD974 PR12 2026-11-15.geojson`,
-  `calage CD21 2025.json`.
+  `calage campagne 2025.json`.
 
 **P3. Nom de l'opérateur.** *Pour plus tard (15/11/2026, demande de l'auteur) : à la phase de déploiement ; le projet est encore en phase de preuve de concept.*
 - **Principe** : réglage « Votre nom ou vos initiales », gardé dans le navigateur, écrit dans une colonne `auteur` des

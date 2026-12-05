@@ -5,7 +5,7 @@
      - Pouilly-en-Auxois (photo imajbox, position RTK) : précision vérifiée, hauteur de caméra
        d'après l'altitude GPS, capture HD (Pyodide d'arrière-plan) ;
      - Montbard (photo imajbox) : inclinaison automatique (Pyodide d'arrière-plan) ;
-     - Dijon (photo grand public) : largeur de chaussée, recalage d'un point, longueur,
+     - Dijon (photo grand public) : recalage d'un point, longueur,
        hauteur, triangulation depuis deux photos, calage de l'inclinaison.
      Journal sous la page et sur la sortie de tools/serveur-essai.py. Voir CLAUDE.md pour le
      lancer dans Chrome sans fenêtre. -->
@@ -52,20 +52,28 @@ async function feature(id) {
       && shown("communes") === (doc.querySelector("#fond").value === "noms" ? "visible" : "none"),
       ["departements", "metropoles", "communes"].map(shown).join(","));
   }
+  {  // Services vérifiés une fois le calcul prêt, par de petites requêtes (tuile, objet, 16 octets du géoïde : plage
+    // demandée) ; tous accessibles
+    const infos = () => doc.querySelector("#reseau-infos").textContent;
+    await soon(() => /^\d+ services sur \d+ accessibles$/.test(infos()) || /sans réponse|bloqué/.test(infos()), 45000);  // un échec est réessayé (15 s au plus, 2 s, 15 s)
+    const failed = [...doc.querySelectorAll("#reseau li.echec")].map((li) => li.textContent);
+    expect("services vérifiés après le calcul, tous accessibles", /^(\d+) services sur \1 accessibles$/.test(infos()),
+      `${infos()} ${failed.join(" ; ")}`);
+  }
   // Réglages par défaut (CD21, instance IGN) : fenêtre fermée ; l'essai ouvre aussi des photos
   // grand public (Dijon, alerte RTK) : méta-catalogue et tous producteurs
   doc.querySelector("#reglages-defaut")?.close();
-  {  // Première visite : trois bulles après les réglages par défaut, puis plus jamais
+  {  // Première visite : quatre bulles après les réglages par défaut, puis plus jamais
     await sleep(100);  // événement « close » de la fenêtre des réglages
     const bubble = doc.querySelector("#visite"), seen = [];
-    for (let i = 0; i < 3 && bubble.open; i++) {
+    for (let i = 0; i < 4 && bubble.open; i++) {
       const target = doc.querySelector(".visite-cible"), box = bubble.getBoundingClientRect();
       seen.push(`${target?.id} « ${bubble.querySelector("p").textContent.slice(0, 40)}… » (${Math.round(box.left)}, ${Math.round(box.top)})`);
       bubble.querySelector(".oui").click();
       await sleep(100);
     }
     log("visite : " + seen.join(" | "));
-    expect("visite : carte, Mesure, résultats", seen.map((t) => t.split(" ")[0]).join() === "carte,mesure,resultats");
+    expect("visite : carte, outils de la visionneuse, informations, résultats", seen.map((t) => t.split(" ")[0]).join() === "carte,reglage-image,informations,resultats");
     expect("visite finie : bulle fermée, plus de cible", !bubble.open && !doc.querySelector(".visite-cible"));
     expect("visite notée faite", w.localStorage.getItem("web-measures/visite") === "1");
   }
@@ -117,7 +125,7 @@ async function feature(id) {
   log("hauteur proposée : " + JSON.stringify(state().camera));
   log("état : " + state().quality);
 
-  const Calcul = w.eval("Calcul");
+  const Calcul = w.modules.Calcul;
   const params = JSON.parse(app.capture_args(0.0, -0.1, 60.0));
   const bytes = new Uint8Array(await (await fetch(params.href)).arrayBuffer());
   const t0 = Date.now();
@@ -126,7 +134,8 @@ async function feature(id) {
 
   // Montbard (imajbox) : inclinaison automatique, calculée en arrière-plan
   await open(MONTBARD);
-  const wasActive = app.active;
+  const wasActive = app.active, wasMode = app.mode;
+  app.set_mode("tilt");  // calcul automatique à la demande : ni la hauteur ni le relevé ne le lancent
   app.set_active(false);
   expect("inclinaison pas calculée hors mesure", state().quality.includes("calculée à l'activation de la mesure"));
   app.set_active(true);  // calcul lancé dès le bouton « Mesure » (ticket #29), pas au premier clic
@@ -138,9 +147,10 @@ async function feature(id) {
   // Valeur reprise de l'ancienne page tests/inclinaison.html (plugin : 1,95° ±0,22°)
   const tilt = parseFloat((/inclinaison ([\d,]+)°/.exec(state().calibration)?.[1] || "").replace(",", "."));
   near("inclinaison automatique de Montbard", tilt, 1.95, 0.3);
+  app.set_mode(wasMode);
   app.set_active(wasActive);
 
-  // Pont de la RD111 (BD TOPO) : « Sur un pont » proposé, coché sur « Oui »
+  // Pont de la RD111 (BD TOPO) : le mode « sur un pont » s'active tout seul (plus de case ni de question)
   {  // photo par défaut sur le pont Joly : nom de l'ouvrage (BD TOPO), le tronçon ne portant que celui de la rue
     await open("7752eb30-a733-4213-b57a-5d5086e261a4");
     let name = "";
@@ -172,15 +182,16 @@ async function feature(id) {
     doc.querySelector("#favoris .aller-favori").click();
     await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === "7752eb30-a733-4213-b57a-5d5086e261a4", 30000, "photo du favori");
     expect("favori : photo rouverte", true);
-    const star = doc.querySelector("#etoile-favori");  // étoile dessinée (SVG) : état par aria-pressed
-    expect("étoile pleine sur la photo en favori", !star.hidden && star.getAttribute("aria-pressed") === "true");
+    const add = doc.querySelector("#ajouter-favori");  // l'étoile de la visionneuse a été retirée : bouton du panneau (étoile pleine si en favori)
+    expect("plus d'étoile sur la visionneuse", !doc.querySelector("#etoile-favori"));
+    expect("photo en favori : « Ajouter » grisé, étoile pleine", add.disabled && add.classList.contains("en-favori"));
     await open(MONTBARD);
-    expect("étoile vide sur une autre photo", star.getAttribute("aria-pressed") === "false");
-    star.click();
-    await until(() => doc.querySelectorAll("#favoris li").length === 2, 15000, "favori par l'étoile");
-    expect("étoile : favori ajouté, étoile pleine", star.getAttribute("aria-pressed") === "true");
-    star.click();
-    expect("étoile : favori retiré, étoile vide", doc.querySelectorAll("#favoris li").length === 1 && star.getAttribute("aria-pressed") === "false");
+    expect("autre photo : « Ajouter » actif, étoile vide", !add.disabled && !add.classList.contains("en-favori"));
+    add.click();
+    await until(() => doc.querySelectorAll("#favoris li").length === 2, 15000, "favori ajouté");
+    expect("favori ajouté, « Ajouter » grisé", add.disabled && add.classList.contains("en-favori"));
+    doc.querySelectorAll("#favoris .effacer-resultat:not(.renommer-favori)")[1].click();
+    expect("favori retiré par sa croix, « Ajouter » de nouveau actif", doc.querySelectorAll("#favoris li").length === 1 && !add.disabled);
     {  // export puis import : fichier JSON, doublons et entrées invalides ignorés
       const exported = w.localStorage.getItem("web-measures/favoris");
       const input = doc.querySelector("#favoris-fichier");
@@ -194,32 +205,41 @@ async function feature(id) {
       log("après import : " + [...doc.querySelectorAll("#favoris .aller-favori")].map((b) => b.textContent).join(" | ") + " · " + doc.querySelector("#avis").textContent);
       expect("import : un seul favori nouveau, id en minuscules", JSON.parse(w.localStorage.getItem("web-measures/favoris"))[1]?.id === "998651e7-083a-458c-84d6-a5d849e2d371"
         && doc.querySelector("#avis").textContent === "1 favori importé." && !doc.querySelector("#favoris-exporter").disabled);
-      doc.querySelectorAll("#favoris .effacer-resultat")[1].click();
+      doc.querySelectorAll("#favoris .effacer-resultat:not(.renommer-favori)")[1].click();
     }
-    doc.querySelector("#favoris .effacer-resultat").click();
+    {  // titre : ✎ puis Entrée, lieu dessous ; champ vidé, retour au nom automatique ; import d'un favori avec titre
+      const cle = "web-measures/favoris";
+      const nom = JSON.parse(w.localStorage.getItem(cle))[0].name;
+      doc.querySelector("#favoris .renommer-favori").click();
+      const saisie = doc.querySelector("#favoris .titre-saisie");
+      saisie.value = "  Mon pont  ";
+      saisie.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect("favori renommé : titre gardé, lieu dessous, name intact", JSON.parse(w.localStorage.getItem(cle))[0].titre === "Mon pont"
+        && JSON.parse(w.localStorage.getItem(cle))[0].name === nom
+        && doc.querySelector("#favoris .titre-favori")?.textContent === "Mon pont" && doc.querySelector("#favoris .lieu-favori")?.textContent === nom);
+      doc.querySelector("#favoris .renommer-favori").click();
+      doc.querySelector("#favoris .titre-saisie").value = "";
+      doc.querySelector("#favoris .titre-saisie").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect("titre vidé : nom automatique", !("titre" in JSON.parse(w.localStorage.getItem(cle))[0]) && !doc.querySelector("#favoris .titre-favori"));
+      const liste = new w.DataTransfer();
+      liste.items.add(new w.File([JSON.stringify([{ id: "11111111-2222-4333-8444-555555555555", name: "Lieu", titre: "Titre importé" }])],
+        "favoris.json", { type: "application/json" }));
+      doc.querySelector("#favoris-fichier").files = liste.files;
+      doc.querySelector("#favoris-fichier").dispatchEvent(new w.Event("change"));
+      await until(() => doc.querySelectorAll("#favoris li").length === 2, 10000, "favori avec titre importé");
+      expect("import : titre repris", JSON.parse(w.localStorage.getItem(cle))[1].titre === "Titre importé");
+      doc.querySelectorAll("#favoris .effacer-resultat:not(.renommer-favori)")[1].click();
+    }
+    doc.querySelector("#favoris .effacer-resultat:not(.renommer-favori)").click();
     expect("favori retiré, aide de retour", !doc.querySelector("#favoris li") && getComputedStyle(doc.querySelector("#favoris > .aide")).display !== "none"
       && doc.querySelector("#favoris-exporter").disabled);
   }
-  const pont = doc.querySelector("#alerte-pont");
-  if (pont.open) { log("pont déjà proposé : " + pont.querySelector("p").textContent.slice(0, 90)); pont.close("non"); }  // photo par défaut sur le pont Joly (D954)
+  expect("plus de case « Sur un pont » ni de fenêtre de question", !doc.querySelector("#pont"));
   await open(PONT);
-  try { await until(() => pont.open, 30000, "proposition pont"); } catch (e) { log(String(e)); }
-  expect("pont proposé", pont.open && pont.textContent.includes("sur un pont (D111)"));
-  log("pont : " + pont.querySelector("p").textContent);
-  {  // fenêtre non modale en haut à gauche de la visionneuse (la photo reste utilisable), boutons groupés au centre
-    const r = pont.getBoundingClientRect(), v = doc.querySelector("#vue").getBoundingClientRect(), dx = (r.left + r.right) / 2;
-    const buttons = [...pont.querySelectorAll("form button")].map((b) => b.getBoundingClientRect());
-    const group = (buttons[0].left + buttons.at(-1).right) / 2;
-    expect("fenêtre du pont en haut à gauche, non modale", Math.abs(r.left - v.left - 12) < 2 && r.top < v.top + v.height / 3
-      && !pont.matches(":modal"), `${Math.round(r.left - v.left)},${Math.round(r.top - v.top)} dans la visionneuse`);
-    expect("boutons centrés", Math.abs(group - dx) < 2, `${Math.round(group)} au lieu de ${Math.round(dx)}`);
-    const border = (sel) => w.getComputedStyle(pont.querySelector(sel)).borderTopColor;
-    expect("Oui vert, Non rouge", border("button.oui") === "rgb(46, 204, 64)" && border("button.non") === "rgb(229, 57, 53)",
-      border("button.oui") + " / " + border("button.non"));
-  }
-  pont.querySelector("button[value=oui]").click();
-  try { await until(() => doc.querySelector("#pont").checked, 5000, "case cochée"); } catch (e) { log(String(e)); }
-  expect("case « Sur un pont » cochée", doc.querySelector("#pont").checked && app.bridge);
+  try { await until(() => app.bridge, 30000, "pont détecté"); } catch (e) { log(String(e)); }
+  expect("sur le pont : mode activé tout seul", app.bridge);
+  try { await until(() => /sur un pont \(détecté\)/.test(state().quality), 5000, "ligne d'état"); } catch (e) { log(String(e)); }
+  expect("ligne d'état : « sur un pont (détecté) »", /sur un pont \(détecté\)/.test(state().quality), state().quality);
   // Hauteur de chute du pont en haut à gauche de la visionneuse (nuage LiDAR HD : 6,6 m au-dessus de l'A6 ; altitude RTK : 6,3 m)
   try { await until(() => doc.querySelector("#chute")?.textContent.includes("max"), 60000, "hauteur de chute"); } catch (e) { log(String(e)); }
   const chute = doc.querySelector("#chute");
@@ -242,7 +262,7 @@ async function feature(id) {
         ? Promise.resolve(new Response("", { status: 429 })) : realFetch(url, ...rest);
     };
     const [lon, lat] = [4.85867, 47.01648];
-    const Lieu = w.eval("Lieu");
+    const Lieu = w.modules.Lieu;
     const first = await Lieu.describe(lon, lat), second = await Lieu.describe(lon, lat);
     log(`lieu refusé puis redemandé : « ${first.text} » (${first.complete}) puis « ${second.text} » (${second.complete})`);
     expect("lieu : texte partiel non gardé, complet ensuite", !first.complete && second.complete
@@ -261,13 +281,22 @@ async function feature(id) {
     const solle = await Lieu.describe(4.643432729, 47.247959385);
     log(`lieu dans un hameau : « ${solle.text} »`);
     expect("lieu : hameau avant la commune", solle.text.endsWith("Solle – Commarin") && solle.parts.lieudit === "Solle");
+    // Ville : numéro de l'adresse la plus proche, dans la même rue, devant le nom de la voie (BD TOPO + géocodeur)
+    const dijon = await Lieu.describe(...(await feature(DIJON[0])).geometry.coordinates.slice(0, 2));
+    log(`lieu en ville : « ${dijon.text} »`);
+    expect("lieu : numéro devant le nom de la voie", /(^| – )\d+( \w+)? Avenue Raymond Poincaré( – |$)/.test(dijon.text), dijon.text);
     // Département (requêteur route + PR) et contour de commune (recherche) : Géoplateforme
-    const dept = await w.eval("Requeteur").department(4.643432729, 47.247959385);
-    const outline = await w.eval("Recherche").communeOutline(4.643432729, 47.247959385);
+    const dept = await w.modules.Requeteur.department(4.643432729, 47.247959385);
+    const outline = await w.modules.Recherche.communeOutline(4.643432729, 47.247959385);
     const [lo, la] = outline?.geometry.coordinates.flat(2)[0] || [];
     log(`département ${dept} · contour de ${outline?.properties.nom_officiel} (${outline?.geometry.coordinates.flat(2).length} points, ${lo?.toFixed(3)}, ${la?.toFixed(3)})`);
     expect("département et contour de commune (Géoplateforme)", dept === "21" && outline?.properties.nom_officiel === "Commarin"
       && Math.abs(lo - 4.64) < 0.1 && Math.abs(la - 47.25) < 0.1);
+    // Repère « dernier PR passé + distance » commun à l'étiquette de la visionneuse et au requêteur (pur, sans réseau)
+    const fictifs = [{ n: 25, s: 0 }, { n: 26, s: 1000 }, { n: 27, s: 2100 }];
+    const reperes = [-300, 300, 999.6, 1000, 2250].map((s) => Lieu.repereText(Lieu.repereDe(fictifs, s)));
+    expect("repère : dernier PR passé et distance (négative avant le premier PR)",
+      reperes.join("|") === "PR 25 -0300|PR 25 +0300|PR 25 +1000|PR 26 +0000|PR 27 +0150", reperes.join("|"));
     // Entrée du hameau par la route, à 88 m de la zone de Crépey (Aubaine) : hameau le plus proche
     const crepey = await Lieu.describe(...(await feature("a04557c8-3b4d-4184-8b3e-ff7ed9fa4197")).geometry.coordinates.slice(0, 2));
     log(`lieu à l'entrée d'un hameau : « ${crepey.text} »`);
@@ -276,6 +305,7 @@ async function feature(id) {
     const fixin = await Lieu.describe(5.015017598, 47.244862773);
     log(`lieu près d'une section sans PR : « ${fixin.text} »`);
     expect("lieu : PR de la section voisine si la plus proche n'en a pas", /^D931 – PR 2 /.test(fixin.text));
+    expect("lieu : pas de numéro d'adresse sans nom de voie", !/\d+ [A-Za-zÀ-ÿ]+ [A-Za-zÀ-ÿ]/.test(fixin.text.replace(/PR \d+/, "")), fixin.text);
     // Même route, PR 2 +050 : croisement d'un chemin d'importance 5 (0,2 m) et de la D931, d'importance 3 (0,5 m) : la D931
     const crossing = await Lieu.describe(5.014174, 47.244521);
     log(`lieu à un croisement : « ${crossing.text} »`);
@@ -292,14 +322,10 @@ async function feature(id) {
     expect("lieu : véloroute sous le viaduc, pas l'A38", along.text.startsWith("Véloroute du Canal de Bourgogne"));
   }
 
-  // 70 m après le pont : décocher la case proposé, décochée sur « Oui »
+  // 70 m après le pont : mode désactivé tout seul
   await open(APRES_PONT);
-  try { await until(() => pont.open, 30000, "sortie du pont"); } catch (e) { log(String(e)); }
-  expect("sortie du pont proposée", pont.open && pont.textContent.includes("n'est plus sur un pont"));
-  log("sortie : " + pont.querySelector("p").textContent);
-  pont.querySelector("button[value=oui]").click();
-  try { await until(() => !doc.querySelector("#pont").checked, 5000, "case décochée"); } catch (e) { log(String(e)); }
-  expect("case décochée", !doc.querySelector("#pont").checked && !app.bridge);
+  try { await until(() => !app.bridge, 30000, "sortie du pont"); } catch (e) { log(String(e)); }
+  expect("après le pont : mode désactivé tout seul", !app.bridge);
 
   // Hors LiDAR HD : position vérifiée sur le RGE ALTI, pas d'alerte « sans RTK » ; photo sur un pont
   await open(SANS_LIDAR);
@@ -309,14 +335,13 @@ async function feature(id) {
     const row = [...doc.querySelectorAll("#fiche dt")].find((dt) => dt.textContent === "Précision GPS annoncée");
     const text = row?.nextElementSibling?.textContent || "";
     log("fiche : Précision GPS annoncée " + text);
-    expect("fiche : précision annoncée et calculée", /^2 m · calculée ±0,10 m \(hauteur de caméra constante à \d+ cm, (LiDAR HD|RGE ALTI)\)/.test(text), text);
+    expect("fiche : précision annoncée et calculée", /^2 m · calculée ±0,10 m \(écart RTK − sol constant à \d+ cm, (LiDAR HD|RGE ALTI)\)/.test(text), text);
   }
   // le RGE ALTI de secours se vérifie dans tests/test_calculs.py (Terrain) : la photo est maintenant sous le LiDAR HD
   expect("hors LiDAR HD : position vérifiée", state().quality.includes("Position GPS vérifiée")
     && /LiDAR HD|RGE ALTI/.test(state().quality));
-  try { await until(() => pont.open, 30000, "pont Camille Baudry"); } catch (e) { log(String(e)); }
-  expect("hors LiDAR HD : pas d'alerte RTK, pont proposé", !doc.querySelector("#alerte-rtk").open && pont.open && pont.textContent.includes("D116"));
-  pont.querySelector("button[value=non]").click();
+  try { await until(() => app.bridge, 30000, "pont Camille Baudry"); } catch (e) { log(String(e)); }
+  expect("hors LiDAR HD : pas d'alerte RTK, pont détecté", !doc.querySelector("#alerte-rtk").open && app.bridge);
   await sleep(300);
 
   // Dijon ----------------------------------------------------------------------------------
@@ -327,8 +352,11 @@ async function feature(id) {
   expect("alerte RTK affichée", rtk.open && rtk.textContent.includes("Un GPS avec corrections RTK est requis"));
   {
     const r = rtk.getBoundingClientRect(), v = doc.querySelector("#vue").getBoundingClientRect();
-    expect("alerte RTK centrée sur la visionneuse", Math.abs((r.left + r.right - v.left - v.right) / 2) < 2
-      && Math.abs((r.top + r.bottom - v.top - v.bottom) / 2) < 2);
+    // Centrée dans la visionneuse (vue en grand), entre le bas des barres du haut (outils, pastilles de droite) et le bas de la vue
+    const top = Math.max(v.top + 8, ...["#reglage-image", "#haut-droite-vue"].map((s) => doc.querySelector(s))
+      .filter((e) => e && e.getClientRects().length).map((e) => e.getBoundingClientRect().bottom + 8)), floor = v.bottom - 8;
+    expect("alerte RTK centrée sur la visionneuse, sous les barres du haut", Math.abs((r.left + r.right - v.left - v.right) / 2) < 2
+      && Math.abs((r.top + r.bottom - top - floor) / 2) < 3, `écart horizontal ${((r.left + r.right - v.left - v.right) / 2).toFixed(1)}, vertical ${((r.top + r.bottom - top - floor) / 2).toFixed(1)}`);
   }
   log("alerte RTK : " + rtk.querySelector("p").textContent);
   rtk.close();
@@ -342,24 +370,39 @@ async function feature(id) {
   await until(() => app.status().includes("sommet"), 15000, "clic de mesure");
   const box = w.mesures.psv.container;
   log("point pris · photo inchangée : " + (w.mesures.psv.getPictureMetadata?.()?.id === before)
-    + " · flèches masquées : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.style.visibility === "hidden")
+    + " · flèches masquées : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden")
     + " · pointeur réticule : " + !!box.getRootNode().getElementById?.("mesure-pointeur")
     + " · liseré " + doc.querySelector("#vue").className + " · cercle orange : "
     + (box.getRootNode().getElementById?.("mesure-pointeur")?.textContent.includes("ff6f00")));
   app.clear();
   doc.querySelector("#mesure").click();
   log("Mesure désactivée : " + app.status() + " · pointeur réticule : "
-    + !!box.getRootNode().getElementById?.("mesure-pointeur"));
+    + !!box.getRootNode().getElementById?.("mesure-pointeur")
+    + " · flèches visibles hors mesure : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility !== "hidden"));
   log("clic ignoré par le calcul : " + app.click(-0.45, -0.3));
   doc.querySelector("#mesure").click();
 
-  doc.querySelector("#mode").value = "tri";  // par la liste : flèches rétablies
-  doc.querySelector("#mode").dispatchEvent(new Event("change"));
-  log("== triangulation : " + app.status());
+  doc.querySelector("#hauteur-visionneuse").click();  // bouton « Hauteur » de la visionneuse : mode Hauteur, toujours en mesure, flèches masquées
+  expect("bouton « Hauteur » enfoncé, mode Hauteur, en mesure", doc.querySelector("#hauteur-visionneuse").getAttribute("aria-pressed") === "true"
+    && doc.querySelector("#mode").value === "height" && doc.querySelector("#mesure").getAttribute("aria-pressed") === "true");
+  {  // une seule fonction à la fois : « Profil en travers » arrête « Hauteur » (et un second appui abandonne son calcul) ; « Hauteur » reprend
+    const hauteur = doc.querySelector("#hauteur-visionneuse"), profil = doc.querySelector("#profil-visionneuse");
+    if (!profil.disabled) {
+      profil.click();
+      expect("« Profil en travers » arrête « Hauteur »", profil.getAttribute("aria-pressed") === "true"
+        && hauteur.getAttribute("aria-pressed") === "false" && doc.querySelector("#mesure").getAttribute("aria-pressed") === "false");
+      profil.click();
+      expect("second appui : calcul du profil abandonné", profil.getAttribute("aria-pressed") === "false" || doc.querySelector("#fenetre-profil").open);
+      if (doc.querySelector("#fenetre-profil").open) doc.querySelector("#fenetre-profil").close();
+    } else log("« Profil en travers » grisé : exclusion non essayée");
+    hauteur.click();
+    expect("« Hauteur » relancé", hauteur.getAttribute("aria-pressed") === "true" && profil.getAttribute("aria-pressed") === "false");
+  }
+  log("== visées (hauteur) : " + app.status());
   psvClick(0.9, 0.0);  // visée au clic dans la photo
   log(doc.querySelector("#statut").textContent);
-  log("repère de la visée : " + JSON.parse(app.viewer_marks()).length + " · flèches visibles : "
-    + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.style.visibility !== "hidden"));
+  log("repère de la visée : " + JSON.parse(app.viewer_marks()).length + " · flèches masquées (visée) : "
+    + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));
   // Mesure désactivée pour changer de photo : la visée reste
   doc.querySelector("#mesure").click();
   w.mesures.openPhoto(await feature(DIJON[1]));
@@ -389,8 +432,8 @@ async function feature(id) {
 
   // Hauteur : point de référence triangulé au pied de l'objet, puis pied et sommet dans la photo.
   // Cible fictive à 6 m sur le côté, entre les deux photos de Dijon : directions calculées
-  doc.querySelector("#mode").value = "height";
-  doc.querySelector("#mode").dispatchEvent(new Event("change"));
+  doc.querySelector("#mode").value = "tilt"; doc.querySelector("#mode").dispatchEvent(new Event("change"));  // hauteur reprise de zéro
+  doc.querySelector("#hauteur-visionneuse").click();
   log("== hauteur avec point de référence : " + app.status());
   const photos = [await feature(DIJON[0]), await feature(DIJON[1])];
   const metres = ([lon, lat], [lon0, lat0]) => [(lon - lon0) * 111320 * Math.cos(lat0 * Math.PI / 180), (lat - lat0) * 111320];
@@ -409,29 +452,33 @@ async function feature(id) {
   }
   log("visées : " + app.status() + " · bouton Valider affiché : " + !doc.querySelector("#garder").hidden);
   doc.querySelector("#garder").click();
+  await until(() => app.item?.get("id") === photos[0].id && w.mesures.psv.getPictureMetadata?.()?.id === photos[0].id, 30000, "retour photo de référence");
   log("validé : " + doc.querySelector("#statut").textContent + " · flèches masquées (étape 2) : "
-    + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.style.visibility === "hidden")
+    + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden")
     + " · rappel : " + doc.querySelector("#mode-mesure").textContent);
   const ref = JSON.parse(app.map_geojson()).features.filter((f) => f.properties.kind === "triangule").pop().geometry.coordinates;
-  const d = Math.hypot(...metres(ref, p1));
-  log("point de référence à " + d.toFixed(2) + " m de la photo (cible à " + Math.hypot(...metres(target, p1)).toFixed(2) + " m)");
-  const yawRef = Math.atan2(...metres(ref, p1)) - photos[1].properties["view:azimuth"] * Math.PI / 180;
+  const d = Math.hypot(...metres(ref, p0));
+  log("point de référence à " + d.toFixed(2) + " m de la photo (cible à " + Math.hypot(...metres(target, p0)).toFixed(2) + " m)");
+  const yawRef = Math.atan2(...metres(ref, p0)) - photos[0].properties["view:azimuth"] * Math.PI / 180;
   psvClick(yawRef, 0.25);  // seul le sommet : le pied est la visée du point depuis cette photo (-0,3)
   await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 15000, "hauteur");
   log("résultat : " + doc.querySelector("#statut").textContent);
   near("hauteur (Dijon)", metresIn(doc.querySelector("#statut").textContent), d * (Math.tan(0.25) + Math.tan(0.3)), 0.02);
-  expect("flèches masquées après la hauteur", [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.style.visibility === "hidden"));
+  expect("hauteur en attente : pas encore dans Mesures", !JSON.parse(app.results()).some((r) => r.kind === "mesure"));
+  doc.querySelector("#hauteur-valider").click();  // « Valider la mesure » : la hauteur entre dans Mesures (sinon abandonnée au changement d'outil)
+  expect("hauteur validée : dans Mesures", JSON.parse(app.results()).some((r) => r.kind === "mesure"));
+  expect("flèches masquées après la hauteur", [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));
   log("attendu sans inclinaison : " + (d * (Math.tan(0.25) + Math.tan(0.3))).toFixed(2) + " m · ensuite : " + app.status().slice(0, 60)
-    + " · flèches masquées : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.style.visibility === "hidden"));
+    + " · flèches masquées : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));
 
   // Capture « Avec annotations » : active avec la hauteur sur la photo (grisée sans annotation, voir plus haut)
   expect("« Avec annotations » actif avec la hauteur", !doc.querySelector("#vignette").disabled);
   let png = 0;  // boîte « Enregistrer sous » remplacée : sans fenêtre, elle ne répondrait pas
   w.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async (blob) => { png = blob.size; }, close: async () => {} }) });
   doc.querySelector("#vignette").click();
-  await until(() => doc.querySelector("#statut").textContent.includes("Vignette"), 10000, "vignette");
+  await until(() => doc.querySelector("#statut").textContent.includes("Capture « Avec annotations »"), 10000, "vignette");
   log("vignette : " + doc.querySelector("#statut").textContent);
-  expect("vignette enregistrée", doc.querySelector("#statut").textContent.includes("Vignette enregistrée") && png > 0, `${png} octets`);
+  expect("vignette enregistrée", doc.querySelector("#statut").textContent.includes("Capture « Avec annotations » enregistrée") && png > 0, `${png} octets`);
 
   // Photo affichée stable (fin d'un chargement) : l'objet vertical se clique sur une seule photo
   await sleep(1500);
@@ -471,10 +518,10 @@ async function feature(id) {
     doc.querySelector(id).value = value;
     doc.querySelector(id).dispatchEvent(new Event("change"));
   };
-  for (const mode of ["road", "height", "tri"]) {
-    select("#mode", mode);
-    log("réglages " + mode + " : nouveau point de référence " + (doc.querySelector("#nouvelle-reference").hidden ? "masqué" : "affiché"));
-  }
+  select("#mode", "tilt");
+  log("réglages calage : nouveau point de référence " + (doc.querySelector("#nouvelle-reference").hidden ? "masqué" : "affiché"));
+  doc.querySelector("#hauteur-visionneuse").click();
+  log("réglages hauteur : nouveau point de référence " + (doc.querySelector("#nouvelle-reference").hidden ? "masqué" : "affiché"));
   // Lecture rapide 2x sur l'instance IGN (réglage par défaut) : ses images sont sur un stockage
   // OVH, qui refuse l'API ; la liste des photos vient du lien « collection » de la fiche
   if (doc.querySelector("#mesure").getAttribute("aria-pressed") === "true") doc.querySelector("#mesure").click();
@@ -483,12 +530,12 @@ async function feature(id) {
   const ign = (await (await fetch("https://panoramax.ign.fr/api/search?ids=" + PONT)).json()).features[0];
   w.mesures.openPhoto(ign);
   await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === PONT, 30000, "photo IGN affichée");
-  {  // hors mesure : voyants RTK et sol visibles, pas celui de l'inclinaison
+  {  // hors mesure : plus de voyants RTK et sol (retirés), ni celui de l'inclinaison ; leur état reste dans la liste « Position »
     const lights = () => [...doc.querySelectorAll("#voyants li")].map((li) => li.textContent);
-    try { await until(() => lights().includes("RTK"), 30000, "voyants hors mesure"); } catch (e) { log(String(e)); }
-    log("voyants hors mesure : " + lights().join(", "));
-    expect("voyants hors mesure : RTK et sol, sans l'inclinaison", !doc.querySelector("#voyants").hidden
-      && lights().includes("RTK") && lights().includes("LiDAR HD") && !lights().includes("Inclinaison"));
+    try { await until(() => /vérifiée|LiDAR/.test(doc.querySelector("#qualite").textContent), 30000, "position vérifiée"); } catch (e) { log(String(e)); }
+    log("voyants hors mesure : " + lights().join(", ") + " · position : " + doc.querySelector("#qualite").textContent);
+    expect("voyants hors mesure : ni RTK, ni sol, ni inclinaison ; la liste « Position » les dit", !lights().some((t) => /RTK|LiDAR HD|RGE ALTI|Inclinaison/.test(t))
+      && /vérifiée|LiDAR/.test(doc.querySelector("#qualite").textContent));
   }
   const shown = [];
   const seen = () => { const id = w.mesures.psv.getPictureMetadata?.()?.id; if (id && shown.at(-1) !== id) shown.push(id); };

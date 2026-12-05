@@ -16,6 +16,7 @@ const Traits = (() => {
   const FLOATS = 9;   // par sommet : x, y (px), r, g, b, a, distance le long du trait (px), tiret, blanc
   const FONT = "Inter, system-ui, sans-serif", SIZE = 15;  // étiquettes (comme sur la carte, 25 % plus grandes)
   const GAP = 2;  // px entre deux étiquettes écartées
+  const EDGE = 4;  // px entre une étiquette rabattue et le bord de la vue
 
   const VERTEX = `
     attribute vec2 position; attribute vec4 color; attribute float dist; attribute vec2 dash;
@@ -45,9 +46,18 @@ const Traits = (() => {
     void main() { gl_FragColor = texture2D(image, vUv); }`;
 
   const BLACK = [0, 0, 0, 0.7], WHITE = [1, 1, 1, 0.85];
-  let psv = null, canvas = null, gl = null, flat = null, textured = null;
+  const MAX_IMAGES = 300;
+  let psv = null, canvas = null, gl = null, flat = null, textured = null, lastRatio = 0, labelCtx = null;
   let lines = [], crosses = [], labels = [], slide = null, rects = [];
-  const images = new Map();  // texte et style d'une étiquette -> { texture, w, h } (px)
+  let extra = { lines: [], crosses: [], ticks: [], labels: [] };  // seconde couche (setExtra), indépendante des mesures
+  const images = new Map();  // texte et style d'une étiquette -> { texture, w, h, pw, ph } (px)
+  const enabledAttribs = new Set();
+  const quadBuf = new Float32Array(24);
+
+  function clearImages() {
+    for (const old of images.values()) gl.deleteTexture(old.texture);
+    images.clear();
+  }
 
   const rgba = (color, alpha = 1) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255).concat(alpha);
 
@@ -73,11 +83,22 @@ const Traits = (() => {
   function use(prog, data, width, height) {
     gl.useProgram(prog.p);
     gl.bindBuffer(gl.ARRAY_BUFFER, prog.buffer);
+    const active = new Set();
     let offset = 0;
     for (const [loc, n] of prog.attributes) {
-      gl.enableVertexAttribArray(loc);
+      active.add(loc);
+      if (!enabledAttribs.has(loc)) {
+        gl.enableVertexAttribArray(loc);
+        enabledAttribs.add(loc);
+      }
       gl.vertexAttribPointer(loc, n, gl.FLOAT, false, prog.stride * 4, offset * 4);
       offset += n;
+    }
+    for (const loc of enabledAttribs) {
+      if (!active.has(loc)) {
+        gl.disableVertexAttribArray(loc);
+        enabledAttribs.delete(loc);
+      }
     }
     gl.uniform2f(prog.size, width, height);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
@@ -100,7 +121,7 @@ const Traits = (() => {
     psv = viewer;
     psv.addEventListener("render", () => draw());
     // Étiquettes faites avant le chargement de la police : refaites avec elle
-    document.fonts?.ready.then(() => { images.clear(); psv.needsUpdate(); });
+    document.fonts?.ready.then(() => { clearImages(); psv.needsUpdate(); });
     return true;
   }
 
@@ -121,6 +142,29 @@ const Traits = (() => {
     labels = (marks.labels || []).map((l) => ({ ...l, vector: vector(l.at) }));
     psv.needsUpdate();
   }
+
+  /**
+   * Seconde couche, que les mesures (set) n'écrasent pas : « Largeur dans la visionneuse » (src/nez.js). Mêmes formes que set :
+   * lines [{points, color, width}], crosses [{at, color}], labels [{at, type, place, text, lift (px : étiquette
+   * remontée ; flip : si elle sortirait de la vue, elle passe de l'autre côté du point (place inversée), à flipLift px (signé comme lift, par défaut -lift))}] ; ticks : petits traits verticaux d'écran, de longueur constante en px, centrés sur le point
+   * [{at, color, width (px), length (px), edge (couleur du liseré, facultatif : sans lui, pas de liseré), up (facultatif : seule la moitié haute, length / 2 au-dessus du point), dot (facultatif : rayon en px d'un point blanc posé sur le point, dessiné après tous les traits)}] ; une ligne peut avoir alpha (0 à 1) et
+   * dash [trait, blanc] (tirets fixes). Dans les captures (largeur dans la visionneuse comprise). Sans argument : couche vidée. Prévient la page
+   * (événement « annotations-changed » sur document) : le bouton « Avec annotations » se recalcule.
+   */
+  function setExtra(layer = {}) {
+    if (!psv) return;
+    extra = {
+      lines: (layer.lines || []).map((line) => ({ ...line, extra: true, rgba: rgba(line.color, line.alpha ?? 1), vectors: line.points.map(vector) })),
+      crosses: (layer.crosses || []).map((c) => ({ ...c, vector: vector(c.at) })),
+      ticks: (layer.ticks || []).map((c) => ({ ...c, vector: vector(c.at) })),
+      labels: (layer.labels || []).map((l) => ({ ...l, vector: vector(l.at) })),
+    };
+    psv.needsUpdate();
+    document.dispatchEvent(new Event("annotations-changed"));
+  }
+
+  /** Quelque chose dans la seconde couche (droite et étiquette de la largeur dans la visionneuse) : une capture annotée a de quoi montrer. */
+  const hasExtra = () => Boolean(extra.lines.length || extra.crosses.length || extra.labels.length);
 
   /** Réticule tenu sous le pointeur (largeur : sur la droite de mesure ; hauteur : trait jaune en travers de l'axe,
    * angle en degrés à l'écran) : { at: [yaw, pitch], color, angle (ou null) }, ou null pour le retirer. */
@@ -147,20 +191,28 @@ const Traits = (() => {
     return [t0, t1];
   }
 
-  /** Image d'une étiquette (pilule, nom du point en pastille ronde pour une « fin ») : { texture, w, h } en px. */
+  /** Image d'une étiquette (pilule, nom du point en pastille ronde pour une « fin ») : { texture, w, h, pw, ph } en px. */
   function image(label) {
     const key = `${label.type}|${label.chip || ""}|${label.provisional ? 1 : 0}|${label.text}`;
     let found = images.get(key);
-    if (found) return found;
+    if (found) {
+      // Ordre d'usage récent (LRU) : la purge en fin de dessin n'efface que les anciennes étiquettes
+      images.delete(key);
+      images.set(key, found);
+      return found;
+    }
     const ratio = window.devicePixelRatio || 1, font = `600 ${SIZE}px ${FONT}`;
-    const g = document.createElement("canvas").getContext("2d");
+    const g = (labelCtx ||= document.createElement("canvas").getContext("2d"));
     g.font = font;
-    const textW = g.measureText(label.text).width, h = Math.round(SIZE * 1.4 + 4.8);
+    const textW = g.measureText(label.text).width, rawH = SIZE * 1.4 + 4.8;
     const chipW = label.chip ? Math.max(SIZE * 1.35, g.measureText(label.chip).width + 0.6 * SIZE) : 0;
     const padLeft = label.chip ? 4 : 0.7 * SIZE, padRight = 0.7 * SIZE;
-    const w = Math.ceil(padLeft + (chipW ? chipW + 0.45 * SIZE : 0) + textW + padRight);
-    g.canvas.width = Math.ceil(w * ratio);
-    g.canvas.height = Math.ceil(h * ratio);
+    const rawW = padLeft + (chipW ? chipW + 0.45 * SIZE : 0) + textW + padRight;
+    // Taille entière en pixels physiques, et taille CSS exacte correspondante : un texel = un pixel écran
+    const pw = Math.ceil(rawW * ratio), ph = Math.ceil(rawH * ratio);
+    const w = pw / ratio, h = ph / ratio;
+    g.canvas.width = pw;
+    g.canvas.height = ph;
     g.scale(ratio, ratio);
     const pill = (x, y, width, height, color) => {
       g.fillStyle = color;
@@ -188,11 +240,7 @@ const Traits = (() => {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.canvas);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
       [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    if (images.size > 300) {  // textes d'anciennes photos
-      for (const old of images.values()) gl.deleteTexture(old.texture);
-      images.clear();
-    }
-    found = { texture, w, h };
+    found = { texture, w, h, pw, ph };
     images.set(key, found);
     return found;
   }
@@ -215,13 +263,18 @@ const Traits = (() => {
     }
   }
 
-  /** Étiquettes placées à l'écran (at : position d'écran d'un point, ou null) : les autres d'abord, puis celles des
-   * points d'arrivée écartées vers le bas, de la plus haute à la plus basse, avec un trait de renvoi blanc vers leur
-   * croix (ajouté à out). Rectangles gardés dans rects (labelRects) ; rend [[étiquette, rectangle, texture]]. */
-  function placeLabels(at, out) {
+  /** Étiquettes placées à l'écran (at : position d'écran d'un point, ou null ; pxX, pxY : pas d'un pixel physique en px CSS) :
+   * les autres d'abord, puis celles des points d'arrivée écartées vers le bas, de la plus haute à la plus basse, avec un trait
+   * de renvoi blanc vers leur croix (ajouté à out). Rectangles calés sur les pixels physiques et gardés dans rects (labelRects) ;
+   * rend [[étiquette, rectangle, texture]]. */
+  function placeLabels(at, out, labels, pxX, pxY) {
     const placed = [], quads = [];
-    const put = (label, r) => {
-      quads.push([label, r, image(label).texture]);
+    const align = (r, tex) => {  // origine et taille exactes en pixels physiques : texte net sans flou de rééchantillonnage
+      const left = Math.round(r.left / pxX) * pxX, top = Math.round(r.top / pxY) * pxY;
+      return { left, top, right: left + tex.pw * pxX, bottom: top + tex.ph * pxY };
+    };
+    const put = (label, r, texture) => {
+      quads.push([label, r, texture]);
       placed.push(r);
       rects.push(r);
     };
@@ -229,25 +282,34 @@ const Traits = (() => {
     for (const label of labels) {
       const s = at(label.vector);
       if (!s) continue;
-      const { w, h } = image(label), r = box(label, s[0], s[1], w, h);
-      if (label.type === "fin") ends.push({ label, s, r });
-      else put(label, r);
+      const tex = image(label), { w, h } = tex;
+      let r = box(label, s[0], s[1] - (label.lift || 0), w, h);
+      if (label.flip && ((label.lift || 0) < 0 ? r.bottom > canvas.clientHeight - 2 : r.top < 2)) {  // sortirait de la vue : de l'autre côté du point
+        r = box({ ...label, place: label.place === "dessous" ? "dessus" : "dessous" }, s[0], s[1] - (label.flipLift ?? -(label.lift || 0)), w, h);
+      }
+      if (!["cote", "left", "right"].includes(label.place)) {  // centrée sur le point : rabattue contre le bord gauche ou droit si elle en sortirait
+        const dx = r.left < EDGE ? EDGE - r.left : r.right > canvas.clientWidth - EDGE ? canvas.clientWidth - EDGE - r.right : 0;
+        if (dx) r = { ...r, left: r.left + dx, right: r.right + dx };
+      }
+      r = align(r, tex);
+      if (label.type === "fin") ends.push({ label, s, r, tex });
+      else put(label, r, tex.texture);
     }
     const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom + GAP && a.bottom + GAP > b.top;
     ends.sort((a, b) => a.r.top - b.r.top);
-    for (const { label, s, r: start } of ends) {
+    for (const { label, s, r: start, tex } of ends) {
       let r = start, shift = 0;
       for (let k = 0; k < 20; k++) {
         const other = placed.find((q) => hit(r, q));
         if (!other) break;
-        shift += other.bottom + GAP - r.top;
+        shift += Math.ceil((other.bottom + GAP - r.top) / pxY) * pxY;
         r = { ...start, top: start.top + shift, bottom: start.bottom + shift };
       }
       if (shift > 0) {  // renvoi : trait blanc de la croix à l'étiquette écartée
         const x = label.place === "cote" ? s[0] + 6 : s[0], y0 = label.place === "cote" ? s[1] : s[1] + 10;
         segment(out, x, y0, x, y0 + shift, 1.5, WHITE);
       }
-      put(label, r);
+      put(label, r, tex.texture);
     }
     return quads;
   }
@@ -262,9 +324,14 @@ const Traits = (() => {
     return { left, top, right: left + w, bottom: top + h };
   }
 
-  // capture : sans les lignes de la couche importée (la capture les dessine sous ses pastilles) ni le réticule
+  // capture : sans les lignes de la couche importée (la capture les dessine sous ses pastilles) ni le réticule ; la seconde couche
+  // (droite, repères et étiquette de la largeur dans la visionneuse) y est, comme à l'écran
   function draw(capture = false) {
     const width = canvas.clientWidth, height = canvas.clientHeight, ratio = window.devicePixelRatio || 1;
+    if (ratio !== lastRatio) {
+      clearImages();
+      lastRatio = ratio;
+    }
     if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
@@ -273,8 +340,12 @@ const Traits = (() => {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     rects = [];
-    const drawnLines = capture ? lines.filter((l) => !l.couche) : lines, reticle = capture ? null : slide;
-    if (!width || !(drawnLines.length || crosses.length || labels.length || reticle)) return;
+    const drawnLines = (capture ? lines.filter((l) => !l.couche) : lines).concat(extra.lines), reticle = capture ? null : slide;
+    const drawnCrosses = crosses.concat(extra.crosses), ticks = extra.ticks;
+    // Visionneuse à la petite place (carte en grand) : étiquettes des mesures omises, mais celle de la largeur en cours (extra) reste visible (ticket #87 ; captures : toutes)
+    const drawnLabels = capture || !document.body.classList.contains("carte-en-grand") ? labels.concat(extra.labels) : extra.labels;
+    if (!width || !height || !canvas.width || !canvas.height
+      || !(drawnLines.length || drawnCrosses.length || ticks.length || drawnLabels.length || reticle)) return;
     const camera = psv.renderer.camera;
     const m = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements;
     const view = (v) => [m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
@@ -319,7 +390,7 @@ const Traits = (() => {
     }
 
     // Croix : branches de 18 px cernées de noir ; la croix choisie dans un cercle
-    for (const c of crosses) {
+    for (const c of drawnCrosses) {
       const s = at(c.vector);
       if (!s) continue;
       const [x, y] = s;
@@ -330,7 +401,21 @@ const Traits = (() => {
       if (c.ring) circle(out, x, y, 10, 2, rgba(c.ring));
     }
 
-    const quads = placeLabels(at, out);  // étiquettes : [étiquette, rectangle, texture]
+    for (const c of ticks) {  // poignées : trait vertical d'écran, avec un liseré si edge est donné
+      const s = at(c.vector);
+      if (!s) continue;
+      // up : seule la moitié haute (length / 2 au-dessus du point, le trait s'arrête au point) ; sinon centré sur le point
+      const top = s[1] - c.length / 2, bottom = c.up ? s[1] - c.width / 2 : s[1] + c.length / 2;
+      if (c.edge) segment(out, s[0], top, s[0], bottom, c.width + 3, rgba(c.edge));  // liseré seulement si demandé
+      segment(out, s[0], top, s[0], bottom, c.width, rgba(c.color));
+    }
+    // points de visée (dot : rayon en px, carré de 2 r de côté, couleur dotColor), dessinés après tous les traits pour rester visibles dessus
+    for (const c of ticks) {
+      const s = c.dot && at(c.vector);
+      if (s) segment(out, s[0], s[1] - 1e-3, s[0], s[1] + 1e-3, 2 * c.dot, rgba(c.dotColor || "#ffffff"));
+    }
+
+    const quads = placeLabels(at, out, drawnLabels, width / canvas.width, height / canvas.height);  // étiquettes : [étiquette, rectangle, texture]
 
     // Réticule glissant, au-dessus de tout
     if (reticle) {
@@ -355,10 +440,21 @@ const Traits = (() => {
       gl.drawArrays(gl.TRIANGLES, 0, out.length / FLOATS);
     }
     if (quads.length) {
+      let bound = false;
       for (const [, r, texture] of quads) {
         const { left: x0, top: y0, right: x1, bottom: y1 } = r;
-        use(textured, new Float32Array([x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x0, y1, 0, 1, x1, y0, 1, 0, x1, y1, 1, 1]),
-          width, height);
+        quadBuf[0] = x0; quadBuf[1] = y0; quadBuf[2] = 0; quadBuf[3] = 0;
+        quadBuf[4] = x1; quadBuf[5] = y0; quadBuf[6] = 1; quadBuf[7] = 0;
+        quadBuf[8] = x0; quadBuf[9] = y1; quadBuf[10] = 0; quadBuf[11] = 1;
+        quadBuf[12] = x0; quadBuf[13] = y1; quadBuf[14] = 0; quadBuf[15] = 1;
+        quadBuf[16] = x1; quadBuf[17] = y0; quadBuf[18] = 1; quadBuf[19] = 0;
+        quadBuf[20] = x1; quadBuf[21] = y1; quadBuf[22] = 1; quadBuf[23] = 1;
+        if (!bound) {
+          use(textured, quadBuf, width, height);
+          bound = true;
+        } else {
+          gl.bufferData(gl.ARRAY_BUFFER, quadBuf, gl.DYNAMIC_DRAW);
+        }
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
@@ -366,6 +462,11 @@ const Traits = (() => {
     if (top.length) {
       use(flat, new Float32Array(top), width, height);
       gl.drawArrays(gl.TRIANGLES, 0, top.length / FLOATS);
+    }
+    while (images.size > MAX_IMAGES) {  // textes d'anciennes photos (les moins récents, supprimés après le dessin)
+      const [oldestKey, oldest] = images.entries().next().value;
+      gl.deleteTexture(oldest.texture);
+      images.delete(oldestKey);
     }
   }
 
@@ -388,5 +489,7 @@ const Traits = (() => {
     return rects.map((r) => ({ left: r.left + b.left, right: r.right + b.left, top: r.top + b.top, bottom: r.bottom + b.top }));
   }
 
-  return { attach, set, setSlide, snapshot, items, labelRects };
+  return { attach, set, setExtra, hasExtra, setSlide, snapshot, items, labelRects };
 })();
+
+export { Traits };

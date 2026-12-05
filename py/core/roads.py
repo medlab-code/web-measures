@@ -1,24 +1,11 @@
 # -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Axe de la route à l'endroit mesuré, pour la largeur perpendiculaire à la chaussée.
-
-La direction du véhicule à la caméra n'est pas celle de la route au point mesuré, 10 à 20 m
-plus loin : en courbe, l'écart y atteint 3 à 5° (8 à 16° en courbe serrée), et aux carrefours
-où le véhicule tourne, la trajectoire coupe la route. Tests sur 419 points de la séquence imajbox
-de Pouilly-en-Auxois (12/10/2026) : les tronçons de la BD TOPO s'accordent avec la trajectoire
-à 0,4° en ligne droite et 0,8° en courbe, et suivent la route aux carrefours.
-
-1. BD TOPO (IGN, service WFS de la Géoplateforme, sans clé) : parmi les tronçons à moins de
-   MAX_DISTANCE m du milieu des deux bords cliqués, ceux plutôt perpendiculaires au segment
-   cliqué (une largeur traverse la route : à un carrefour, cela désigne la rue mesurée) ; le
-   plus proche donne l'axe, direction locale du tronçon sur ±TANGENT m.
-2. À défaut (hors de France, service injoignable, aucun tronçon) : direction de la trajectoire
-   de la séquence au plus près du point mesuré (photos voisines du milieu).
-3. À défaut : direction du véhicule à la caméra (axe porté par les clics).
+"""Tronçons de la BD TOPO (service WFS de la Géoplateforme, sans clé) : pont sous la photo, et, pour la page,
+voies, carrefours et tronçon le plus proche.
 
 Les tronçons sont lus par maille d'environ 100 m, une fois par session ; une panne n'est pas
-gardée (nouvel essai après RETRY s). Les mêmes tronçons disent si une photo est prise sur un
+gardée (nouvel essai après RETRY s). Ces tronçons disent si une photo est prise sur un
 pont (on_bridge) : le MNT LiDAR HD y donne le terrain sous l'ouvrage, pas le tablier.
 """
 
@@ -26,21 +13,23 @@ import math
 import time
 from urllib.parse import urlencode
 
-from . import host, metadata, triangulation
+from . import host, triangulation
 
 WFS_URL = "https://data.geopf.fr/wfs/ows"
 LAYER = "BDTOPO_V3:troncon_de_route"
 CELL = 0.001  # degré (~100 m) : maille de lecture des tronçons
 MARGIN = 30.0  # m autour de la maille : tronçons proches d'un point du bord de la maille
-MAX_DISTANCE = 15.0  # m entre le milieu des bords cliqués et le tronçon
+MAX_DISTANCE = 15.0  # m entre un point et le tronçon qui le longe
 TANGENT = 10.0  # m de part et d'autre : direction locale du tronçon
-MIN_CROSSING = 45.0  # degrés minimum entre le tronçon et le segment cliqué
-TRACK_RADIUS = 20.0  # m : photos de la séquence autour du point mesuré
-TRACK_PHOTOS = 3
 RETRY = 30.0  # s avant de réinterroger un service en panne
 PENDING = "pending"  # résultat de lookup quand une lecture est en cours
 BRIDGE_REACH = 8.0  # m entre la photo et un tronçon en pont : demi-chaussée et précision GPS
+BRIDGE_FLAT_RADIUS = 15.0  # m à vol d'oiseau entre la photo et le tablier le plus proche : en deçà, la vue du dessus suppose le sol plat
 BRIDGE_ANGLE = 30.0  # degrés au plus entre le tronçon en pont et le sens de la séquence
+# Emprise d'un pont (deck_mask) : le LiDAR HD y décrit le sol sous l'ouvrage (tablier retiré), pas la route. Demi-largeur de
+# l'ouvrage de part et d'autre de l'axe BD TOPO (chaussée, trottoirs, garde-corps), mesurée le long du tronçon en pont seulement
+# (sans bout arrondi : le remblai, au-delà de la culée, reste lu). La largeur des tronçons de la BD TOPO n'est pas fiable.
+DECK_HALF_WIDTH = 6.0  # m
 BRIDGE_LEFT = MARGIN  # m : photo sortie du pont, aucun tronçon en pont plus près (photos d'approche)
 # Natures de la BD TOPO retenues comme voies carrossables : routes revêtues, ni route empierrée, chemin, sentier, piste cyclable ou escalier
 DRIVABLE_NATURES = {"Route à 1 chaussée", "Route à 2 chaussées", "Rond-point", "Bretelle", "Type autoroutier"}
@@ -129,27 +118,6 @@ def _at(line, s):
     return line[-1]
 
 
-def road_axis(sections, lon, lat, crossing):
-    """Axe de la route (dict axis, source, distance) au point (lon, lat), d'après les tronçons :
-    le plus proche à moins de MAX_DISTANCE m parmi ceux qui coupent la direction `crossing`
-    (cap du segment cliqué) d'au moins MIN_CROSSING°, ou None."""
-    best = None
-    for sec in sections:
-        line = [triangulation._local(p[0], p[1], lon, lat) for p in sec["line"]]
-        d, s = _project(line, 0.0, 0.0)
-        if d > MAX_DISTANCE or (best and d >= best["distance"]):
-            continue
-        a, b = _at(line, s - TANGENT), _at(line, s + TANGENT)
-        if math.hypot(b[0] - a[0], b[1] - a[1]) < 1.0:
-            continue
-        axis = math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360
-        if crossing is not None and _axis_diff(axis, crossing) < MIN_CROSSING:
-            continue  # rue parallèle au segment cliqué : pas celle qu'il traverse
-        source = "BD TOPO" + (", " + sec["name"] if sec["name"] else "")
-        best = {"axis": axis, "source": source, "distance": d}
-    return best
-
-
 def on_bridge(sections, lon, lat, axis=None, reach=BRIDGE_REACH):
     """Tronçon en pont (dict de parse_sections) sous la photo prise en (lon, lat) : à moins de
     reach m et, si l'axe de la séquence est connu, dans son sens (à BRIDGE_ANGLE° près :
@@ -169,58 +137,87 @@ def on_bridge(sections, lon, lat, axis=None, reach=BRIDGE_REACH):
     return None
 
 
-def trajectory_axis(features, sequence, lon, lat):
-    """Direction de la trajectoire de la séquence près de (lon, lat) : axe principal des
-    positions de ses photos à moins de TRACK_RADIUS m (dict axis, source), ou None."""
-    pts = []
-    for feat in (features or {}).get("features") or []:
-        if sequence and feat.get("collection", sequence) != sequence:
+def bridge_distance(sections, lon, lat):
+    """Distance (m, à vol d'oiseau) entre le point (lon, lat) et le tronçon en pont le plus proche (géométrie du tablier, pas son
+    centre), dans n'importe quel sens : avant, sur ou après l'ouvrage, ou dessous. None sans tronçon en pont."""
+    best = None
+    for sec in sections or []:
+        if sec.get("level", 0) <= 0:
             continue
-        try:
-            x, y = triangulation._local(*(float(v) for v in feat["geometry"]["coordinates"][:2]), lon, lat)
-        except (KeyError, TypeError, ValueError):
+        d, _ = _project([triangulation._local(p[0], p[1], lon, lat) for p in sec["line"]], 0.0, 0.0)
+        best = d if best is None else min(best, d)
+    return best
+
+
+def flat_ground(sections, lon, lat):
+    """Vrai si un pont est à BRIDGE_FLAT_RADIUS m au plus du point : près d'un pont, le relief (LiDAR HD, RGE ALTI) donne le fond
+    de la vallée ou la rivière, pas le tablier, et la vue du dessus suppose un sol plat (décision unique, src/dessus.js la suit)."""
+    d = bridge_distance(sections, lon, lat)
+    return d is not None and d <= BRIDGE_FLAT_RADIUS
+
+
+def deck_lines(sections, lon, lat, axis=None, scan=MARGIN):
+    """Axes (polylignes en mètres est, nord autour de (lon, lat)) des tronçons en pont à moins de scan m du point et dans le
+    sens de la séquence (même écart d'angle que on_bridge : la voie franchie, dessous, n'en fait pas partie, son sol est lu
+    tel qu'il est). Axe inconnu : tous."""
+    out = []
+    for sec in sections or []:
+        if sec.get("level", 0) <= 0:
             continue
-        if math.hypot(x, y) <= TRACK_RADIUS:
-            pts.append((x, y))
-    if len(pts) < TRACK_PHOTOS:
-        return None
-    mx, my = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
-    sxx = sum((p[0] - mx) ** 2 for p in pts)
-    syy = sum((p[1] - my) ** 2 for p in pts)
-    sxy = sum((p[0] - mx) * (p[1] - my) for p in pts)
-    if sxx + syy < 4.0:
-        return None  # photos quasi confondues (arrêt)
-    angle = 0.5 * math.atan2(2 * sxy, sxx - syy)  # depuis l'est, sens trigonométrique
-    return {"axis": (90.0 - math.degrees(angle)) % 360, "source": "trajectoire au point mesuré"}
+        line = [triangulation._local(p[0], p[1], lon, lat) for p in sec["line"]]
+        d, s = _project(line, 0.0, 0.0)
+        if d > scan:
+            continue
+        a, b = _at(line, s - TANGENT), _at(line, s + TANGENT)
+        if axis is not None and math.hypot(b[0] - a[0], b[1] - a[1]) >= 1.0 and \
+                _axis_diff(math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])), axis) > BRIDGE_ANGLE:
+            continue
+        out.append(line)
+    return out
+
+
+def in_deck(lines, x, y, half=DECK_HALF_WIDTH):
+    """Le point (x, y) est-il sous l'emprise d'un pont (lines de deck_lines) : à moins de half m de l'axe, entre les deux
+    extrémités du tronçon (au-delà, c'est le remblai)."""
+    for line in lines:
+        for (ax, ay), (bx, by) in zip(line, line[1:]):
+            length = math.hypot(bx - ax, by - ay)
+            if length == 0:
+                continue
+            t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length ** 2
+            if 0.0 <= t <= 1.0 and math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) <= half:
+                return True
+    return False
+
+
+def deck_mask(sections, lon, lat, axis, points):
+    """Pour chaque point (lon, lat) : vrai s'il est sous l'emprise d'un pont voisin de la photo prise en (lon, lat) (deck_lines,
+    in_deck) : son altitude LiDAR décrit le sol sous l'ouvrage, à écarter."""
+    lines = deck_lines(sections, lon, lat, axis, MARGIN)
+    return [in_deck(lines, *triangulation._local(p[0], p[1], lon, lat)) for p in points]
 
 
 class RoadAxisProvider:
-    """Axe de la route au point mesuré (voir le module), avec lectures en cache.
-
-    lookup est synchrone : il rend l'axe si les données sont là, PENDING si une lecture
-    vient d'être lancée (ready() sera appelé à son arrivée), None sinon."""
+    """Tronçons de la BD TOPO au point demandé (voir le module), avec lectures en cache : bridge est
+    synchrone, il rend le résultat si les données sont là, PENDING si une lecture vient d'être
+    lancée (ready() sera appelé à son arrivée)."""
 
     def __init__(self):
         self._sections = {}  # maille -> tronçons
-        self._tracks = {}  # (séquence, maille) -> réponse de la recherche des photos
         self._pending = set()
         self._failed = {}  # clé -> heure de la panne
         self.ready = None  # appelé quand une lecture arrive
+        self._waiters = []  # rappels uniques de when_ready
 
-    def lookup(self, lon, lat, crossing, sequence=None):
+    def sections(self, lon, lat):
+        """Tronçons de la maille du point (et de MARGIN m autour) : liste, PENDING pendant la lecture, None si la BD TOPO est
+        injoignable."""
         cell = _cell(lon, lat)
-        sections = self._get(("bdtopo", cell), self._sections, cell, lambda: wfs_url(cell), parse_sections)
-        if sections is PENDING:
-            return PENDING
-        res = road_axis(sections or [], lon, lat, crossing)
-        if res or not sequence:
-            return res
-        key = (sequence, cell)
-        track = self._get(("track",) + key, self._tracks, key,
-                          lambda: metadata.search_url(lon, lat, TRACK_RADIUS + 10, 20, sequence, host.api_url), lambda data: data)
-        if track is PENDING:
-            return PENDING
-        return trajectory_axis(track, sequence, lon, lat) if track else None
+        return self._get(("bdtopo", cell), self._sections, cell, lambda: wfs_url(cell), parse_sections)
+
+    def when_ready(self, callback):
+        """callback() une fois, à la prochaine lecture arrivée (ou en échec)."""
+        self._waiters.append(callback)
 
     def bridge(self, lon, lat, axis=None, reach=BRIDGE_REACH):
         """Tronçon en pont sous la photo (voir on_bridge), False s'il n'y en a pas, None si la
@@ -248,6 +245,9 @@ class RoadAxisProvider:
                 self._failed[key] = time.monotonic()
             else:
                 cache[cache_key] = parse(data)
+            waiters, self._waiters = self._waiters, []
+            for waiter in waiters:
+                waiter()
             if self.ready is not None:
                 self.ready()
 

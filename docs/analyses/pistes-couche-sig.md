@@ -49,7 +49,7 @@ Ordre proposé :
 **O2. Couche gardée dans IndexedDB plutôt que dans `localStorage`.** *Fait.*
 - **Fait** : texte de la couche sous la clé « couche-texte » de la base `web-measures` (celle de `fileStore`), écritures
   enchaînées (`overlayWrite`) ; ancienne clé `localStorage` reprise une fois puis vidée ; `localStorage` en repli sans
-  IndexedDB. Essais : `essai-libre` (reprise), `essai-rtk` et `essai-releve` (réglages gardés).
+  IndexedDB. Essais : `essai-libre` (reprise, retiré le 20/11/2026), `essai-rtk` et `essai-releve` (réglages gardés).
 - **Avant** : `saveOverlay` écrit tout le GeoJSON dans `localStorage` (clé « couche », `src/app.js`). Au-delà
   d'environ 5 Mo, l'écriture échoue : la couche n'est pas retrouvée à la séance suivante (« trop grosse »).
 - **Piste** : la page se sert déjà d'IndexedDB (`fileStore`) pour retrouver le fichier importé. On y range aussi le texte
@@ -120,7 +120,7 @@ Ordre proposé :
 du WGS 84, déjà lus.*
 - **Aujourd'hui** : `crsOf` (`src/couche.js`) ne lit que le WGS 84 et le Lambert 93 (2154). Or les collectivités
   exportent souvent en projection conique conforme : CC46 à CC48 pour la Bourgogne (EPSG 3946 à 3948), CC47 pour la
-  Côte-d'Or.
+  zone d'essai.
 - **Piste** : proj4js par jsDelivr, version épinglée. Il lit le système du `.prj`, du GeoPackage
   (`gpkg_spatial_ref_sys`) ou du GeoJSON (`crs`). Il faut d'abord connaître les définitions courantes (RGF93 CC, NTF
   Lambert II étendu).

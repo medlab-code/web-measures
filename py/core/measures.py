@@ -1,18 +1,16 @@
 # -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Mesures entre deux points 3D : largeurs, longueur et hauteur.
+"""Mesures entre deux points 3D : la hauteur.
 
 Toutes reposent sur le même moteur (geometry.py) : chaque clic devient un point 3D
 sur une surface, puis la mesure est une grandeur calculée sur ces points.
 
-- "road" : largeur perpendiculaire à la chaussée (deux points au sol, composante
-  en travers de l'axe de la route) ;
-- "width" : longueur parallèle à la route (distance 3D entre deux points au sol) ;
 - "height" : hauteur d'un objet (pied au sol, sommet dans le plan vertical face à
   la caméra, composante verticale).
 
-La mesure libre 3D (façade, plans, triangulation 3D entre deux photos) a été retirée le
+La longueur parallèle à la route (distance 3D entre deux points au sol) a été retirée le
+21/11/2026 (plus aucun mode ne la proposait). La mesure libre 3D (façade, plans, triangulation 3D entre deux photos) a été retirée le
 15/10/2026 : elle donnait des résultats trop incohérents.
 
 Un point peut être recalé après coup sur la carte : sa position horizontale vient
@@ -30,9 +28,21 @@ from .calibration import AIM_ERROR, MAP_ERROR, UNCALIBRATED
 DEFAULT_CAMERA_HEIGHT = 1.9  # hauteur de caméra par défaut (m)
 
 
+MAX_RELATIVE_UNCERTAINTY = 1.5  # incertitude maximale d'une mesure, en fraction de sa valeur : au-delà, refusée. Pas 1 : dans la
+# scène d'essai, un objet à 5 m sans calage a déjà une incertitude d'environ 0,8 fois sa valeur, et un seuil à 1 refuserait
+# des hauteurs normales ; 1,5 écarte seulement les mesures sans signification.
+MAX_TOP_ELEVATION = 80.0  # sommet d'une hauteur : élévation maximale (degrés au-dessus de l'horizon, repère vrai après calage)
+UNC_UNKNOWN = "incertitude non calculable"  # texte d'une incertitude None (voir Measure._spread)
+
+
 def _num(value, digits=1):
     """Nombre à la française (virgule décimale)."""
     return "{:.{}f}".format(value, digits).replace(".", ",")
+
+
+def pm(uncertainty, digits=2):
+    """« ±x,xx m » d'une incertitude, ou « incertitude non calculable » quand elle est None (voir UNC_UNKNOWN)."""
+    return UNC_UNKNOWN if uncertainty is None else f"±{_num(uncertainty, digits)} m"
 
 
 class NullItem:
@@ -46,17 +56,19 @@ class NullItem:
 
 
 SURFACE_NAMES = {"ground": "sol", "vertical": "plan vertical face à la caméra"}
-PRESET_SURFACES = {"road": "ground", "width": "ground", "height": "vertical"}  # surface de chaque mesure
+PRESET_SURFACES = {"height": "vertical"}  # surface de chaque mesure
 CAMERA_RANGE = (0.5, 4.0)  # hauteur de caméra plausible (m) déduite de l'altitude GPS
 CAMERA_SOURCES = {None: 0, "calée": 1, "altitude GPS": 2}  # champ camera_calee de la couche des mesures
 # Incertitude de la hauteur de caméra (m) selon sa source : altitude GPS d'une position vérifiée
 # (écart-type sur la séquence de Pouilly : 2 cm, plus le LiDAR), sinon valeur saisie (1,7 à 2,2 m
 # selon le véhicule) ; une hauteur calée a sa propre incertitude
 CAMERA_ERRORS = {"altitude GPS": 0.05, None: 0.15}
+# Provenance de la hauteur de caméra dans le texte d'une mesure (« caméra à X m (…) »)
+CAMERA_TEXTS = {None: "réglage", "calée": "calée", "monture": "monture du véhicule d'après la date",
+                "altitude GPS": "écart RTK − sol LiDAR"}
 SELECT_ANGLE = 1.0  # écart maximal (degrés) entre un clic et le repère d'un point pour le sélectionner (session)
 ERRORS = (geometry.GeometryError, ground.GroundError)
-KIND_NAMES = {"road": "largeur perpendiculaire à la chaussée", "width": "longueur parallèle à la route",
-              "height": "hauteur"}
+KIND_NAMES = {"height": "hauteur"}
 
 
 
@@ -92,16 +104,20 @@ class Measure:
         self.item = None
         self.fid = None  # entité de la couche des mesures, une fois enregistrée
         self.layer_id = None  # couche de cette entité : un fid ne vaut que dans sa couche
-        self.road = None  # axe de la route au point mesuré (largeur perpendiculaire, voir roads.py)
-        self.road_pending = False  # lecture de cet axe en cours
 
     def needed(self):
         return 2
 
-    def add_click(self, click, notice=None):
+    def add_click(self, click, notice=None, anchor=None):
+        """anchor : (lon, lat, …) d'un point triangulé où poser ce clic avant le calcul : il n'a
+        pas à toucher le sol (hors de portée). La mesure terminée est ensuite calée par anchor."""
         if notice:
             self.notice = notice
         self.clicks.append(click)
+        if anchor:
+            lon, lat = anchor[:2]
+            x, y = triangulation._local(lon, lat, click["lon"], click["lat"])
+            self.overrides[len(self.clicks) - 1] = (lon, lat, math.degrees(math.atan2(x, y)))
         self.compute()
         if self.error:
             error = self.error
@@ -130,13 +146,22 @@ class Measure:
 
     def anchor(self, lon, lat, uncertainty, name=""):
         """Cale la mesure terminée sur un point triangulé au pied de l'objet (lon, lat ;
-        uncertainty : son incertitude en m) : le pied y est recalé comme sur la carte (pied et
+        uncertainty : son incertitude en m, ou None si elle n'est pas calculable) : le pied y est recalé comme sur la carte (pied et
         sommet ensemble pour une hauteur), mais l'incertitude de sa position est celle de la
         triangulation, commune à tous les points de la mesure."""
         self.relocate(0, lon, lat)
         if not self.error:
-            self.reference = {"lon": lon, "lat": lat, "uncertainty": float(uncertainty), "name": name}
+            self.reference = {"lon": lon, "lat": lat, "uncertainty": None if uncertainty is None else float(uncertainty), "name": name}
             self.compute()  # incertitude de la triangulation
+
+    def reject_last(self):
+        """Refuse le dernier clic d'une mesure que le calage sur le point triangulé (anchor) a rendue impossible : le clic
+        est retiré, le calage aussi (il se refait au prochain clic), l'erreur reste affichée."""
+        error = self.error
+        self.clicks.pop()
+        self.reference = None
+        self.compute()
+        self.error = error
 
     def _moved(self, index, lon, lat):
         """Points déplacés quand le point n° index est lâché en (lon, lat) : {n° : (lon, lat)}.
@@ -237,7 +262,9 @@ class Measure:
                 pts.append(fixed(k, None if recaled(k) else geometry.on_ground(c, h(c), origin, zof(c))[0], c))
                 sources.append(c)
         else:  # plan vertical face à la caméra
-            first = fixed(0, geometry.on_ground(clicks[0], h(clicks[0]), origin, zof(clicks[0]))[0], clicks[0])
+            # pied posé à la main ou sur le point triangulé : le sol n'intervient pas (portée)
+            first = fixed(0, None if 0 in anchors or recaled(0) else
+                          geometry.on_ground(clicks[0], h(clicks[0]), origin, zof(clicks[0]))[0], clicks[0])
             cam = geometry.camera(clicks[0], h(clicks[0]), origin, zof(clicks[0]))[0]
             plane = geometry.facing_plane(cam, first)
             planar, pts, sources = clicks[1:], [first], [clicks[0]]
@@ -256,52 +283,28 @@ class Measure:
 
     @property
     def axis(self):
-        """Axe de la route retenu (cap en degrés) : au point mesuré si connu (voir roads.py),
-        sinon direction du véhicule à la caméra, portée par le premier clic."""
-        return self.road["axis"] if self.road else self.clicks[0].get("axis")
+        """Axe de la route retenu (cap en degrés) : direction du véhicule à la caméra, portée par
+        le premier clic."""
+        return self.clicks[0].get("axis")
 
     @property
     def axis_source(self):
-        if self.road:
-            return self.road["source"]
-        source = self.clicks[0].get("axis_source")
-        return source + ", lecture de la BD TOPO…" if self.road_pending and source else source
-
-    def _road_axis(self, pts, origin):
-        """Axe de la route au milieu des deux bords (voir roads.py), si l'outil sait le lire."""
-        lookup = self.tool.road_lookup
-        self.road, self.road_pending = None, False
-        if lookup is None:
-            return
-        mid = ((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, pts[0][2])
-        lon, lat = geometry.to_geographic(mid, origin)[:2]
-        crossing = math.degrees(math.atan2(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])) % 360
-        res = lookup(lon, lat, crossing, self.clicks[0].get("sequence"))
-        if isinstance(res, dict):
-            self.road = res
-        else:
-            self.road_pending = res == "pending"
+        return self.clicks[0].get("axis_source")
 
     def quantity(self, d):
         """Grandeur mesurée d'après la décomposition d (voir geometry.decompose)."""
-        if self.kind == "road":
-            if d["across"] is None:
-                raise geometry.GeometryError("Axe de la route inconnu pour cette photo : largeur impossible "
-                                             "à calculer.")
-            return d["across"]
-        if self.kind == "height":
-            if d["vertical"] <= 0:
-                raise geometry.GeometryError("Le sommet est sous le pied : cliquez d'abord au pied, puis au "
-                                             "sommet.")
-            return abs(d["vertical"])
-        return d["d3"]
+        if d["vertical"] <= 0:
+            raise geometry.GeometryError("Le sommet est sous le pied : cliquez d'abord au pied, puis au "
+                                         "sommet.")
+        return abs(d["vertical"])
 
     def _value(self, **variant):
         pts, _, _, _ = self.points(**variant)
         return self.quantity(geometry.decompose(pts[0], pts[1], self.axis))
 
     def _spread(self):
-        """Incertitude de la mesure (m) : somme quadratique des écarts dus à chaque source
+        """Incertitude de la mesure (m), ou None quand elle n'est pas calculable (l'une des variantes de la mesure échoue :
+        affichée « incertitude non calculable », exportée vide) : somme quadratique des écarts dus à chaque source
         d'erreur indépendante, chacune prise à ±1 écart-type :
         - inclinaison de chaque photo, commune à tous ses clics (tangage et roulis) : celle du
           calage appliqué, ou UNCALIBRATED sans calage ;
@@ -327,6 +330,8 @@ class Measure:
                 groups.append(variants)
         if self.reference is not None:  # tous les points calés ensemble sur le point triangulé
             sigma = self.reference["uncertainty"]
+            if sigma is None:
+                return None  # position du point triangulé non calculable : celle de la mesure aussi
             for dx, dy in ((1, 0), (0, 1)):
                 groups.append([{"overrides": {
                     k: triangulation._geographic(sign * dx * sigma, sign * dy * sigma, lon, lat) + (azimuth,)
@@ -347,7 +352,7 @@ class Measure:
                 try:
                     worst = max(worst, abs(self._value(**variant) - ref))
                 except ERRORS:
-                    return float("inf")
+                    return None  # incertitude non calculable (une variante échoue)
             total += worst * worst
         return math.sqrt(total)
 
@@ -360,10 +365,7 @@ class Measure:
     def _camera_sigma(self, pic):
         """Incertitude (m) de la hauteur de caméra de la photo, selon sa source."""
         c = next(x for x in self.clicks if x.get("pic") == pic)
-        _, source = self.tool.camera_info(c)
-        if source == "calée":
-            return self.tool.calibration.camera(c.get("sequence"))["sigma"]
-        return CAMERA_ERRORS.get(source, CAMERA_ERRORS[None])
+        return self.tool.camera_full(c)[2]
 
     @staticmethod
     def _tilted_clicks(clicks, pic, north, east):
@@ -383,31 +385,27 @@ class Measure:
         try:
             if self.kind == "height" and len(self.clicks) == 2 and self.clicks[0].get("pic") != self.clicks[1].get("pic"):
                 raise geometry.GeometryError("Le pied et le sommet doivent être cliqués sur la même photo.")
+            if self.kind == "height" and len(self.clicks) == 2 and self.clicks[1]["elev"] > MAX_TOP_ELEVATION:
+                # sommet presque au zénith : la hauteur tend vers l'infini (tangente de l'élévation), 1° d'erreur change tout
+                raise geometry.GeometryError("Sommet trop près de la verticale : mesurez depuis une photo plus éloignée "
+                                             "de l'objet.")
             pts, self.incidence, origin, sources = self.points()
             if len(pts) == 2 and len(self.clicks) == self.needed():
-                if self.kind == "road":
-                    self._road_axis(pts, origin)
                 d = geometry.decompose(pts[0], pts[1], self.axis)
                 value = self.quantity(d)
+                uncertainty = self._spread()
+                if uncertainty is not None and uncertainty > MAX_RELATIVE_UNCERTAINTY * value:  # non significative : refusée
+                    raise geometry.GeometryError(f"Mesure trop imprécise (±{_num(uncertainty, 2)} m pour {_num(value, 2)} m) : "
+                                                 "visez depuis une photo plus proche ou mieux placée.")
                 lonlat = [geometry.to_geographic(p, origin)[:2] for p in pts]
                 ranges = []
                 for p, c in zip(pts, sources):
                     cx, cy = triangulation._local(c["lon"], c["lat"], origin[0], origin[1])
                     ranges.append(math.hypot(p[0] - cx, p[1] - cy))
-                self.result = {"value": value, "decomposition": d, "uncertainty": self._spread(),
+                self.result = {"value": value, "decomposition": d, "uncertainty": uncertainty,
                                "ranges": ranges, "points": lonlat, "extra": None, "picks": lonlat,
                                "shifts": self._shifts(pts, origin)}
-                if self.kind == "road":
-                    # Trait perpendiculaire à l'axe, à mi-chemin des deux bords cliqués le long de la
-                    # route ; chaque bout est relié en pointillés à son bord cliqué
-                    a = math.radians(self.axis)
-                    ux, uy = math.sin(a), math.cos(a)
-                    half = ((pts[1][0] - pts[0][0]) * ux + (pts[1][1] - pts[0][1]) * uy) / 2.0
-                    start = (pts[0][0] + half * ux, pts[0][1] + half * uy, pts[0][2])
-                    end = (pts[1][0] - half * ux, pts[1][1] - half * uy, pts[0][2])
-                    self.result["points"] = [geometry.to_geographic(p, origin)[:2] for p in (start, end)]
-                    self.result["extra"] = list(lonlat)
-                elif self.kind == "height":
+                if self.kind == "height":
                     self.result["points"] = [lonlat[0]]  # sommet au-dessus du pied
         except ERRORS as exc:
             self.error = str(exc)
@@ -447,11 +445,11 @@ class Measure:
         if not self.result:
             return ""
         symbol = "↕ " if self._vertical() else "↔ "
-        return "{}{} m ± {} m".format(symbol, _num(self.result["value"], 2), _num(self.result["uncertainty"], 2))
+        unc = self.result["uncertainty"]
+        value = f"{symbol}{_num(self.result['value'], 2)} m"
+        return value if unc is None else f"{value} ± {_num(unc, 2)} m"
 
     def _vertical(self):
-        if self.kind in ("road", "width"):
-            return False
         return True  # hauteur
 
     def _draw(self):
@@ -493,21 +491,13 @@ class Measure:
     def status(self):
         """Résultat (mesure complète) ; les consignes de clic sont dans MeasureTool.status."""
         r = self.result
-        d = r["decomposition"]
-        value, unc = _num(r["value"], 2), _num(r["uncertainty"], 2)
-        if self.kind == "road":
-            text = ("Largeur perpendiculaire à la chaussée : {} m (±{} m) · en biais {} m · axe {}° ({})").format(
-                value, unc, _num(d["horizontal"], 2), _num(self.axis % 180, 0), self.axis_source or "?")
-        elif self.kind == "width":
-            text = "Longueur : {} m (±{} m) entre les deux points · à {} et {} m de la photo".format(
-                value, unc, _num(r["ranges"][0]), _num(r["ranges"][1]))
-            if abs(d["vertical"]) >= 0.05:
-                text += " · dénivelé {} m".format(_num(d["vertical"], 2))
-        elif self.kind == "height":
-            text = "Hauteur : {} m (±{} m) · objet à {} m".format(value, unc, _num(r["ranges"][0]))
+        value = _num(r["value"], 2)
+        unc = pm(r["uncertainty"])
+        if self.kind == "height":
+            text = "Hauteur : {} m ({}) · objet à {} m".format(value, unc, _num(r["ranges"][0]))
         if self.reference is not None:
-            text += " · calée sur le point triangulé {}(±{} m)".format(
-                self.reference["name"] + " " if self.reference["name"] else "", _num(self.reference["uncertainty"], 2))
+            text += " · calée sur le point triangulé {}({})".format(
+                self.reference["name"] + " " if self.reference["name"] else "", pm(self.reference["uncertainty"]))
         elif self.overrides:
             text += " · {} point{} recalé{} sur la carte".format(
                 len(self.overrides), *(("s", "s") if len(self.overrides) > 1 else ("", "")))
@@ -526,7 +516,7 @@ class Measure:
             return text + ". Profondeur du point triangulé : terrain et hauteur de caméra sans effet."
         height, source = self.tool.camera_info(self.clicks[0])
         text += ". Terrain : {}, caméra à {} m{}.".format(ground.FLAT, _num(height, 2),
-                                                        " ({})".format(source) if source else "")
+                                                        " ({})".format(CAMERA_TEXTS.get(source, source)))
         if self.notice:
             text += " ({}.)".format(self.notice)
         return text + " Point mal placé : glissez-le sur la carte."
@@ -537,10 +527,10 @@ class MeasureTool:
 
     def __init__(self, canvas):
         self.canvas = canvas
-        self.mode = "road"  # "road", "width" ou "height"
+        self.mode = "height"  # "height"
         self.camera_height = DEFAULT_CAMERA_HEIGHT  # hauteur saisie dans le panneau
-        self.road_lookup = None  # roads.RoadAxisProvider.lookup : axe de la route au point mesuré
         self.calibration = None  # calibration.Calibration : hauteur calée par séquence
+        self.camera_host = None  # crochet de l'hôte : clic -> (hauteur, source, incertitude) de sa photo, ou None (voir camera_full)
         self.error = None
         self.current = None
         self.done = []  # mesures terminées, gardées à l'écran jusqu'à clear_all
@@ -562,17 +552,26 @@ class MeasureTool:
         if self.current is not None:
             self.current.compute()
 
-    def camera_info(self, click):
-        """(hauteur de caméra du clic, source) ; source "calée" ou None : hauteur calée pour la séquence,
-        sinon le réglage du panneau. Les mesures n'en dépendent pas (point triangulé, direction des clics) ;
-        la hauteur mesurée (altitude RTK moins sol LiDAR) et la monture du CD21 sont prises par la page
-        (Session.camera_of) pour le tablier d'un pont, les objets au sol et l'export."""
+    def camera_full(self, click):
+        """(hauteur de caméra du clic, source, incertitude en m) : celle de la photo du clic, la même que pour les repères, le
+        profil et l'export. L'hôte (Session.camera_of, par camera_host(click)) donne, dans l'ordre, calée, monture du profil
+        de campagne, écart RTK − sol (« altitude GPS »), réglage ; sans hôte (cœur seul) : calée sinon réglage du panneau
+        (source None). Source : "calée", "monture", "altitude GPS" ou None (réglage)."""
+        found = self.camera_host(click) if self.camera_host else None
+        if found:
+            return found
         sequence = click.get("sequence")
         cam = self.calibration.camera(sequence) if self.calibration and sequence else None
-        return (cam["height"], "calée") if cam else (self.camera_height, None)
+        if cam:
+            return cam["height"], "calée", cam["sigma"]
+        return self.camera_height, None, CAMERA_ERRORS[None]
+
+    def camera_info(self, click):
+        """(hauteur de caméra du clic, source) : voir camera_full."""
+        return self.camera_full(click)[:2]
 
     def camera_for(self, click):
-        return self.camera_info(click)[0]
+        return self.camera_full(click)[0]
 
     # Clics --------------------------------------------------------------------
 
@@ -583,7 +582,9 @@ class MeasureTool:
         self.selected = None
         return True
 
-    def add_click(self, click, notice=None):
+    def add_click(self, click, notice=None, anchor=None):
+        """anchor : (lon, lat, incertitude, nom) du point triangulé sur lequel le clic est posé
+        d'emblée (voir Measure.add_click)."""
         self.error = None
         if self.selected is not None:  # visée à nouveau du point sélectionné
             measure, index = self.selected
@@ -597,7 +598,7 @@ class MeasureTool:
         if self.current is None or len(self.current.clicks) >= self.current.needed():
             self.finish()  # nouvelle mesure, la précédente reste affichée
             self.current = Measure(self, self.mode, PRESET_SURFACES[self.mode])
-        self.current.add_click(click, notice)
+        self.current.add_click(click, notice, anchor)
         return self.status()
 
     def finish(self):
@@ -629,14 +630,6 @@ class MeasureTool:
     def measures(self):
         """Toutes les mesures affichées (terminées, puis en cours)."""
         return self.done + ([self.current] if self.current is not None else [])
-
-    def recompute_roads(self):
-        """Axe de la route arrivé (voir roads.py) : largeurs perpendiculaires recalculées.
-        Retourne le nombre de mesures concernées."""
-        roads = [m for m in self.measures() if m.kind == "road" and len(m.clicks) == m.needed()]
-        for m in roads:
-            m.compute()
-        return len(roads)
 
     # Recalage sur la carte ----------------------------------------------------
     def handles(self):
@@ -676,11 +669,6 @@ class MeasureTool:
         if m is not None and m.error:
             prefix = m.error + " "
         hints = {
-            "road": ("Cliquez au pied du premier bord (bordure, marquage, limite de chaussée…).",
-                     "Cliquez au pied du bord opposé, pas forcément juste en face : la largeur est prise "
-                     "perpendiculairement à la route."),
-            "width": ("Cliquez au sol à une extrémité de l'objet.",
-                      "Cliquez au sol à l'autre extrémité : la distance directe entre les deux points est mesurée."),
             "height": ("Cliquez dans la photo au pied de l'objet, exactement au contact du sol.",
                        "Cliquez au sommet de l'objet, sur la même photo."),
         }[self.mode]

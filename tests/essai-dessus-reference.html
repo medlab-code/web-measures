@@ -25,22 +25,25 @@ const ALL_REFERENCES = [
 const QUICK = new Set(["A38", "ville", "D33 du 04/07"]);
 // #photo=<id> : une autre photo seule (cas signalé), avec la carte des photos qui fournissent chaque point
 const ONE = location.hash.match(/^#photo=([\w-]+)/)?.[1];
+// #photo=<id>&seule : photo seule (« Véhicule masqué » éteint, sans voisines ni raccords), vue déposée aussitôt, sans les autres contrôles : coup d'œil
+// rapide sur les bords (capture déposée sous /capture/dessus-seule-<id>.png), la photo vue seule suffit entre ±5 m
+const ALONE = Boolean(ONE) && location.hash.includes("&seule");
 const REFERENCES = ONE ? [["photo", ONE]] : location.hash === "#rapide" ? ALL_REFERENCES.filter(([name]) => QUICK.has(name)) : ALL_REFERENCES;
-// Écart à l'orthophoto attendu (m) : position calée au-delà de 30 cm, GPS gardé en deçà
-const SHIFTS = { "D33": [0, 0.3], "D33 du 04/07": [0.5, 1.0] };
-const ONLY_SHIFT = new Set(["D33 du 04/07"]);
 const WAIT = 90000;  // ms par photo : photo, terrain, voisines et hauteur de caméra (une vingtaine de secondes d'ordinaire)
 const frame = document.getElementById("f");
 const number = (v, d = 2) => (v == null || Number.isNaN(v) ? "-" : v.toFixed(d).replace(".", ","));
 
+/** Image montrée sur la carte (canevas d'affichage, sans PNG) : stamp() change à chaque affichage, png() l'encode à la demande. */
+const view = (w) => ({
+  stamp: () => w.modules.Dessus.shownView()?.drawn,
+  png: () => { const v = w.modules.Dessus.shownView(); return v && new Promise((resolve) => v.canvas.toBlob(resolve, "image/png")); },
+});
+
 /** Ouvre la page sur la photo et attend la vue du dessus prête (rien en cours) ; renvoie la fenêtre et l'image, ou null. */
-async function open(id, enough = () => false) {
+async function open(id) {
   frame.contentWindow.localStorage?.setItem("web-measures/photo", id);
   await new Promise((resolve) => { frame.onload = resolve; frame.src = `../index.html?essai=${Date.now()}`; });
   const w = frame.contentWindow, doc = w.document, $ = (s) => doc.querySelector(s);
-  let blob = null;
-  const create = w.URL.createObjectURL.bind(w.URL);
-  w.URL.createObjectURL = (b) => { if (b instanceof w.Blob && b.type === "image/png") blob = b; return create(b); };
   const start = Date.now();
   while (Date.now() - start < WAIT) {
     [...doc.querySelectorAll("dialog[open] button.oui, dialog[open] button.non")].forEach((b) => b.click());
@@ -50,25 +53,29 @@ async function open(id, enough = () => false) {
   if ($("#dessus").disabled) return null;
   const loaded = (Date.now() - start) / 1000;  // page et photo chargées
   $("#dessus").click();
-  $("#dessus-voisines").click();  // « Véhicule masqué » : voisines, raccords, tangage lu sur les raccords
+  if (!ALONE) $("#dessus-voisines").click();  // « Véhicule masqué » : voisines, raccords, tangage lu sur les raccords
   while (Date.now() - start < WAIT) {
     const state = $("#dessus-etat").textContent;
     const times = () => `page ${number(loaded, 0)} s, vue ${number((Date.now() - start) / 1000 - loaded, 0)} s`;
-    if (/caméra à/.test(state) && !/en calcul|en cours|Lecture/.test(state)) return { w, state, blob: () => blob, times: times() };
-    if (enough(state)) return { w, state, blob: () => blob, partial: true, times: times() };
+    if (/caméra à/.test(state) && !/en calcul|en cours|Lecture/.test(state)) return { w, state, ...view(w), times: times() };
     await sleep(250);
   }
-  return { w, state: $("#dessus-etat").textContent, blob: () => blob, late: true };
+  return { w, state: $("#dessus-etat").textContent, ...view(w), late: true };
 }
 
 (async () => {
   frame.src = "../index.html";
   await new Promise((resolve) => { frame.onload = resolve; });
   for (const [name, id] of REFERENCES) {
-    // Contrôle de position seul : les voisines peuvent attendre longtemps le calage de leur inclinaison
-    const shown = await open(id, (state) => ONLY_SHIFT.has(name) && /position (calée|GPS gardée)/.test(state));
+    const shown = await open(id);
     if (!shown) { await expect(`${name} : vue du dessus disponible`, false); continue; }
-    const { w, state } = shown, Dessus = w.eval("Dessus"), now = Dessus.layersNow(), [main, ...others] = now.layers, pose = main.pose;
+    if (ALONE) {
+      await log(`${name} (${id}, ${shown.times || "délai dépassé"}) : ${shown.state}`);
+      if (shown.stamp()) await fetch(`/capture/dessus-seule-${id}.png`, { method: "POST", body: await shown.png() });
+      await expect(`${name} : vue de la photo seule déposée`, Boolean(shown.stamp()));
+      continue;
+    }
+    const { w, state } = shown, Dessus = w.modules.Dessus, now = Dessus.layersNow(), [main, ...others] = now.layers, pose = main.pose;
     const h = pose.heading * Math.PI / 180, u = pose.up || [0, 0, 1];
     const forward = Math.atan2(u[0] * Math.sin(h) + u[1] * Math.cos(h), u[2]) * 180 / Math.PI;
     const right = Math.atan2(u[0] * Math.cos(h) - u[1] * Math.sin(h), u[2]) * 180 / Math.PI;
@@ -76,20 +83,15 @@ async function open(id, enough = () => false) {
     const level = (l) => ({ ...l, pose: { ...l.pose, groundTilt: false } });
     const parallax = now.terrain ? Dessus.estimateHeight(level(main), others.map(level), now.terrain) : null;
     const read = parallax && parallax.reduce((a, b) => a + b, 0) / parallax.length;
-    await log(`${name} (${id.slice(0, 8)}, ${shown.times || "délai dépassé"}) : ${state}`);
+    await log(`${name} (${id}, ${shown.times || "délai dépassé"}) : ${state}`);
     await log(`  ${now.layers.length} photo(s), caméra ${number(pose.height)} m, décalage ${parallax ? parallax.map((v) => number(v)).join(" / ") : "-"} m, `
       + `inclinaison ${pose.groundTilt ? "de la route" : pose.up ? "des verticales" : "aucune"} (avant ${number(forward)}°, droite ${number(right)}°, ±${number(pose.sigma, 1)}°)`);
-    if (shown.partial) {
-      const shift = state.match(/(?:décalage|écart à l'orthophoto) (\d+,\d+) m\)/), metres = shift && Number(shift[1].replace(",", "."));
-      await expect(`${name} : écart à l'orthophoto attendu`, metres !== null && metres >= SHIFTS[name][0] && metres <= SHIFTS[name][1], shift ? `${shift[1]} m` : "non mesuré");
-      continue;
-    }
     await expect(`${name} : prête dans le délai`, !shown.late);
     await expect(`${name} : terrain LiDAR HD`, Boolean(now.terrain));
     await expect(`${name} : inclinaison connue`, Boolean(pose.up));
     await expect(`${name} : roulis et forçage du tangage grisés sauf inclinaison par la route`, w.document.querySelector("#dessus-tangage-force").disabled === !pose.groundTilt
       && w.document.querySelector("#dessus-devers").disabled === !pose.groundTilt, pose.groundTilt ? "route" : "verticales");
-    if (pose.groundTilt && / lu (sur|de)/.test(state)) await expect(`${name} : tangage lu, curseur grisé (réglage à la main en dernier)`, w.document.querySelector("#dessus-tangage").disabled);
+    if (pose.groundTilt && / lu (sur|de)/.test(state)) await expect(`${name} : tangage lu, curseur actif (le toucher passe à la main)`, !w.document.querySelector("#dessus-tangage").disabled);
     // Calage par les verticales coché d'office en zone d'habitation seulement (ville : Pouilly-en-Auxois ; village ; A38 : rase campagne)
     const town = name === "ville" || name === "village", box = w.document.querySelector("#dessus-verticales");
     await expect(`${name} : ${town ? "en ville, calage par les verticales" : "hors agglomération, inclinaison par la route"}`, box.checked === town && !pose.groundTilt === town);
@@ -109,30 +111,34 @@ async function open(id, enough = () => false) {
     else if (read) await expect(`${name} : monture et hauteur lue entre photos d'accord à 5 %`, Math.abs(gap) < 0.05, detail);
     const joins = now.joins?.results || [], fixed = joins.filter((r) => r?.fix);
     await log(`  raccords (${number((now.joins?.ms || 0) / 1000, 1)} s) : ${joins.map((r) => (r ? `${number(100 * r.before, 1)} → ${number(100 * r.after, 1)} cm${r.fix ? "" : " (non gardé)"}, ${r.n} mesures` : "pas assez de sol commun")).join(" ; ") || "-"}`);
-    const shift = state.match(/(?:décalage|écart à l'orthophoto) (\d+,\d+) m\)/), metres = shift && Number(shift[1].replace(",", "."));
-    if (SHIFTS[name]) await expect(`${name} : écart à l'orthophoto attendu`, metres !== null && metres >= SHIFTS[name][0] && metres <= SHIFTS[name][1], shift ? `${shift[1]} m` : "non mesuré");
     if (name === "A38" || name === "ville") await expect(`${name} : raccords recalés, marche réduite`, fixed.length > 0 && fixed.every((r) => r.after < r.before));
     await expect(`${name} : contour du véhicule lu sur la séquence`, Array.isArray(now.outline), String(now.outline?.length ?? now.outline));
     if (Array.isArray(now.outline)) {  // forme d'un véhicule : symétrique, sans encoche (plus bas que ses deux voisins à 3°)
       const o = now.outline, notches = o.filter((v, k) => v < Math.min(o[(k + 127) % 128], o[(k + 1) % 128]) - 1).length;
       await expect(`${name} : contour symétrique et sans encoche`, o.every((v, k) => Math.abs(v - o[(128 - k) % 128]) <= 1.5) && notches === 0, `${notches} encoche(s) ${o.map((v, k) => (v < Math.min(o[(k + 127) % 128], o[(k + 1) % 128]) - 1 ? `${k}:${o[(k + 127) % 128]}/${v}/${o[(k + 1) % 128]}` : "")).filter(Boolean).join(" ")}, écart gauche-droite ${Math.max(...o.map((v, k) => Math.abs(v - o[(128 - k) % 128]))).toFixed(1)}°`);
     }
-    // Messages repliés par leur bouton, puis rouverts (le choix est retenu dans le navigateur)
+    // Messages repliés par leur interrupteur, puis rouverts (le choix est retenu dans le navigateur)
     if (name === "A38") {
-      const label = w.document.querySelector("#dessus-etat"), button = w.document.querySelector("#dessus-etat-replier");
+      const label = w.document.querySelector("#dessus-etat"), button = w.document.querySelector("#dessus-infos");
       button.click();
-      const folded = label.classList.contains("replie") && button.getAttribute("aria-expanded") === "false" && w.getComputedStyle(label).display === "none";
+      const folded = label.classList.contains("replie") && !button.checked && w.getComputedStyle(label).display === "none";
       button.click();
-      await expect(`${name} : messages repliés puis rouverts par leur bouton`, folded && !label.classList.contains("replie") && label.textContent.length > 0);
+      await expect(`${name} : messages repliés puis rouverts par leur interrupteur`, folded && !label.classList.contains("replie") && label.textContent.length > 0);
     }
     // Capture de la carte (bouton appareil photo) : vue Bird Eye et départ de mesure ; image déposée pour la regarder
     if (name === "ville") {
       const map = w.mesures.map, at = (e, n) => { const [lng, lat] = Dessus.toLonLat(e, n, pose); return { lng, lat }; };
       Dessus.addPoint(at(-3, 2));  // départ d'une longueur (point rouge, dessiné par la carte)
-      const blob = await w.eval("Carte").capture(map);
+      const blob = await w.modules.Carte.capture(map);
       await expect(`${name} : capture de la carte (vue, départ de mesure, échelle, sources)`, blob && blob.size > 10000, blob ? `${blob.size} octets` : "aucune");
       if (blob) await fetch(`/capture/carte-${name}.png`, { method: "POST", body: blob });
       Dessus.cancelStart();
+      // Mesure d'une surface : trois sommets, refermée en recliquant le dernier
+      Dessus.setTool("surface");
+      for (const sommet of [[-3, 2], [3, 2], [3, 8]]) Dessus.addPoint(at(...sommet));
+      const surface = Dessus.addPoint(at(3, 8));
+      await expect(`${name} : surface refermée au clic sur le dernier sommet`, surface?.kind === "surface" && surface.ring.length === 3 && !Dessus.hasStart());
+      Dessus.setTool("longueur");
       // Export géoréférencé (bouton carte pliée) : GeoTIFF de la vue seule, déposé pour l'ouvrir dans un SIG
       const tif = await Dessus.exportView();
       await expect(`${name} : export géoréférencé (GeoTIFF)`, tif?.blob.size > 100000 && /^bird-eye-.{8}\.tif$/.test(tif.name),
@@ -141,22 +147,66 @@ async function open(id, enough = () => false) {
     }
     // « Bords gardés » : vue entière sur ±15 m, sans la découpe à ±8 m de l'axe de la route ; image déposée pour la regarder
     {
-      const box = w.document.querySelector("#dessus-bords"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.blob();
+      const box = w.document.querySelector("#dessus-bords"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.stamp();
       await expect(`${name} : bords gardés proposés`, !box.disabled);
       box.click();
-      const redrawn = await soon(() => shown.blob() !== before && !/en cours|en calcul/.test(etat()), 30000);
+      const redrawn = await soon(() => shown.stamp() !== before && !/en cours|en calcul/.test(etat()), 30000);
       await expect(`${name} : bords gardés, vue refaite`, redrawn);
-      if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-bords.png`, { method: "POST", body: shown.blob() });
-      const kept = shown.blob();
+      if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-bords.png`, { method: "POST", body: await shown.png() });
+      const kept = shown.stamp();
       box.click();
-      await soon(() => shown.blob() !== kept && !/en cours|en calcul/.test(etat()), 30000);
+      await soon(() => shown.stamp() !== kept && !/en cours|en calcul/.test(etat()), 30000);
     }
-    // « Véhicule masqué » éteint : rien de ce qui a été lu avec les voisines n'est appliqué (tangage, hauteur, contour, position)
+    // « Limiter à la zone mesurable » : rectangle net autour de la photo (sans fondu : plus de pixels semi-transparents), hors vue au-delà,
+    // export suivant l'image ; décochée : image refaite
+    if (name === "ville") {
+      const box = w.document.querySelector("#dessus-zone"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.stamp();
+      const faded = async (blob) => {  // blob : PNG de l'image montrée  // pixels ni transparents ni opaques (fondu du grisé)
+        const bitmap = await createImageBitmap(blob), canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
+        canvas.getContext("2d").drawImage(bitmap, 0, 0);
+        const data = canvas.getContext("2d").getImageData(0, 0, bitmap.width, bitmap.height).data;
+        let n = 0;
+        for (let k = 3; k < data.length; k += 4) if (data[k] > 0 && data[k] < 255) n++;
+        bitmap.close();
+        return n;
+      };
+      const fadedBefore = await faded(await shown.png()), layers = Dessus.layersNow().layers, depth = layers[0].pose.width_depth, reach = layers[0].pose.width_reach;
+      await expect(`${name} : zone mesurable proposée, décochée, butée et portée lues de la pose`, !box.disabled && !box.checked && depth > 0 && reach > 0, `${depth} / ${reach}`);
+      box.click();
+      const redrawn = await soon(() => shown.stamp() !== before && !/en cours|en calcul/.test(etat()), 30000);
+      await expect(`${name} : zone mesurable, vue refaite`, redrawn);
+      const zone = Dessus.zoneRect(layers), at = (t, u) => [t * zone.axis[0] - u * zone.axis[1], t * zone.axis[1] + u * zone.axis[0]];
+      await expect(`${name} : zone mesurable, points au-delà du rectangle hors vue, en deçà vus`,
+        Dessus.sourceOf(at(zone.along + 0.2, 0), layers) === null && Dessus.sourceOf(at(-zone.along - 0.2, 0), layers) === null
+        && Dessus.sourceOf(at(0, zone.across + 0.2), layers) === null && Dessus.sourceOf(at(zone.along - 0.2, 0), layers) !== null
+        && Dessus.sourceOf(at(0, zone.across - 0.2), layers) !== null, `${zone.along} / ${zone.across} m`);
+      const fadedAfter = await faded(await shown.png()), cut = await Dessus.exportView();
+      await expect(`${name} : zone mesurable, bord net (plus de pixels semi-transparents)`, fadedBefore > 0 && fadedAfter === 0, `${fadedBefore} -> ${fadedAfter} px`);
+      await expect(`${name} : zone mesurable, export de l'image coupée`, cut?.blob.size > 100000, `${cut?.blob.size} octets`);
+      if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-zone.png`, { method: "POST", body: await shown.png() });
+      const kept = shown.stamp();
+      box.click();
+      await expect(`${name} : zone mesurable décochée, vue refaite`, await soon(() => shown.stamp() !== kept && !/en cours|en calcul/.test(etat()), 30000));
+    }
+    // « Sol plat » : étiquette « (option) » et sol plat ; décochée : plus d'« (option) », relief relu (sans recharger la photo)
+    {
+      const box = w.document.querySelector("#dessus-plat"), etat = () => w.document.querySelector("#dessus-etat").textContent;
+      await expect(`${name} : sol plat proposé, décoché`, !box.disabled && !box.checked);
+      box.click();
+      await expect(`${name} : sol plat coché, étiquette « (option) »`, await soon(() => /Sol supposé plat \(option\)/.test(etat()), 30000), etat());
+      box.click();
+      await expect(`${name} : sol plat décoché, relief relu`, await soon(() => !/\(option\)/.test(etat()) && !/en cours|en calcul/.test(etat()), 30000), etat());
+    }
+    // « Véhicule masqué » éteint : rien de ce qui a été lu avec les voisines n'est appliqué (tangage, hauteur, contour)
+    // Croix bleue de la caméra sur la carte : absente avec « Véhicule masqué », de retour dès qu'il est décoché (sans recharger)
+    const cross = () => w.document.querySelectorAll(".curseur-vue path[stroke='#ffffff']").length;
+    await expect(`${name} : « Véhicule masqué » coché, pas de croix de la caméra sur la carte`, cross() === 0, `${cross()} croix`);
     w.document.querySelector("#dessus-voisines").click();
-    for (let t = 0; t < 60 && !/ 1 photo,.*position/.test(w.document.querySelector("#dessus-etat").textContent) || /en cours/.test(w.document.querySelector("#dessus-etat").textContent); t++) await sleep(250);  // position refaite
+    await expect(`${name} : « Véhicule masqué » décoché, croix de la caméra de retour`, await soon(() => cross() === 1, 10000), `${cross()} croix`);
+    for (let t = 0; t < 60 && !/ 1 photo,/.test(w.document.querySelector("#dessus-etat").textContent) || /en cours/.test(w.document.querySelector("#dessus-etat").textContent); t++) await sleep(250);
     const alone = Dessus.layersNow().layers, off = w.document.querySelector("#dessus-etat").textContent;
-    await expect(`${name} : éteint, photo seule sans tangage, hauteur ni contour lus, position refaite`, alone.length === 1 && (!Array.isArray(now.outline) || alone[0].pose.outline !== now.outline)
-      && !/lu sur les raccords|lue entre photos|décalage entre photos/.test(off) && !alone[0].fix && !alone[0].bend && Dessus.layersNow().locatedWith === false, off);
+    await expect(`${name} : éteint, photo seule sans tangage, hauteur ni contour lus`, alone.length === 1 && (!Array.isArray(now.outline) || alone[0].pose.outline !== now.outline)
+      && !/lu sur les raccords|lue entre photos|décalage entre photos/.test(off) && !alone[0].fix && !alone[0].bend, off);
     // Sans raccords (photo seule), sur route : tangage lu sur les lignes et les bords, proche de celui des raccords
     if (name === "A38") {
       const joined = /tangage ([+-]?[\d,]+)° lu sur les raccords de la photo/.exec(state)?.[1], lined = /tangage ([+-]?[\d,]+)° lu sur (?:ses|les) lignes/.exec(off)?.[1];
@@ -200,7 +250,7 @@ async function open(id, enough = () => false) {
       await expect("sans cache : vue refaite, contour relu", Array.isArray(again?.outline) && again.outline !== now.outline, `${((Date.now() - before) / 1000).toFixed(0)} s`);
       await log(`  couches : ${now.layers.map((l) => `${l.pose.pic.slice(0, 8)} ${l.pose.outline ? "contour" : "ellipse"} à ${l.at.map((v) => v.toFixed(1)).join(", ")} m`).join(" ; ")}`);
     }
-    const blob = shown.blob();
+    const blob = await shown.png();
     await expect(`${name} : vue recomposée`, Boolean(blob));
     if (blob) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}.png`, { method: "POST", body: blob });
   }

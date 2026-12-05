@@ -9,11 +9,12 @@ Le calcul des verticales demande numpy (fourni avec QGIS) : ces tests sont saut�
 """
 
 import importlib.util
+import json
 import math
 import unittest
 from unittest import mock
 
-from support import LAT0, LON0, module
+from support import LAT0, LON0, module, point
 from test_calibration import seen
 
 autotilt = module("core.autotilt")
@@ -87,6 +88,46 @@ class Verticals(unittest.TestCase):
         self.assertAlmostEqual(f, 2.0, delta=0.05)
         self.assertAlmostEqual(r, 0.0, delta=0.05)
 
+    def fit_with_heading(self, up, azimuths, heading=0.0):
+        band, row0 = band_image(up, azimuths)
+        return autotilt.fit(autotilt.segments(band, row0, H, W, 0.0), heading)
+
+    def test_quality_all_around(self):
+        # Murs tout autour : pas fragile, secteur sans arête petit, incertitudes par axe faibles
+        up = calibration.up_from_components(1.0, -0.5, 0.0)
+        res = self.fit_with_heading(up, range(5, 360, 9))
+        self.assertFalse(res["fragile"])
+        self.assertIsNone(res["fragile_reason"])
+        self.assertLess(res["gap"], 30.0)
+        self.assertEqual(res["edges"], 80)  # 40 murs, deux bords chacun
+        self.assertAlmostEqual(res["gap"], 6.0, delta=0.5)
+        self.assertLessEqual(max(res["sigma_pitch"], res["sigma_roll"]), res["sigma"] + 1e-9)
+        self.assertLess(max(res["sigma_pitch"], res["sigma_roll"]), autotilt.FRAGILE_SIGMA)
+
+    def test_quality_one_side(self):
+        # Murs groupés dans un secteur de 80° : tout le reste du cercle sans arête
+        up = calibration.up_from_components(1.0, -0.5, 0.0)
+        res = self.fit_with_heading(up, range(0, 80, 6))
+        if res is None:  # refus aussi acceptable : l'indicateur ne sert qu'aux calculs qui aboutissent
+            self.skipTest("calcul refusé")
+        self.assertGreaterEqual(res["gap"], 270.0)
+        self.assertGreater(res["edges"], 20)  # 14 murs, 28 bords : fragile par le secteur vide et non par le compte
+        self.assertTrue(res["fragile"])
+        self.assertEqual(res["fragile_reason"], "verticales d'un seul côté")
+
+    def test_quality_axes(self):
+        # Verticales seulement devant et derrière (cap 0° et 180°) : leur plan contient la
+        # verticale vers l'avant, elles contraignent le roulis mais pas le tangage
+        up = calibration.up_from_components(0.5, 0.5, 0.0)
+        azimuths = [a + d for a in (0, 180) for d in range(-12, 12, 3)]
+        res = self.fit_with_heading(up, azimuths)
+        if res is None:
+            self.skipTest("calcul refusé")
+        self.assertGreater(res["sigma_pitch"], 3 * res["sigma_roll"])
+        # même photo, cap tourné de 90° : les rôles s'échangent
+        turned = autotilt.fit(autotilt.segments(*band_image(up, azimuths), H, W, 0.0), 90.0)
+        self.assertGreater(turned["sigma_roll"], 3 * turned["sigma_pitch"])
+
     def test_refused(self):
         up = calibration.up_from_components(1.0, -0.5, 0.0)
         self.assertIsNone(autotilt.fit([]))
@@ -128,6 +169,15 @@ class LidarModel(unittest.TestCase):
         self.assertAlmostEqual(front[1], LAT0, places=9)
         self.assertLess(right[1], LAT0)  # droite = au sud
         self.assertEqual(pts[calibration.LIDAR_GRID.index((0, 0))], (LON0, LAT0))
+
+    def test_slopes_without_dropped_points(self):
+        """Points écartés (sous l'emprise d'un pont) : plan ajusté sur les autres ; trop peu de points : aucune pente."""
+        z = [100 + 0.03 * a + 0.02 * c for a, c in calibration.LIDAR_GRID]
+        f, r = calibration.lidar_slopes([None if a == calibration.LIDAR_ALONG else h for (a, _), h in zip(calibration.LIDAR_GRID, z)])
+        self.assertAlmostEqual(f, math.degrees(math.atan(0.03)), places=9)
+        self.assertAlmostEqual(r, math.degrees(math.atan(0.02)), places=9)
+        self.assertIsNone(calibration.lidar_slopes([h if a < 0 else None for (a, _), h in zip(calibration.LIDAR_GRID, z)]))  # 6 points
+        self.assertIsNone(calibration.lidar_slopes([h if c == 0 else None for (_, c), h in zip(calibration.LIDAR_GRID, z)]))  # 5 points
 
     def entry(self, forward, right, lidar, heading=30.0, sequence="seq", verticals=True):
         v = ({"up": list(calibration.up_from_components(forward, right, heading)), "count": 120, "sigma": 0.08}
@@ -173,6 +223,32 @@ class LidarModel(unittest.TestCase):
         # Correction appliquée aux clics
         yaw, elev = cal.untilted("v0", 30.0, -10.0)
         self.assertNotAlmostEqual(elev, -10.0, places=2)
+
+    def test_bridge_photo_ignores_lidar(self):
+        """Photo sur un pont (BD TOPO) : le LiDAR décrit le sol sous l'ouvrage, jamais retenu (inclinaison ni modèle de
+        séquence) ; ses verticales restent valables ; la séquence reste calée par les autres photos."""
+        cal = calibration.Calibration()
+        for i, (f, r) in enumerate(((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))):
+            cal.set_auto("v{}".format(i), self.entry(f + 0.3, r - 0.2, [f, r]))
+        # Photos sur un pont : verticales et LiDAR (sol sous l'ouvrage) écartés de 1° de plus que les autres
+        cal.set_auto("pont", self.entry(1.0 + 1.3, 0.5 - 0.2, [1.0, 0.5]))
+        cal.set_auto("pont2", self.entry(0, 0, [3.2, 0.0], verticals=False))
+        cal.set_bridge_photo("pont", True)
+        cal.set_bridge_photo("pont2", True)
+        model = cal.lidar_model("seq")
+        self.assertEqual(model["count"], 3)  # les trois ordinaires seulement
+        self.assertAlmostEqual(model["offset"][0], 0.3, places=6)
+        self.assertIsNone(cal.tilt("pont2"))  # pas de LiDAR : rien (ni seuil élargi ni roulis par défaut de la campagne ici)
+        self.assertEqual(cal.tilt("pont")["source"], "verticales")  # verticales valables sur un pont
+        # Une photo ordinaire de la même séquence garde le LiDAR
+        cal.set_auto("p", self.entry(0, 0, [1.5, -0.5], verticals=False))
+        self.assertEqual(cal.tilt("p")["source"], "lidar")
+        # Marque conservée à l'enregistrement, retirée par set_bridge_photo(False)
+        other = calibration.Calibration()
+        other.load(cal.to_dict())
+        self.assertIsNone(other.tilt("pont2"))
+        other.set_bridge_photo("pont2", False)
+        self.assertIsNotNone(other.lidar_model("seq"))
 
     def test_one_object_completes_automatic(self):
         """Un objet vertical cliqué corrige la composante qu'il voit ; l'autre reste celle du calcul
@@ -258,6 +334,50 @@ class Checker(unittest.TestCase):
         self.assertEqual(entry["sequence"], "seq")
         self.assertAlmostEqual(entry["lidar"][0], math.degrees(math.atan(0.2 / 3.0)), places=9)
         self.assertEqual(cal.tilt("pic")["source"], "verticales")
+        self.assertEqual(entry["lidar_source"], "LiDAR HD")  # nom de la source du sol gardé (ticket #52 : seul le LiDAR HD donne le dévers)
+
+    def test_ground_source_kept(self):
+        """La source du sol (LiDAR HD ou RGE ALTI) est gardée dans l'entrée, y compris après relecture."""
+        z = [100 + c * 0.1 for _, c in calibration.LIDAR_GRID]
+        for source in ("LiDAR HD", "RGE ALTI"):
+            cal = calibration.Calibration()
+            with mock.patch.object(autotilt, "fetch_ground", lambda lon, lat, heading, done, s=source: done(z, s, None)):
+                self.check(ITEM, cal, FakeNetwork(), None)
+            self.assertEqual(cal.auto["pic"]["lidar_source"], source)
+            again = calibration.Calibration()
+            again.load(json.loads(json.dumps(cal.to_dict())))
+            self.assertEqual(again.auto["pic"]["lidar_source"], source)
+
+    def test_relief_kept(self):
+        """Diagnostic du relief (core/relief.py) lu avec l'entrée quand l'hôte branche la lecture (TiltChecker.relief) : gardé, relu après
+        enregistrement ; relief plan : rien d'anormal, relief bosselé : raisons. Sans LiDAR HD (RGE ALTI) ou sans lecture : pas de diagnostic."""
+        z = [100 + c * 0.1 for _, c in calibration.LIDAR_GRID]
+        relief = autotilt.relief
+        for bumpy, want in ((False, []), (True, "relief irrégulier")):
+            cal, checker = calibration.Calibration(), autotilt.TiltChecker()
+            checker.relief = lambda lon, lat, heading, done, b=bumpy: done(
+                [100 + (0.3 if b and k % 2 else 0.0) for k in range(len(relief.zone_offsets(heading)))])
+            runs = []
+            checker.run = lambda function, args, done: runs.append(args) or done(None)
+            with mock.patch.object(autotilt, "fetch_ground", lambda lon, lat, heading, done: done(z, "LiDAR HD", None)), \
+                    mock.patch.object(autotilt.host, "fetch", FakeNetwork().fetch), mock.patch.object(autotilt, "HAS_NUMPY", True):
+                checker.check(ITEM, cal)
+            diagnosis = cal.auto["pic"]["relief"]
+            self.assertTrue(diagnosis["reasons"] == [] if not bumpy else diagnosis["reasons"][0].startswith(want))
+            again = calibration.Calibration()
+            again.load(json.loads(json.dumps(cal.to_dict())))
+            self.assertEqual(again.auto["pic"]["relief"], diagnosis)
+        for source, hook in (("RGE ALTI", True), ("LiDAR HD", False)):  # RGE ALTI : pas de diagnostic ; lecture non branchée : non plus
+            cal, checker = calibration.Calibration(), autotilt.TiltChecker()
+            checker.relief = (lambda lon, lat, heading, done: done([100.0] * len(relief.zone_offsets(heading)))) if hook else None
+            checker.run = lambda function, args, done: done(None)
+            with mock.patch.object(autotilt, "fetch_ground", lambda lon, lat, heading, done, s=source: done(z, s, None)), \
+                    mock.patch.object(autotilt.host, "fetch", FakeNetwork().fetch), mock.patch.object(autotilt, "HAS_NUMPY", True):
+                checker.check(ITEM, cal)
+            self.assertIsNone(cal.auto["pic"]["relief"])
+        old = calibration.Calibration()  # entrée d'une version précédente : pas de diagnostic
+        old.load({"format": calibration.Calibration.FORMAT, "auto": {"p": {"heading": 0, "lidar": [1, 2], "lidar_source": "LiDAR HD"}}})
+        self.assertIsNone(old.auto["p"]["relief"])
 
     def test_nothing_to_do(self):
         cal = calibration.Calibration()
@@ -269,6 +389,46 @@ class Checker(unittest.TestCase):
         cal.set_auto("pic", {"sequence": "seq", "heading": 30.0, "verticals": None, "lidar": None})
         self.check(ITEM, cal, network)  # déjà analysée
         self.assertEqual(network.calls, [])
+
+    def test_deck_points_dropped(self):
+        """Photo non marquée au bord d'un pont (remblai, culée à 1 m devant) : les points du LiDAR sous le tablier, plus bas de 3 m,
+        sont écartés, la pente du remblai est lue sur les autres ; sans les tronçons, elle serait faussée. Photo marquée : rien lu."""
+        roads = autotilt.roads
+        h = math.radians(30.0)
+        deck = {"type": "Feature", "properties": {"cpx_numero": "D1", "position_par_rapport_au_sol": "1"},
+                "geometry": {"type": "LineString", "coordinates": [list(point(t * math.sin(h), t * math.cos(h))) for t in (1.0, 40.0)]}}
+        provider = roads.RoadAxisProvider()
+        provider._sections[roads._cell(LON0, LAT0)] = roads.parse_sections({"features": [deck]})
+
+        class Network(FakeNetwork):
+            def fetch_json(self, url, callback, **kwargs):
+                self.calls.append("lidar")
+                callback({"elevations": [{"z": 100 + a * 0.2 / 3 - (3.0 if a > 1.0 else 0.0)} for a, _ in calibration.LIDAR_GRID]}, None)
+
+        def lidar(with_roads):
+            cal, checker = calibration.Calibration(), autotilt.TiltChecker()
+            checker.roads = provider if with_roads else None
+            checker.run = lambda function, args, done: done(None)
+            with mock.patch.object(autotilt.host, "fetch_json", Network().fetch_json), \
+                    mock.patch.object(autotilt.host, "fetch", FakeNetwork().fetch), mock.patch.object(autotilt, "HAS_NUMPY", True):
+                checker.check(ITEM, cal, lambda: None)
+            return cal.auto["pic"]["lidar"]
+        self.assertAlmostEqual(lidar(True)[0], math.degrees(math.atan(0.2 / 3.0)), places=9)
+        self.assertGreater(abs(lidar(False)[0] - math.degrees(math.atan(0.2 / 3.0))), 5.0)  # sans l'exclusion : marche de 3 m prise pour une pente
+
+    def test_deck_waits_for_sections(self):
+        """Tronçons BD TOPO encore en lecture à l'arrivée du LiDAR : calcul repris à leur arrivée, pas de valeur sans l'exclusion."""
+        roads = autotilt.roads
+        provider, cal, checker = roads.RoadAxisProvider(), calibration.Calibration(), autotilt.TiltChecker()
+        checker.roads, checker.run = provider, lambda function, args, done: done(None)
+        sent, network = [], FakeNetwork()
+        fetch_json = lambda url, cb, **kw: sent.append(cb) if url.startswith(roads.WFS_URL) else network.fetch_json(url, cb, **kw)
+        with mock.patch.object(autotilt.host, "fetch_json", fetch_json), \
+                mock.patch.object(autotilt.host, "fetch", network.fetch), mock.patch.object(autotilt, "HAS_NUMPY", True):
+            checker.check(ITEM, cal, lambda: None)
+            self.assertNotIn("pic", cal.auto)
+            sent[0]({"features": []}, None)
+        self.assertIn("pic", cal.auto)
 
     def test_lidar_down_not_kept(self):
         cal = calibration.Calibration()

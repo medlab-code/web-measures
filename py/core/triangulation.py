@@ -58,7 +58,6 @@ COMMON_TILT = 0.1
 # les caps suffisent, et une inclinaison un peu fausse ne ferait que déplacer le point
 STRONG_ANGLE = 20.0
 WEAK_ANGLE = 15.0  # croisement en dessous duquel, en plan, la profondeur devient imprécise (degrés)
-SIGHT_WARNING = 0.6  # m : désaccord des visées d'un bord en travers de la route au-delà duquel les réviser (voir sight_spread)
 LIDAR_NAME = "LiDAR HD"
 SPREAD_WARNING = 3.0  # visée écartée du point de plus de 3 fois son erreur attendue : autre objet visé ?
 
@@ -112,38 +111,6 @@ def heading_error(sighting):
     return HEADING_ERROR
 
 
-def projected(point, gx, gy):
-    """Écart probable (m) de gx·x + gy·y pour un point triangulé (dict avec "uncertainty" et, s'il en a,
-    "cov" : covariance horizontale c11, c12, c22). Sans covariance (point posé d'un clic) : erreur de
-    même taille dans toutes les directions."""
-    cov = point.get("cov")
-    if not cov:
-        return point["uncertainty"] * math.hypot(gx, gy)
-    return math.sqrt(max(gx * gx * cov[0] + 2 * gx * gy * cov[1] + gy * gy * cov[2], 0.0))
-
-
-def sight_spread(sightings, lon, lat, ground_z, ux, uy):
-    """Désaccord des visées d'un point au sol dans la direction (ux, uy), m : plus grand écart au point
-    (lon, lat), dans cette direction, de l'endroit où chaque visée touche le sol. Sur un bord, qui n'a pas de
-    repère le long de son tracé, c'est le signe de visées tombées à des endroits différents, que leur
-    croisement ne montre pas. ground_z : altitude du sol lue au point (voir solve_on_ground), LiDAR HD
-    seulement : l'altitude tirée des visées absorberait leur désaccord, le RGE ALTI est trop imprécis. 0 si les
-    visées ne permettent pas d'en juger : moins de deux, sans cette altitude, sans inclinaison calée
-    (l'erreur d'inclinaison y dominerait), ou presque à l'horizon."""
-    if not ground_z or len(sightings) < 2 or (len(ground_z) > 4 and ground_z[4] != LIDAR_NAME):
-        return 0.0
-    z = ground_z[2]
-    worst = 0.0
-    for s in sightings:
-        elev, alt = s.get("elev"), s.get("alt")
-        if s.get("elev_error") is None or elev is None or alt is None or elev > -0.5 or alt <= z:
-            return 0.0
-        d, h = (alt - z) / math.tan(math.radians(-elev)), math.radians(s["heading"])
-        x, y = _local(s["lon"], s["lat"], lon, lat)
-        worst = max(worst, abs((x + d * math.sin(h)) * ux + (y + d * math.cos(h)) * uy))
-    return worst
-
-
 def _sigma(distance, accuracy, error=HEADING_ERROR):
     """Écart latéral probable d'une visée (m) : erreur de visée et position GPS."""
     lateral = max(distance, 0.0) * math.tan(math.radians(error))
@@ -178,6 +145,12 @@ def _inverse3(m):
     if abs(det) < 1e-12:
         return None
     return [[v / det for v in row] for row in co]
+
+
+def _finite(uncertainty):
+    """L'incertitude, ou None quand elle n'est pas calculable (infinie : visées sans croisement mesurable) : aucun
+    « inf » dans les textes ni les exports."""
+    return uncertainty if math.isfinite(uncertainty) else None
 
 
 def _major_axis(c11, c12, c22):
@@ -273,7 +246,7 @@ def solve(sightings, ground=False, ground_z=None):
     "sequence" (erreurs communes aux photos d'une même séquence).
     Retourne un dict : lon, lat, distances (m, une par visée), angle (° de
     croisement le plus favorable), rms (écart moyen des visées au point, m),
-    uncertainty (rayon d'incertitude en m pour l'erreur de visée de chaque photo et la
+    uncertainty (rayon d'incertitude en m, ou None si elle n'est pas calculable, pour l'erreur de visée de chaque photo et la
     précision GPS), gps (précision GPS la moins bonne, m), gps_assumed (vrai si
     au moins une photo n'indique pas sa précision, GPS_ACCURACY est alors supposé).
     spread : plus grand écart d'une visée au point, rapporté à son erreur attendue (cap, GPS).
@@ -297,7 +270,7 @@ def solve(sightings, ground=False, ground_z=None):
             r = _result3d(sightings, found, angle)
             r["ground_source"] = ("lidar" if ground_z is not None else "photos") if ground else None
             r["common_tilt"] = _common_tilt(sightings, found, ground, ground_z)
-            r["uncertainty"] = math.hypot(r["uncertainty"], r["common_tilt"])
+            r["uncertainty"] = _finite(math.hypot(r["uncertainty"], r["common_tilt"]))
             return r
     if angle < MIN_ANGLE:
         raise TriangulationError(
@@ -375,7 +348,7 @@ def solve(sightings, ground=False, ground_z=None):
         "distances": distances,
         "angle": angle,
         "rms": math.sqrt(sum(r * r for r in residuals) / len(residuals)),
-        "uncertainty": uncertainty,
+        "uncertainty": _finite(uncertainty),
         "cov": cov,
         "gps": max(accuracies),
         "gps_assumed": gps_assumed,

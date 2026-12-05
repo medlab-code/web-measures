@@ -1,10 +1,10 @@
 # Mesures et calage
 
-Ce document explique en détail comment la Visionneuse Panoramax mesure à partir des photos 360° : le modèle de caméra, le moteur de calcul commun à toutes les mesures, chaque mode de mesure, le recalage d'une mesure dans un plan défini sur la carte QGIS, les fonctions de calage des photos, les sources d'erreur et les pistes d'amélioration. Le mode d'emploi se trouve dans le [guide](GUIDE.md) (présentation courte : [README](../README.md)).
+Ce document explique en détail comment l'application mesure à partir des photos 360° : le modèle de caméra, le moteur de calcul commun à toutes les mesures, chaque mode de mesure, le recalage d'une mesure dans un plan défini sur la carte, les fonctions de calage des photos, les sources d'erreur et les pistes d'amélioration. Le mode d'emploi se trouve dans le [guide](GUIDE.md) (présentation courte : [README](../README.md)).
 
-> **Refonte d'octobre 2026 : mesures appuyées sur des points triangulés.** Malgré le calage, la profondeur tirée d'une seule photo (sol, plan vertical) rendait les mesures trop sensibles au moindre décalage. Les mesures de l'interface s'appuient désormais sur des **points triangulés** (section [0](#0-mesures-appuyées-sur-des-points-triangulés)) ; la logique est commune au plugin et à l'application web (`core/session.py`). La largeur et la longueur sur une seule photo, la façade du cadastre, le calage de la hauteur de caméra et « Mesure sur un pont » sont retirés de l'interface : les sections qui les décrivent (4.1, 4.2, la façade en 4.3, 5, 6.2) restent comme référence des calculs. Le 17/10/2026, le code de la façade du cadastre (`buildings.py`) et du profil du terrain (`terrain.py` : LiDAR HD le long de la visée, RGE ALTI, service de secours Open-Meteo) a été retiré du cœur : sans eux, un clic sur une seule photo suppose un sol plat sous la caméra ; ce qui en est dit en 3.1, 4.3 et 8 est historique. Le LiDAR HD sert encore à vérifier la précision GPS (2.7) et, en secours, à l'inclinaison automatique (6.1 bis). Le 19/10/2026, l'option « Sur un pont » revient sous une autre forme (`Session.set_bridge`, ticket web-measures #16) : le MNT LiDAR HD donne le terrain sous l'ouvrage (5 à 6 m sous le tablier sur les ponts de la RD111 et de la RD18 au-dessus de l'A6 à Beaune), ce qui rejetait loin le long des visées les points au sol triangulés en 3D. Cochée, elle cale ces points sur le sol tiré des photos (altitude GPS des caméras moins leur hauteur) au lieu de l'altitude LiDAR lue au point, et l'inclinaison automatique se passe de la pente LiDAR (verticales de la photo seulement). Le 19/10/2026 aussi, le **RGE ALTI** (1 m, tout le territoire) sert de secours là où le LiDAR HD n'est pas encore publié (`precision.fetch_terrain`) : pour la vérification RTK, l'altitude au point visé (incertitude 0,30 m au lieu de 0,08 m, `triangulation.RGE_ALTI_ERROR`) et l'inclinaison automatique ; la source est affichée (« LiDAR HD » ou « RGE ALTI »). Cas réel : photo eb5ece3a (CD21, imajbox 360 HD, pont Camille Baudry sur la D116), hors LiDAR HD, signalée « sans RTK » ; avec le RGE ALTI, la séquence est vérifiée (caméra à 2,02 m, constante à 6 cm près sur 20 photos, à 130 m de la photo ; sur le pont, 10,7 m : portion écartée). « Sur un pont » coupe aussi le RGE ALTI. Les relectures du sol au point convergent désormais (`tools.solve_on_ground` : altitude acceptée aussi quand elle a été lue près du point qu'elle donne) : un sol qui déplaçait le point de plus d'1 m le faisait aller et venir.
+> **Refonte d'octobre 2026 : mesures appuyées sur des points triangulés.** Malgré le calage, la profondeur tirée d'une seule photo (sol, plan vertical) rendait les mesures trop sensibles au moindre décalage. Les mesures de l'interface s'appuient désormais sur des **points triangulés** (section [0](#0-mesures-appuyées-sur-des-points-triangulés)) ; la logique est dans `core/session.py`. La largeur et la longueur sur une seule photo, la façade du cadastre, le calage de la hauteur de caméra et « Mesure sur un pont » sont retirés de l'interface : les sections qui les décrivent (4.1, 4.2, la façade en 4.3, 5, 6.2) restent comme référence des calculs. Le 17/10/2026, le code de la façade du cadastre (`buildings.py`) et du profil du terrain (`terrain.py` : LiDAR HD le long de la visée, RGE ALTI, service de secours Open-Meteo) a été retiré du cœur : sans eux, un clic sur une seule photo suppose un sol plat sous la caméra ; ce qui en est dit en 3.1, 4.3 et 8 est historique. Le LiDAR HD sert encore à vérifier la précision GPS (2.7) et, en secours, à l'inclinaison automatique (6.1 bis). Le 19/10/2026, l'option « Sur un pont » revient sous une autre forme (`Session.set_bridge`, ticket web-measures #16) : le MNT LiDAR HD donne le terrain sous l'ouvrage (5 à 6 m sous le tablier sur deux ponts de routes départementales au-dessus d'une autoroute), ce qui rejetait loin le long des visées les points au sol triangulés en 3D. Cochée, elle cale ces points sur le sol tiré des photos (altitude GPS des caméras moins leur hauteur) au lieu de l'altitude LiDAR lue au point, et l'inclinaison automatique se passe de la pente LiDAR (verticales de la photo seulement). Le 19/10/2026 aussi, le **RGE ALTI** (1 m, tout le territoire) sert de secours là où le LiDAR HD n'est pas encore publié (`precision.fetch_terrain`) : pour la vérification RTK, l'altitude au point visé (incertitude 0,30 m au lieu de 0,08 m, `triangulation.RGE_ALTI_ERROR`) et l'inclinaison automatique ; la source est affichée (« LiDAR HD » ou « RGE ALTI »). Cas réel : photo eb5ece3a-381a-47f6-963e-6f3d7ad0029b (photo de relevé, imajbox 360 HD, pont sur une route départementale), hors LiDAR HD, signalée « sans RTK » ; avec le RGE ALTI, la séquence est vérifiée (caméra à 2,02 m, constante à 6 cm près sur 20 photos, à 130 m de la photo ; sur le pont, 10,7 m : portion écartée). « Sur un pont » coupe aussi le RGE ALTI. Les relectures du sol au point convergent désormais (`tools.solve_on_ground` : altitude acceptée aussi quand elle a été lue près du point qu'elle donne) : un sol qui déplaçait le point de plus d'1 m le faisait aller et venir.
 
-> **Compléments du 18/10/2026 (version 1.5.0).** Triangulation **en 3D** des points au sol quand les visées sont presque alignées (section [4.4](#44-triangulation-dun-objet)), avec l'altitude du sol lue au point dans le LiDAR HD ; **recalcul** des visées, du point de référence et des mesures quand la vérification RTK, l'inclinaison ou un calage arrivent après les clics ([0.6](#06-ordre-darrivée-des-données-et-recalcul)) ; **prise de mesure guidée** (photo de référence, photos proposées, visées des autres photos tracées dans la photo, retour et cadrage, [0.5](#05-prise-de-mesure-guidée)) ; **bord opposé triangulé** pour la largeur ([0.2](#02-largeur-perpendiculaire-à-la-chaussée)) ; pied d'une hauteur sur la visée de la photo de mesure ([0.1](#01-hauteur-dun-objet)) ; « Effacer » retire le dernier point posé.
+> **Compléments du 18/10/2026 (version 1.5.0).** Triangulation **en 3D** des points au sol quand les visées sont presque alignées (section [4.4](#44-triangulation-dun-objet)), avec l'altitude du sol lue au point dans le LiDAR HD ; **recalcul** des visées, du point de référence et des mesures quand la vérification RTK, l'inclinaison ou un calage arrivent après les clics ([0.6](#06-ordre-darrivée-des-données-et-recalcul)) ; **prise de mesure guidée** (photo de référence, photos proposées, visées des autres photos tracées dans la photo, retour et cadrage, [0.5](#05-prise-de-mesure-guidée)) ; **bord opposé triangulé** pour la largeur (mode retiré le 21/11/2026, [0.2](#02-affichage-et-noms-des-points)) ; pied d'une hauteur sur la visée de la photo de mesure ([0.1](#01-hauteur-dun-objet)) ; « Effacer » retire le dernier point posé.
 
 Sommaire :
 
@@ -13,7 +13,7 @@ Sommaire :
 2. [Le modèle de caméra](#2-le-modèle-de-caméra)
 3. [Le moteur de mesure](#3-le-moteur-de-mesure)
 4. [Les modes de mesure](#4-les-modes-de-mesure)
-5. [Recaler une mesure dans un plan défini sur la carte QGIS](#5-recaler-une-mesure-dans-un-plan-défini-sur-la-carte-qgis)
+5. [Recaler une mesure dans un plan défini sur la carte](#5-recaler-une-mesure-dans-un-plan-défini-sur-la-carte)
 6. [Le calage des photos](#6-le-calage-des-photos)
 7. [Affichage et gestion des mesures](#7-affichage-et-gestion-des-mesures)
 8. [Sources d'erreur et ordres de grandeur](#8-sources-derreur-et-ordres-de-grandeur)
@@ -33,43 +33,38 @@ Le point de référence est le **pied** de l'objet, triangulé. Sur une photo qu
 
 Avec trois visées ou plus, le point triangulé est un compromis qui s'écarte un peu de chacune, y compris de celle de la photo de mesure. Le pied n'est donc pas placé sur le point lui-même, mais **sur la visée du pied de la photo de mesure, à la profondeur du point triangulé** (projection du point sur cette visée, `Session._anchor_on`) : la croix du pied reste là où on l'a visé, et la hauteur, qui ne dépend que de la distance `d`, n'en change presque pas. Un pied recalé à la main (clic, flèches) devient le pied du point de référence sur cette photo : les hauteurs suivantes depuis lui (« Nouvelle mesure depuis A ») en repartent.
 
-### 0.2 Largeur perpendiculaire à la chaussée
+### 0.2 Affichage et noms des points
 
-Le premier bord `A` est triangulé. L'axe de la route en `A` est lu dans la BD TOPO (tronçon qui longe la trajectoire de la photo), sinon pris sur la trajectoire de la séquence. La **droite de mesure** passe par `A`, perpendiculairement à cet axe. Le second bord `B` est l'intersection de cette droite et de la **direction horizontale** d'un clic (`widths.cross`) : seule la direction compte. La largeur est `|AB|`, calcul à plat (`core/widths.py`). La visée doit couper la droite franchement : le clic se fait depuis une photo prise quelques mètres avant ou après `A`, pas juste en face (refusé sous 10°, signalé rasant sous 25°). L'incertitude combine, en somme quadratique : la position de `A` (±son incertitude, en est et en nord), l'axe de la route (±2° pour la BD TOPO, ±3° pour la trajectoire, estimations à confirmer), le cap du clic (visée et cap de la photo) et la position de la photo.
+*Retrait du 21/11/2026 :* le mode « Largeur perpendiculaire à la chaussée » (droite de mesure perpendiculaire à l'axe de la route, bord opposé, trait bleu sur la carte) a été retiré du site et du code. Une largeur se mesure par le bouton ↔ « Largeur dans la visionneuse » (droite au nez du véhicule, `docs/CALCULS.md`, section 8.8).
 
-*Mise à jour de novembre 2026 :* la position de `A` n'est comptée qu'en travers de la route, d'après sa covariance ; l'axe ne compte que par son cosinus, le clic suivant la droite jusqu'au bord vu ; l'inclinaison de la photo est comptée. Cette largeur est une **estimation**, notée « ≈ » : un dévers ou une bordure entre les deux bords la fausse, sans figurer dans le « ± » (`docs/CALCULS.md`, section 4).
+**Affichage.** Sur une photo qui a servi à viser le pied `A`, sa croix est là où il a été visé (`Session._aim_anchor`) ; ailleurs, il est projeté au sol supposé plat, avec la hauteur de caméra de la photo (altitude RTK moins sol LiDAR) et son calage. Le calcul, lui, part toujours des positions triangulées.
 
-**Bord opposé triangulé.** Après la largeur prise d'un clic, le bord `B` peut être triangulé à son tour (`Session.start_edge_b`) : le clic de la mesure rapide est sa **première visée**, depuis la photo de la mesure ; une visée de plus, depuis la photo suivante, suffit. La largeur devient la distance de `A` à `B` **perpendiculaire à l'axe de la route**, `|(B − A) · u|` avec `u` perpendiculaire à l'axe : `B` peut être un peu avant ou après `A` le long de la route sans changer la largeur ; il est dessiné ramené sur la droite passant par `A`. L'incertitude combine celles de `A` et de `B` **en travers de la route**, d'après leur covariance (`triangulation.projected`), le désaccord de leurs visées (`triangulation.sight_spread`, photos calées, sol LiDAR HD) et celle de l'axe (`widths.PerpendicularWidth._compute_triangulated`). Recaler ensuite `B` d'un clic le ramène à un bord cliqué.
+**Noms des points.** Le sommet d'une hauteur reçoit la lettre suivante des points gardés (`Session._provisional_name`), affichée sur une étiquette **grise** tant qu'il reste provisoire (il n'est pas triangulé). Dans la photo, l'étiquette d'une hauteur est posée au **point d'arrivée** (à droite du sommet), ouverte par le nom de ce point en pastille (grise s'il est provisoire), puis les noms des deux bouts dans l'ordre alphabétique (« [B] A↔B 3,50 m ± 0,20 m ») ; ce nom n'est plus affiché à part (`viewer_marks` : « end », « names »). Dans l'application web, les étiquettes qui se chevauchent sont écartées vers le bas, l'ordre gardé, avec un trait de renvoi vers leur croix. Ce nom provisoire n'est qu'affiché : il n'est pas exporté. Les autres noms (point de référence, points du relevé d'objets) sont placés du côté de leur croix opposé à l'autre bout de la mesure ; s'il tombe à l'intérieur du trait d'une autre mesure (sommet d'une hauteur plus courte), il passe à côté du trait (`_beside_line`).
 
-**Affichage.** Sur une photo qui a servi à viser `A`, la croix de `A` est là où il a été visé, et la droite de mesure passe par elle, au niveau du sol visé (`Session._aim_anchor`) ; `B` triangulé est dessiné sur cette droite, même sur une photo qui l'a visé (#37). Ailleurs, ils sont projetés au sol supposé plat, avec la hauteur de caméra de la photo (altitude RTK moins sol LiDAR) et son calage. Le calcul, lui, part toujours des positions triangulées.
+### 0.3 Mesure libre (retirée)
 
-**Noms des points.** Le bord cliqué reçoit la lettre suivante des points gardés (`Session._provisional_name`), affichée sur une étiquette **grise** tant qu'il n'est pas triangulé (de même pour le sommet d'une hauteur, en 0.1, qui reste provisoire : il n'est pas triangulé) ; le bouton propose alors « Trianguler le point `B` », et le point triangulé garde sa lettre (étiquette bordeaux). Dans la photo, l'étiquette d'une hauteur ou d'une largeur est posée au **point d'arrivée** (à droite du sommet, sous le bord), ouverte par le nom de ce point en pastille (grise s'il est provisoire), puis les noms des deux bouts dans l'ordre alphabétique (« [B] A↔B 7,50 m ± 0,20 m ») ; ce nom n'est plus affiché à part (`viewer_marks` : « end », « names »). Dans l'application web, les étiquettes qui se chevauchent sont écartées vers le bas, l'ordre gardé, avec un trait de renvoi vers leur croix. Ce nom provisoire n'est qu'affiché : il n'est pas exporté. Les autres noms (point de référence, points de la mesure libre) sont placés du côté de leur croix opposé à l'autre bout de la mesure ; s'il tombe à l'intérieur du trait d'une autre mesure (sommet d'une hauteur plus courte, bord sur une largeur plus longue), il passe à côté du trait (`_beside_line`).
-
-### 0.3 Mesure libre
-
-Distance horizontale entre deux points triangulés successifs, incertitudes des deux points combinées.
+Distance horizontale entre deux points triangulés successifs, incertitudes des deux points combinées : retirée le 20/11/2026, remplacée par la mesure sur la carte (longueur et surface).
 
 ### 0.4 Validation
 
-Deux photos imajbox à position RTK (±0,10 m) de Pouilly-en-Auxois, distantes de 5 m, cibles connues (essais de l'application web `tests/essai-rtk.html`, `essai-largeur.html`, `essai-libre.html`) : point de référence à ±0,17 m (visées croisées à 54°) ; hauteur 3,46 m ± 0,11 m pour 3,464 m ; largeur 8,00 m ± 0,48 m pour 8 m (clic à 40° de la droite : l'axe pèse 0,36 m, la position de `A` le long de la route 0,26 m) ; distance 3,60 m ± 0,24 m pour 3,606 m. Avec un GPS grand public (±4 m), le point de référence est à ±5 m et une hauteur à ±2 à 3 m : les mesures restent possibles mais sont signalées comme probablement incohérentes.
+Deux photos imajbox réelles à position RTK (±0,10 m), distantes de 5 m, et une cible fictive de position connue ; les visées sont calculées par l'essai de l'application web `tests/essai-rtk.html` (v0.7.11, 78 contrôles réussis), non cliquées sur le terrain : contrôle des calculs, pas validation sur objets mesurés sur place. Point de référence à ±0,17 m, à 1,1 cm de la cible (visées croisées à 54°) ; incertitude annoncée avant la 2e visée ±0,166 m, obtenue ±0,175 m ; trois hauteurs comparées à la valeur géométrique calculée par l'essai (accord exigé à 2 cm près) : 3,78 m ± 0,12 m pour 3,769 m, 3,17 m ± 0,10 m pour 3,175 m, 3,47 m ± 0,11 m pour 3,470 m. Les anciens chiffres (hauteur 3,46 m pour 3,464 m, distance 3,60 m pour 3,606 m, sur les photos d'un cas de validation antérieur) venaient d'une version antérieure de l'essai ; la mesure libre de distance est retirée. Avec un GPS grand public (±4 m), le point de référence est à ±5 m et une hauteur à ±2 à 3 m : les mesures restent possibles mais sont signalées comme probablement incohérentes.
 
-Panneau « 30 » de Commarin (D114D, photos 507b4204 et e9933b05, visées croisées à 32°) : 2,18 m en plan ; le calcul 3D, qui s'appliquait alors à tout croisement, donnait 2,14 m et tirait la croix du pied de côté. D'où la limite du calcul 3D aux visées croisées sous 20° (section 4.4).
+Panneau « 30 » (cas de validation n° 4, route départementale, photos 507b4204-ff1f-411b-93ed-63c88df9e513 et e9933b05-b637-4629-b726-e8747317d12f, visées croisées à 32°) : 2,18 m en plan ; le calcul 3D, qui s'appliquait alors à tout croisement, donnait 2,14 m et tirait la croix du pied de côté. D'où la limite du calcul 3D aux visées croisées sous 20° (section 4.4).
 
 ### 0.5 Prise de mesure guidée
 
-Méthode conseillée, que l'application web et le plugin accompagnent (`Session.guide`, `take_goto`, `take_frame`) :
+Méthode conseillée, que l'application accompagne (`Session.guide`, `take_goto`, `take_frame`) :
 
-1. **Photo de référence** : celle de la première visée (pied de l'objet, premier bord). La mesure se fera sur elle ; choisir celle d'où l'objet se voit le mieux.
+1. **Photo de référence** : celle de la première visée (pied de l'objet). La mesure se fera sur elle ; choisir celle d'où l'objet se voit le mieux.
 2. **Photos proposées** pour les visées suivantes, par des boutons sous la consigne :
    - **hauteur** : la photo précédente et la suivante de la référence, puis, pour une 3e visée facultative, celle de l'autre côté de la référence ;
-   - **largeur** : la photo qui se rapproche du point, puis la suivante encore. Les photos d'avant la référence verraient le bord plus loin devant, sous des visées presque parallèles.
 
    Les boutons sont nommés par rapport à la photo affichée (« photo précédente », « 2 photos en arrière »…), avec une flèche selon leur direction dans la vue (◀ ▶ sur le côté, ▲ devant, ▼ derrière). Les flèches de la visionneuse restent utilisables pour un autre choix.
-3. **Visées des autres photos tracées dans la photo** (largeur, mesure libre) : chaque visée déjà faite est dessinée, en pointillés, comme une demi-droite de l'espace vue de la photo affichée (ligne épipolaire, `Session._epipolar_mark`). L'objet visé est sur ce trait : on clique là où il croise la bordure, ce qui fixe la profondeur sans repère visuel. Un clic hors du trait révèle une erreur de visée (autre point de la bordure, poteau voisin).
-4. **Validation** manuelle (« ✔ Valider le point triangulé »), depuis n'importe quelle photo : l'application revient alors sur la photo de référence et cadre la vue sur `A`, puis, après le bord opposé triangulé, sur la largeur entière.
+3. **Visées des autres photos tracées dans la photo** (relevé d'objets) : chaque visée déjà faite est dessinée, en pointillés, comme une demi-droite de l'espace vue de la photo affichée (ligne épipolaire, `Session._epipolar_mark`). L'objet visé est sur ce trait : on clique là où il croise la bordure, ce qui fixe la profondeur sans repère visuel. Un clic hors du trait révèle une erreur de visée (autre point de la bordure, poteau voisin).
+4. **Validation** manuelle (« ✔ Valider le point triangulé »), depuis n'importe quelle photo : l'application revient alors sur la photo de référence et cadre la vue sur `A`.
 5. **Alerte** : avec trois visées ou plus, une visée qui s'écarte des autres de plus de 3 fois son erreur attendue (cap, GPS) est signalée : elle vise sans doute un autre objet ; la viser à nouveau depuis sa photo la remplace.
 
-« Effacer », sans rien en cours, retire le dernier point posé : le sommet de la dernière hauteur, le bord opposé de la dernière largeur (et son point triangulé), puis le point de référence lui-même (sa lettre resservira) ; en mesure libre, le dernier point gardé.
+« Effacer », sans rien en cours, retire le dernier point posé : le sommet de la dernière hauteur, puis le point de référence lui-même (sa lettre resservira).
 
 ### 0.6 Ordre d'arrivée des données et recalcul
 
@@ -77,10 +72,9 @@ La vérification RTK d'une séquence, l'inclinaison automatique d'une photo et l
 
 - les visées et clics des photos concernées sont recalculés depuis leur direction brute (inclinaison, cap, position recalée, altitude RTK, sol LiDAR, précision vérifiée) ;
 - le point en cours de triangulation est recalculé ;
-- le point de référence est **triangulé à nouveau, même si des mesures s'appuient sur lui**, et ses hauteurs et largeurs sont recalées dessus. Seule exception : un point de référence déplacé à la main le long de la droite de mesure garde sa place ;
-- les bords opposés triangulés sont recalculés de même.
+- le point de référence est **triangulé à nouveau, même si des mesures s'appuient sur lui**, et ses hauteurs sont recalées dessus. Seule exception : un point de référence déplacé à la main garde sa place ;
 
-Conséquence visible : une hauteur ou une largeur peut changer d'elle-même une ou deux secondes après la mesure, à l'arrivée de l'inclinaison d'une photo de visée.
+Conséquence visible : une hauteur peut changer d'elle-même une ou deux secondes après la mesure, à l'arrivée de l'inclinaison d'une photo de visée.
 
 ---
 
@@ -93,15 +87,15 @@ Une photo et une carte ne donnent pas la même information :
 | Source | Ce qu'elle donne bien | Ce qu'elle donne mal |
 |---|---|---|
 | **Photo 360°** | une **direction** très précise pour chaque pixel : un angle de fenêtre, un seuil de porte, un sommet, vus de côté | la **distance** : une direction seule ne dit pas à quelle profondeur se trouve l'objet |
-| **Carte QGIS** (orthophoto, cadastre) | la **position horizontale** des objets vus de haut : bords de bâtiments, bordures, marquages | les détails vus de côté (fenêtres, seuils, sommets), les hauteurs, ce qui est caché par une toiture ou un arbre |
+| **Carte** (orthophoto, cadastre) | la **position horizontale** des objets vus de haut : bords de bâtiments, bordures, marquages | les détails vus de côté (fenêtres, seuils, sommets), les hauteurs, ce qui est caché par une toiture ou un arbre |
 
-Toutes les mesures du plugin reposent sur ce partage : la photo donne la direction, une **surface** donne la profondeur. Cette surface est d'abord une hypothèse (le sol, un plan vertical), que la carte QGIS permet ensuite de corriger.
+Toutes les mesures reposent sur ce partage : la photo donne la direction, une **surface** donne la profondeur. Cette surface est d'abord une hypothèse (le sol, un plan vertical), que la carte permet ensuite de corriger.
 
 ### 1.2 Le principe commun
 
 Un clic dans la photo est une demi-droite partant de la caméra (le **rayon de visée**). Le point mesuré est l'**intersection de ce rayon avec une surface** :
 
-- le **sol**, pour les largeurs ;
+- le **sol**, pour les longueurs ;
 - le **plan vertical face à la caméra** passant par le pied d'un objet, pour une hauteur ;
 - le **plan d'une façade du cadastre**, pour la hauteur d'un bâtiment au pied caché ;
 - le **plan calé sur la carte**, une fois la mesure recalée (section 5).
@@ -112,11 +106,9 @@ La mesure est ensuite un simple calcul sur deux points 3D : distance, composante
 
 | Mode | Surface des points | Grandeur affichée |
 |---|---|---|
-| Largeur perpendiculaire à la chaussée | sol | composante en travers de l'axe de la route |
-| Longueur parallèle à la route | sol | distance 3D entre les deux points |
 | Hauteur d'un objet | pied au sol, sommet dans le plan vertical face à la caméra | composante verticale |
 | Triangulation d'un objet | aucune : visées depuis plusieurs photos | position sur la carte |
-| Calage : inclinaison, cap et position, hauteur de caméra | — | corrections appliquées ensuite à toutes les mesures |
+| Calage : inclinaison (à la main sur des objets verticaux, ou automatique) | — | corrections appliquées ensuite à toutes les mesures (le calage du cap et de la position par repères et celui de la hauteur de caméra n'ont plus d'entrée dans la page : sections 6.2 et 6.3, comme référence de calcul ; calage par clics retiré le 16/10/2026, seuls les calages gardés ou importés sont relus) |
 
 Les modes de mesure au sol ou en plan partagent le même moteur de calcul : un point est le même quel que soit le mode. La **mesure libre 3D** (points sur une façade définie à la main, un plan horizontal, ou triangulés entre deux photos) a été retirée le 15/10/2026 : elle donnait des résultats trop incohérents.
 
@@ -132,7 +124,7 @@ Les modes de mesure au sol ou en plan partagent le même moteur de calcul : un p
 | Cap du centre de l'image | `view:azimuth` (arrondi au degré par l'API) ou EXIF `GPSImgDirection` (au centième quand l'appareil le fournit) | 0,3° (centrale inertielle de relevé) à plusieurs degrés (boussole de téléphone) |
 | Image équirectangulaire | photo 360° assemblée | chaque pixel correspond à une direction |
 
-Le plugin ne connaît ni la **hauteur de la caméra** au-dessus du sol, ni son **inclinaison**. Il suppose une caméra de niveau, à la hauteur indiquée dans le panneau (1,90 m par défaut), jusqu'à ce que ces valeurs soient calées (section 6).
+L'application ne connaît ni la **hauteur de la caméra** au-dessus du sol, ni son **inclinaison**. Il suppose une caméra de niveau, à la hauteur du réglage « Hauteur de caméra (réglage) » (1,90 m par défaut, `DEFAULT_CAMERA_HEIGHT`), jusqu'à ce que ces valeurs soient calées ou connues par ailleurs (section 6 ; ordre des hauteurs : 2.5).
 
 ### 2.2 Repère et directions
 
@@ -141,12 +133,12 @@ Le plugin ne connaît ni la **hauteur de la caméra** au-dessus du sol, ni son *
 
 ### 2.3 D'un clic à une direction
 
-- **Visionneuse web** (Photo Sphere Viewer) : la visionneuse calcule par lancer de rayon sur la sphère la position du clic dans la photo. Le cap absolu vaut cet angle plus le cap de la photo. Un second calcul, à partir de la position du clic à l'écran, sert de contrôle (journal QGIS « Panoramax »).
+- **Visionneuse web** (Photo Sphere Viewer) : la visionneuse calcule par lancer de rayon sur la sphère la position du clic dans la photo. Le cap absolu vaut cet angle plus le cap de la photo. Un second calcul, à partir de la position du clic à l'écran, sert de contrôle (journal de la page).
 - **Visée au réticule** (triangulation) : direction du centre de la vue.
 
 ### 2.4 Cap précis
 
-L'API Panoramax arrondit `view:azimuth` au degré, soit jusqu'à 0,5° d'erreur de visée (17 cm à 20 m). Quand l'EXIF contient `GPSImgDirection` au centième et qu'il concorde à moins de 1° avec `view:azimuth` (même mesure, non arrondie), le plugin l'utilise. La visionneuse web s'oriente sur la valeur arrondie : le plugin corrige l'écart dans ses calculs.
+L'API Panoramax arrondit `view:azimuth` au degré, soit jusqu'à 0,5° d'erreur de visée (17 cm à 20 m). Quand l'EXIF contient `GPSImgDirection` au centième et qu'il concorde à moins de 1° avec `view:azimuth` (même mesure, non arrondie), l'application l'utilise. La visionneuse s'oriente sur la valeur arrondie : l'application corrige l'écart dans ses calculs.
 
 Sur les photos IMAJING imajbox 360 HD à position RTK, le cap EXIF suit la trajectoire du véhicule à 0,33° près (écart-type sur 700 photos en ligne droite), avec un décalage constant de 3,2° dû au montage de la caméra : l'EXIF décrit bien l'orientation de l'image (vérifié sur le point de fuite d'une route droite).
 
@@ -160,9 +152,9 @@ Le centre optique d'une photo est :
 | Terme | Ce que c'est | Source |
 |---|---|---|
 | `z_sol` | altitude du sol sous la photo | profil de terrain (section 3.1) du **premier clic fait sur cette photo** dans la mesure |
-| `h` | hauteur de la caméra au-dessus de ce sol | pour une photo à **position vérifiée précise** (section 2.7), altitude NGF de la caméra moins `z_sol` ; sinon hauteur **calée pour la séquence** (section 6.2) si elle existe ; sinon la valeur « Caméra à » du panneau |
+| `h` | hauteur de la caméra au-dessus de ce sol | pour une photo à **position vérifiée précise** (section 2.7), altitude NGF de la caméra moins `z_sol` ; sinon, dans l'ordre (`Session.camera_of`, `py/core/session.py:515`) : hauteur **calée pour la séquence** (section 6.2) si elle existe, monture connue du véhicule d'après la date (profil de campagne, `docs/CALCULS.md` § 1.3), écart altitude RTK − sol LiDAR HD, enfin le réglage « Hauteur de caméra (réglage) » du panneau |
 
-Aucun calage ne modifie `z_sol`, et le terrain ne modifie pas `h` : le calage de hauteur de caméra n'est donc pas en concurrence avec le profil de terrain, il remplace seulement la valeur saisie de `h`.
+Aucun calage ne modifie `z_sol`, et le terrain ne modifie pas `h` : le calage de hauteur de caméra n'est donc pas en concurrence avec le profil de terrain, il remplace seulement la valeur de `h` qui serait prise sans lui.
 
 `z_sol` est figé au premier clic, puis le même pour tous les clics de la photo, y compris pour les points au sol : le profil d'un clic garde sa pente dans la direction visée, mais il est recalé verticalement sur `z_sol`. Le profil d'un clic dépend en effet de la direction visée (de quelques centimètres à quelques décimètres d'écart sous la caméra d'une direction à l'autre) : chaque clic aurait sinon sa propre altitude de caméra, ce qui fausserait les hauteurs mesurées sur un plan et les dénivelés entre points au sol, et décalerait le repère du point dans la visionneuse (7,6° plus haut pour 0,6 m d'écart sur un point au sol à 4 m de la photo).
 
@@ -179,22 +171,22 @@ Dans cet ordre :
 
 ### 2.7 Précision GPS vérifiée et mode dégradé
 
-Panoramax annonce souvent une précision générique (2 m pour le matériel de relevé), alors que certaines photos ont une position recalée en post-traitement (GNSS RTK et centrale inertielle), comme celles de l'imajbox 360 HD à position RTK. Le plugin vérifie la précision de chaque séquence d'après les **métadonnées des photos** (`core/precision.py`) :
+Panoramax annonce souvent une précision générique (2 m pour le matériel de relevé), alors que certaines photos ont une position recalée en post-traitement (GNSS RTK et centrale inertielle), comme celles de l'imajbox 360 HD à position RTK. L'application vérifie la précision de chaque séquence d'après les **métadonnées des photos** (`core/precision.py`) :
 
 - si l'EXIF déclare une précision (`GPSHPositioningError`) d'au plus 0,20 m, elle est retenue telle quelle ;
-- sinon, si la position a reçu une **correction différentielle** (`GPSDifferential`), la vérification se fait sur les photos voisines de la séquence (jusqu'à 20, à moins de 60 m) : leur altitude GPS (`GPSAltitude`, ellipsoïdale), convertie en altitude NGF-IGN69 par la grille du géoïde **RAF20** de l'IGN (téléchargée à la demande par PROJ via QGIS), moins le sol LiDAR HD sous chaque photo, donne la hauteur de la caméra. Constante à 20 cm près (écart-type) sur au moins 8 photos, **la même sur les deux moitiés** de la portion vérifiée à 15 cm près (un GPS non recalé peut être lisse sur quelques photos, mais il dérive), et plausible (0,5 à 4 m), elle prouve une position recalée : la séquence est jugée précise à **0,10 m**. Les photos dont la hauteur s'écarte de plus de 4 écarts médians absolus (pont, défaut du LiDAR) sont écartées avant le calcul. Un GPS simple ou un DGPS varie de plusieurs décimètres. Sur la séquence imajbox RTK de Pouilly-en-Auxois : 2 cm sur 20 photos, caméra à 1,87 m. Les seuils, d'abord de 10 cm, refusaient 5 points sur 72 dans Pouilly-en-Auxois (sept séquences imajbox RTK) : 10,5 à 19,8 cm d'écart-type, ou 11 cm de dérive. Le sol LiDAR HD (±10 cm), les bordures, le dévers et la suspension du véhicule suffisent à faire varier la hauteur de caméra de plus de 10 cm. Si la portion autour de la photo est refusée alors que le LiDAR HD y est publié, **deux autres portions** de la même séquence, choisies à moins d'un kilomètre et les plus éloignées possible, sont essayées l'une après l'autre : une seule vérifiée suffit pour toute la séquence, relevée avec le même matériel. Le RTK peut perdre sa correction par endroits (arbres, façades hautes) ; sur les imajbox, la centrale inertielle limite alors l'écart.
+- sinon, si la position a reçu une **correction différentielle** (`GPSDifferential`), la vérification se fait sur les photos voisines de la séquence (jusqu'à 20, à moins de 60 m) : leur altitude GPS (`GPSAltitude`, ellipsoïdale), convertie en altitude NGF-IGN69 par la grille du géoïde **RAF20** de l'IGN (téléchargée à la demande), moins le sol LiDAR HD sous chaque photo, donne la hauteur de la caméra. Constante à 20 cm près (écart-type) sur au moins 8 photos, **la même sur les deux moitiés** de la portion vérifiée à 15 cm près (un GPS non recalé peut être lisse sur quelques photos, mais il dérive), et plausible (0,5 à 4 m), elle prouve une position recalée : la séquence est jugée précise à **0,10 m**. Les photos dont la hauteur s'écarte de plus de 4 écarts médians absolus (pont, défaut du LiDAR) sont écartées avant le calcul. Un GPS simple ou un DGPS varie de plusieurs décimètres. Sur la séquence imajbox RTK du cas de validation n° 1 : 2 cm sur 20 photos, caméra à 1,87 m. Les seuils, d'abord de 10 cm, refusaient 5 points sur 72 dans le cas de validation n° 1 (sept séquences imajbox RTK) : 10,5 à 19,8 cm d'écart-type, ou 11 cm de dérive. Le sol LiDAR HD (±10 cm), les bordures, le dévers et la suspension du véhicule suffisent à faire varier la hauteur de caméra de plus de 10 cm. Si la portion autour de la photo est refusée alors que le LiDAR HD y est publié, **deux autres portions** de la même séquence, choisies à moins d'un kilomètre et les plus éloignées possible, sont essayées l'une après l'autre : une seule vérifiée suffit pour toute la séquence, relevée avec le même matériel. Le RTK peut perdre sa correction par endroits (arbres, façades hautes) ; sur les imajbox, la centrale inertielle limite alors l'écart.
 
 La vérification se fait une fois par séquence, en arrière-plan à l'affichage de la photo (deux requêtes : fiches des photos voisines, environ 100 Ko ; altitudes LiDAR, moins de 1 Ko), et son résultat est gardé pour la session.
 
 Pour une photo vérifiée précise :
 
 - **Précision de position** : 0,10 m (ou celle déclarée) au lieu de celle annoncée par Panoramax, dans la triangulation (poids des visées, incertitude) et le calage par repères.
-- **Hauteur de caméra sans calage** : `h` = altitude NGF de la caméra − `z_sol`, propre à chaque photo, à environ ±5 cm. Elle n'est retenue que si le sol vient du LiDAR HD (le RGE ALTI, au mètre et plus ancien, peut être décalé de 0,2 à 0,5 m sous la caméra, soit 10 à 25 % d'erreur sur toutes les distances ; le service de secours est plus grossier encore) et si elle est plausible ; sinon, la hauteur calée ou la valeur du panneau s'applique. Le résultat l'indique : « caméra à 1,87 m (altitude GPS) ». Elle passe avant une hauteur calée pour la séquence, moins précise (±0,10 m environ avec plusieurs références).
-- **Proposée pour le champ « Caméra à »** : quand la hauteur se calcule ainsi (médiane de la séquence vérifiée, ou photo de précision déclarée, avec le LiDAR HD sous la photo), un bouton « Caméra à 1,87 m d'après l'altitude GPS : utiliser » apparaît sur la ligne « Terrain » tant que le champ en diffère. Le champ n'est jamais modifié sans ce clic. Il sert quand la hauteur propre à chaque photo ne peut pas être calculée, par exemple avec l'option « Mesure sur un pont » (sol plat, sans altitude IGN sous la caméra), et pour les photos suivantes d'une autre séquence de la même caméra.
+- **Hauteur de caméra sans calage** : `h` = altitude NGF de la caméra − `z_sol`, propre à chaque photo, à environ ±5 cm. Elle n'est retenue que si le sol vient du LiDAR HD (le RGE ALTI, au mètre et plus ancien, peut être décalé de 0,2 à 0,5 m sous la caméra, soit 10 à 25 % d'erreur sur toutes les distances ; le service de secours est plus grossier encore) et si elle est plausible ; sinon, la hauteur calée, la monture du véhicule ou le réglage du panneau s'applique. Le résultat l'indique : « caméra à 1,87 m (altitude GPS) ». Depuis l'étude du 27/11/2026, elle passe **après** une hauteur calée pour la séquence et après la monture connue du véhicule (`Session.camera_of`, `py/core/session.py:515-535` : l'écart RTK − sol est une borne qui saute avec les montures et surestime d'environ 5 cm).
+- **Proposé pour le champ « Hauteur de caméra (réglage) » (écart RTK − sol LiDAR, une borne et non la hauteur de la caméra)** : quand la hauteur se calcule ainsi (médiane de la séquence vérifiée, ou photo de précision déclarée, avec le LiDAR HD sous la photo), un bouton « Écart RTK − sol LiDAR : 1,87 m (borne) : le prendre comme hauteur de caméra » apparaît sous le champ (`#camera-gps`, `src/app.js:875-883` ; grisé quand la photo a déjà une autre hauteur). Le champ n'est jamais modifié sans ce clic. Il sert quand la hauteur propre à chaque photo ne peut pas être calculée, par exemple avec l'option « Mesure sur un pont » (sol plat, sans altitude IGN sous la caméra), et pour les photos suivantes d'une autre séquence de la même caméra.
 
-**Mode dégradé.** Les mesures ne sont pleinement fiables qu'avec **à la fois** une position vérifiée précise et le **LiDAR HD** sous la photo. S'il manque l'un ou l'autre, les mesures dépendent de la hauteur de caméra (à caler), de l'inclinaison et, sans LiDAR, d'un sol approximatif (RGE ALTI) : l'outil est en mode dégradé. Une **fenêtre** l'annonce quand on active la mesure (« 📐 Mesure ») sur une telle photo, avec ce qui manque et les calages à faire ; une case permet de ne plus l'afficher pendant la session. Si la vérification de la photo n'est pas encore terminée, la fenêtre s'ouvre dès qu'elle l'est. Une **ligne d'état** sous les boutons de mesure rappelle en permanence la précision de la position et la présence du LiDAR HD (par exemple « Position GPS vérifiée (±0,10 m) · LiDAR HD », ou « ⚠ Position GPS non vérifiée (±4 m annoncés) · LiDAR HD : mode de mesure dégradé »). La présence du LiDAR HD est contrôlée pour toute photo, y compris quand sa précision est déclarée dans l'EXIF.
+**Mode dégradé.** Les mesures ne sont pleinement fiables qu'avec **à la fois** une position vérifiée précise et le **LiDAR HD** sous la photo. S'il manque l'un ou l'autre, les mesures dépendent de la hauteur de caméra (à caler), de l'inclinaison et, sans LiDAR, d'un sol approximatif (RGE ALTI) : l'outil est en mode dégradé. Quand la vérification conclut à l'absence de position RTK, une **fenêtre** « Position GPS trop imprécise » (`RTK_ALERT`, `py/core/session.py:43`) s'ouvre à l'activation de la mesure sur la photo, une seule fois par séquence (bouton « J'ai compris » ; pas de case pour ne plus l'afficher). Un **état** rappelle en permanence la précision de la position et la présence du LiDAR HD, dans la liste « Position » de l'onglet Informations (`#qualite`, `src/app.js:812` ; textes de `py/core/precision.py:178-188`, par exemple « Position GPS vérifiée (±0,10 m) · LiDAR HD », ou « ⚠ Position GPS non vérifiée (±4 m annoncés) · LiDAR HD : mode de mesure dégradé »). La présence du LiDAR HD est contrôlée pour toute photo, y compris quand sa précision est déclarée dans l'EXIF.
 
-L'**inclinaison** (roulis et tangage), mesurée par la centrale, n'est pas transmise dans les métadonnées des photos, et les photos ne sont pas mises à niveau : à Pouilly-en-Auxois, la caméra penche de 1 à 3° avec le véhicule. Elle devient la principale source d'erreur : le plugin la calcule automatiquement (section 6.1 bis) et la **ligne d'état** l'indique (« inclinaison calée (verticales de la photo, ±0,1°) », « inclinaison en cours de calcul… », ou « ⚠ … inclinaison non calée : calez-la sur deux objets verticaux »).
+L'**inclinaison** (roulis et tangage), mesurée par la centrale, n'est pas transmise dans les métadonnées des photos, et les photos ne sont pas mises à niveau : sur les photos du cas de validation n° 1, la caméra penche de 1 à 3° avec le véhicule. Elle devient la principale source d'erreur : l'application la calcule automatiquement (section 6.1 bis) et la liste « Position » l'indique (« inclinaison calée (verticales de la photo, ±0,1°) », « inclinaison en cours de calcul… », ou « ⚠ … inclinaison non calée : calez-la sur deux objets verticaux » ; `py/core/precision.py:188`).
 
 ## 3. Le moteur de mesure
 
@@ -202,7 +194,7 @@ L'**inclinaison** (roulis et tangage), mesurée par la centrale, n'est pas trans
 
 **Principe.** On suit le rayon de visée jusqu'à ce qu'il passe sous le terrain. Sur sol plat, la distance horizontale du point vaut `d = h / tan(−e)`, avec `h` la hauteur de caméra et `e` l'élévation du clic.
 
-**Profil du terrain.** Le plugin demande l'altitude du terrain le long de la visée, de 10 m derrière la photo à 25 m devant, à l'une des sources suivantes, essayées dans l'ordre (5 s maximum chacune) :
+**Profil du terrain.** L'application demande l'altitude du terrain le long de la visée, de 10 m derrière la photo à 25 m devant, à l'une des sources suivantes, essayées dans l'ordre (5 s maximum chacune) :
 
 1. **service d'altimétrie de l'IGN**, 71 points tous les 0,5 m : MNT du **LiDAR HD** (50 cm) là où il est publié, sinon **RGE ALTI** (1 m, France). Le LiDAR HD décrit la chaussée elle-même (bordures, caniveaux) ; tant qu'il n'est pas publié à un endroit, le repli sur le RGE ALTI est silencieux ;
 2. **Open-Meteo Copernicus 90 m** (monde), dont seule la pente générale a un sens (OpenTopoData EU-DEM 25 m, qui ne répondait plus, a été retiré) ;
@@ -210,7 +202,7 @@ L'**inclinaison** (roulis et tangage), mesurée par la centrale, n'est pas trans
 
 Avec l'option « **Mesure sur un pont** », le sol est pris plat et horizontal sous la caméra, sans interroger les services : sous un pont, le modèle de terrain nu donne le fond du cours d'eau.
 
-**Profil réel avec le LiDAR HD, droite de pente sinon.** Avec le MNT LiDAR HD (50 cm), le sol suit le **profil réel** le long de la visée, depuis la photo : bordures, caniveau et dévers y figurent. Les altitudes sont lissées par une médiane glissante sur trois échantillons (1,5 m), qui écarte les points isolés aberrants ; le profil est prolongé au-delà des données (25 m) par la droite de pente. S'il manque plus de 20 % des altitudes, ou s'il n'y en a pas de part et d'autre de la photo, la droite de pente est retenue. À Pouilly-en-Auxois, un point au sol visé à 6 m était retrouvé entre 5,37 m et 6,31 m selon la direction avec la droite de pente, et à 6,00 m (5,93 m au pire) avec le profil réel. Avec le RGE ALTI ou le service de secours, le plugin retient la droite de pente. Le plugin retient la **droite de pente** du terrain ajustée par la méthode de **Theil-Sen** (pente médiane des paires de points, ordonnée médiane des résidus). Un modèle de terrain nu contient fossés, talus et bruit ; un creux d'un mètre sous la visée allongerait les distances de moitié. La médiane ignore ces accidents tant qu'ils couvrent moins d'un tiers de la fenêtre, soit une dizaine de mètres. La fenêtre reste courte pour suivre le sol de la rue près des points mesurés : ajustée auparavant sur 120 m (de 30 m derrière à 90 m devant), la droite suivait le relief lointain ; à Pouilly-en-Auxois, le sol modélisé à 6 m était jusqu'à 0,3 m trop haut vers une colline, et les mesures de ce côté 15 % trop courtes. Sur 35 m, l'écart y reste sous 0,1 m dans l'axe de la rue et sous 0,2 m de côté. Le service de secours, qui est un modèle de surface (bâtiments compris), est écarté si sa pente dépasse 12 %. Sur la photo de Commarin étudiée, le terrain réel reste à moins de 10 cm de la droite retenue jusqu'à 15 m, devant comme sur le côté.
+**Profil réel avec le LiDAR HD, droite de pente sinon.** Avec le MNT LiDAR HD (50 cm), le sol suit le **profil réel** le long de la visée, depuis la photo : bordures, caniveau et dévers y figurent. Les altitudes sont lissées par une médiane glissante sur trois échantillons (1,5 m), qui écarte les points isolés aberrants ; le profil est prolongé au-delà des données (25 m) par la droite de pente. S'il manque plus de 20 % des altitudes, ou s'il n'y en a pas de part et d'autre de la photo, la droite de pente est retenue. Sur un cas de validation, un point au sol visé à 6 m était retrouvé entre 5,37 m et 6,31 m selon la direction avec la droite de pente, et à 6,00 m (5,93 m au pire) avec le profil réel. Avec le RGE ALTI ou le service de secours, l'application retient la droite de pente. L'application retient la **droite de pente** du terrain ajustée par la méthode de **Theil-Sen** (pente médiane des paires de points, ordonnée médiane des résidus). Un modèle de terrain nu contient fossés, talus et bruit ; un creux d'un mètre sous la visée allongerait les distances de moitié. La médiane ignore ces accidents tant qu'ils couvrent moins d'un tiers de la fenêtre, soit une dizaine de mètres. La fenêtre reste courte pour suivre le sol de la rue près des points mesurés : ajustée auparavant sur 120 m (de 30 m derrière à 90 m devant), la droite suivait le relief lointain ; sur ce même cas, le sol modélisé à 6 m était jusqu'à 0,3 m trop haut vers une colline, et les mesures de ce côté 15 % trop courtes. Sur 35 m, l'écart y reste sous 0,1 m dans l'axe de la rue et sous 0,2 m de côté. Le service de secours, qui est un modèle de surface (bâtiments compris), est écarté si sa pente dépasse 12 %. Sur la photo étudiée du panneau « 30 » (cas de validation n° 4), le terrain réel reste à moins de 10 cm de la droite retenue jusqu'à 15 m, devant comme sur le côté.
 
 **Intersection.** Le terrain étant linéaire entre deux échantillons, l'intersection est exacte. Un point qui ne touche pas le sol dans les 60 m est refusé.
 
@@ -250,7 +242,7 @@ Chaque source d'erreur indépendante est prise à ±1 écart-type ; l'écart de 
 - la position de chaque point recalé sur la carte de ±0,5 m (section 5) ;
 - la **façade du cadastre** d'une hauteur : ±0,5 m si le LiDAR HD la confirme, ±1 m sinon.
 
-L'inclinaison est commune aux clics d'une photo : une erreur de tangage allonge ou raccourcit tous ses points ensemble, et son effet sur une largeur prise devant la caméra est double de celui d'un seul clic. Ordres de grandeur, largeur de 7 m à 10 m devant la caméra : **±1,7 m** sur une photo non calée, ±0,55 m calée avec la hauteur de caméra saisie, moins de ±0,3 m calée avec la hauteur par l'altitude GPS.
+L'inclinaison est commune aux clics d'une photo : une erreur de tangage allonge ou raccourcit tous ses points ensemble, et son effet sur une distance prise entre deux points devant la caméra est double de celui d'un seul clic. Ordres de grandeur, pour une distance mesurée de 7 m à 10 m devant la caméra : **±1,7 m** sur une photo non calée, ±0,55 m calée avec la hauteur de caméra saisie, moins de ±0,3 m calée avec la hauteur par l'altitude GPS.
 
 Elle ne compte pas l'erreur du GPS, qui déplace la mesure entière sans changer sa longueur (section 8).
 
@@ -258,33 +250,13 @@ Elle ne compte pas l'erreur du GPS, qui déplace la mesure entière sans changer
 
 ## 4. Les modes de mesure
 
-### 4.1 Largeur perpendiculaire à la chaussée
+### 4.1 Largeur perpendiculaire à la chaussée (retirée)
 
-- **Clics.** Pied d'un bord (bordure, marquage, limite de chaussée), puis pied du bord opposé.
-- **Calcul.** Deux points au sol ; la largeur est la composante de `PQ` **en travers de l'axe de la route**. Les clics n'ont pas besoin d'être exactement en face l'un de l'autre. Sur la carte, le trait est tracé perpendiculairement à l'axe, à mi-chemin des deux bords cliqués le long de la route, et chaque bout est relié en pointillés à son bord cliqué (point déplaçable). La distance en biais est aussi indiquée.
-- **Usage.** En travers de la route uniquement. Le long de la route (deux points d'un mur sur le côté du véhicule), la composante perpendiculaire est presque nulle : utiliser la longueur parallèle à la route.
-- **Axe de la route** (`core/roads.py`), pris au **milieu des deux bords cliqués**, pas à la caméra : le point mesuré est souvent 10 à 20 m devant, où la route a déjà tourné.
-  1. **BD TOPO** de l'IGN (tronçons de route, service WFS de la Géoplateforme, sans clé) : parmi les tronçons à moins de 15 m du milieu, ceux qui coupent le segment cliqué d'au moins 45° (à un carrefour, la rue que traverse la mesure) ; le plus proche donne l'axe, direction locale du tronçon sur ±10 m. Tronçons lus par maille d'environ 100 m, une fois par session.
-  2. À défaut (hors de France, service injoignable, aucun tronçon) : **trajectoire de la séquence** au point mesuré, axe principal des positions de ses photos à moins de 20 m.
-  3. À défaut : **direction du véhicule** à la caméra (photos précédente et suivante, ou orientation de la photo).
+Retirée le 21/11/2026 (clics sur les deux bords, composante de la distance en travers de l'axe de la route lu dans la BD TOPO, sinon sur la trajectoire de la séquence). La largeur reste mesurable par le bouton ↔ de la visionneuse (`docs/CALCULS.md`, section 8.8).
 
-  La largeur est d'abord calculée avec la direction du véhicule (« lecture de la BD TOPO… »), puis recalculée dès que l'axe arrive. Le résultat indique la source : « axe 47° (BD TOPO, D977BIS) ».
+### 4.2 Longueur parallèle à la route (retirée)
 
-  **Validation** (séquence imajbox RTK de Pouilly-en-Auxois, 12/10/2026). Sur 419 points, BD TOPO et trajectoire du véhicule s'accordent à 0,4° en ligne droite et 0,8° en courbe (médianes) ; aux carrefours où le véhicule tourne, l'orthophoto montre que la BD TOPO suit la route et la trajectoire la coupe. Largeur simulée 15 m devant la caméra, comparée à la direction de la route à cet endroit (trajectoire lissée sur 30 m) :
-
-  | | Axe BD TOPO au point mesuré | Direction du véhicule à la caméra |
-  |---|---|---|
-  | Courbe (119 points) | 0,9° (90 % sous 2,7°) | 3,0° (6,7°) |
-  | Courbe serrée (46 points) | 2,3° (8,2°) | 10,6° (24,5°) |
-
-  Effet sur la largeur : environ `w·(1 − cos δ) + a·sin δ`, avec `a` le décalage des deux bords le long de la route ; pour 7 m et 2 m de décalage, 3° d'erreur d'axe font 11 cm, 10° en font 45.
-
-  **Limites.** Un tronçon BD TOPO est l'axe de toute la route : sur une bretelle ou un tronçon simplifié, la direction peut s'écarter de quelques degrés ; sur la carte, le trait bleu « perpendiculaire à la route » permet de le contrôler sur l'orthophoto.
-
-### 4.2 Longueur parallèle à la route
-
-- **Clics.** Les deux extrémités de l'objet, au sol, typiquement le long de la route sur le côté du véhicule : façade, portail, place de stationnement.
-- **Calcul.** Distance 3D entre les deux points au sol (elle suit la pente) ; le dénivelé est indiqué à partir de 5 cm. Le calcul étant une distance directe, il reste juste dans n'importe quelle direction.
+Retirée le 21/11/2026 (distance 3D entre deux points au sol ; plus aucun mode de la page ne la proposait). Une longueur se mesure sur la carte (outil « Longueur », `docs/GUIDE.md`).
 
 ### 4.3 Hauteur d'un objet
 
@@ -297,7 +269,7 @@ Elle ne compte pas l'erreur du GPS, qui déplace la mesure entière sans changer
 
 Référence : points de façades triangulés entre deux photos imajbox RTK consécutives (5 m d'écart, inclinaison automatique calée), appariés automatiquement (SIFT) et regroupés en plans verticaux ; erreur sur la distance au mur, en médiane (90 % des points sous) :
 
-| | Pouilly-en-Auxois (14 façades) | Autour de Dijon (21) | Nuits-Saint-Georges et Semur-en-Auxois (90) |
+| | Cas n° 1 (14 façades) | Cas n° 2 (21) | Cas n° 3 (90) |
 |---|---|---|---|
 | Cadastre | 0,79 m (1,3 m) | 0,08 m (0,85 m) | **0,18 m (0,83 m)** |
 | MNS du LiDAR HD, visée prolongée | 0,87 m trop près | LiDAR non publié | 0,83 m trop près (0 à 2,2 m selon le débord de toit) |
@@ -307,13 +279,13 @@ Sur la hauteur d'un point de façade à 7–16 m de la photo, le cadastre donne 
 
 #### Contrôle de la façade par le LiDAR HD
 
-Seuls les bâtiments en dur du cadastre servent (pas les constructions légères : abris, appentis, serres). Le MNS du LiDAR HD (surface, bâti compris ; WMS de la Géoplateforme, grille de 0,5 m lue en flottants) marque le bord du toit, pas la façade. Le long de la visée, à partir de 3 m avant la façade du cadastre (un arbre, une haie ou un véhicule plus proche est ignoré), le bâti commence là où le MNS dépasse le MNT de 2 m. La façade est **confirmée** si le cadastre est de 0,5 m avant à 2 m après ce point (débord de toit) ; sinon « cadastre et LiDAR HD divergent de … m : contrôlez la façade sur la carte ». Sans LiDAR publié (agglomération dijonnaise en 2026), la façade est utilisée sans contrôle, et c'est signalé. À Nuits et Semur, 145 visées sur 153 sont confirmées.
+Seuls les bâtiments en dur du cadastre servent (pas les constructions légères : abris, appentis, serres). Le MNS du LiDAR HD (surface, bâti compris ; WMS de la Géoplateforme, grille de 0,5 m lue en flottants) marque le bord du toit, pas la façade. Le long de la visée, à partir de 3 m avant la façade du cadastre (un arbre, une haie ou un véhicule plus proche est ignoré), le bâti commence là où le MNS dépasse le MNT de 2 m. La façade est **confirmée** si le cadastre est de 0,5 m avant à 2 m après ce point (débord de toit) ; sinon « cadastre et LiDAR HD divergent de … m : contrôlez la façade sur la carte ». Sans LiDAR publié (une agglomération en 2026), la façade est utilisée sans contrôle, et c'est signalé. Sur deux cas de validation, 145 visées sur 153 sont confirmées.
 
 ### 4.4 Triangulation d'un objet
 
 **But.** Positionner sur la carte un objet visible de plusieurs photos (panneau, poteau, regard), sans hypothèse sur le sol.
 
-**Visées.** Réticule sur l'objet, « 🎯 Viser », puis même chose depuis une autre photo décalée sur le côté. Chaque visée est une demi-droite horizontale (planimétrique).
+**Visées.** Réticule sur l'objet (clic dans la photo), puis même chose depuis une autre photo décalée sur le côté (relevé d'objets, ou pied d'une hauteur : section 0.5). Chaque visée est une demi-droite horizontale (planimétrique).
 
 **Calcul.** Moindres carrés pondérés :
 
@@ -327,7 +299,7 @@ avec `tᵢ` la distance de la photo au point, `εᵢ` l'erreur de visée (1°, 0
 
 **Erreurs communes.** Les photos d'une même séquence ont presque le même décalage de position GPS et la même erreur de cap (fixation de la caméra) : ces erreurs déplacent le point d'un bloc et ne se compensent pas en multipliant les visées. Quand toutes les visées viennent d'une même séquence, l'incertitude ne descend pas sous cette part commune.
 
-**Résultats.** Distances, angle de croisement, incertitude (grand axe de l'ellipse de covariance, au moins la part commune d'une même séquence), écart des visées (à partir de 3), précision GPS. « Enregistrer le point » l'ajoute à la couche « Panoramax – points triangulés » (GeoPackage ou couche temporaire, au choix lors du premier enregistrement).
+**Résultats.** Distances, angle de croisement, incertitude (grand axe de l'ellipse de covariance, au moins la part commune d'une même séquence), écart des visées (à partir de 3), précision GPS. « Valider le point triangulé » le garde dans la liste des résultats (export CSV et GeoJSON), ou dans la couche du relevé d'objets (`docs/GUIDE.md`).
 
 **Géométrie favorable.** L'erreur vaut à peu près `σ / sin θ` (θ : angle de croisement) : viser avec au moins 30° de croisement, idéalement 60 à 90°, depuis des photos proches de l'objet.
 
@@ -345,7 +317,7 @@ Ordres de grandeur simulés (deux photos à 5 m, bord à 13 m devant et 3 m sur 
 
 ---
 
-## 5. Recaler une mesure dans un plan défini sur la carte QGIS
+## 5. Recaler une mesure dans un plan défini sur la carte
 
 ### 5.1 Le problème
 
@@ -355,7 +327,7 @@ Les mesures au sol et les hauteurs reposent sur le point où le rayon touche le 
 - **hauteur de caméra** fausse ou **inclinaison** non calée : toutes les distances sont faussées en proportion ;
 - **terrain** mal décrit (bordure, trottoir surélevé).
 
-Sur la carte QGIS, ces erreurs se voient immédiatement : les croix jaunes des points tombent dans les bâtiments ou les jardins au lieu d'être sur le bord du bâti.
+Sur la carte, ces erreurs se voient immédiatement : les croix jaunes des points tombent dans les bâtiments ou les jardins au lieu d'être sur le bord du bâti.
 
 ### 5.2 Le principe : la carte fixe le plan, la photo place le point
 
@@ -363,20 +335,19 @@ La carte vue de haut ne permet qu'un placement grossier, mais elle donne de faç
 
 Le recalage combine les deux en deux gestes, que l'on peut alterner librement :
 
-1. **Sur la carte QGIS**, on **glisse** les points de la mesure à peu près à leur place (sur le bord du bâtiment de l'orthophoto ou du cadastre) : cela définit le **plan calé** de la mesure ;
+1. **Sur la carte**, on **glisse** les points de la mesure à peu près à leur place (sur le bord du bâtiment de l'orthophoto ou du cadastre) : cela définit le **plan calé** de la mesure ;
 2. **Dans la visionneuse**, on **vise à nouveau** chaque point avec précision : il est replacé à l'intersection de la nouvelle visée et du plan calé.
 
 ### 5.3 Glisser un point sur la carte
 
-**Outil de la carte.** Pendant les largeurs, les longueurs et les hauteurs, un outil propre est actif sur la carte QGIS :
+**Poignées de la carte.** Pendant une mesure de hauteur (`GROUND_MODES`), chaque point de la mesure a sur la carte une poignée déplaçable (marqueur MapLibre, infobulle « Glisser pour recaler ce point sur la carte », `Carte.showHandles`, `src/carte.js:1811`) :
 
-- **glisser un point** (croix jaune) d'une mesure (à moins de 10 pixels) le recale à l'endroit où on le lâche ;
-- **glisser ailleurs** déplace la carte, la molette zoome ;
-- un **simple clic** ailleurs ouvre la photo la plus proche.
+- **glisser une poignée** recale le point à l'endroit où on la lâche (la croix, les traits et l'étiquette suivent pendant le glisser, le calcul est refait au lâcher : `Session.move_handle`, `py/core/session.py:873`) ;
+- **glisser ailleurs** déplace la carte, la molette zoome, comme d'habitude.
 
-Le curseur devient une main au survol d'un point déplaçable. L'outil précédent revient quand on arrête de mesurer ou qu'on passe en triangulation ou en calage.
+Si le recalage donne un calcul impossible, il est annulé avec le message de l'erreur.
 
-**Points concernés.** Tous les points des mesures affichées, mesures terminées comprises. Pour une hauteur (plan vertical face à la caméra), seul le **pied** se glisse, mais le **sommet le suit du même décalage** : la mesure garde sa forme sur la carte, seule sa place change, et les deux points sont recalés. Une nouvelle visée de l'un ou l'autre dans la visionneuse reste ensuite à cette profondeur (section 5.5).
+**Points concernés.** Tous les points des mesures affichées (`Measure.picks`), mesures terminées comprises. Pour une hauteur (plan vertical face à la caméra), seul le **pied** se glisse, mais le **sommet le suit du même décalage** : la mesure garde sa forme sur la carte, seule sa place change, et les deux points sont recalés. Une nouvelle visée de l'un ou l'autre dans la visionneuse reste ensuite à cette profondeur (section 5.5).
 
 **Calcul d'un point glissé.** Sa position horizontale est celle de la carte ; son altitude est celle du **rayon de visée** à cette distance de la caméra :
 
@@ -405,9 +376,9 @@ Le plan reste mémorisé jusqu'au prochain glisser, qui le redéfinit. Pour une 
 
 ### 5.5 Viser à nouveau dans la visionneuse
 
-**Sélection.** Entre deux mesures (pas au milieu de l'une d'elles), cliquer dans la visionneuse sur le **repère** d'un point, à moins de 1° de lui : un **cercle jaune** l'entoure. Le message indique s'il sera placé dans le plan calé ou sur sa surface d'origine.
+**Sélection.** Entre deux mesures (pas au milieu de l'une d'elles), **clic droit** dans la visionneuse sur la croix d'un point, à 8 pixels au plus d'elle (`CROSS_PX`, `src/visionneuse.js:77` ; en degrés, `SELECT_ANGLE` = 1° dans le calcul) : un **cercle jaune** l'entoure. Le message indique s'il sera placé dans le plan calé ou sur sa surface d'origine.
 
-**Nouvelle visée.** Le **clic suivant**, même tout près du repère (une correction fine l'est toujours), remplace le clic d'origine du point :
+**Nouvelle visée.** Le **clic gauche suivant**, même tout près du repère (une correction fine l'est toujours), remplace le clic d'origine du point :
 
 - si la mesure a un plan calé, le point est pris à l'**intersection du nouveau rayon et du plan calé**, qu'il ait été lui-même glissé ou non : la carte donne la profondeur, la photo la position dans le plan, latérale et en hauteur ;
 - sinon, il est simplement visé à nouveau sur la surface de la mesure (le sol, par exemple).
@@ -424,7 +395,7 @@ Chaque repère est **reprojeté** là où la caméra voit le point 3D :
 - un point glissé **de côté** se déplace dans l'image, et le trait avec lui ;
 - l'étiquette prend toujours la nouvelle valeur.
 
-Le message du panneau rappelle le nombre de points recalés et visés à nouveau, et chaque résultat se termine par « Point mal placé : glissez-le sur la carte. »
+Le message de l'action en cours rappelle le nombre de points recalés et visés à nouveau, et chaque résultat se termine par « Point mal placé : glissez-le sur la carte. » (`py/core/measures.py:479`)
 
 ### 5.7 Déroulés types
 
@@ -432,17 +403,11 @@ Le message du panneau rappelle le nombre de points recalés et visés à nouveau
 
 1. Mode « Hauteur d'un objet » : cliquer le pied (sur la voiture, faute de mieux), puis le haut de la porte.
 2. Sur la carte, glisser le pied sur le bord du bâtiment, devant la porte.
-3. Dans la visionneuse, cliquer le repère du pied (cercle jaune), puis viser le seuil de la porte.
+3. Dans la visionneuse, clic droit sur la croix du pied (cercle jaune), puis clic gauche sur le seuil de la porte.
 
 Sur scène simulée (porte de 2,10 m dans un mur à 6 m, hauteur de caméra fausse de 40 cm) : 1,69 m avec les clics bruts, 1,97 m une fois le pied glissé sur la carte à 30 cm près, puis **2,11 m** après avoir visé le seuil, le pied étant placé à 3 cm de sa vraie position.
 
-**Largeur d'une fenêtre ou d'un portail le long d'un mur.**
-
-1. Mode « Longueur parallèle à la route » : cliquer les deux coins au pied.
-2. Sur la carte, glisser **les deux** points sur le bord du bâtiment : le plan calé est le mur.
-3. Viser à nouveau chaque coin dans la photo.
-
-Sur scène simulée (fenêtre de 2,00 m au pied d'un mur à 6 m, hauteur de caméra fausse de 40 cm) : 1,60 m avec les clics bruts ; après avoir glissé les deux points sur le mur à 30 cm près puis visé chaque coin, **2,00 m**, les points étant à 1 à 8 cm de leur vraie position.
+**Largeur d'une fenêtre ou d'un portail le long d'un mur** : exemple retiré avec la longueur parallèle à la route (21/11/2026).
 
 **Poteau dont le pied est cliqué trop haut.** Glisser le pied à sa place sur la carte suffit : sur scène simulée (pied cliqué 20 cm trop haut, caméra fausse de 40 cm), le pied passe de 5,3 m à 6,0 m de la photo et la hauteur entre le point cliqué et le sommet est retrouvée exactement (2,80 m). Pour la hauteur depuis le vrai pied, viser ensuite ce pied dans la photo.
 
@@ -452,13 +417,13 @@ Sur scène simulée (fenêtre de 2,00 m au pied d'un mur à 6 m, hauteur de cam�
 - **Bord de toiture.** Sur l'orthophoto, on voit souvent le **débord de toit**, pas le pied du mur ; le cadastre ou la BD TOPO donnent mieux l'emprise au sol. Un débord de 50 cm à 6 m fausse une hauteur d'environ 8 %.
 - **Décalage de l'orthophoto.** Une orthophoto non vraie (« ortho » classique) décale les bâtiments hauts, leur sommet étant vu de biais.
 - **Plan vertical uniquement.** Le plan calé est vertical : il ne convient pas à un objet incliné (toiture, talus).
-- **Pas de reprise après fermeture.** « Enregistrer les mesures » écrit le résultat dans une couche (segment et valeurs, mis à jour après un recalage), mais pas les clics ni les points recalés : une mesure ne peut plus être recalée après la fermeture de QGIS. Le calage des photos, lui, est conservé dans le profil QGIS.
+- **Pas de reprise après fermeture.** Les résultats gardés (liste « Mesures », export CSV ou GeoJSON) ne contiennent ni les clics ni les points recalés : une mesure ne peut plus être recalée après la fermeture de la page. Le calage à la main des photos, lui, est conservé dans le navigateur (section 6).
 
 ---
 
 ## 6. Le calage des photos
 
-Les calages mesurent les défauts propres à une photo ou une séquence, à partir d'éléments connus de la scène. Ils s'appliquent ensuite automatiquement à toutes les mesures et visées, sont rappelés sous les boutons de mesure, et sont **conservés dans le profil QGIS**, d'une session et d'un projet à l'autre, jusqu'à ce qu'ils soient refaits ou effacés (seules les observations sont stockées : verticales et repères cliqués, clics des références de hauteur ; les corrections en sont recalculées). Le calage d'un projet enregistré par une version précédente, qui le stockait dans le projet, est repris à l'ouverture du projet pour les photos et séquences qui n'en ont pas encore, puis retiré du projet. « Effacer » supprime le calage du mode affiché. Les mesures déjà faites ne sont pas recalculées après un nouveau calage.
+Les calages mesurent les défauts propres à une photo ou une séquence, à partir d'éléments connus de la scène. Ils s'appliquent ensuite automatiquement à toutes les mesures et visées, sont rappelés dans la liste « Position » de l'onglet Informations, et le calage à la main est **conservé dans le navigateur** (stockage local de la page, clé `calage`, `src/app.js:929`), d'une session à l'autre, jusqu'à ce qu'il soit refait ou effacé (seules les observations sont stockées : verticales cliquées ; les corrections en sont recalculées). Le panneau « Calage manuel » retire les verticales d'une photo, ou de toutes les photos (`calage_purge_photo`, `calage_purge_all`). Les mesures déjà faites sont recalculées après un nouveau calage (section 0.6).
 
 Le recalage d'une mesure sur la carte (section 5) et le calage des photos sont complémentaires : le premier corrige **une mesure** après coup ; le second corrige **la photo ou la séquence** pour toutes les mesures à venir.
 
@@ -478,29 +443,31 @@ Le calage à la main sur deux objets ou plus l'emporte sur l'inclinaison automat
 
 ### 6.1 bis Inclinaison automatique, par photo
 
-**Constat.** Diagnostic du 12/10/2026 sur 28 photos imajbox (Pouilly-en-Auxois) : les panoramas ne sont pas mis à niveau. La caméra penche de 1 à 3° avec le véhicule ; le tangage suit la pente de la route (corrélation 0,95), le roulis son dévers. Sans correction, un point au sol à 6 m est déplacé d'environ 37 cm par degré.
+**Constat.** Diagnostic du 12/10/2026 sur 28 photos imajbox (cas de validation n° 1) : les panoramas ne sont pas mis à niveau. La caméra penche de 1 à 3° avec le véhicule ; le tangage suit la pente de la route (corrélation 0,95), le roulis son dévers. Sans correction, un point au sol à 6 m est déplacé d'environ 37 cm par degré.
 
-**Quand.** Au premier clic (visée, mesure, calage) sur une photo 360° qui n'a pas d'inclinaison calée à la main sur deux objets ou plus, et non plus dès son arrivée (depuis le 18/10/2026 : le calcul occupait le processeur et faisait saccader la vue pendant qu'on cherchait l'objet) : le plugin télécharge la photo HD (7 à 8 Mo pour l'imajbox) et calcule en arrière-plan (3 à 5 s). Seule la dernière photo cliquée est analysée : si l'on clique sur une autre photo avant la fin, le téléchargement de la première est interrompu et rien n'est enregistré (elle sera reprise au prochain clic sur elle). Le résultat est conservé dans le profil QGIS, dans un fichier à part (`visionneuse_panoramax/inclinaisons.json`, une entrée par photo analysée) : une photo n'est analysée qu'une fois. Les clics faits sur la photo avant la fin du calcul sont corrigés à son arrivée, et leurs mesures recalculées.
+**Quand.** Depuis le 20/11/2026 : à l'activation de « Mesure » pour la photo affichée, puis au premier clic sur une autre photo, sauf en hauteur et en relevé depuis le 29/11/2026 (calcul à la demande, en calage vertical) ; ordre unique des sources d'inclinaison dans `Calibration.tilt`, `docs/CALCULS.md` § 1.3. L'application télécharge la photo HD (7 à 8 Mo pour l'imajbox) et calcule en arrière-plan (3 à 5 s). Seule la dernière photo cliquée est analysée : si l'on clique sur une autre photo avant la fin, le téléchargement de la première est interrompu et rien n'est enregistré (elle sera reprise au prochain clic sur elle). Le résultat est gardé en mémoire pour la session (`Calibration.auto`, une entrée par photo analysée) : une photo n'est analysée qu'une fois. Les clics faits sur la photo avant la fin du calcul sont corrigés à son arrivée, et leurs mesures recalculées.
 
 **1. Verticales de la photo** (`core/autotilt.py`). Sur une photo de niveau, les arêtes verticales du monde (angles de façades, poteaux, encadrements) restent verticales dans l'image équirectangulaire ; la caméra penchée, elles s'inclinent selon une loi connue. La photo est décodée à 6 144 px de large, dans la bande de 3 à 45° au-dessus de l'horizon (le sol, les véhicules et la voiture de prise de vue sont en dessous). Par bandes de 2,5° : sommes du gradient horizontal le long de droites de pentes variées (transformée de Radon locale) pour repérer les arêtes rectilignes, puis position de l'arête sur chaque ligne (centre du gradient) et droite des moindres carrés. Chaque segment est traité comme un objet vertical cliqué (6.1) ; moindres carrés sur toutes, avec rejet itératif à 3 écarts-types (arbres, toits, objets penchés). Pentes cherchées jusqu'à ±6,8° : une verticale vue à 45° au-dessus de l'horizon penche de deux fois l'inclinaison de la caméra. Résultat retenu avec au moins 40 segments et une incertitude de moins de 0,25°, calculée dans la direction la moins contrainte (verticales toutes du même côté : une composante mal connue) et en comptant les arêtes distinctes, une même arête donnant un segment par bande.
 
 **2. Pente et dévers du LiDAR HD**, faute de verticales (campagne). Plan du sol ajusté sur 15 points du LiDAR HD sous le véhicule (1,5 m devant et derrière, 0,8 m de chaque côté, sous les roues) : le tangage suit la pente, le roulis le dévers. Cette estimation n'est utilisée que sur une séquence où **au moins trois photos calées par leurs verticales** confirment que la caméra suit le véhicule (écart-type de moins de 0,8°) : une caméra portée à pied ou stabilisée n'est pas concernée. Le décalage moyen entre verticales et LiDAR (fixation de la caméra) est ajouté.
 
-**Validation (Pouilly-en-Auxois, photos réelles).**
+**Validation (cas de validation n° 1, photos réelles).**
 
 | | Résultat |
 |---|---|
 | Inclinaison imposée à une photo réelle (1° en long, 1° en travers) | retrouvée à 0,05–0,2° près |
-| Photos calées par leurs verticales | 19 sur 28 à Pouilly (centre-ville), 21 sur 28 autour de Dijon (bourgs et quartiers pavillonnaires, ciel couvert) ; ±0,05 à 0,24° annoncés |
+| Photos calées par leurs verticales | 19 sur 28 (cas n° 1, centre-ville), 21 sur 28 (cas n° 2, bourgs et quartiers pavillonnaires, ciel couvert) ; ±0,05 à 0,24° annoncés |
 | Comparaison avec un détecteur de segments de référence (OpenCV LSD) | 0,11° d'écart médian, 0,48° au plus |
 | LiDAR comparé aux verticales, en validation croisée (18 photos) | 0,4° en long, 0,5° en travers ; décalage de fixation +0,2° et −0,2° |
 | Photos de campagne (10 sur 28) | estimées par le LiDAR, ±0,5° |
 
-**Limites.** Calcul seulement pour les photos 360° (équirectangulaires) ; numpy est nécessaire (fourni avec QGIS) ; sans numpy, seule l'estimation LiDAR reste possible, et seulement si la séquence a déjà été validée. Une photo sans verticales sur une séquence non validée reste non calée : la ligne d'état le signale.
+**Limites.** Calcul seulement pour les photos 360° (équirectangulaires) ; numpy est nécessaire ; sans numpy, seule l'estimation LiDAR reste possible, et seulement si la séquence a déjà été validée. Une photo sans verticales sur une séquence non validée reste non calée : la liste « Position » le signale.
 
 ### 6.2 Hauteur de caméra (longueur connue), par séquence
 
 **But.** Mesurer la hauteur réelle de la caméra, dont les mesures au sol dépendent proportionnellement.
+
+*Calage par clics retiré de la page le 16/10/2026 ; seuls les calages gardés ou importés sont relus.*
 
 **Référence.** « au sol » (deux extrémités : place de stationnement de 2,30 à 2,50 m, bande de passage piéton de 0,50 m, trait de marquage, longueur mesurée sur l'orthophoto) ou « en hauteur » (pied puis sommet d'un objet de hauteur connue), avec sa longueur réelle.
 
@@ -510,13 +477,15 @@ Le calage à la main sur deux objets ou plus l'emporte sur l'inclinaison automat
 
 **Conseils.** Référence proche (moins de 10–15 m) et, au sol, **en travers** de la vue : dans l'axe, une longueur est la différence de deux distances et elle est bien moins précise.
 
-**Effet.** La hauteur calée remplace la valeur saisie de `h` pour les mesures de la séquence, sauf pour les photos à position vérifiée précise, dont la hauteur vient de l'altitude GPS (section 2.7) (l'altitude du sol `z_sol` reste celle du profil de terrain, section 2.5), et elle est reportée et enregistrée dans le réglage « Caméra à ». Sur scène simulée (caméra à 2,30 m, panneau à 1,90 m) : 2,30 m retrouvés, et une voie de 3,50 m mesurée 3,50 m au lieu de 2,89 m.
+**Effet.** La hauteur calée remplace la valeur saisie de `h` pour les mesures de la séquence, sauf pour les photos à position vérifiée précise, dont la hauteur vient de l'altitude GPS (section 2.7) (l'altitude du sol `z_sol` reste celle du profil de terrain, section 2.5), (ce calage n'a plus d'entrée dans la page : la hauteur calée n'existe qu'à titre de référence de calcul, `Calibration.camera`). Sur scène simulée (caméra à 2,30 m, panneau à 1,90 m) : 2,30 m retrouvés, et une voie de 3,50 m mesurée 3,50 m au lieu de 2,89 m.
 
 ### 6.3 Cap et position (repères sur la carte), par séquence
 
 **But.** Corriger le cap de la séquence et, avec assez de repères, la position GPS des photos, par **relèvement**.
 
-**Clics.** Un repère net (poteau, angle de bâtiment, borne) cliqué dans la photo, puis sur la carte (glisser pour déplacer la carte, Échap pour annuler).
+*Calage par clics retiré de la page le 16/10/2026 ; seuls les calages gardés ou importés sont relus.*
+
+**Clics.** Un repère net (poteau, angle de bâtiment, borne) cliqué dans la photo, puis sur la carte (glisser pour déplacer la carte, Échap pour annuler). Ce calage n'a plus d'entrée dans la page depuis le 16/10/2026 (`CALIBRATION_MODES`, `py/core/session.py:32`) : la section reste comme référence de calcul.
 
 **Calcul.** Trois inconnues communes aux photos des repères, le décalage de cap `θ` et le décalage de position `(sx, sy)`, ajustées par moindres carrés (Gauss-Newton) sur
 
@@ -533,43 +502,41 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 - À partir du quatrième, un repère incohérent avec ce que prévoient les autres (plus de quatre écarts-types et de 1°) est refusé.
 - Le recalage ne vaut que pour les photos à **moins de 300 m** de celles qui l'ont servi (le GPS dérive au fil d'une séquence). Il part toujours de la position GPS d'origine.
 
-**Ordre de grandeur (simulation).** GPS faussé de 1,7 m et cap de 1°, cinq repères à 30–120 m pointés à ±0,5 m : erreur de position médiane ramenée de 1,70 m à 0,29 m sur 200 tirages, aucun bon repère refusé. Un objet triangulé ensuite depuis deux photos passe de 1,40 m à 0,44 m d'erreur.
+**Ordre de grandeur (simulation).** GPS faussé de 1,7 m et cap de 1°, cinq repères à 30–120 m pointés à ±0,5 m : erreur de position médiane ramenée de 1,70 m à 0,29 m sur 200 tirages, aucun bon repère refusé. Un objet triangulé ensuite depuis deux photos passe de 1,40 m à 0,44 m d'erreur. (calage par clics retiré de la page le 16/10/2026 ; seuls les calages gardés ou importés sont relus)
 
 ### 6.4 Ordre conseillé
 
-1. **Inclinaison**, qui intervient dans tous les autres calculs : automatique en général (6.1 bis) ; à caler à la main quand la ligne d'état l'indique non calée.
-2. **Hauteur de caméra**, une fois pour la séquence.
-3. **Cap et position**, si l'on triangule ou reporte des points sur la carte.
-4. Puis mesurer, et **recaler sur la carte** les mesures qui le demandent (section 5).
+1. **Inclinaison**, qui intervient dans tous les autres calculs : automatique en général (6.1 bis) ; à caler à la main quand la liste « Position » l'indique non calée.
+2. Hauteur de caméra : connue par la monture du véhicule ou l'écart RTK − sol (section 2.5), sinon à régler à la main (le calage de la hauteur par longueur connue, 6.2, et celui du cap et de la position par repères, 6.3, n'ont plus d'entrée dans la page ; calage par clics retiré le 16/10/2026, seuls les calages gardés ou importés sont relus).
+3. Puis mesurer, et **recaler sur la carte** les mesures qui le demandent (section 5).
 
 ---
 
 ## 7. Affichage et gestion des mesures
 
 - **Mesures conservées.** Une mesure terminée reste affichée dans la visionneuse (sur la photo où elle a été prise) et sur la carte quand on en commence une autre, qu'on change de mode ou qu'on arrête de mesurer.
-- **Effacer.** Supprime la mesure en cours (ou annule la sélection d'un point, ou supprime le calage du mode affiché). **Tout effacer** supprime toutes les mesures affichées, la façade et les visées de triangulation.
-- **Enregistrer les mesures.** Ajoute les mesures terminées affichées à la couche « Panoramax – mesures » (segment mesuré et attributs du résultat, dont la décomposition et l'incertitude) ; une mesure déjà enregistrée puis recalée y est mise à jour. Effacer une mesure de l'écran ne la retire pas de la couche.
-- **Visionneuse.** Croix jaune vif (`#ffeb00`) aux points cliqués, bien visibles sur la peinture routière, trait de mesure rouge (`#ff5f52`, 2,5 px) devant les croix, étiquette de la valeur (à côté du trait pour une hauteur), cercle jaune autour d'un point sélectionné.
-- **Carte.** Mêmes croix jaunes aux points cliqués, cernées de sombre pour rester lisibles sur l'orthophoto, trait rouge de la mesure et étiquette. Pour la largeur perpendiculaire, le trait tracé perpendiculairement à la route, à mi-chemin des deux bords, est bleu clair : il ne relie pas les points cliqués, contrairement au trait rouge de la visionneuse, et porte l'étiquette « perpendiculaire à la route » (masquée quand le trait est trop court à l'échelle de la carte) ; des pointillés le relient aux deux bords cliqués. Trait « façade » au pied du mur.
-- **Couches.** Mesures et points triangulés s'enregistrent dans « Panoramax – mesures » et « Panoramax – points triangulés » : au premier enregistrement, dans un fichier GeoPackage choisi (tables `mesures` et `points_triangules`, conservé à la fermeture de QGIS) ou en couche temporaire (à sauvegarder).
+- **Effacer et refaire.** « Effacer » (↶, ou Ctrl+Z) annule le dernier geste de mesure (point, sommet, sélection d'un point) ; « Refaire » (↷, ou Ctrl+Y) rend ce que le dernier « Effacer » a retiré (`Session.undo`, `redo`). **Tout effacer** supprime les mesures affichées, les points gardés et les visées de la session (`Session.clear_all`) ; les résultats déjà validés de la liste se retirent un à un par leur croix « × ».
+- **Garder les mesures.** Une hauteur terminée n'entre dans la liste « Mesures » qu'après « Valider la mesure » ; un point triangulé, après « Valider le point triangulé ». La liste s'exporte en CSV (point-virgule, virgule décimale) ou en GeoJSON (boutons de l'onglet Mesures) ; la dernière série reste proposée à la visite suivante (« Résultats précédents », avec leurs propres exports CSV et GeoJSON). Il n'y a ni couche GeoPackage « Panoramax – mesures », ni enregistrement d'un fichier de couche : le relevé d'objets a sa propre couche SIG (`docs/GUIDE.md`).
+- **Visionneuse.** Croix jaune vif (`#ffeb00`) aux points cliqués, bien visibles sur la peinture routière, trait de mesure rouge (`#e53935`, 4 px, `src/mesure.js:360`) devant les croix, étiquette de la valeur (à côté du trait pour une hauteur), cercle jaune autour d'un point sélectionné.
+- **Carte.** Mêmes croix jaunes aux points cliqués, trait rouge de la mesure (`#e53935`, `src/carte.js:13`) et étiquette, poignées déplaçables en mesure de hauteur (section 5.3).
 
 ---
 
 ## 8. Sources d'erreur et ordres de grandeur
 
-| Source | Ordre de grandeur | Effet principal | Remède dans le plugin |
+| Source | Ordre de grandeur | Effet principal | Remède |
 |---|---|---|---|
 | Pied masqué ou cliqué au-dessus du sol | quelques dizaines de cm à plusieurs mètres de profondeur | point au sol derrière le mur, distance et hauteur trop grandes | glisser le point sur la carte, viser à nouveau (section 5) |
-| Hauteur de caméra | ±10 à 20 % si non calée | largeurs et hauteurs proportionnelles | calage de hauteur (6.2) ; recalage sur la carte, qui l'élimine (5.3) |
-| Inclinaison de la caméra | 0,5 à 3° (1 à 3° sur l'imajbox) | mesures au sol : `δd ≈ d²/h · δe`, surtout sur le côté (roulis) | inclinaison automatique (6.1 bis : ±0,1 à 0,2°, ±0,5° par le LiDAR) ; calage d'inclinaison (6.1) ; recalage sur la carte |
+| Hauteur de caméra | ±10 à 20 % si non calée | hauteurs proportionnelles | hauteur de la monture ou calée (2.5) ; recalage sur la carte, qui l'élimine (5.3) |
+| Inclinaison de la caméra | 0,5 à 3° (1 à 3° sur l'imajbox) | mesures au sol : `δd ≈ d²/h · δe`, surtout sur le côté (roulis) | inclinaison automatique (6.1 bis : ±0,1 à 0,2°, ±0,5° par le LiDAR) ; calage d'inclinaison à la main (6.1) ; recalage sur la carte |
 | Terrain | creux, bosses, ponts, bordures | distances au sol | pente de Theil-Sen (3.1) ; recalage sur la carte |
-| Position GPS de la photo | 2 m (relevé) à 5 m et plus | position absolue des points ; peu d'effet sur les longueurs prises sur une photo | recalage par repères (6.3), pondération (4.4) |
-| Cap de la photo | 0,3° à plusieurs degrés ; +0,5° si arrondi | triangulation : `t · tan ε` de décalage latéral | cap EXIF précis (2.4), recalage du cap (6.3) |
+| Position GPS de la photo | 2 m (relevé) à 5 m et plus | position absolue des points ; peu d'effet sur les longueurs prises sur une photo | pondération (4.4) ; recalage par repères (6.3, plus d'entrée dans la page) |
+| Cap de la photo | 0,3° à plusieurs degrés ; +0,5° si arrondi | triangulation : `t · tan ε` de décalage latéral | cap EXIF précis (2.4) ; recalage du cap (6.3, plus d'entrée dans la page) |
 | Position sur la carte | ±0,5 m (orthophoto), débord de toit | profondeur d'un point recalé | choisir le cadastre ou la BD TOPO plutôt que le bord de toit |
 | Incidence rasante sur un plan | erreur en `1/sin(incidence)` | hauteur sur une façade vue de biais | photo plus en face ; avertissement sous 15° |
 | Précision du clic | 1 pixel = 0,03° sur une image de 12 288 px, bien plus sans zoom | toutes les mesures | zoomer avant de cliquer |
 | Assemblage 360° | quelques pixels près des raccords | décalages locaux | éviter les raccords |
-| Décalage temporel GPS / prise de vue | à 50 km/h, 10 ms = 14 cm | position le long de la route | recalage par repères |
+| Décalage temporel GPS / prise de vue | à 50 km/h, 10 ms = 14 cm | position le long de la route | recalage par repères (6.3, plus d'entrée dans la page) |
 
 ---
 
@@ -584,7 +551,7 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 
 ### Recalage sur la carte
 
-- **Accrochage** : accrocher les points glissés aux sommets et aux arêtes des couches de bâtiments (cadastre, BD TOPO), avec les outils d'accrochage de QGIS.
+- **Accrochage** : accrocher les points glissés aux sommets et aux arêtes des couches de bâtiments (cadastre, BD TOPO), avec des outils d'accrochage.
 - **Plan calé depuis une couche** : prendre directement le plan dans l'arête de bâtiment la plus proche, sans glisser.
 - **Plan incliné** défini par trois points connus en 3D (triangulés), pour les toitures, talus et rampes.
 
@@ -643,19 +610,15 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 
 | Paramètre | Valeur | Rôle | Fichier |
 |---|---|---|---|
-| `DEFAULT_CAMERA_HEIGHT` | 1,90 m | hauteur de caméra par défaut | `measure.py` |
+| `DEFAULT_CAMERA_HEIGHT` | 1,90 m | hauteur de caméra par défaut (réglage) | `core/measures.py` |
 | `AIM_ERROR`, `UNCALIBRATED`, `OBJECT_ERROR` | 0,1°, 2°, 0,2° | visée d'un clic ; inclinaison d'une photo non calée ; écart d'un objet vertical cliqué | `core/calibration.py` |
 | `CAMERA_ERRORS` | 5 cm (altitude GPS), 15 cm (saisie) | incertitude de la hauteur de caméra | `core/measures.py` |
-| `WALL_ERROR`, `WALL_ERROR_UNCHECKED` | 0,5 m, 1 m | façade du cadastre confirmée ou non par le LiDAR | `core/measures.py` |
 | `MAX_DISTANCE` | 60 m | portée maximale d'un point au sol | `core/ground.py` |
 | `MAX_TOP_OFFSET` | 45° | écart de cap maximal entre pied et sommet d'une hauteur | `core/ground.py` |
-| `LINE_FROM`, `LINE_TO` | −30 m, 90 m | fenêtre du profil de terrain | `core/terrain.py` |
-| `MAX_COARSE_SLOPE` | 12 % | pente maximale du service de secours | `core/terrain.py` |
 | `MAX_RANGE` | 100 m | portée maximale d'un point sur un plan | `core/geometry.py` |
 | `GRAZING` | 15° | incidence sous laquelle une visée sur un plan est signalée | `core/geometry.py` |
-| `SELECT_ANGLE` | 1° | écart maximal entre un clic et un repère pour le sélectionner | `core/measures.py` |
-| poignées sur la carte | 10 px | distance de saisie d'un point à glisser | `plugin.py` |
-| `CLICK_TOLERANCE` | 4 px | au-delà, un clic sur la carte est un glisser | `plugin.py` |
+| `SELECT_ANGLE` | 1° | écart maximal entre un clic et un repère pour le sélectionner, en degrés (le clic droit de la page passe par `CROSS_PX`) | `core/measures.py` |
+| `CROSS_PX` | 8 px | distance maximale entre un clic droit et une croix pour la sélectionner | `src/visionneuse.js` |
 | `MAP_ERROR` | 0,5 m | précision d'un point placé sur la carte (recalage, repères, façade) | `core/calibration.py` |
 | `AIM_ERROR` | 0,1° | précision d'un clic dans la photo zoomée | `core/calibration.py` |
 | `HEADING_ERROR` | 1° | erreur de visée supposée en triangulation | `core/triangulation.py` |
@@ -669,16 +632,13 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 | `SPREAD_WARNING` | 3 | visée écartée des autres de plus de 3 fois son erreur : signalée | `core/triangulation.py` |
 | `GROUND_REUSE`, `GROUND_ASKS` | 1 m, 3 | sol LiDAR lu gardé à moins de cette distance ; lectures successives au plus | `core/tools.py` |
 | `MAX_TILT`, `MIN_SPAN`, `MAX_LEAN` | 10°, 3°, 30° | contrôles du calage d'inclinaison | `core/calibration.py` |
-| `MAX_DISTANCE`, `MIN_CROSSING`, `TANGENT` | 15 m, 45°, ±10 m | choix du tronçon BD TOPO et direction locale | `core/roads.py` |
-| `MIN_RANGE`, `MAX_RANGE` | 1 m, 60 m | façades du cadastre cherchées le long de la visée | `core/buildings.py` |
-| `BUILT`, `LIDAR_BEFORE`, `LIDAR_AFTER`, `SEARCH_BEFORE` | 2 m, 0,5 m, 2 m, 3 m | bâti du LiDAR et contrôle de la façade | `core/buildings.py` |
-| `CELL`, `TRACK_RADIUS`, `RETRY` | 0,001° (~100 m), 20 m, 30 s | maille de lecture des tronçons, photos de la trajectoire, nouvel essai après une panne | `core/roads.py` |
+| `MAX_DISTANCE`, `TANGENT` | 15 m, ±10 m | choix du tronçon BD TOPO et direction locale | `core/roads.py` |
+| `CELL`, `RETRY` | 0,001° (~100 m), 30 s | maille de lecture des tronçons, nouvel essai après une panne | `core/roads.py` |
 | `ELEV_MIN`, `ELEV_MAX`, `BAND_DEG` | 3°, 45°, 2,5° | bande et bandes d'analyse des verticales | `core/autotilt.py` |
 | `MAX_SLOPE`, `EDGE_BIN` | 0,12 (6,8°), 0,3° | pente maximale d'une verticale dans l'image ; segments d'une même arête | `core/autotilt.py` |
 | `WIDTH` | 6 144 px | largeur de décodage de la photo | `core/autotilt.py` |
 | `MIN_SEGMENTS`, `MAX_SIGMA` | 40, 0,25° | conditions pour retenir l'inclinaison des verticales | `core/autotilt.py` |
 | `LIDAR_ALONG`, `LIDAR_ACROSS` | 1,5 m, 0,8 m | grille LiDAR sous le véhicule | `core/calibration.py` |
 | `LIDAR_MIN_PHOTOS`, `LIDAR_MAX_SIGMA` | 3, 0,8° | validation du modèle LiDAR d'une séquence | `core/calibration.py` |
-| `SURVEY_PRIOR`, `PRIOR` | 0,5°, 3° | précision a priori du cap | `core/calibration.py` |
-| `REACH`, `OUTLIER` | 300 m, 4 | portée du recalage, seuil de refus d'un repère | `core/calibration.py` |
+| `REACH` | 300 m | portée du recalage | `core/calibration.py` |
 | `CAMERA_MIN`, `CAMERA_MAX` | 0,3 m, 6 m | plage de recherche de la hauteur de caméra | `core/calibration.py` |

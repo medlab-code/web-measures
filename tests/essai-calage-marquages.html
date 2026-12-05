@@ -1,0 +1,199 @@
+<!doctype html><meta charset="utf-8"><title>Essai du calage par les marquages (niveau 1, synthétique)</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Étude, sans réseau, de pistes de calage d'un panorama équirectangulaire mono, sur des scènes de synthèse à réponse connue
+     (code d'étude : calage-marquages.js) :
+     (A1) tangage par le point de fuite des marquages (grands cercles sur la sphère), comparé à Dessus.linesPitch ;
+     (A2) roulis (et hauteur) par des largeurs de référence entre marquages ;
+     (B) effet d'une image non parfaitement équirectangulaire sur l'échelle en travers et en long de la vue du dessus.
+     Les contrôles ne portent que sur la cohérence du banc ; les tableaux sont des résultats, pas des contrôles.
+     Lancer : tools/essais.sh essai-calage-marquages (hors des listes rapide et complet). -->
+<pre id="log" style="font:12px monospace"></pre>
+<script src="commun.js"></script>
+<script type="module">
+import { Dessus } from "../src/dessus.js";
+import * as C from "./calage-marquages.js";
+const { log, expect, fin, fail } = Essai;
+const toRad = Math.PI / 180;
+const W = 3072;
+// Mise en forme : virgule décimale, colonnes alignées
+const f = (v, n = 2, signe = false) => (Number.isFinite(v) ? (signe && v > 0 ? "+" : "") + v.toFixed(n).replace(".", ",") : "—");
+const c = (v, n) => String(v).padStart(n);
+const moy = (l) => l.reduce((t, v) => t + v, 0) / l.length;
+const rms = (l) => Math.sqrt(moy(l.map((v) => v * v)));
+const maxAbs = (l) => Math.max(...l.map(Math.abs));
+const attends = () => new Promise((r) => setTimeout(r, 0));
+
+// Dessus sur un panorama de synthèse : vue d'une photo seule (sol plat), échantillonneur et libération de la texture
+async function vueDessus(pano, pose, taille = 1024) {
+  const url = URL.createObjectURL(await C.enBlob(pano));
+  const texture = Dessus.panoTexture(await Dessus.loadPano({ image: url, cols: 1, rows: 1 }, 8192));
+  URL.revokeObjectURL(url);
+  const couche = { pano: texture, pose };
+  const sample = Dessus.readView(couche, null, pose, Dessus.REACH, taille);
+  const liberer = () => Dessus.render([couche], null, pose, null, 16).getContext("webgl2").deleteTexture(texture.texture);
+  return { sample, liberer, couche };
+}
+const poseDe = (cap, hauteur, up) => ({ pic: "s", lon: 5, lat: 47, heading: cap, offset: 0, up, sigma: 0.2, height: hauteur, height_sigma: 0.05, relative_sigma: 0.05, pending: false });
+
+(async () => {
+  try {
+    await log("Essai du calage par les marquages, niveau 1 (synthétique, réponse connue). Panoramas de " + W + " px de large.");
+    await log("Erreurs = valeur retrouvée − vérité EXACTE du banc (le tangage et le roulis nominaux diffèrent de la vérité de moins de 0,04° : la route est à 2° du cap du véhicule).");
+
+    // ------------------------------------------------------------------------------------------------------
+    // (A1) Tangage par le point de fuite
+    await log("\n=== A1. Tangage par point de fuite (grands cercles) ; comparé à Dessus.linesPitch sur la même image ===");
+    await log("Route à deux voies de 3,50 m, axe en tirets T1 (3 m / 10 m), rives continues ; caméra à 0,30 m du milieu de sa voie ; route à 2° du cap ; cercles retenus de −22° à −2,5° d'élévation, 360° d'azimut.");
+    const lignesA1 = [];
+    const erreursVP = { propre: [], bruit: [] }, erreursDessus = { propre: [], bruit: [] }, erreursCap = { propre: [], bruit: [] };
+    const A1 = [];
+    for (const bruit of [false, true]) {
+      for (const H of [1.93, 2.07]) {
+        for (const roulis of [-1, 0, 1]) {
+          for (const tangage of [-1, -0.5, 0, 0.5, 1]) {
+            const pano = C.genererPanorama({ W, hauteurCam: H, tangage, roulis, cap: 20, ecartRoute: 2, xCam: 2.05, grain: bruit, bruit: bruit ? 5 : 0,
+              graine: 11, scene: C.sceneRoute() });
+            const vp = C.pointDeFuite(pano, { hauteur: H });
+            const pose = poseDe(20, H, C.upDepuis(0, roulis, 20));  // roulis connu (sinon donné par le relief), tangage à lire
+            const vue = await vueDessus(pano, pose);
+            const ld = Dessus.linesPitch(vue.sample, (20 + 2) * toRad, H);
+            vue.liberer();
+            const v = pano.verite;
+            const cas = { bruit, H, roulis, tangage, vp: vp.echec ? NaN : vp.tangage - v.tangage, cap: vp.echec ? NaN : vp.cap - v.cap, angleMin: vp.angleMin,
+              dessus: ld ? ld.pitch - v.tangage : NaN, echec: vp.echec, nbCercles: vp.cercles?.length };
+            A1.push(cas);
+            const cle = bruit ? "bruit" : "propre";
+            if (Number.isFinite(cas.vp)) erreursVP[cle].push(cas.vp);
+            if (Number.isFinite(cas.cap)) erreursCap[cle].push(cas.cap);
+            if (Number.isFinite(cas.dessus)) erreursDessus[cle].push(cas.dessus);
+            await attends();
+          }
+        }
+      }
+    }
+    lignesA1.push("bruit   H      roulis tangage |  VP : erreur tangage  erreur cap  angle min |  Dessus.linesPitch : erreur");
+    for (const k of A1) {
+      lignesA1.push(`${k.bruit ? "grain+bruit" : "propre     "} ${f(k.H)} ${c(f(k.roulis, 1, true), 6)} ${c(f(k.tangage, 1, true), 7)} |  ${k.echec ? "échec : " + k.echec : `${c(f(k.vp, 3, true), 18)} ${c(f(k.cap, 3, true), 11)} ${c(f(k.angleMin, 1), 9)}°`} |  ${c(f(k.dessus, 3, true), 12)}`);
+    }
+    for (const l of lignesA1) await log(l);
+    await log("Bilan A1 (degrés)       : VP rms / max | cap rms / max | Dessus.linesPitch rms / max (n)");
+    for (const cle of ["propre", "bruit"]) {
+      await log(`  ${cle === "propre" ? "propre (sans grain ni bruit)" : "grain + bruit gaussien (σ = 5/255)"} : VP ${f(rms(erreursVP[cle]), 3)} / ${f(maxAbs(erreursVP[cle]), 3)} | cap ${f(rms(erreursCap[cle]), 3)} / ${f(maxAbs(erreursCap[cle]), 3)}`
+        + ` | Dessus ${f(rms(erreursDessus[cle]), 3)} / ${f(maxAbs(erreursDessus[cle]), 3)} (${erreursDessus[cle].length} sur ${erreursVP[cle].length})`);
+    }
+    await expect("A1 : sans défaut ni bruit, route droite : tangage retrouvé à mieux que 0,1° (30 cas)", erreursVP.propre.length === 30 && maxAbs(erreursVP.propre) < 0.1,
+      `${erreursVP.propre.length} cas, erreur max ${f(maxAbs(erreursVP.propre), 3)}°`);
+    // Route courbe et profil en long
+    await log("\nA1b. Route courbe et profil en long (tangage vrai +0,5°, roulis 0, H = 2,07 m, avec grain et bruit) : erreur de tangage (°) du point de fuite, tolérance du cercle 0,15° ou 0,8°, tous azimuts ou avant seul (±60°)");
+    await log("scène                                  | tol 0,15° 360° | tol 0,15° avant | tol 0,8° 360° | tol 0,8° avant | Dessus.linesPitch");
+    const scenes = [["route droite", {}], ["courbe à droite, rayon 300 m", { courbe: 1 / 300 }], ["courbe à gauche, rayon 300 m", { courbe: -1 / 300 }],
+      ["pente plane de 2 % (devant)", { pente: 0.02 }], ["profil en long convexe, rayon 1500 m", { courbeV: 1 / 1500 }], ["profil en long concave, rayon 1500 m", { courbeV: -1 / 1500 }]];
+    for (const [nom, sc] of scenes) {
+      const pano = C.genererPanorama({ W, hauteurCam: 2.07, tangage: 0.5, roulis: 0, cap: 20, ecartRoute: 0, xCam: 2.05, grain: true, bruit: 5, graine: 5, scene: C.sceneRoute(sc) });
+      const cases = [];
+      for (const [tolDeg, azMax] of [[0.15, 181], [0.15, 60], [0.8, 181], [0.8, 60]]) {
+        const vp = C.pointDeFuite(pano, { hauteur: 2.07, tolDeg, azMax });
+        cases.push(vp.echec ? "échec" : f(vp.tangage - pano.verite.tangage, 3, true));
+      }
+      const vue = await vueDessus(pano, poseDe(20, 2.07, C.upDepuis(0, 0, 20)));
+      const ld = Dessus.linesPitch(vue.sample, 20 * toRad, 2.07);
+      vue.liberer();
+      await log(`${nom.padEnd(38)} | ${c(cases[0], 14)} | ${c(cases[1], 15)} | ${c(cases[2], 13)} | ${c(cases[3], 14)} | ${c(ld ? f(ld.pitch - pano.verite.tangage, 3, true) : "null", 17)}`);
+      await attends();
+    }
+
+    // ------------------------------------------------------------------------------------------------------
+    // (A2) Roulis par des largeurs de référence
+    await log("\n=== A2. Roulis par largeurs de référence : erreur de roulis (°, retrouvé − vérité) ===");
+    await log("Hauteur de caméra connue (2,07 m) sauf mention ; tangage +0,5° ; route dans l'axe du véhicule ; caméra à 0,30 m du milieu de sa voie (2,05 m du bord gauche de la chaussée de 7 m).");
+    await log("rives : 2 lignes à 7,00 m ; voie : axe + rive droite à 3,50 m ; 3 lignes : rive, axe, rive ; passage : 6 bandes de 0,50 m, 12 bords (écarts 0,50 m), position inconnue ; « H ± 3 % » : hauteur supposée fausse.");
+    const cols = ["rives", "voie", "3 lignes", "passage", "3 l.+passage", "H −3 %", "H +3 %", "H ajustée"];
+    await log(`bruit        roulis | ${cols.map((s) => c(s, 12)).join(" ")} | σ(roulis) sensibilité de la largeur (m/°) : rives, voie, 3 lignes+passage`);
+    const H2 = 2.07, groupeCentres = (n) => (n === 3 ? [{ kind: 0, offsets: [-3.5, 0, 3.5] }] : [{ kind: 0, offsets: [-3.5, 3.5], choix: [0, -1] }]);
+    const bords = { kind: 1, offsets: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5] };
+    const tousA2 = [];
+    for (const bruit of [false, true]) {
+      for (const roulis of [-1, -0.5, 0, 0.5, 1]) {
+        const o = { W, hauteurCam: H2, tangage: 0.5, roulis, cap: 20, ecartRoute: 0, xCam: 2.05, grain: bruit, bruit: bruit ? 5 : 0, graine: 21 };
+        const simple = C.genererPanorama({ ...o, scene: C.sceneRoute() }), passage = C.genererPanorama({ ...o, scene: C.sceneRoute({ passage: true }) });
+        const vs = C.pointDeFuite(simple, { hauteur: H2 }), vpp = C.pointDeFuite(passage, { hauteur: H2 });
+        const err = (r, v) => (r && !r.echec ? r.roulis - v.roulis : NaN);
+        const rives = vs.echec ? null : C.roulisParLargeurs(vs.lignes, H2, [{ kind: 0, offsets: [-3.5, 3.5], choix: [0, -1] }]);
+        const voie = vs.echec ? null : C.roulisParLargeurs(vs.lignes, H2, [{ kind: 0, offsets: [0, 3.5], choix: [1, 2] }]);
+        const trois = vs.echec ? null : C.roulisParLargeurs(vs.lignes, H2, groupeCentres(vs.lignes.filter((q) => q.kind === 0).length));
+        const nbCentres = vpp.echec ? 0 : vpp.lignes.filter((q) => q.kind === 0).length;
+        const seul = vpp.echec ? null : C.roulisParLargeurs(vpp.lignes, H2, [bords]);
+        const tout = (h, aj = false) => (vpp.echec ? null : C.roulisParLargeurs(vpp.lignes, h, [...groupeCentres(nbCentres), bords], { ajusterH: aj }));
+        const complet = tout(H2), moins = tout(H2 * 0.97), plus = tout(H2 * 1.03), ajuste = tout(H2, true);
+        const v = simple.verite, vv = passage.verite;
+        const ligne = { bruit, roulis, rives: err(rives, v), voie: err(voie, v), trois: err(trois, v), passage: err(seul, vv), complet: err(complet, vv),
+          moins: err(moins, vv), plus: err(plus, vv), ajuste: err(ajuste, vv), hajuste: ajuste && !ajuste.echec ? ajuste.hauteur : NaN,
+          sigma: complet?.sigmaRoulis, sensR: rives?.sensibilite, sensV: voie?.sensibilite, sensC: complet?.sensibilite, sigR: rives?.sigmaRoulis, sigV: voie?.sigmaRoulis,
+          nbCentres, echecs: [rives, voie, trois, seul, complet].map((x, k) => x?.echec && ["rives", "voie", "3 lignes", "passage", "complet"][k] + " : " + x.echec).filter(Boolean) };
+        tousA2.push(ligne);
+        await log(`${bruit ? "grain+bruit" : "propre     "} ${c(f(roulis, 1, true), 7)} | ${[ligne.rives, ligne.voie, ligne.trois, ligne.passage, ligne.complet, ligne.moins, ligne.plus, ligne.ajuste]
+          .map((x) => c(f(x, 3, true), 12)).join(" ")} | ${f(ligne.sigma, 3)}° ${f(ligne.sensR, 3)} ${f(ligne.sensV, 3)} ${f(ligne.sensC, 3)}${ligne.echecs.length ? "  [" + ligne.echecs.join(" ; ") + "]" : ""}`);
+        await attends();
+      }
+    }
+    for (const cle of [false, true]) {
+      const l = tousA2.filter((x) => x.bruit === cle);
+      await log(`  rms ${cle ? "grain+bruit" : "propre     "} : ${["rives", "voie", "trois", "passage", "complet", "moins", "plus", "ajuste"].map((k) => c(f(rms(l.map((x) => x[k]).filter(Number.isFinite)), 3), 12)).join(" ")}`);
+    }
+    await log(`  hauteur retrouvée (H ajustée, 3 lignes + passage ; vraie 2,07 m) : ${tousA2.filter((x) => x.bruit).map((x) => f(x.hajuste, 3)).join(" ")} (avec bruit)`);
+    // Caméra centrée dans sa voie : l'axe et la rive droite sont symétriques, la largeur ne dit rien du roulis
+    await log("\nA2b. Position de la caméra dans la voie (roulis +0,5°, grain + bruit) : erreur de roulis (°), σ (°) pour 0,03° par ligne, sensibilité de la largeur (m/°)");
+    await log("écart au milieu de la voie |  voie (axe + rive droite)  |  rives (7 m)  |  3 lignes + passage");
+    for (const decalage of [0, 0.3, 0.6, 1.0]) {
+      const xCam = 1.75 + decalage, o = { W, hauteurCam: H2, tangage: 0.5, roulis: 0.5, cap: 20, ecartRoute: 0, xCam, grain: true, bruit: 5, graine: 33 };
+      const simple = C.genererPanorama({ ...o, scene: C.sceneRoute() }), passage = C.genererPanorama({ ...o, scene: C.sceneRoute({ passage: true }) });
+      const vs = C.pointDeFuite(simple, { hauteur: H2 }), vpp = C.pointDeFuite(passage, { hauteur: H2 });
+      const voie = vs.echec ? null : C.roulisParLargeurs(vs.lignes, H2, [{ kind: 0, offsets: [0, 3.5], choix: [1, 2] }]);
+      const rives = vs.echec ? null : C.roulisParLargeurs(vs.lignes, H2, [{ kind: 0, offsets: [-3.5, 3.5], choix: [0, -1] }]);
+      const nbCentres = vpp.echec ? 0 : vpp.lignes.filter((q) => q.kind === 0).length;
+      const tout = vpp.echec ? null : C.roulisParLargeurs(vpp.lignes, H2, [...groupeCentres(nbCentres), bords]);
+      const aff = (r, v) => (r && !r.echec ? `${f(r.roulis - v.roulis, 3, true)} (σ ${f(r.sigmaRoulis, 2)}, ${f(r.sensibilite, 3)})` : "échec");
+      await log(`${c(f(decalage, 1), 15)} m | ${c(aff(voie, simple.verite), 26)} | ${c(aff(rives, simple.verite), 26)} | ${c(aff(tout, passage.verite), 26)}`);
+      await attends();
+    }
+    const propres = tousA2.filter((x) => !x.bruit);
+    await expect("A2 : sans bruit, 3 lignes de la route : roulis à mieux que 0,2° (banc cohérent)", propres.every((x) => Math.abs(x.trois) < 0.2), `max ${f(maxAbs(propres.map((x) => x.trois)), 3)}°`);
+
+    // ------------------------------------------------------------------------------------------------------
+    // (B) Échelles de la vue du dessus
+    await log("\n=== B. Échelle de la vue du dessus (Dessus.readView, sol plat) selon les défauts de l'image ===");
+    await log("Caméra à 2,05 m, tangage et roulis nuls, scène de la voie de 3,50 m, passage piéton (bandes de 0,50 m, 6 à 10 m) et tirets T3 (3 m / 1,33 m) en rive. Échelle = apparent / vrai (1 : juste ; > 1 : étiré).");
+    await log("travers : bandes (pente des centres, à 8 m devant), largeur de voie à 8 m derrière et à 13 m devant ; long : tirets de 3 m de 3,5 à 13 m devant et derrière, bandes (4 m, à 8 m)");
+    await log("défaut                                       | bandes  voie arr. voie av. | tirets av. tirets arr. bandes(long) | rapport travers/long au même endroit (bandes / bandes en long), puis bandes / tirets av.");
+    const defauts = [["sans défaut", {}], ["champ vertical ×1,005", { kv: 1.005 }], ["champ vertical ×1,01", { kv: 1.01 }], ["champ vertical ×1,02", { kv: 1.02 }], ["champ vertical ×1,05", { kv: 1.05 }],
+      ["champ vertical ×0,98", { kv: 0.98 }], ["champ vertical ×0,95", { kv: 0.95 }],
+      ["hauteur d'image W/2 + 16 px (pixels carrés)", { hImage: W / 2 + 16 }], ["hauteur d'image W/2 + 64 px (pixels carrés)", { hImage: W / 2 + 64 }], ["hauteur d'image W/2 − 64 px (pixels carrés)", { hImage: W / 2 - 64 }],
+      ["horizon décalé de +2 px (vers le bas)", { horizon: 2 }], ["horizon décalé de +5 px", { horizon: 5 }], ["horizon décalé de +10 px", { horizon: 10 }], ["horizon décalé de −10 px", { horizon: -10 }],
+      ["champ horizontal ×1,01", { kh: 1.01 }], ["champ horizontal ×1,02", { kh: 1.02 }], ["champ horizontal ×1,05", { kh: 1.05 }],
+      ["tangage supposé faux de +0,5°", { tangageSuppose: 0.5 }], ["tangage supposé faux de −0,5°", { tangageSuppose: -0.5 }], ["tangage supposé faux de +1°", { tangageSuppose: 1 }],
+      ["hauteur de caméra supposée +7 %", { hauteurSuppose: 1.07 }], ["hauteur de caméra supposée −7 %", { hauteurSuppose: 0.93 }], ["hauteur +7 % et champ vertical ×1,02", { hauteurSuppose: 1.07, kv: 1.02 }]];
+    const resB = [];
+    for (const [nom, d] of defauts) {
+      const { tangageSuppose = 0, hauteurSuppose = 1, ...image } = d;
+      const pano = C.genererPanorama({ W, hauteurCam: 2.05, tangage: 0, roulis: 0, cap: 20, xCam: 0, grain: true, bruit: 0, graine: 41, scene: C.sceneEchelle(), ...image });
+      const vue = await vueDessus(pano, poseDe(20, 2.05 * hauteurSuppose, C.upDepuis(tangageSuppose, 0, 20)), 2048);
+      const e = C.mesurerEchelles(vue.sample, 20);
+      vue.liberer();
+      const rapport = e.bandes / e.bandesLong, rapportVoie = e.bandes / e.longAvant;
+      resB.push({ nom, e, rapport, rapportVoie });
+      await log(`${nom.padEnd(43)} | ${[e.bandes, e.voieArriere, e.voieAvant].map((x) => c(f(x, 3), 8)).join(" ")} | ${[e.longAvant, e.longArriere, e.bandesLong].map((x) => c(f(x, 3), 10)).join(" ")} | ${c(f(rapport, 3), 7)} (${c(f(100 * (rapport - 1), 1, true), 5)} %), ${c(f(rapportVoie, 3), 6)} (${c(f(100 * (rapportVoie - 1), 1, true), 5)} %)${e.notes.length ? "  [" + e.notes.join(", ") + "]" : ""}`);
+      await attends();
+    }
+    const base = resB[0];
+    await expect("B : sans défaut, rapport travers/long à 1 % près", Math.abs(base.rapport - 1) < 0.01, `${f(base.rapport, 4)} (bandes / bandes en long), ${f(base.rapportVoie, 4)} (bandes / tirets)`);
+    await expect("B : sans défaut, échelle absolue des bandes à 1 % près", Math.abs(base.e.bandes - 1) < 0.01, f(base.e.bandes, 4));
+    await log("\nFin des tableaux.");
+    await fin();
+  } catch (e) {
+    await fail(`exception : ${e.stack || e}`);
+    await Essai.verdict();
+    await log("ERREUR");
+  }
+})();
+</script>

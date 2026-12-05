@@ -6,6 +6,9 @@
 // réduisent à chaque frappe. Sections et points de repère de la BD TOPO ; côté droit (D, ou U
 // pour une section commune aux deux sens) par défaut, le côté gauche seulement à défaut.
 
+import { Attente } from "./attente.js";
+import { Lieu } from "./lieu.js";
+
 const Requeteur = (() => {
   const WFS = "https://data.geopf.fr/wfs/ows";
   const MAX_ITEMS = 100;  // suggestions affichées au plus
@@ -109,27 +112,33 @@ const Requeteur = (() => {
 
   /** Point à `offset` mètres après le PR `pr`, le long du filaire IGN de sa section, sans mise
    * à l'échelle (comme Lieu.describe, en sens inverse) : { lonlat, heading }, le cap étant
-   * celui des PR croissants (null si la section manque). */
+   * celui des PR croissants (null si la section manque), `repere` (dernier PR passé et distance,
+   * comme l'étiquette de la visionneuse) et `borne` ("debut" ou "fin" si le point a été ramené au
+   * début ou à la fin du tracé de la section, sinon ""). `offset` peut être négatif (avant le PR). */
   async function locate(pr, offset) {
     const id = quote(pr.section);
     const [section] = await Lieu.features("section_de_points_de_repere", { filter: `identifiant_de_section='${id}'`, count: 1 });
     const g = section?.geometry;
-    if (!g) return { lonlat: pr.coords, heading: null };
+    if (!g) return { lonlat: pr.coords, heading: null, repere: null, borne: "" };
     const line = g.type === "MultiLineString" ? g.coordinates.flat() : g.coordinates;
     const prs = (await Lieu.features("point_de_repere", { filter: `identifiant_de_section='${id}'`, count: 500 }))
       .filter((f) => /^\d+$/.test(String(f.properties?.numero)) && f.properties.abscisse != null)
-      .map((f) => ({ a: f.properties.abscisse, s: Lieu.project(line, ...f.geometry.coordinates).s }))
+      .map((f) => ({ n: Number(f.properties.numero), a: f.properties.abscisse, s: Lieu.project(line, ...f.geometry.coordinates).s }))
       .sort((x, y) => x.a - y.a);
     // Section tracée dans le sens des PR décroissants : abscisses curvilignes retournées
     const total = Lieu.project(line, ...line[line.length - 1]).s;
     const reversed = prs.length > 1 && prs[prs.length - 1].s < prs[0].s;
     const along = (v) => (reversed ? total - v : v);
-    const s = Math.max(0, Math.min(total, along(Lieu.project(line, ...pr.coords).s) + offset));
+    const wanted = along(Lieu.project(line, ...pr.coords).s) + offset;
+    const s = Math.max(0, Math.min(total, wanted));
+    const borne = wanted < 0 ? "debut" : wanted > total ? "fin" : "";
     const at = (v) => pointAt(line, along(v));
     const lonlat = offset ? at(s) : pr.coords;
     // Sens des PR croissants : cap pris sur 10 m de part et d'autre du point
     const heading = bearing(at(Math.max(0, s - 10)), at(Math.min(total, s + 10)));
-    return { lonlat, heading };
+    // Repère comme la visionneuse : `s` et les abscisses des PR dans le sens des PR croissants
+    const repere = Lieu.repereDe(prs.map((p) => ({ n: p.n, s: along(p.s) })).sort((x, y) => x.s - y.s), s);
+    return { lonlat, heading, repere, borne };
   }
 
   /** Champ à suggestions : `items(texte)` donne les choix [{ label, value }] (ou une promesse),
@@ -200,20 +209,33 @@ const Requeteur = (() => {
     return /^\d/.test(t) ? `D${t}` : t;
   }
 
-  /** Champ de distance depuis un PR : chiffres seulement (champ texte, sans flèches), « 0 » de tête
-   * prérempli et saisie après lui ; il s'efface pour un écart de plus de 1 000 m (« 1052 »). */
-  function distanceField(input) {
+  /** Champ de distance depuis un PR : un « - » de tête possible (avant le PR), puis des chiffres (champ texte, sans
+   * flèches), « 0 » de tête prérempli et saisie après lui ; il s'efface pour un écart de plus de 1 000 m (« 1052 »).
+   * Le signe du label (`sign`) suit la valeur : « + » ou « − ». */
+  function distanceField(input, sign) {
+    let before = input.value;  // valeur avant la frappe
+    const showSign = () => { sign.textContent = input.value.startsWith("-") ? "\u2212" : "+"; };
     input.addEventListener("input", () => {
-      const digits = input.value.replace(/\D/g, "").slice(0, 4);
-      if (digits !== input.value) input.value = digits;
+      const v = input.value;
+      let clean = (v.startsWith("-") ? "-" : "") + v.replace(/\D/g, "");
+      // « 0 » prérempli puis « - » tapé : « 0- » ou « -0 » devient « - »
+      if (before === "0" && clean === "-0") clean = "-";
+      clean = clean.slice(0, 5);
+      if (clean !== v) input.value = clean;
+      before = input.value;
+      showSign();
     });
     input.addEventListener("focus", () => {
       if (!input.value) input.value = "0";
+      before = input.value;
+      showSign();
       const end = input.value.length;
       setTimeout(() => input.setSelectionRange(end, end));  // après le clic qui place le curseur
     });
     input.addEventListener("blur", () => {
-      if (!input.value) input.value = "0";
+      if (!input.value || input.value === "-") input.value = "0";
+      before = input.value;
+      showSign();
     });
   }
 
@@ -226,21 +248,22 @@ const Requeteur = (() => {
   function attach(map, found) {
     const box = document.createElement("div");
     box.className = "requeteur";
-    box.innerHTML = '<div class="champ route"><input placeholder="Route" aria-label="Numéro de route"'
+    box.innerHTML = '<div class="champ route"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
+      + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3L5 21M16 3l3 18M12 4v3M12 10.5v3M12 17v3"/></svg><input placeholder="Route" aria-label="Numéro de route"'
       + ' autocomplete="off" spellcheck="false" title="Numéro de la route : 974 pour la D974"><ul role="listbox" hidden></ul></div>'
       + '<div class="champ pr"><span class="prefixe" aria-hidden="true">PR</span><input placeholder="n°"'
       + ' aria-label="Point de repère" inputmode="numeric"'
       + ' autocomplete="off" disabled><ul role="listbox" hidden></ul></div>'
-      + '<label title="Distance depuis le PR le long du filaire IGN, dans le sens des PR croissants (plus de 1 000 m'
-      + ' possible : effacer le 0)">+ <input class="distance" type="text" maxlength="4" value="0"'
-      + ' inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Distance depuis le PR (m)"> m</label>';
+      + '<label title="Distance depuis le PR le long du filaire IGN, dans le sens des PR croissants ;'
+      + ' -300 : 300 m avant le PR (plus de 1 000 m possible : effacer le 0)"><span class="signe">+</span> <input class="distance"'
+      + ' type="text" maxlength="5" value="0" inputmode="text" autocomplete="off" aria-label="Distance depuis le PR (m)"> m</label>';
     map.getContainer().append(box);
     const [routeInput, prInput] = box.querySelectorAll(".champ input");
     const [routeList, prList] = box.querySelectorAll(".champ ul");
     const distanceInput = box.querySelector(".distance");
     // Distance « 0xyz » : le 0 de tête est prérempli et la saisie commence après lui ; il
     // s'efface pour un écart de plus de 1 000 m (« 1052 »)
-    distanceField(distanceInput);
+    distanceField(distanceInput, box.querySelector(".signe"));
     let dept = "", route = "", pr = null, marker = null, going = 0;
 
     async function currentDept() {
@@ -310,23 +333,33 @@ const Requeteur = (() => {
     });
     distanceInput.addEventListener("change", () => { if (pr) go(); });
 
+    // Attente au centre de la carte (Attente : coche à l'arrivée, croix et message en cas d'échec, visibles sur la carte)
     async function go() {
       // PR tapé sans passer par la liste : retenu s'il existe, signalé sinon
       const typed = prInput.value.trim();
+      const attente = typed ? Attente.start(map.getContainer(), { icone: Attente.icones.pr, message: "Recherche du PR…" }) : null;
       if (!pr || String(pr.n) !== typed) pr = await findPr(typed).catch(() => null);
       prInput.classList.toggle("inconnu", Boolean(typed) && !pr);
-      if (!pr) return;
-      const offset = Math.max(0, Math.round(Number(distanceInput.value) || 0));
+      if (!pr) {
+        attente?.echec(`PR ${typed} introuvable`);
+        return;
+      }
+      const offset = Math.round(Number(distanceInput.value) || 0);  // négatif : avant le PR
       const ticket = ++going;
-      let lonlat = pr.coords, heading = null;
+      let lonlat = pr.coords, heading = null, repere = null, borne = "";
       map.flyTo({ center: lonlat, zoom: Math.max(map.getZoom(), 18), duration: FLIGHT });  // vers le PR, sans attendre la distance
       try {
-        ({ lonlat, heading } = await locate(pr, offset));
+        ({ lonlat, heading, repere, borne } = await locate(pr, offset));
       } catch (error) {
         console.warn("Requêteur, distance depuis le PR :", error);
+        attente?.echec("Distance depuis le PR introuvable : PR seul montré");
       }
-      if (ticket !== going) return;  // autre demande entre-temps
-      const label = `${route} PR ${pr.n} +${String(offset).padStart(4, "0")}`;
+      if (ticket !== going) {  // autre demande entre-temps
+        attente?.fin();
+        return;
+      }
+      // Libellé comme l'étiquette de la visionneuse : dernier PR passé et distance depuis lui
+      const label = `${route} ${Lieu.repereText(repere || { n: pr.n, m: offset })}`;
       marker?.remove();
       const element = document.createElement("div");
       element.className = "repere-requete";
@@ -334,6 +367,8 @@ const Requeteur = (() => {
       marker = new maplibregl.Marker({ element }).setLngLat(lonlat).addTo(map);
       const apart = 111320 * Math.hypot((lonlat[0] - pr.coords[0]) * Math.cos(lonlat[1] * Math.PI / 180), lonlat[1] - pr.coords[1]);
       if (apart > 5) map.easeTo({ center: lonlat, zoom: Math.max(map.getZoom(), 18), duration: FLIGHT });  // point à la distance
+      if (borne) attente?.ok(borne === "debut" ? "Début de la route atteint : point placé au début" : "Fin de la route atteinte : point placé à la fin");
+      else attente?.ok();
       found(lonlat[0], lonlat[1], heading, NEAR_PR);
     }
 
@@ -341,144 +376,7 @@ const Requeteur = (() => {
     for (const type of ["keydown", "wheel", "dblclick"]) box.addEventListener(type, (e) => e.stopPropagation());
   }
 
-  /**
-   * Champs de l'onglet « Vidéo » (form) : route, PR de départ et d'arrivée (listes qui se
-   * réduisent à chaque frappe, comme le requêteur), distances depuis eux ; ou points choisis sur la
-   * carte (pick), gardés tels quels, les champs remplis d'après la route et le PR trouvés là. Rend
-   * { ready, pick, go } : ready() dit si départ et arrivée sont connus ; go() marque les deux points
-   * sur la carte et rend { start, end, title } (points [lon, lat], « D115D PR 1+0146 → PR 0+0000 »),
-   * ou null (champ inconnu, signalé en rouge).
-   */
-  function travelForm(form, map) {
-    const [routeInput, fromInput, toInput] = form.querySelectorAll(".champ input");
-    const [routeList, fromList, toList] = form.querySelectorAll(".champ ul");
-    const [fromDistance, toDistance] = form.querySelectorAll(".distance");
-    const sides = {
-      start: { pr: fromInput, distance: fromDistance, point: null, pin: null, name: "Départ", css: "depart" },
-      end: { pr: toInput, distance: toDistance, point: null, pin: null, name: "Arrivée", css: "arrivee" },
-    };
-    let dept = "";
-    distanceField(fromDistance);
-    distanceField(toDistance);
-
-    async function currentDept() {
-      const { lng, lat } = map.getCenter();
-      dept = (await department(lng, lat).catch(() => "")) || dept;
-      return dept;
-    }
-
-    /** Repère du départ (vert) ou de l'arrivée (rouge) : side ; intitulé title ; lonlat null : retiré. */
-    function setPin(side, lonlat, title) {
-      side.pin?.remove();
-      side.pin = null;
-      if (!lonlat) return;
-      const element = Object.assign(document.createElement("div"), { className: `repere-requete ${side.css}`, title });
-      side.pin = new maplibregl.Marker({ element, anchor: "bottom" }).setLngLat(lonlat).addTo(map);
-    }
-
-    // Saisie à la main : le point choisi sur la carte de ce côté (des deux pour la route) est oublié
-    routeInput.addEventListener("input", () => { for (const side of Object.values(sides)) side.point = null; });
-    for (const side of Object.values(sides)) {
-      for (const input of [side.pr, side.distance]) input.addEventListener("input", () => { side.point = null; });
-    }
-
-    combo(routeInput, routeList, async (text) => {
-      const typed = normalize(text);
-      if (!typed || !await currentDept()) return [];
-      const list = (await routes(dept)).filter((r) => r.startsWith(typed));
-      routeInput.classList.toggle("inconnu", !list.length);
-      return list.slice(0, MAX_ITEMS).map((r) => ({ label: r, value: r }));
-    }, (item) => {
-      routeInput.value = item.value;
-      fromInput.focus();
-    });
-    for (const [input, list, next] of [[fromInput, fromList, fromDistance], [toInput, toList, toDistance]]) {
-      combo(input, list, async (text) => {
-        const route = normalize(routeInput.value);
-        if (!route || !(dept || await currentDept())) return [];
-        const typed = text.trim();
-        const found = (await milestones(dept, route)).filter((p) => String(p.n).startsWith(typed));
-        input.classList.toggle("inconnu", Boolean(typed) && !found.length);
-        return found.slice(0, MAX_ITEMS).map((p) => ({ label: `PR ${p.n}`, value: p.n }));
-      }, (item) => {
-        input.value = String(item.value);
-        input.classList.remove("inconnu");
-        next.focus();
-      });
-    }
-    // Les touches des champs ne doivent pas déplacer la carte ni la photo
-    form.addEventListener("keydown", (event) => event.stopPropagation());
-
-    /** Point choisi sur la carte pour le départ ou l'arrivée (« start », « end ») : marqué, et les
-     * champs remplis d'après la route et le PR du lieu (Lieu.describe), s'il y en a. */
-    async function pick(which, lonlat) {
-      const side = sides[which];
-      side.point = lonlat;
-      setPin(side, lonlat, `${side.name} du parcours (point de la carte)`);
-      for (const input of [routeInput, side.pr]) input.classList.remove("inconnu");
-      // Route déjà saisie : le PR sur elle, si elle passe à moins de 40 m (un carrefour donnerait
-      // sinon l'autre route) ; sinon la route et le PR du lieu
-      const route = normalize(routeInput.value);
-      let text = route ? await Lieu.milestone(route, ...lonlat).catch(() => "") : "";
-      let voie = text ? route : "";
-      if (!text) {
-        const { parts } = await Lieu.describe(...lonlat).catch(() => ({ parts: {} }));
-        [text, voie] = [parts.pr || "", parts.voie || ""];
-      }
-      if (side.point !== lonlat) return;  // autre point choisi entre-temps
-      const m = /^PR (\d+) ([+-])(\d+)$/.exec(text);
-      if (/^[A-Z]+\d/.test(voie)) routeInput.value = voie;
-      side.pr.value = m ? m[1] : "";
-      side.distance.value = m && m[2] === "+" ? String(Number(m[3])) : "0";  // avant le premier PR : 0
-    }
-
-    async function go() {
-      const route = normalize(routeInput.value);
-      routeInput.value = route;
-      const needPrs = !sides.start.point || !sides.end.point;
-      const prs = needPrs && route && (dept || await currentDept()) ? await milestones(dept, route).catch(() => []) : [];
-      if (needPrs) routeInput.classList.toggle("inconnu", !prs.length);
-      const at = {};
-      for (const [which, side] of Object.entries(sides)) {
-        const pr = prs.find((p) => String(p.n) === side.pr.value.trim()) || null;
-        const offset = Math.max(0, Math.round(Number(side.distance.value) || 0));
-        if (!side.point) side.pr.classList.toggle("inconnu", Boolean(prs.length) && !pr);
-        at[which] = { pr, offset, label: pr || side.pr.value.trim() ? `PR ${side.pr.value.trim()}+${String(offset).padStart(4, "0")}`
-          : "point de la carte" };
-      }
-      if ((!sides.start.point && !at.start.pr) || (!sides.end.point && !at.end.pr)) return null;
-      const [start, end] = await Promise.all(["start", "end"].map((w) => (sides[w].point
-        ? { lonlat: sides[w].point, heading: null } : locate(at[w].pr, at[w].offset))));
-      for (const [which, side] of Object.entries(sides)) {
-        setPin(side, which === "start" ? start.lonlat : end.lonlat, `${side.name} du parcours : ${route} ${at[which].label}`);
-      }
-      return { start: start.lonlat, end: end.lonlat, title: `${route} ${at.start.label} → ${at.end.label}`.trim() };
-    }
-
-    /** Saisie du formulaire, pour un parcours gardé : { route, start, end } ({ pr, distance, point }). */
-    function state() {
-      const side = (s) => ({ pr: s.pr.value.trim(), distance: s.distance.value.trim(), point: s.point });
-      return { route: normalize(routeInput.value), start: side(sides.start), end: side(sides.end) };
-    }
-
-    /** Saisie d'un parcours gardé (state) rétablie : champs, points de la carte et leurs repères. */
-    function restore(saved) {
-      routeInput.value = saved.route || "";
-      for (const [which, side] of Object.entries(sides)) {
-        const s = saved[which] || {};
-        side.pr.value = s.pr || "";
-        side.distance.value = s.distance || "";
-        side.point = s.point || null;
-        for (const input of [routeInput, side.pr]) input.classList.remove("inconnu");
-        setPin(side, side.point, side.point ? `${side.name} du parcours (point de la carte)` : "");
-      }
-    }
-
-    return {
-      go, pick, state, restore,
-      ready: () => Object.values(sides).every((side) => side.point || (normalize(routeInput.value) && side.pr.value.trim())),
-    };
-  }
-
-  return { attach, department, bearing, travelForm };
+  return { attach, department, bearing };
 })();
+
+export { Requeteur };

@@ -49,6 +49,16 @@ const Essai = (() => {
   const verdict = () => log(failures ? `ERREUR ${failures} contrôle(s) sur ${checks} en échec` : `contrôles : ${checks} réussis`);
   // Bilan puis fin de la page
   const fin = async () => { await verdict(); await log(failures ? "ERREUR" : "FIN"); };
+  // Erreur non rattrapée de la page d'essai ou de l'application : « ERREUR » aussitôt (le serveur s'arrête), sinon la page
+  // resterait muette jusqu'au délai du lanceur
+  let crashed = false;
+  const crash = (what, text) => { if (crashed) return; crashed = true; failures++; log(`ERREUR non rattrapée (${what}) : ${text}`).then(() => log("ERREUR")); };
+  window.addEventListener("error", (e) => {
+    if (!e.error && !e.filename) return;  // erreurs de chargement de ressource ou « ResizeObserver » sans origine : bénignes
+    if (e.filename && !/\/(tests|src)\//.test(e.filename)) return;
+    crash("error", `${e.message} (${e.filename}:${e.lineno})\n${e.error?.stack || ""}`);
+  });
+  window.addEventListener("unhandledrejection", (e) => crash("unhandledrejection", `${e.reason?.message ?? e.reason}\n${e.reason?.stack || ""}`));
   return { log, sleep, until, soon, ready, expect, expectSoon, near, fail, metresIn, verdict, fin, verbose: false,
     get failures() { return failures; }, get checks() { return checks; } };
 })();

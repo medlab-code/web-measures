@@ -2,14 +2,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Lieu de la photo affichée, incrusté dans la visionneuse : route (numéro et nom de la voie,
-// tronçon de la BD TOPO le plus proche), point de repère (PR + distance, BD TOPO), hors route
-// départementale la véloroute suivie (itinéraires cyclables de la BD TOPO) et l'écluse la plus
+// tronçon de la BD TOPO le plus proche ; devant le nom, le numéro de l'adresse la plus proche
+// dans la même rue, base adresse nationale par le géocodeur de la Géoplateforme), point de repère (PR + distance,
+// BD TOPO), hors route départementale la véloroute suivie (itinéraires cyclables de la BD TOPO) et l'écluse la plus
 // proche (repère des chemins de halage), hameau ou quartier (zone d'habitation de la BD TOPO
 // contenant la photo) et commune (BD TOPO).
 
 const Lieu = (() => {
   const WFS = "https://data.geopf.fr/wfs/ows";
   const REACH = 25;  // m : tronçons cherchés autour de la photo
+  const GEOCODER = "https://data.geopf.fr/geocodage/reverse";
+  // m : adresses cherchées autour de la photo ; un point d'adresse est à l'entrée du bâtiment, en
+  // retrait de la chaussée
+  const ADDRESS_REACH = 40;
   const SECTION_REACH = 40;  // m : section de PR de la route cherchée autour de la photo
   const cache = new Map();  // lieu déjà lu, au mètre près : { text, parts }
   // Tronçons et sections de PR lus par zone (maille de CELL degrés élargie de CELL_MARGIN m) et
@@ -138,7 +143,14 @@ const Lieu = (() => {
    * lui le long du filaire, sans mise à l'échelle : chaque PR du filaire fait foi (on passe de
    * PR 24 +0892 à PR 25 +0000), et l'écart entre deux PR peut dépasser 1 000 m. */
   async function milestone(numero, lon, lat) {
-    if (!numero) return "";
+    return (await milestoneOf(numero, lon, lat)).text;
+  }
+
+  /** Comme milestone : { text, section }, section étant l'identifiant de la section de PR retenue (celle des bornes
+   * « actives » de la carte), "" sans PR. */
+  async function milestoneOf(numero, lon, lat) {
+    const none = { text: "", section: "" };
+    if (!numero) return none;
     const sections = [];
     for (const f of await zone("section_de_points_de_repere", "numero_de_route,identifiant_de_section,geometrie", lon, lat)) {
       if ((f.properties || {}).numero_de_route !== numero || f.geometry?.type !== "LineString") continue;
@@ -158,7 +170,7 @@ const Lieu = (() => {
         .sort((x, y) => x.a - y.a);
       if (prs.length) break;
     }
-    if (!prs.length) return "";
+    if (!prs.length) return none;
     // Section tracée dans le sens des PR décroissants : abscisses curvilignes retournées
     let s = section.p.s;
     if (prs.length > 1 && prs[prs.length - 1].s < prs[0].s) {
@@ -166,11 +178,21 @@ const Lieu = (() => {
       for (const pr of prs) pr.s = total - pr.s;
       s = total - s;
     }
+    return { text: repereText(repereDe(prs, s)), section: section.f.properties.identifiant_de_section };
+  }
+
+  /** Repère de l'abscisse curviligne `s` parmi les PR `prs` ([{ n, s }] triés dans le sens de l'abscisse) : le dernier
+   * PR passé et la distance depuis lui, { n, m } (m négatif avant le premier PR de la section). Règle de l'étiquette de la
+   * visionneuse, reprise par le requêteur. */
+  function repereDe(prs, s) {
     let i = prs.findLastIndex((pr) => pr.s <= s);
     if (i < 0) i = 0;  // avant le premier PR de la section : distance négative
-    const pr = prs[i];
-    const m = Math.round(s - pr.s);
-    return `PR ${pr.n} ${m < 0 ? "-" : "+"}${String(Math.abs(m)).padStart(4, "0")}`;
+    return { n: prs[i].n, m: Math.round(s - prs[i].s) };
+  }
+
+  /** « PR 4 +0185 » (ou « PR 4 -0185 ») pour un repère { n, m }. */
+  function repereText({ n, m }) {
+    return `PR ${n} ${m < 0 ? "-" : "+"}${String(Math.abs(m)).padStart(4, "0")}`;
   }
 
   // Tronçons où ne roule pas le véhicule de prise de vue : un trottoir saisi en sentier peut
@@ -186,6 +208,8 @@ const Lieu = (() => {
   // importante (importance de la BD TOPO, 1 la plus forte), à niveaux différents (pont, tunnel) la plus proche
   const CROSSING = 3;
   const rank = (props) => Number(props.importance) || 9;  // importance absente : après les autres
+  /** Numéro de route de la BD TOPO sans doublon, ordre gardé : « D905/D905 » → « D905 » (numéros différents joints par « / »). */
+  const numeroRoute = (s) => [...new Set(String(s || "").split("/").map((n) => n.trim()).filter(Boolean))].join("/");
   const identity = (props) => props.cpx_numero || props.nom_voie_ban_gauche || props.nom_voie_ban_droite || "";
 
   /** Tronçons de route (praticables en voiture) à moins de CROSSING m du plus proche, lui compris (à REACH m au plus),
@@ -214,7 +238,7 @@ const Lieu = (() => {
       || (near.every((t) => level(t) === level(near[0]))
         ? [...near].sort((a, b) => rank(a.props) - rank(b.props) || a.d - b.d)[0] : near[0]);
     const p = best.props;
-    return { numero: p.cpx_numero || "", nom: p.nom_voie_ban_gauche || p.nom_voie_ban_droite || "" };
+    return { numero: numeroRoute(p.cpx_numero), nom: p.nom_voie_ban_gauche || p.nom_voie_ban_droite || "" };
   }
 
   const PANORAMAX = "https://api.panoramax.xyz/api";
@@ -295,6 +319,22 @@ const Lieu = (() => {
     return `${name} à ${best.d < 1000 ? `${Math.round(best.d / 10) * 10} m` : `${(best.d / 1000).toFixed(1).replace(".", ",")} km`}`;
   }
 
+  // Nom de voie comparable : minuscules, sans accents ni ponctuation ni espaces multiples (la BD TOPO et la
+  // base adresse écrivent le nom en toutes lettres : « Avenue Raymond Poincaré »)
+  const plain = (name) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+  /** Numéro de l'adresse la plus proche (à ADDRESS_REACH m au plus) dans la voie `street` : "54", "12 bis"… ;
+   * "" sans adresse dans cette voie (le numéro d'une autre rue n'est jamais donné). Approximatif : le côté
+   * pair ou impair peut être celui d'en face. Lève une erreur si le service échoue. */
+  async function houseNumber(street, lon, lat) {
+    const response = await fetch(`${GEOCODER}?lon=${lon}&lat=${lat}&index=address&limit=5`, { signal: AbortSignal.timeout(TIMEOUT) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const wanted = plain(street);
+    const addresses = (await response.json()).features.map((f) => f.properties)
+      .filter((p) => p.type === "housenumber" && p.housenumber && plain(p.street || "") === wanted && p.distance <= ADDRESS_REACH);
+    return addresses.sort((a, b) => a.distance - b.distance)[0]?.housenumber || "";
+  }
+
   /** Commune qui contient le point, ou "" : contours de la BD TOPO lus par maille, comme les routes
    * (une requête rapide pour toutes les photos voisines). */
   async function commune(lon, lat) {
@@ -306,7 +346,8 @@ const Lieu = (() => {
    * route départementale, la véloroute suivie et l'écluse la plus proche avant la commune.
    * Retourne { text, complete, parts } : complete faux si un service a échoué (la Géoplateforme
    * refuse des requêtes en rafale, HTTP 429) ; le texte, partiel, n'est alors pas gardé, à
-   * redemander. parts : { commune, voie (numéro, sinon nom), pr } (nom des favoris). */
+   * redemander. parts : { commune, voie (numéro, sinon nom), voieAffichee (la voie telle qu'écrite dans le texte : numéro de route, sinon nom précédé du numéro d'adresse), pr }
+   * (nom des favoris). */
   // Hameau ou quartier (zone d'habitation de la BD TOPO contenant la photo, ou la plus proche à
   // HAMLET_REACH m : ces zones suivent les bâtiments au plus près, l'entrée du hameau par la route
   // en reste souvent dehors), écrit avant la commune
@@ -368,12 +409,14 @@ const Lieu = (() => {
     const followed = new Set(near.map((t) => identity(t.props))).size > 1 && feature
       ? await followedRoad(feature, lon, lat).catch(fail(null)) : null;
     const r = road(near, followed);
-    const pr = await milestone(r?.numero, lon, lat).catch(fail(""));
+    const { text: pr, section } = await milestoneOf(r?.numero, lon, lat).catch(fail({ text: "", section: "" }));
     // Hors route départementale : la véloroute suivie, s'il y en a une (chemin de halage, voie verte…)
     const bike = troncons && !/^D\d/.test(r?.numero || "") ? cycleRoutes(troncons, lon, lat) : "";
     const lock = bike ? await nearestLock(lon, lat).catch(fail("")) : "";  // repère des chemins de halage
-    const text = [r?.numero, pr, r?.nom, bike, lock, place, c].filter(Boolean).join(" – ");  // comme l'étiquette de droite
-    const parts = { lieudit: place, commune: c, voie: r?.numero || r?.nom || "", pr };
+    const house = r?.nom ? await houseNumber(r.nom, lon, lat).catch(fail("")) : "";
+    const street = house ? `${house} ${r.nom}` : r?.nom;  // « 54 Avenue Raymond Poincaré »
+    const text = [r?.numero, pr, street, bike, lock, place, c].filter(Boolean).join(" – ");  // comme l'étiquette de droite
+    const parts = { lieudit: place, commune: c, voie: r?.numero || r?.nom || "", voieAffichee: r?.numero || street || "", pr, section };
     if (!failed && text) {
       cache.set(key, { text, parts });
       if (cache.size > 500) cache.delete(cache.keys().next().value);
@@ -381,73 +424,7 @@ const Lieu = (() => {
     return { text, complete: !failed, parts };
   }
 
-  /**
-   * Carrefours le long des points lonlats ([lon, lat] du parcours) : extrémités communes à trois tronçons de route
-   * revêtue ou plus (JUNCTION_ROADS) (BD TOPO, mailles gardées en cache comme pour describe) : [{ lonlat, branches }], branches :
-   * cap (degrés) de chaque tronçon depuis le carrefour, pris à 10 m (ou à son autre bout s'il est plus court).
-   */
-  // Voies comptées dans les carrefours : routes revêtues, pas les chemins (de vigne, agricoles), pistes ni sentiers
-  const JUNCTION_ROADS = new Set(["Route à 1 chaussée", "Route à 2 chaussées", "Rond-point", "Bretelle", "Type autoroutier"]);
-  async function junctions(lonlats) {
-    const cells = new Map();
-    for (const [lon, lat] of lonlats) cells.set(`${Math.floor(lon / CELL)} ${Math.floor(lat / CELL)}`, [lon, lat]);
-    const seen = new Set(), ends = new Map();
-    const metres = (a, b) => Math.hypot((b[0] - a[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 111320);
-    const heading = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180 / Math.PI + 360) % 360;
-    for (const [lon, lat] of cells.values()) {
-      for (const f of await zone("troncon_de_route", TRONCON_PROPERTIES, lon, lat)) {
-        const id = f.id ?? JSON.stringify(f.geometry?.coordinates?.[0]);
-        if (!JUNCTION_ROADS.has(f.properties?.nature) || seen.has(id)) continue;
-        seen.add(id);
-        const lines = f.geometry?.type === "LineString" ? [f.geometry.coordinates]
-          : f.geometry?.type === "MultiLineString" ? f.geometry.coordinates : [];
-        for (const line of lines) {
-          if (line.length < 2) continue;
-          for (const way of [line, [...line].reverse()]) {
-            let k = 1;
-            while (k < way.length - 1 && metres(way[0], way[k]) < 10) k++;
-            const key = `${way[0][0].toFixed(6)} ${way[0][1].toFixed(6)}`;
-            if (!ends.has(key)) ends.set(key, { lonlat: way[0].slice(0, 2), branches: [] });
-            ends.get(key).branches.push(heading(way[0], way[k]));
-          }
-        }
-      }
-    }
-    return [...ends.values()].filter((j) => j.branches.length >= 3);
-  }
-
-  /**
-   * Ouvrages d'art le long des points lonlats ([lon, lat] du parcours) : tronçons de route hors du sol (BD TOPO,
-   * position par rapport au sol autre que 0 : pont, passage supérieur, tunnel), quelle que soit leur nature, mailles en
-   * cache comme pour junctions : [{ lonlat }], milieu de chaque tronçon (un pont est un tronçon à part), un par 20 m.
-   */
-  async function structures(lonlats) {
-    const cells = new Map();
-    for (const [lon, lat] of lonlats) cells.set(`${Math.floor(lon / CELL)} ${Math.floor(lat / CELL)}`, [lon, lat]);
-    const metres = (a, b) => Math.hypot((b[0] - a[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 111320);
-    const out = [];
-    for (const [lon, lat] of cells.values()) {
-      for (const f of await zone("troncon_de_route", TRONCON_PROPERTIES, lon, lat)) {
-        if (!f.properties?.position_par_rapport_au_sol || f.properties.position_par_rapport_au_sol === "0") continue;
-        const line = f.geometry?.type === "LineString" ? f.geometry.coordinates : f.geometry?.coordinates?.[0] || [];
-        if (line.length < 2) continue;
-        // Milieu du tronçon, le long de sa ligne
-        const total = line.slice(1).reduce((sum, p, k) => sum + metres(line[k], p), 0);
-        let walked = 0, mid = line[0];
-        for (let k = 1; k < line.length; k++) {
-          const d = metres(line[k - 1], line[k]);
-          if (walked + d >= total / 2) {
-            const u = d ? (total / 2 - walked) / d : 0;
-            mid = [line[k - 1][0] + (line[k][0] - line[k - 1][0]) * u, line[k - 1][1] + (line[k][1] - line[k - 1][1]) * u];
-            break;
-          }
-          walked += d;
-        }
-        if (!out.some((o) => metres(o.lonlat, mid) < 20)) out.push({ lonlat: mid });
-      }
-    }
-    return out;
-  }
-
-  return { describe, inTown, features, junctions, milestone, project, segmentLength, structures };
+  return { describe, inTown, numeroRoute, features, milestone, project, segmentLength, repereDe, repereText };
 })();
+
+export { Lieu };
