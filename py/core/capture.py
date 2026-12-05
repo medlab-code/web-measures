@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Capture « virtuelle » Full HD de la vue affichée : calcul de l'image.
@@ -30,19 +29,21 @@ def _view_rays(heading, pitch, vfov, width, height):
     """
     import numpy as np
 
-    f = (height / 2.0) / math.tan(math.radians(vfov) / 2.0)
-    u = (np.arange(width, dtype=np.float32) + 0.5 - width / 2.0) / f
-    v = (height / 2.0 - np.arange(height, dtype=np.float32) - 0.5) / f
+    f = np.float32((height / 2.0) / math.tan(math.radians(vfov) / 2.0))
+    u = (np.arange(width, dtype=np.float32) + np.float32(0.5 - width / 2.0)) / f
+    v = (np.float32(height / 2.0 - 0.5) - np.arange(height, dtype=np.float32)) / f
     x, y = np.meshgrid(u, v)
     z = np.ones_like(x)
     # inclinaison (rotation autour de l'axe x)
     p = math.radians(pitch)
-    y2 = y * math.cos(p) + z * math.sin(p)
-    z2 = -y * math.sin(p) + z * math.cos(p)
+    cp, sp = np.float32(math.cos(p)), np.float32(math.sin(p))
+    y2 = y * cp + z * sp
+    z2 = -y * sp + z * cp
     # cap (rotation autour de l'axe vertical, sens horaire depuis le nord)
     h = math.radians(heading)
-    x3 = x * math.cos(h) + z2 * math.sin(h)
-    z3 = -x * math.sin(h) + z2 * math.cos(h)
+    ch, sh = np.float32(math.cos(h)), np.float32(math.sin(h))
+    x3 = x * ch + z2 * sh
+    z3 = -x * sh + z2 * ch
     n = np.sqrt(x3 * x3 + y2 * y2 + z3 * z3)
     return x3 / n, y2 / n, z3 / n
 
@@ -104,25 +105,26 @@ def render_view(src, azimuth, is360, heading, pitch, vfov, photo_hfov=None,
         dx, dy, dz = _tilted_rays(dx, dy, dz, up)
     sh, sw, _ = src.shape
     a = math.radians(azimuth or 0.0)
+    ca, sa = np.float32(math.cos(a)), np.float32(math.sin(a))
     # Directions exprimées dans le repère de la photo (centre de l'image = azimut)
-    px = dx * math.cos(a) - dz * math.sin(a)
-    pz = dx * math.sin(a) + dz * math.cos(a)
+    px = dx * ca - dz * sa
+    pz = dx * sa + dz * ca
     py = dy
     if is360:
         lon = np.arctan2(px, pz)  # -pi..pi, 0 = centre de l'image
-        lat = np.arcsin(np.clip(py, -1, 1))
-        xs = (lon / (2 * math.pi) + 0.5) * sw - 0.5
-        ys = (0.5 - lat / math.pi) * sh - 0.5
+        lat = np.arcsin(np.clip(py, np.float32(-1.0), np.float32(1.0)))
+        xs = (lon / np.float32(2 * math.pi) + np.float32(0.5)) * np.float32(sw) - np.float32(0.5)
+        ys = (np.float32(0.5) - lat / np.float32(math.pi)) * np.float32(sh) - np.float32(0.5)
         return _bilinear(src, xs, ys)
     # Photo classique : plan image perpendiculaire à l'axe de prise de vue
     hfov = photo_hfov or 70.0
-    f = (sw / 2.0) / math.tan(math.radians(hfov) / 2.0)
+    f = np.float32((sw / 2.0) / math.tan(math.radians(hfov) / 2.0))
     with np.errstate(divide="ignore", invalid="ignore"):
-        xs = sw / 2.0 + f * px / pz - 0.5
-        ys = sh / 2.0 - f * py / pz - 0.5
-    valid = (pz > 1e-6) & (xs >= 0) & (xs <= sw - 1) & (ys >= 0) & (ys <= sh - 1)
-    xs = np.where(valid, xs, 0)
-    ys = np.where(valid, ys, 0)
+        xs = np.float32(sw / 2.0 - 0.5) + f * px / pz
+        ys = np.float32(sh / 2.0 - 0.5) - f * py / pz
+    valid = (pz > np.float32(1e-6)) & (xs >= 0) & (xs <= sw - 1) & (ys >= 0) & (ys <= sh - 1)
+    xs = np.where(valid, xs, np.float32(0.0))
+    ys = np.where(valid, ys, np.float32(0.0))
     return _bilinear(src, xs, ys, valid)
 
 
@@ -140,7 +142,7 @@ def caption_for(item, heading):
     if date:
         parts.append(date)
     if heading is not None:
-        parts.append("cap {:.0f}°".format(heading % 360))
+        parts.append(f"cap {heading % 360:.0f}°")
     if lic:
         parts.append(str(lic))
     return "  ·  ".join(parts)
@@ -152,7 +154,7 @@ def french_date(stamp):
     zoneinfo n'a pas toujours ses données dans le navigateur."""
     stamp = stamp or ""
     try:
-        when = _dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        when = _dt.datetime.fromisoformat(stamp)
     except ValueError:
         when = None
     if when is None or when.tzinfo is None:
@@ -160,7 +162,7 @@ def french_date(stamp):
             return long_date(_dt.date.fromisoformat(stamp[:10]))
         except ValueError:
             return stamp[:10]
-    when = when.astimezone(_dt.timezone.utc).replace(tzinfo=None)
+    when = when.astimezone(_dt.UTC).replace(tzinfo=None)
 
     def last_sunday(month):  # dernier dimanche du mois, 1 h UTC : changement d'heure
         day = _dt.datetime(when.year, month, 31, 1)

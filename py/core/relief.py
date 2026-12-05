@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Diagnostic du relief LiDAR HD sous la route (ticket #67), porté de `diagnoseRelief` de src/dessus.js.
@@ -35,7 +34,7 @@ def zone_offsets(heading):
     (est, nord, en long, en travers). En long positif devant la caméra, en travers positif à sa droite."""
     h = math.radians(heading)
     f = (math.sin(h), math.cos(h))
-    n = int(round(REACH / STEP))
+    n = round(REACH / STEP)
     out = []
     for j in range(-n, n + 1):
         for i in range(-n, n + 1):

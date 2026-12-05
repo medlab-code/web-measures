@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Calculs lourds de la page, dans un second Pyodide en arrière-plan (Web Worker, voir
@@ -46,7 +45,7 @@ def decode_band(data, width, elev_min, elev_max):
 
     try:
         img = _open(data, width, gray=True)
-    except Exception:
+    except Exception:  # noqa: BLE001 — image illisible ou corrompue
         return None
     full_w, full_h = img.size
     if full_w < 2 * full_h - 2:
@@ -91,13 +90,12 @@ def capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up):
     illisible. Les cartouches (attribution, localisation) sont ajoutés par la page, avec les
     polices du navigateur (accents compris)."""
     import numpy as np
-    from PIL import Image
-
     from core import capture as calc
+    from PIL import Image
 
     try:
         img = _open(data, CAPTURE_WIDTH).convert("RGB")
-    except Exception:
+    except Exception:  # noqa: BLE001 — photo illisible : retour b"" documenté
         return b""
     is360 = bool(is360) or img.size[0] >= 1.9 * img.size[1]
     up = list(_python(up)) if up else None

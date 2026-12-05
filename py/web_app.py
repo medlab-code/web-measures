@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Application de mesure dans le navigateur : la session de mesure du cœur
@@ -9,18 +8,30 @@ navigateur, exports CSV et GeoJSON, capture Full HD. Quand une lecture réseau o
 aboutit après coup, la session appelle notify() pour que la page se redessine.
 """
 
+import itertools
 import json
 import math
 from datetime import datetime
+from typing import ClassVar
 
 import web_host
-from web_chutes import Chutes, _WAY_KINDS, _deck_at, platform_slope  # noqa: F401 (essais)
+from core import (
+    autotilt,
+    calibration,
+    capture,
+    filters,
+    host,
+    measures,
+    metadata,
+    precision,
+    session,
+    tools,
+    triangulation,
+)
+from core.session import GROUND_MODES, MODES  # noqa: F401 (modes de la page)
+from web_chutes import _WAY_KINDS, Chutes, _deck_at, platform_slope  # noqa: F401 (essais)
 from web_nez import Nez
 from web_pose import Pose, roulis_vehicule_depuis_camera
-from core import (autotilt, calibration, capture, filters, host, measures, metadata, precision, session, tools,
-                  triangulation)
-from core.session import GROUND_MODES, MODES  # noqa: F401 (modes de la page)
-
 
 # Relevé : objet posé sur une seule photo (App.releve_single), si la visée descend assez sous l'horizon
 SINGLE_MIN_ELEV = 2.0  # degrés : objet à 70 m au plus pour une caméra à 2,5 m
@@ -33,12 +44,13 @@ EPIPOLAR_START = 2.0  # m depuis la caméra de la visée
 EPIPOLAR_NEAR = 3.0  # m au moins de la caméra de la photo affichée
 def _length_text(value, sigma):
     """« 7,60 m ± 0,38 m », ou « 7,60 m hors vue » (longueur sur le fond de carte seul, voir App.add_map_length)."""
-    return "{} m {}".format(measures._num(value, 2), "hors vue" if sigma is None else "± {} m".format(measures._num(sigma, 2)))
+    suffix = "hors vue" if sigma is None else f"± {measures._num(sigma, 2)} m"
+    return f"{measures._num(value, 2)} m {suffix}"
 
 
 def _area_text(area):
     """« 123,4 m² » (surface sur la carte, voir App.add_map_area)."""
-    return "{} m²".format(measures._num(area, 1))
+    return f"{measures._num(area, 1)} m²"
 
 
 def _segment_gap(x, y, x1, y1, x2, y2):
@@ -280,8 +292,8 @@ class App(Pose, Chutes, Nez, session.Session):
         return quality + " · sur un pont (détecté)" if self.bridge else quality
 
     # Confiance de l'inclinaison des mesures (Calibration.confidence) : état de la photo du premier clic, gardé sur la mesure
-    CONFIDENCE_TEXT = {"confirmee": "inclinaison confirmée", "desaccord": "inclinaison en désaccord",
-                       "non_verifiable": "inclinaison non vérifiable", "pont": "pont : inclinaison non vérifiable"}
+    CONFIDENCE_TEXT: ClassVar[dict] = {"confirmee": "inclinaison confirmée", "desaccord": "inclinaison en désaccord",
+                                       "non_verifiable": "inclinaison non vérifiable", "pont": "pont : inclinaison non vérifiable"}
 
     def _recompute(self, pics=None, force_reference=False):
         super()._recompute(pics, force_reference)
@@ -338,7 +350,7 @@ class App(Pose, Chutes, Nez, session.Session):
         lon, lat, values = self.points[k]
         if "releve" in values and self.item:
             camera = [float(v) for v in self.item["geometry"]["coordinates"][:2]]
-            x, y = triangulation._local(lon, lat, *camera)
+            x, y = triangulation.local(lon, lat, *camera)
             if math.hypot(x, y) <= self.OVERLAY_REACH:
                 view = self.point_views.get(values["nom"], {}).get(self._here())
                 alt = (host.ngf_altitude(*camera, metadata.item_altitude(self.item))
@@ -430,7 +442,7 @@ class App(Pose, Chutes, Nez, session.Session):
         la caméra affichée (caméras à la hauteur de celle-ci, au-dessus d'un sol plat)."""
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         height = self._camera_height()
-        sx, sy = triangulation._local(s["lon"], s["lat"], lon, lat)
+        sx, sy = triangulation.local(s["lon"], s["lat"], lon, lat)
         a, e = math.radians(s["heading"]), math.radians(s.get("elev") or 0.0)
         reach = 80.0 if e >= -0.002 else min(80.0, height / -math.tan(e) * 1.2 + 1.0)
         reach = max(reach, EPIPOLAR_START * 1.5)
@@ -559,17 +571,17 @@ class App(Pose, Chutes, Nez, session.Session):
             if "releve" in values:  # objet relevé : son nom, sa précision et son premier champ
                 first = next((v for v in values["releve"].values() if v not in (None, "")), None)
                 where = "sur la carte" if values["nb_visees"] == 0 else measures.pm(values["incert_m"])
-                r = dict(r, releve=True, lonlat=[lon, lat], text="Objet {} {}{}".format(
-                    name, where, "" if first is None else " — {}".format(_field_text(first))))
+                suffix = "" if first is None else f" — {_field_text(first)}"
+                r = dict(r, releve=True, lonlat=[lon, lat], text=f"Objet {name} {where}{suffix}")
                 out.append(r)
             elif name in under or name == current:
                 out += [r] + under.pop(name, [])
         for subs in under.values():
             orphans += [dict(r, sous=False) for r in subs]
         lengths = [{"id": k, "kind": "longueur",
-                    "text": ("▱ {} (carte)".format(_area_text(v["surface_m2"])) if "surface_m2" in v
-                             else "↔ {} ({})".format(_length_text(v["valeur_m"], v["incert_m"]),
-                                                     "visionneuse" if v.get("origine") == "visionneuse" else "carte")),
+                    "text": (f"▱ {_area_text(v['surface_m2'])} (carte)" if "surface_m2" in v
+                             else f"↔ {_length_text(v['valeur_m'], v['incert_m'])} "
+                                  f"({'visionneuse' if v.get('origine') == 'visionneuse' else 'carte'})"),
                     "comment": v["commentaire"]} for k, v in enumerate(self.map_lengths)]
         return json.dumps(out + orphans + lengths)
 
@@ -590,7 +602,7 @@ class App(Pose, Chutes, Nez, session.Session):
         # Le point de référence (triangulé), puis pour chaque mesure son sommet (cliqué sur la photo)
         # et, dessous, la mesure elle-même
         rows = [{"kind": "point", "point": name, "mesure": "Point de référence, triangulé", "valeur": "",
-                 "incert": "" if values["incert_m"] is None else "± {} m".format(measures._num(values["incert_m"], 2)),
+                 "incert": "" if values["incert_m"] is None else f"± {measures._num(values['incert_m'], 2)} m",
                  "commentaire": values.get("commentaire", "")}]
         texts, lonlats = [], [(lon, lat)]
         for m in found:
@@ -598,9 +610,9 @@ class App(Pose, Chutes, Nez, session.Session):
             end_name = end["name"] if end else "?"
             rows.append({"kind": "point", "point": end_name, "valeur": "", "incert": "", "commentaire": "",
                          "mesure": "Sommet, cliqué sur la photo"})
-            rows.append({"kind": "mesure", "point": "{} ↕ {}".format(name, end_name),
-                         "mesure": "Hauteur entre {} et {}".format(name, end_name),
-                         "valeur": "{} m".format(measures._num(r["value"], 2)),
+            rows.append({"kind": "mesure", "point": f"{name} ↕ {end_name}",
+                         "mesure": f"Hauteur entre {name} et {end_name}",
+                         "valeur": f"{measures._num(r['value'], 2)} m",
                          "incert": "non calculable" if r["uncertainty"] is None else f"± {measures._num(r['uncertainty'], 2)} m",
                          "commentaire": getattr(m, "comment", "")})
             texts.append(self._fiche_note(m, rows[-1]["point"]))
@@ -802,7 +814,7 @@ class App(Pose, Chutes, Nez, session.Session):
 
     # Panneau « Calage manuel » : jugement des verticales de la photo (calibration.vertical_report) --------------------
     CALAGE_PICK = 1.5  # degrés : clic dans la photo à moins de cette distance d'une verticale = la choisir dans le panneau
-    CALAGE_COLORS = {"bon": "#8ee8ff", "douteux": "#ffb74d", "aberrante": "#ff5252", None: "#8ee8ff"}
+    CALAGE_COLORS: ClassVar[dict] = {"bon": "#8ee8ff", "douteux": "#ffb74d", "aberrante": "#ff5252", None: "#8ee8ff"}
 
     def _calage_pic(self):
         return (self.item or {}).get("id")
@@ -873,7 +885,7 @@ class App(Pose, Chutes, Nez, session.Session):
         photo) à CALAGE_PICK° au plus, sinon -1."""
         best, here = -1, math.inf
         for k, points in enumerate(self._calage_lines()):
-            for (y1, p1), (y2, p2) in zip(points, points[1:]):
+            for (y1, p1), (y2, p2) in itertools.pairwise(points):
                 d = _segment_gap(math.degrees(yaw), math.degrees(pitch), math.degrees(y1), math.degrees(p1),
                                  math.degrees(y2), math.degrees(p2))
                 if d < here:
@@ -882,7 +894,7 @@ class App(Pose, Chutes, Nez, session.Session):
 
     def calage_remove(self, index):
         """Retire la verticale n° index de la photo : inclinaison et ce qui en dépend recalculés."""
-        return self._calage_remove([int(index)], "Verticale {} retirée.".format(int(index) + 1))
+        return self._calage_remove([int(index)], f"Verticale {int(index) + 1} retirée.")
 
     def calage_drop_outliers(self):
         """Retire les verticales jugées aberrantes de la photo."""
@@ -914,7 +926,7 @@ class App(Pose, Chutes, Nez, session.Session):
         try:
             self.calibration.remove_verticals(pic, indices)
         except calibration.CalibrationError as exc:
-            self.message = "Verticale non retirée : {}".format(exc)
+            self.message = f"Verticale non retirée : {exc}"
             return self.status()
         self.calage_sel = self.calage_hover = None
         self._calibration_changed({pic})
@@ -1016,7 +1028,7 @@ class App(Pose, Chutes, Nez, session.Session):
             return "null"
         here_lon, here_lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         lon, lat = float(lon), float(lat)
-        x, y = triangulation._local(lon, lat, here_lon, here_lat)
+        x, y = triangulation.local(lon, lat, here_lon, here_lat)
         ground = self._point_ground(here_lon, here_lat, lon, lat)  # (sol caméra, sol du point) ou None
         drop = self._camera_height() - float(up) + (ground[0] - ground[1] if ground else 0.0)
         v = self._view_of(math.degrees(math.atan2(x, y)), -math.degrees(math.atan2(drop, max(math.hypot(x, y), 0.5))))
@@ -1048,13 +1060,14 @@ class App(Pose, Chutes, Nez, session.Session):
             return "[]"
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         k = math.cos(math.radians(lat))
-        reach = self.OVERLAY_REACH / 111320.0
+        reach = self.OVERLAY_REACH / triangulation.METERS_PER_DEG
         near = [(i, kind, pts) for i, kind, pts in self.overlay
                 if any(abs(p[1] - lat) < reach and abs(p[0] - lon) * k < reach for p in pts)]
         ground = self._overlay_ground(lon, lat, near)  # {(lon, lat): z}, sol sous la caméra en (lon, lat)
         if (lon, lat) not in ground:  # sol de la caméra en cours de lecture : rien, plutôt qu'à plat puis un saut
             return "[]"
         height, base = self._camera_height(), ground[(lon, lat)]
+        project = self._view_projector()
         out = []
         for i, kind, pts in near:
             if any((p[0], p[1]) in self.overlay_asked for p in pts):  # sommet en cours de lecture : dessiné à son arrivée
@@ -1062,10 +1075,10 @@ class App(Pose, Chutes, Nez, session.Session):
             views, dist = [], None
             for plon, plat, z in pts:
                 z = z if z is not None else ground.get((plon, plat))
-                x, y = triangulation._local(plon, plat, lon, lat)
+                x, y = triangulation.local(plon, plat, lon, lat)
                 drop = height + base - z if base is not None and z is not None else height  # sinon : à plat
-                v = self._view_of(math.degrees(math.atan2(x, y)), -math.degrees(math.atan2(drop, max(math.hypot(x, y), 0.5))))
-                views.append([v["yaw"], v["pitch"]])
+                yaw, pitch = project(math.degrees(math.atan2(x, y)), -math.degrees(math.atan2(drop, max(math.hypot(x, y), 0.5))))
+                views.append([yaw, pitch])
                 dist = math.hypot(x, y) if dist is None else min(dist, math.hypot(x, y))
             out.append({"id": i, "kind": kind, "points": views, "dist": round(dist, 1)})
         out.sort(key=lambda o: o["dist"])
@@ -1075,7 +1088,7 @@ class App(Pose, Chutes, Nez, session.Session):
         """Altitudes LiDAR HD sous la caméra et sous les sommets proches sans z (à une fois et demie OVERLAY_REACH) :
         {(lon, lat): z}, gardées pour toute la couche (les objets ne bougent pas : photo suivante de la séquence sans
         relecture) ; seuls les points pas encore lus sont demandés, OVERLAY_MAX au plus par photo. Absente : None."""
-        k, reach = math.cos(math.radians(lat)), 1.5 * self.OVERLAY_REACH / 111320.0
+        k, reach = math.cos(math.radians(lat)), 1.5 * self.OVERLAY_REACH / triangulation.METERS_PER_DEG
         known, asked = self.overlay_ground, self.overlay_asked
         points = [p for p in dict.fromkeys([(lon, lat)] + [
             (p[0], p[1]) for _, _, pts in near for p in pts
@@ -1198,16 +1211,15 @@ class App(Pose, Chutes, Nez, session.Session):
             return super()._calibration_text()
         n = len(self.calibration.verticals.get(self.item.get("id"), [])) + 1
         if self.tilt_sel is not None:
-            return "{} de l'objet {} sélectionné : cliquez sa position exacte.".format(
-                "Pied" if self.tilt_sel == 0 else "Sommet", n)
+            return f"{'Pied' if self.tilt_sel == 0 else 'Sommet'} de l'objet {n} sélectionné : cliquez sa position exacte."
         if len(self.tilt_clicks) == 1:
-            return ("Calage de l'inclinaison, objet {} : cliquez maintenant son sommet, le plus haut possible sur "
-                    "la même verticale (zoomez pour être précis).").format(n)
+            return (f"Calage de l'inclinaison, objet {n} : cliquez maintenant son sommet, le plus haut possible sur "
+                    "la même verticale (zoomez pour être précis).")
         problem = self._tilt_problem()
         if problem:
-            return "Objet {} : {}".format(n, problem)
-        return ("Objet {} : pied et sommet placés. Pour en déplacer un, cliquez sa croix puis sa position exacte ; "
-                "sinon « ✔ Valider l'objet vertical ».").format(n)
+            return f"Objet {n} : {problem}"
+        return (f"Objet {n} : pied et sommet placés. Pour en déplacer un, cliquez sa croix puis sa position exacte ; "
+                "sinon « ✔ Valider l'objet vertical ».")
 
     # État remis par Ctrl+Y : listes copiées (les objets gardés tels quels : « Effacer » ne fait que
     # les retirer), sauf le calage du cap et de la position (CalibrationTool), non rétabli
@@ -1337,7 +1349,7 @@ class App(Pose, Chutes, Nez, session.Session):
         self.map_lengths.append({"ends": [[lon1, lat1], [lon2, lat2]], "valeur_m": float(value), "incert_m": sigma,
                                  "photos": photos, "commentaire": "",
                                  "date_mesure": datetime.now().isoformat(timespec="seconds")})
-        self.message = "Longueur sur la carte : {}.".format(_length_text(value, sigma))
+        self.message = f"Longueur sur la carte : {_length_text(value, sigma)}."
         return self.status()
 
     def set_nose_tool(self, on):
@@ -1364,20 +1376,20 @@ class App(Pose, Chutes, Nez, session.Session):
                                  "incert_m": float(sigma), "photos": photo, "commentaire": "", "origine": "visionneuse",
                                  "inclinaison_source": tilt_source or None,
                                  "date_mesure": datetime.now().isoformat(timespec="seconds")})
-        self.message = "Largeur gardée : {}.".format(_length_text(value, float(sigma)))
+        self.message = f"Largeur gardée : {_length_text(value, float(sigma))}."
         return self.status()
 
     def add_map_area(self, ring):
         """Surface tracée sur la carte (≥ 3 sommets, texte JSON [[lon, lat], …], contour ouvert) : aire (m²) et périmètre (m)
         sur le plan local du premier sommet. Pas d'incertitude (fond de carte ou image du dessus, sans calcul d'erreur)."""
         pts = json.loads(ring)
-        local = [triangulation._local(lon, lat, *pts[0]) for lon, lat in pts]
+        local = [triangulation.local(lon, lat, *pts[0]) for lon, lat in pts]
         pairs = list(zip(local, local[1:] + local[:1]))
         area = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairs)) / 2
         self.map_lengths.append({"ends": pts, "valeur_m": sum(math.hypot(x2 - x1, y2 - y1) for (x1, y1), (x2, y2) in pairs),
                                  "incert_m": None, "photos": "", "commentaire": "", "surface_m2": area,
                                  "date_mesure": datetime.now().isoformat(timespec="seconds")})
-        self.message = "Surface sur la carte : {}.".format(_area_text(area))
+        self.message = f"Surface sur la carte : {_area_text(area)}."
         return self.status()
 
     def delete_result(self, kind, ident):
@@ -1450,7 +1462,7 @@ class App(Pose, Chutes, Nez, session.Session):
         for choice in guide["choices"]:
             if choice["lon"] is None:
                 continue
-            x, y = triangulation._local(lon, lat, choice["lon"], choice["lat"])
+            x, y = triangulation.local(lon, lat, choice["lon"], choice["lat"])
             dist = math.hypot(x, y)
             alt = base.get("alt")
             sim = dict(base, pic=choice["id"], lon=choice["lon"], lat=choice["lat"],
@@ -1753,8 +1765,8 @@ def _densified(pts, step):
     """Ligne [(lon, lat, z ou None)] redécoupée tous les step m au plus (z interpolé s'il est connu aux
     deux bouts) : elle suit le terrain entre ses sommets."""
     out = [pts[0]]
-    for (lon1, lat1, z1), (lon2, lat2, z2) in zip(pts, pts[1:]):
-        x, y = triangulation._local(lon2, lat2, lon1, lat1)
+    for (lon1, lat1, z1), (lon2, lat2, z2) in itertools.pairwise(pts):
+        x, y = triangulation.local(lon2, lat2, lon1, lat1)
         n = min(200, int(math.hypot(x, y) // step))
         for j in range(1, n + 1):
             t = j / (n + 1)

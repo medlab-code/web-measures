@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Services du navigateur pour le cœur de calcul (voir core/host.py), dans Pyodide.
@@ -14,11 +13,10 @@ import asyncio
 import json
 import traceback
 
-from pyodide.ffi import to_js
-from pyodide.http import pyfetch
-
 import geoid
 from core import host
+from pyodide.ffi import to_js
+from pyodide.http import pyfetch
 
 API_URL = "https://api.panoramax.xyz/api"
 TIMEOUT_MS = 30000  # délai par défaut d'une requête sans délai propre (images : le double), pas d'attente sans fin
@@ -50,20 +48,20 @@ async def _get(url, callback, as_json, timeout_ms):
     try:
         response = await _fetch(url, timeout_ms)
         if not response.ok:
-            result = (None, "HTTP {}".format(response.status))
+            result = (None, f"HTTP {response.status}")
         elif as_json:
             result = (await response.json(), None)
         else:
             result = (await response.bytes(), None)
     except asyncio.CancelledError:
         return  # abandonnée (voir Reply.abort)
-    except asyncio.TimeoutError:
-        result = (None, "pas de réponse en {:.0f} s".format(timeout_ms / 1000.0))
-    except Exception as exc:  # réseau, CORS, JSON illisible
+    except TimeoutError:
+        result = (None, f"pas de réponse en {timeout_ms / 1000.0:.0f} s")
+    except Exception as exc:  # noqa: BLE001 — réseau, CORS, JSON illisible
         result = (None, str(exc) or exc.__class__.__name__)
     try:
         callback(*result)
-    except Exception:
+    except Exception:  # noqa: BLE001 — erreur du rappel : signalée dans la console, pas avalée
         traceback.print_exc()  # erreur du rappel : signalée dans la console, pas avalée
 
 
@@ -84,7 +82,7 @@ async def _run(function, args, done):
         args = [to_js(a) if isinstance(a, (bytes, bytearray)) else a for a in args]
         text = await _remote(function.__module__, function.__name__, to_js(args))
         result = json.loads(text) if text else None
-    except Exception:
+    except Exception:  # noqa: BLE001 — tâche worker échouée : repli sur None
         traceback.print_exc()
         result = None
     done(result)
@@ -111,7 +109,7 @@ async def load_geoid(url=geoid.URL, data=None):
             response = await pyfetch(url)
             if response.ok:
                 _geoid = geoid.Grid(await response.bytes())
-    except Exception:
+    except Exception:  # noqa: BLE001 — chargement géoïde échoué : géré par le retour booléen
         traceback.print_exc()
     return _geoid is not None
 

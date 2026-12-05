@@ -7,6 +7,7 @@ lisent l'état de l'application (self)."""
 
 import json
 import math
+from typing import ClassVar
 from urllib.parse import urlencode
 
 import web_host
@@ -14,7 +15,16 @@ import web_nez
 import web_profils
 import web_terrain
 import web_tilt
-from core import autotilt, calibration, host, measures, metadata, precision, roads
+from core import (
+    autotilt,
+    calibration,
+    host,
+    measures,
+    metadata,
+    precision,
+    roads,
+    triangulation,
+)
 
 
 def _inside(point, ring):
@@ -135,7 +145,7 @@ class Pose:
                 how = "à la main et par {} ({})".format(
                     "les verticales de la photo" if source.endswith("verticales") else "le terrain", sigma)
             elif source == "terrain web":
-                how = "par le terrain, expérimental ({})".format(sigma)
+                how = f"par le terrain, expérimental ({sigma})"
             else:
                 how = "par {} ({})".format("les verticales de la photo" if source == "verticales" else "le terrain", sigma)
                 if source == "verticales" and self._verticals_fragile(pic):
@@ -144,7 +154,7 @@ class Pose:
         if pic and self.tilts.pending(pic):
             return "inclinaison : calcul en cours", False
         if pic in self.relay_pending:
-            return "inclinaison : calcul par le terrain en cours ({})".format(self.relay_pending[pic]), False
+            return f"inclinaison : calcul par le terrain en cours ({self.relay_pending[pic]})", False
         if fallback and not self._tilt_final():  # verticales pas encore cherchées : pas « non calée »
             return "inclinaison " + self._tilt_reason() + " ; " + self._roll_label(self.item) + self._pitch_known(self.item) + " en attendant", False
         if fallback and fallback["source"] == self.ROUTE_SOURCE:  # calcul fait sans résultat : la route (LiDAR HD) et le profil
@@ -155,8 +165,7 @@ class Pose:
         reason = self._tilt_reason()
         if not self._tilt_final():
             return "inclinaison " + reason, False
-        return "inclinaison non calée (±{}°) : {}".format(
-            measures._num(calibration.UNCALIBRATED, 0), reason), True
+        return f"inclinaison non calée (±{measures._num(calibration.UNCALIBRATED, 0)}°) : {reason}", True
 
     # Inclinaison par le terrain hors agglomération, expérimentale (ticket #29) -------------------
     # Option de la page, décochée par défaut. Quand les verticales de la photo manquent : terrain
@@ -388,9 +397,9 @@ class Pose:
     # Producteur et profils de campagne datés (hauteur de caméra par véhicule, défaut de roulis : py/web_profils.py, CAMPAIGN_PROFILES)
     FLEET_PRODUCER = web_profils.FLEET_PRODUCER  # CD21 : imajbox sur Renault Clio 5 puis Renault Captur, deux hauteurs (pose « mounts », src/dessus.js)
     # Colonne camera_calee de l'export des mesures : 0 réglage, 1 calée, 2 altitude GPS (measures.CAMERA_SOURCES), 3 monture
-    CAMERA_CODES = {**measures.CAMERA_SOURCES, "monture": 3}
+    CAMERA_CODES: ClassVar[dict] = {**measures.CAMERA_SOURCES, "monture": 3}
     # Provenance de la hauteur de caméra dans les textes (camera_of) : l'altitude GPS est un écart RTK − sol LiDAR, pas une mesure
-    CAMERA_LABELS = {"altitude GPS": "écart RTK − sol LiDAR", "calée": "calée", "monture": "véhicule du CD21 d'après la date", None: "réglage"}
+    CAMERA_LABELS: ClassVar[dict] = {"altitude GPS": "écart RTK − sol LiDAR", "calée": "calée", "monture": "véhicule du CD21 d'après la date", None: "réglage"}
 
     def _camera_used(self, item):
         """Hauteur de caméra retenue pour la photo (camera_of) à donner à la page : { height, source, text }. Le texte est l'infobulle du
@@ -773,10 +782,9 @@ class Pose:
             s["zones"] = zones
             next_zone()
 
-        dlat = self.RELAY_RADIUS / 111320.0
-        dlon = dlat / max(math.cos(math.radians(lat)), 0.01)
+        dlon, dlat = triangulation.deg_box(lat, self.RELAY_RADIUS)
         url = roads.WFS_URL + "?" + urlencode({
             "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": "BDTOPO_V3:zone_d_habitation",
             "OUTPUTFORMAT": "application/json", "SRSNAME": "EPSG:4326", "COUNT": 500,
-            "BBOX": "{},{},{},{},urn:ogc:def:crs:EPSG::4326".format(lat - dlat, lon - dlon, lat + dlat, lon + dlon)})
+            "BBOX": f"{lat - dlat},{lon - dlon},{lat + dlat},{lon + dlon},urn:ogc:def:crs:EPSG::4326"})
         host.fetch_json(url, got_zones, timeout_ms=20000)

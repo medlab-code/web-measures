@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tronçons de la BD TOPO (service WFS de la Géoplateforme, sans clé) : pont sous la photo, et, pour la page,
@@ -9,6 +8,7 @@ gardée (nouvel essai après RETRY s). Ces tronçons disent si une photo est pri
 pont (on_bridge) : le MNT LiDAR HD y donne le terrain sous l'ouvrage, pas le tablier.
 """
 
+import itertools
 import math
 import time
 from urllib.parse import urlencode
@@ -45,19 +45,17 @@ def _axis_diff(a, b):
 
 
 def _cell(lon, lat):
-    return int(math.floor(lon / CELL)), int(math.floor(lat / CELL))
+    return math.floor(lon / CELL), math.floor(lat / CELL)
 
 
 def wfs_url(cell):
     """URL des tronçons de route de la maille (et de MARGIN m autour)."""
     lon0, lat0 = cell[0] * CELL, cell[1] * CELL
-    dlat = MARGIN / 111320.0
-    dlon = MARGIN / (111320.0 * math.cos(math.radians(lat0 + CELL / 2)))
+    dlon, dlat = triangulation.deg_box(lat0 + CELL / 2, MARGIN)
     return WFS_URL + "?" + urlencode({
         "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": LAYER,
         "OUTPUTFORMAT": "application/json", "SRSNAME": "EPSG:4326", "COUNT": 500,
-        "BBOX": "{:.7f},{:.7f},{:.7f},{:.7f},urn:ogc:def:crs:EPSG::4326".format(
-            lat0 - dlat, lon0 - dlon, lat0 + CELL + dlat, lon0 + CELL + dlon)})
+        "BBOX": f"{lat0 - dlat:.7f},{lon0 - dlon:.7f},{lat0 + CELL + dlat:.7f},{lon0 + CELL + dlon:.7f},urn:ogc:def:crs:EPSG::4326"})
 
 
 def parse_sections(data):
@@ -91,10 +89,10 @@ def parse_sections(data):
     return out
 
 
-def _project(line, x, y):
+def project(line, x, y):
     """(distance, abscisse curviligne) du point de la polyligne le plus proche de (x, y)."""
     best, s = (float("inf"), 0.0), 0.0
-    for (ax, ay), (bx, by) in zip(line, line[1:]):
+    for (ax, ay), (bx, by) in itertools.pairwise(line):
         length = math.hypot(bx - ax, by - ay)
         if length == 0:
             continue
@@ -106,10 +104,13 @@ def _project(line, x, y):
     return best
 
 
+_project = project
+
+
 def _at(line, s):
     """Point de la polyligne à l'abscisse curviligne s (bornée)."""
     acc = 0.0
-    for (ax, ay), (bx, by) in zip(line, line[1:]):
+    for (ax, ay), (bx, by) in itertools.pairwise(line):
         length = math.hypot(bx - ax, by - ay)
         if length > 0 and acc + length >= s:
             t = max(0.0, (s - acc) / length)
@@ -125,8 +126,8 @@ def on_bridge(sections, lon, lat, axis=None, reach=BRIDGE_REACH):
     for sec in sections:
         if sec.get("level", 0) <= 0:
             continue
-        line = [triangulation._local(p[0], p[1], lon, lat) for p in sec["line"]]
-        d, s = _project(line, 0.0, 0.0)
+        line = [triangulation.local(p[0], p[1], lon, lat) for p in sec["line"]]
+        d, s = project(line, 0.0, 0.0)
         if d > reach:
             continue
         a, b = _at(line, s - TANGENT), _at(line, s + TANGENT)
@@ -144,7 +145,7 @@ def bridge_distance(sections, lon, lat):
     for sec in sections or []:
         if sec.get("level", 0) <= 0:
             continue
-        d, _ = _project([triangulation._local(p[0], p[1], lon, lat) for p in sec["line"]], 0.0, 0.0)
+        d, _ = project([triangulation.local(p[0], p[1], lon, lat) for p in sec["line"]], 0.0, 0.0)
         best = d if best is None else min(best, d)
     return best
 
@@ -164,8 +165,8 @@ def deck_lines(sections, lon, lat, axis=None, scan=MARGIN):
     for sec in sections or []:
         if sec.get("level", 0) <= 0:
             continue
-        line = [triangulation._local(p[0], p[1], lon, lat) for p in sec["line"]]
-        d, s = _project(line, 0.0, 0.0)
+        line = [triangulation.local(p[0], p[1], lon, lat) for p in sec["line"]]
+        d, s = project(line, 0.0, 0.0)
         if d > scan:
             continue
         a, b = _at(line, s - TANGENT), _at(line, s + TANGENT)
@@ -180,7 +181,7 @@ def in_deck(lines, x, y, half=DECK_HALF_WIDTH):
     """Le point (x, y) est-il sous l'emprise d'un pont (lines de deck_lines) : à moins de half m de l'axe, entre les deux
     extrémités du tronçon (au-delà, c'est le remblai)."""
     for line in lines:
-        for (ax, ay), (bx, by) in zip(line, line[1:]):
+        for (ax, ay), (bx, by) in itertools.pairwise(line):
             length = math.hypot(bx - ax, by - ay)
             if length == 0:
                 continue
@@ -194,7 +195,7 @@ def deck_mask(sections, lon, lat, axis, points):
     """Pour chaque point (lon, lat) : vrai s'il est sous l'emprise d'un pont voisin de la photo prise en (lon, lat) (deck_lines,
     in_deck) : son altitude LiDAR décrit le sol sous l'ouvrage, à écarter."""
     lines = deck_lines(sections, lon, lat, axis, MARGIN)
-    return [in_deck(lines, *triangulation._local(p[0], p[1], lon, lat)) for p in points]
+    return [in_deck(lines, *triangulation.local(p[0], p[1], lon, lat)) for p in points]
 
 
 class RoadAxisProvider:

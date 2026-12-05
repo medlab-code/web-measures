@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Inclinaison automatique avec la raison d'un échec (ticket #29), sans toucher au cœur.
@@ -28,20 +27,16 @@ def estimate(data, azimuth):
     if band is None:
         return {"reason": "photo HD illisible"}
     pairs = autotilt.segments(*band, azimuth)
-    res = autotilt.fit(pairs, azimuth)
-    if res:
-        return res
-    limits = autotilt.MIN_SEGMENTS, autotilt.MAX_SIGMA, calibration.MAX_TILT
-    autotilt.MIN_SEGMENTS, autotilt.MAX_SIGMA, calibration.MAX_TILT = 3, math.inf, 90.0
-    try:
-        loose = autotilt.fit(pairs, azimuth)
-    finally:
-        autotilt.MIN_SEGMENTS, autotilt.MAX_SIGMA, calibration.MAX_TILT = limits
+    loose = autotilt.fit(pairs, azimuth, min_segments=3, max_sigma=math.inf, max_tilt=90.0)
+    if loose is None:
+        return {"reason": FEW_EDGES}
     # Dans l'ordre des refus de autotilt.fit ; arêtes trop peu nombreuses ou trop imprécises : même
     # texte pour l'utilisateur
-    if loose is not None and loose["count"] >= limits[0] and loose["sigma"] <= limits[1]:
+    if loose["count"] >= autotilt.MIN_SEGMENTS and loose["sigma"] <= autotilt.MAX_SIGMA:
+        if loose["tilt"] <= calibration.MAX_TILT:
+            return loose
         return {"reason": "inclinaison trouvée trop forte"}
-    if loose is not None and loose["count"] >= limits[0] and loose["sigma"] <= LOOSE_SIGMA and loose["tilt"] <= limits[2]:
+    if loose["count"] >= autotilt.MIN_SEGMENTS and loose["sigma"] <= LOOSE_SIGMA and loose["tilt"] <= calibration.MAX_TILT:
         return {"reason": FEW_EDGES, "loose": {"up": list(loose["up"]), "sigma": loose["sigma"], "count": loose["count"],
                                                      **{k: loose.get(k) for k in autotilt.QUALITY}}}
     return {"reason": FEW_EDGES}

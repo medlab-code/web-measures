@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Filtre des photos : date, type de caméra, précision GPS, producteur.
@@ -53,11 +52,11 @@ class PhotoFilter:
         if self.since:
             parts.append("depuis le {}".format("/".join(reversed(self.since.split("-")))))
         if self.kind:
-            parts.append(dict((v, k) for k, v in KINDS)[self.kind].lower())
+            parts.append({v: k for k, v in KINDS}[self.kind].lower())
         if self.max_gps is not None:
             parts.append("GPS ≤ {} m".format(str(self.max_gps).rstrip("0").rstrip(".").replace(".", ",")))
         if self.producer:
-            parts.append("producteur « {} »".format(self.producer[1]))
+            parts.append(f"producteur « {self.producer[1]} »")
         return ", ".join(parts)
 
 

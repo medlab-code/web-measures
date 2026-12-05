@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Mesures sur une photo par lancer de rayon sur le terrain.
@@ -52,8 +51,8 @@ def intersect(profile, camera_height, elevation):
             z_prev = z_cam + prev_s * slope - prev_f
             return s_hit, z_prev + k * (z - z_prev)
         prev_s, prev_f = s, f
-    raise GroundError("Le point visé ne touche pas le sol dans les {:.0f} m : cliquez sur le sol, "
-                      "plus près de la photo.".format(MAX_DISTANCE))
+    raise GroundError(f"Le point visé ne touche pas le sol dans les {MAX_DISTANCE:.0f} m : cliquez sur le sol, "
+                      "plus près de la photo.")
 
 
 def anchored(profile, ground_z):

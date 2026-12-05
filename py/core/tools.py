@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Outils de mesure, hors MeasureTool
@@ -161,8 +160,7 @@ def calibration_text(cal, pic, sequence, lon, lat):
             text += ", écart {:.2f}°".format(pose["residual"])
         parts.append(text.replace(".", ","))
     elif sequence and cal.landmarks.get(sequence):
-        parts.append("recalage de la séquence hors de portée (photo à plus de {:.0f} m des repères)".format(
-            REACH))
+        parts.append(f"recalage de la séquence hors de portée (photo à plus de {REACH:.0f} m des repères)")
     return "Calage : " + " · ".join(parts) if parts else ""
 
 
@@ -172,7 +170,7 @@ GROUND_ASKS = 3  # lectures successives au plus pour un même jeu de visées
 
 def _metres(a, b):
     """Distance (m) entre deux (lon, lat)."""
-    return math.hypot(*triangulation._local(b[0], b[1], a[0], a[1]))
+    return math.hypot(*triangulation.local(b[0], b[1], a[0], a[1]))
 
 
 def solve_on_ground(sightings, ground, ground_z):
@@ -293,11 +291,11 @@ class Triangulator:
     def status(self):
         n = len(self.sightings)
         if n == 0:
-            return "{}. Recommencez depuis une autre photo, sur le côté de l'objet.".format(self.AIM)
+            return f"{self.AIM}. Recommencez depuis une autre photo, sur le côté de l'objet."
         if n == 1:
-            return "1 visée. Changez de photo, {}.".format(self.AIM_AGAIN)
+            return f"1 visée. Changez de photo, {self.AIM_AGAIN}."
         if self.error:
-            return "{} visées : {}".format(n, self.error)
+            return f"{n} visées : {self.error}"
         r = self.result
         text = "{} visées : point à {} m · croisement {}° · {}".format(
             n, " / ".join(_num(d) for d in r["distances"]), _num(r["angle"], 0),
@@ -310,8 +308,7 @@ class Triangulator:
                          "l'ancienne")
         text += " · GPS ±{} m".format(_num(r["gps"]))
         if r["gps_assumed"]:
-            text += " (précision inconnue pour certaines photos : {} m supposés)".format(
-                _num(triangulation.GPS_ACCURACY, 0))
+            text += f" (précision inconnue pour certaines photos : {_num(triangulation.GPS_ACCURACY, 0)} m supposés)"
         if r["method"] == "3d":
             text += " · profondeur fixée aussi par l'inclinaison des visées (altitudes RTK{})".format(
                 {"lidar": ", sol {} au point".format(r.get("ground_name", precision.TERRAINS[0][0])),

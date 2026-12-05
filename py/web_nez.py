@@ -110,7 +110,7 @@ class Nez:
             return None
         n, step = g["n"], g["step"]
         radius = (n - 1) * step / 2
-        ox, oy = triangulation._local(lon, lat, g["lon"], g["lat"])  # caméra dans le repère du centre du maillage
+        ox, oy = triangulation.local(lon, lat, g["lon"], g["lat"])  # caméra dans le repère du centre du maillage
         a, b = math.radians(axis), math.radians(along)
         half = int(NOSE_REACH / NOSE_GROUND_STEP)
         out = []
@@ -160,8 +160,7 @@ class Nez:
             there = [float(v) for v in following["geometry"]["coordinates"][:2]]
         except (KeyError, TypeError, ValueError):
             return axis, 0.0
-        east = (there[0] - here[0]) * math.cos(math.radians(here[1])) * 111320.0
-        north = (there[1] - here[1]) * 111320.0
+        east, north = triangulation.local(there[0], there[1], here[0], here[1])
         gap = math.hypot(east, north)
         if not 1.0 <= gap <= 20.0:
             return axis, 0.0
@@ -247,7 +246,7 @@ class Nez:
             there = [float(v) for v in following["geometry"]["coordinates"][:2]]
         except (KeyError, TypeError, ValueError):
             return None
-        gap = math.hypot((there[0] - here[0]) * math.cos(math.radians(here[1])) * 111320.0, (there[1] - here[1]) * 111320.0)
+        gap = math.hypot(*triangulation.local(there[0], there[1], here[0], here[1]))
         return gap if 1.0 <= gap <= 20.0 else None
 
     def _nose_range(self, mount, item=None):
@@ -312,6 +311,7 @@ class Nez:
         else:
             ground, reading = self._nose_ground(lon, lat, axis, along + rot - round(rot * 2) / 2, d, relief)
         dzs = ground[2] if ground else None
+        project = self._view_projector()
         points = []
         for k in range(-int(NOSE_REACH / NOSE_STEP), int(NOSE_REACH / NOSE_STEP) + 1):
             x = k * NOSE_STEP
@@ -321,9 +321,9 @@ class Nez:
                 f = min(max((x + NOSE_REACH) / NOSE_GROUND_STEP, 0.0), len(dzs) - 1.0)
                 i = min(int(f), len(dzs) - 2)
                 dz = dzs[i][1] + (f - i) * (dzs[i + 1][1] - dzs[i][1])
-            v = self._view_of(axis + math.degrees(math.atan2(right, forward)),
-                              -math.degrees(math.atan2(height - dz, math.hypot(right, forward))))
-            points.append([round(x, 2), round(v["yaw"], 6), round(v["pitch"], 6)])
+            yaw, pitch = project(axis + math.degrees(math.atan2(right, forward)),
+                                 -math.degrees(math.atan2(height - dz, math.hypot(right, forward))))
+            points.append([round(x, 2), round(yaw, 6), round(pitch, 6)])
         a, b = math.radians(axis), math.radians(along)
         ends = []  # extrémités (-NOSE_REACH, +NOSE_REACH) de la droite sur la carte : une droite, le reste s'interpole
         for x in (-NOSE_REACH, NOSE_REACH):

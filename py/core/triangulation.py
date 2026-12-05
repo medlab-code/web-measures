@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Position d'un objet par intersection de visées (triangulation).
@@ -33,6 +32,7 @@ import math
 # Ellipsoïde WGS 84 (celui des positions GPS) : demi-grand axe (m), carré de l'excentricité
 WGS84_A = 6378137.0
 WGS84_E2 = 0.00669437999014
+METERS_PER_DEG = 111320.0  # ordre de grandeur d'un degré de latitude en mètres (emprises WFS/STAC)
 HEADING_ERROR = 1.0  # erreur de visée supposée (degrés) pour l'incertitude affichée
 # Matériel de relevé (GPS corrigé à SURVEY_ACCURACY m ou mieux, cap EXIF au centième) :
 # sur les photos imajbox à position RTK, le cap suit la trajectoire à 0,33° près (écart-type).
@@ -76,22 +76,33 @@ def _radii(lat0):
             WGS84_A * (1.0 - WGS84_E2) / (w * math.sqrt(w)))
 
 
-def _local(lon, lat, lon0, lat0):
+def local(lon, lat, lon0, lat0):
     """Coordonnées métriques (est, nord) autour de (lon0, lat0), dans le plan tangent à l'ellipsoïde."""
     east, north = _radii(lat0)
     return (east * math.radians(lon - lon0), north * math.radians(lat - lat0))
 
 
-def _geographic(x, y, lon0, lat0):
-    """Inverse de _local."""
+def geographic(x, y, lon0, lat0):
+    """Inverse de local."""
     east, north = _radii(lat0)
     return (lon0 + math.degrees(x / east), lat0 + math.degrees(y / north))
+
+
+def deg_box(lat, radius_m):
+    """Demi-côtés (dlon, dlat) en degrés correspondant à `radius_m` mètres autour de `lat`."""
+    dlat = radius_m / METERS_PER_DEG
+    dlon = radius_m / (METERS_PER_DEG * max(math.cos(math.radians(lat)), 0.01))
+    return dlon, dlat
+
+
+_local = local
+_geographic = geographic
 
 
 def offset(lon, lat, heading, distance):
     """Point situé à `distance` mètres de (lon, lat) dans la direction `heading`."""
     a = math.radians(heading)
-    return _geographic(distance * math.sin(a), distance * math.cos(a), lon, lat)
+    return geographic(distance * math.sin(a), distance * math.cos(a), lon, lat)
 
 
 def crossing_angle(h1, h2):
@@ -135,7 +146,7 @@ def _distances(rays, x, y):
     return [(x - px) * dx + (y - py) * dy for px, py, dx, dy in rays]
 
 
-def _inverse3(m):
+def inverse3(m):
     """Inverse d'une matrice 3 × 3 (liste de lignes), ou None si elle est singulière."""
     (a, b, c), (d, e, f), (g, h, i) = m
     co = [[e * i - f * h, c * h - b * i, b * f - c * e],
@@ -145,6 +156,9 @@ def _inverse3(m):
     if abs(det) < 1e-12:
         return None
     return [[v / det for v in row] for row in co]
+
+
+_inverse3 = inverse3
 
 
 def _finite(uncertainty):
@@ -274,8 +288,8 @@ def solve(sightings, ground=False, ground_z=None):
             return r
     if angle < MIN_ANGLE:
         raise TriangulationError(
-            "Visées presque parallèles ({:.0f}°) : visez l'objet depuis une photo plus "
-            "décalée sur le côté.".format(angle))
+            f"Visées presque parallèles ({angle:.0f}°) : visez l'objet depuis une photo plus "
+            "décalée sur le côté.")
 
     rays, accuracies, errors = [], [], []
     for s in sightings:
@@ -308,8 +322,8 @@ def solve(sightings, ground=False, ground_z=None):
             "bien le même objet.")
     if max(distances) > MAX_DISTANCE:
         raise TriangulationError(
-            "Point trouvé à plus de {:.0f} m : visées trop peu sécantes ou objets "
-            "différents.".format(MAX_DISTANCE))
+            f"Point trouvé à plus de {MAX_DISTANCE:.0f} m : visées trop peu sécantes ou objets "
+            "différents.")
 
     # Incertitude : chaque visée est décalée latéralement d'environ _sigma (erreur de cap
     # et position GPS). Covariance du point = (Σ w (I - d dᵀ))⁻¹, w = 1 / décalage² ;
@@ -385,8 +399,8 @@ def _result3d(sightings, found, angle):
             "bien le même objet.")
     if max(distances) > MAX_DISTANCE:
         raise TriangulationError(
-            "Point trouvé à plus de {:.0f} m : visées trop peu sécantes ou objets "
-            "différents.".format(MAX_DISTANCE))
+            f"Point trouvé à plus de {MAX_DISTANCE:.0f} m : visées trop peu sécantes ou objets "
+            "différents.")
     accuracies = [GPS_ACCURACY if s.get("accuracy") is None else float(s["accuracy"]) for s in sightings]
     uncertainty = _major_axis(cov[0][0], cov[0][1], cov[1][1])
     sequences = {s.get("sequence") for s in sightings}

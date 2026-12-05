@@ -22,7 +22,8 @@ import web_app  # noqa: E402
 import web_chutes  # noqa: E402
 import web_nez  # noqa: E402
 import web_profils  # noqa: E402
-from core import calibration, host, precision, roads, triangulation  # noqa: E402
+import web_tilt  # noqa: E402
+from core import autotilt, calibration, capture, host, precision, roads, triangulation  # noqa: E402
 
 HOST = {name: getattr(host, name) for name in host.SERVICES}  # cœur sans hôte : pas de réseau, calcul immédiat
 
@@ -358,7 +359,7 @@ class VueDessus(unittest.TestCase):
         saved = web_tilt.host.decode_band, web_tilt.autotilt.segments, web_tilt.autotilt.fit
         web_tilt.host.decode_band = lambda *a: ("bande", 0, 1, 1)
         web_tilt.autotilt.segments = lambda *a: []
-        web_tilt.autotilt.fit = lambda pairs, heading=None: calls.append(1) or (None if len(calls) == 1 else loose)
+        web_tilt.autotilt.fit = lambda pairs, heading=None, **_kw: loose
         try:
             res = web_tilt.estimate(b"", 0.0)
         finally:
@@ -2747,6 +2748,54 @@ class ProfilSurTablier(unittest.TestCase):
         profile = self.profil(works=[(1, (0.0, 12.0), (0.0, 80.0))])["profile"]  # pont qui commence à 12 m de la photo
         self.assertNotIn("tablier", profile)
 
+
+
+class TestCacheChutes(unittest.TestCase):
+    def test_cache_put_eviction_lru(self):
+        cache = {}
+        web_chutes.Chutes._cache_put(cache, "a", 1, 2)
+        web_chutes.Chutes._cache_put(cache, "b", 2, 2)
+        web_chutes.Chutes._cache_put(cache, "a", 10, 2)  # « a » devient le plus récent
+        web_chutes.Chutes._cache_put(cache, "c", 3, 2)   # « b » doit être évincé
+        self.assertEqual(cache, {"a": 10, "c": 3})
+
+
+class TestOptimisationsPyodide(unittest.TestCase):
+    def test_view_projector_equivaut_view_of(self):
+        s = App(lambda: None)
+        s.item = {
+            "id": "p1", "collection": "seq1",
+            "geometry": {"coordinates": [4.3, 47.5]},
+            "properties": {"view:azimuth": 120.0},
+        }
+        for tilt in (None, {"up": (0.03, -0.04, 0.99875)}):
+            s.calibration.tilt = lambda _pic, t=tilt: t
+            s.calibration.pose = lambda _seq, _lon, _lat: {"offset": 3.5}
+            proj = s._view_projector()
+            for b, e in ((0.0, 0.0), (125.0, -10.0), (295.0, 15.0)):
+                ref = s._view_of(b, e)
+                yaw, pitch = proj(b, e)
+                self.assertAlmostEqual(yaw, ref["yaw"], places=10)
+                self.assertAlmostEqual(pitch, ref["pitch"], places=10)
+
+    def test_capture_render_view_float32(self):
+        import numpy as np
+        src = np.full((32, 64, 3), 180, dtype=np.uint8)
+        out = capture.render_view(src, 0.0, True, 0.0, 0.0, 60.0, width=16, height=12, up=(0.01, -0.02, 0.99975))
+        self.assertEqual(out.dtype, np.float32)
+        self.assertEqual(out.shape, (12, 16, 3))
+        self.assertTrue(np.allclose(out, 180.0, atol=1e-3))
+
+    def test_web_tilt_estimate_sans_mutation_globale(self):
+        before = (autotilt.MIN_SEGMENTS, autotilt.MAX_SIGMA, calibration.MAX_TILT)
+        with mock.patch.object(host, "decode_band", return_value=(None, 0, 100, 200, 0.0)), \
+             mock.patch.object(autotilt, "segments", return_value=[]):
+            res = web_tilt.estimate(b"fake", 0.0)
+        self.assertEqual(res, {"reason": web_tilt.FEW_EDGES})
+        self.assertEqual((autotilt.MIN_SEGMENTS, autotilt.MAX_SIGMA, calibration.MAX_TILT), before)
+
+    def test_calibration_inverse3_matrice_singuliere(self):
+        self.assertIsNone(calibration._inverse3([[1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [0.0, 1.0, 0.0]]))
 
 
 if __name__ == "__main__":
