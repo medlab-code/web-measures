@@ -342,8 +342,10 @@ const Traits = (() => {
     rects = [];
     const drawnLines = (capture ? lines.filter((l) => !l.couche) : lines).concat(extra.lines), reticle = capture ? null : slide;
     const drawnCrosses = crosses.concat(extra.crosses), ticks = extra.ticks;
-    // Visionneuse à la petite place (carte en grand) : étiquettes des mesures omises, mais celle de la largeur en cours (extra) reste visible (ticket #87 ; captures : toutes)
-    const drawnLabels = capture || !document.body.classList.contains("carte-en-grand") ? labels.concat(extra.labels) : extra.labels;
+    // Visionneuse à la petite place (carte en grand) : étiquettes des mesures omises, mais celle de la largeur en cours (extra) reste visible (ticket #87 ; captures : toutes).
+    // Mode mobile : l'échange ne fait que permuter haut et bas, la visionneuse garde la même taille et toutes ses étiquettes.
+    const small = document.body.classList.contains("carte-en-grand") && !matchMedia("(orientation: portrait) and (max-width: 900px)").matches;
+    const drawnLabels = capture || !small ? labels.concat(extra.labels) : extra.labels;
     if (!width || !height || !canvas.width || !canvas.height
       || !(drawnLines.length || drawnCrosses.length || ticks.length || drawnLabels.length || reticle)) return;
     const camera = psv.renderer.camera;

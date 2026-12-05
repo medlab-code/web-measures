@@ -243,8 +243,11 @@ aside[hidden] { display: none; }
 .carte-en-grand #vue, .carte-en-grand #carte { position: fixed; min-width: 0; min-height: 0; }
 .carte-en-grand #vue { left: var(--place-carte-left); top: var(--place-carte-top); width: var(--place-carte-width); height: var(--place-carte-height); }
 .carte-en-grand #carte { left: var(--place-vue-left); top: var(--place-vue-top); width: var(--place-vue-width); height: var(--place-vue-height) !important; }
-.carte-en-grand #poignee-carte { pointer-events: none; }
-.carte-en-grand #replier-carte { pointer-events: auto; }  /* replie la petite visionneuse */
+/* Hors mode mobile : la barre ne sert plus (carte fixe au-dessus) ; en mode mobile elle porte le bouton des onglets */
+@media not all and (orientation: portrait) and (max-width: 900px) {
+  .carte-en-grand #poignee-carte { pointer-events: none; }
+  .carte-en-grand #replier-carte { pointer-events: auto; }  /* replie la petite visionneuse */
+}
 /* Colonne repliée, carte en grand : la carte (fixe, dans la colonne) reste affichée, le reste de la colonne disparaît avec la petite visionneuse */
 .carte-en-grand aside[hidden] { display: contents; }
 .carte-en-grand aside[hidden] > :not(#carte) { display: none; }
@@ -252,8 +255,11 @@ aside[hidden] { display: none; }
 /* Visionneuse à la petite place (carte en grand) : RIEN ne se superpose à la photo sauf la localisation (#lieu) ; tout revient avec la carte à sa
    place. Règle générale : tout enfant de #vue sauf la visionneuse et le bas (#lieu), et dans le bas tout sauf #lieu ; un élément ajouté plus tard
    (encart de la largeur ↔, par exemple) est donc masqué sans autre règle. Les tracés (droites, poignées) sont dans la toile et restent ; leurs
-   étiquettes textuelles, dans la toile aussi, sont omises par traits.js. Affichage seulement : l'état de la mesure ne change pas. */
-.carte-en-grand #vue > :not(pnx-photo-viewer, .bas-vue), .carte-en-grand #vue .bas-vue > :not(#lieu) { display: none !important; }
+   étiquettes textuelles, dans la toile aussi, sont omises par traits.js. Affichage seulement : l'état de la mesure ne change pas.
+   Pas en mode mobile : l'échange n'y fait que permuter haut et bas, les deux moitiés gardent la même taille et la visionneuse reste complète. */
+@media not all and (orientation: portrait) and (max-width: 900px) {
+  .carte-en-grand #vue > :not(pnx-photo-viewer, .bas-vue), .carte-en-grand #vue .bas-vue > :not(#lieu) { display: none !important; }
+}
 #carte[hidden] { display: none; }
 
 /* Carte détachée (voir app.js) : sa place dans la colonne, et la fenêtre à part qu'elle remplit */
@@ -1417,6 +1423,8 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   #vue, #place-vue, aside, html:not(:fullscreen) aside[hidden] { flex: 1 1 0; min-height: 0; }
   html:not(:fullscreen) aside[hidden] { display: flex; }  /* colonne masquée au grand écran : ici toujours affichée */
   aside { position: relative; }
+  /* Échange : la visionneuse (fixe, en bas) passe au-dessus du gabarit vide d'aside (positionné, plus loin dans le DOM), sous le panneau ouvert */
+  .carte-en-grand #vue { z-index: 1; }
   #poignee-colonne { display: none; }
   /* Carte : toute la place de la moitié basse, hauteur réglée ignorée ; la carte en grand garde ses gabarits */
   body:not(.carte-en-grand):not(.fenetre-carte) #carte, body:not(.fenetre-carte) #carte[hidden] { display: block; flex: 1 1 0; height: auto !important; min-height: 0; }
