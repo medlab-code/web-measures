@@ -31,8 +31,8 @@ def _view_rays(heading, pitch, vfov, width, height):
     import numpy as np
 
     f = (height / 2.0) / math.tan(math.radians(vfov) / 2.0)
-    u = (np.arange(width, dtype=np.float64) + 0.5 - width / 2.0) / f
-    v = (height / 2.0 - np.arange(height, dtype=np.float64) - 0.5) / f
+    u = (np.arange(width, dtype=np.float32) + 0.5 - width / 2.0) / f
+    v = (height / 2.0 - np.arange(height, dtype=np.float32) - 0.5) / f
     x, y = np.meshgrid(u, v)
     z = np.ones_like(x)
     # inclinaison (rotation autour de l'axe x)
@@ -51,10 +51,10 @@ def _bilinear(src, xs, ys, valid=None):
 
     import numpy as np
     h, w, _ = src.shape
-    x0 = np.floor(xs).astype(np.int64)
-    y0 = np.floor(ys).astype(np.int64)
-    fx = (xs - x0)[..., None]
-    fy = (ys - y0)[..., None]
+    x0 = np.floor(xs).astype(np.int32)
+    y0 = np.floor(ys).astype(np.int32)
+    fx = (xs - x0).astype(np.float32, copy=False)[..., None]
+    fy = (ys - y0).astype(np.float32, copy=False)[..., None]
     x1, y1 = x0 + 1, y0 + 1
     if valid is None:  # 360° : bouclage horizontal
         x0 %= w
@@ -64,9 +64,12 @@ def _bilinear(src, xs, ys, valid=None):
         x1 = np.clip(x1, 0, w - 1)
     y0 = np.clip(y0, 0, h - 1)
     y1 = np.clip(y1, 0, h - 1)
-    s = src.astype(np.float32)
-    out = (s[y0, x0] * (1 - fx) * (1 - fy) + s[y0, x1] * fx * (1 - fy)
-           + s[y1, x0] * (1 - fx) * fy + s[y1, x1] * fx * fy)
+    one_fx = 1.0 - fx
+    one_fy = 1.0 - fy
+    out = src[y0, x0].astype(np.float32) * (one_fx * one_fy)
+    out += src[y0, x1] * (fx * one_fy)
+    out += src[y1, x0] * (one_fx * fy)
+    out += src[y1, x1] * (fx * fy)
     if valid is not None:
         out[~valid] = BACKGROUND
     return out
