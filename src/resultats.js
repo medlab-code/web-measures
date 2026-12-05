@@ -8,6 +8,7 @@
 import { Attente } from "./attente.js";
 import { Carte } from "./carte.js";
 import { Dessus } from "./dessus.js";
+import { echec } from "./erreurs.js";
 
 const Resultats = {
   /** Branche les résultats et les boutons de la carte sur la page ; host : etat (état partagé), fonctions de la
@@ -329,8 +330,7 @@ const Resultats = {
         await save(blob);
         attente.ok();
       } catch (error) {
-        console.warn("Capture de la carte :", error);
-        notice(`Capture de la carte impossible : ${error.message}`);
+        notice(echec("Capture de la carte impossible", error, "Capture de la carte :"));
         attente?.echec("Capture impossible");
       } finally {
         captureButton.disabled = false;
@@ -361,8 +361,7 @@ const Resultats = {
         await save(file.blob);
         attente.ok();
       } catch (error) {
-        console.warn("Export géoréférencé :", error);
-        notice(`Export géoréférencé impossible : ${error.message}`);
+        notice(echec("Export géoréférencé impossible", error, "Export géoréférencé :"));
         attente?.echec("Export impossible");
       } finally {
         showMapMeasureButton();

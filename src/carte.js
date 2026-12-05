@@ -5,6 +5,7 @@
 // curseur de vue, photo la plus proche d'un clic, filtre des photos, instance Panoramax.
 
 import { Couche } from "./couche.js";
+import { ErreurClaire } from "./erreurs.js";
 
 const Carte = (() => {
   const META_API = "https://api.panoramax.xyz/api";
@@ -891,20 +892,20 @@ const Carte = (() => {
 
   /**
    * Identifiant de séquence (UUID, lien Panoramax le contenant, ou UUID d'une photo : sa séquence est lue dans sa fiche)
-   * et emprise de la séquence ([ouest, sud, est, nord] ou null) ; lève une Error au message lisible sinon.
+   * et emprise de la séquence ([ouest, sud, est, nord] ou null) ; lève une ErreurClaire (message lisible) si la séquence est introuvable.
    */
   async function resolveSequence(text) {
     const found = String(text || "").match(UUID);
-    if (!found) throw new Error("Identifiant de séquence invalide : collez un UUID (ou un lien Panoramax qui en contient un).");
+    if (!found) throw new ErreurClaire("Identifiant de séquence invalide : collez un UUID (ou un lien Panoramax qui en contient un).");
     let id = found[0].toLowerCase();
     const get = async (url) => {
-      try { return await fetch(url); } catch { throw new Error("Instance Panoramax injoignable."); }
+      try { return await fetch(url); } catch { throw new ErreurClaire("Instance Panoramax injoignable."); }
     };
     let response = await get(`${apiUrl}/collections/${id}`);
     if (!response.ok) {  // peut-être une photo : sa fiche donne la séquence (collection)
       const search = await get(`${apiUrl}/search?ids=${id}`);
       const collection = search.ok ? (await search.json()).features?.[0]?.collection : null;
-      if (!collection) throw new Error("Séquence introuvable sur l'instance choisie (Filtre › Instance).");
+      if (!collection) throw new ErreurClaire("Séquence introuvable sur l'instance choisie (Filtre › Instance).");
       id = collection;
       response = await get(`${apiUrl}/collections/${id}`);
     }

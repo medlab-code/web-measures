@@ -14,6 +14,7 @@ import { Pdf } from "./pdf.js";
 import { Services } from "./services.js";
 import { Traits } from "./traits.js";
 import { Vignette } from "./vignette.js";
+import { echec, ErreurClaire, pourUtilisateur } from "./erreurs.js";
 
 const Fiche = (() => {
   const $ = (selector) => document.querySelector(selector);
@@ -65,8 +66,7 @@ const Fiche = (() => {
         attente?.fin();  // renoncement : rien à signaler
       }
     } catch (error) {
-      console.warn(`Capture « ${label} » :`, error);
-      const message = `Capture « ${label} » impossible : ${error.message}`;
+      const message = echec(`Capture « ${label} » impossible`, error, `Capture « ${label} » :`);
       host.setStatus(message, "echec");
       attente?.echec("Capture impossible");
     } finally {
@@ -272,7 +272,7 @@ const Fiche = (() => {
       const title = $("#titre-fiche").value.trim();
       const ids = all ? [...$("#fiche-objets").querySelectorAll("input:checked")].map((box) => Number(box.value)) : [];
       if (all) return dialog.returnValue === "auto" ? makeFiches(ids, k.champs, title) : modelFiche(ids, k.champs, title)
-        .catch((error) => host.setStatus(`Fiches impossibles : ${error.message}`, "echec"));
+        .catch((error) => host.setStatus(echec("Fiches impossibles", error, "Fiches de plusieurs objets :"), "echec"));
       if (dialog.returnValue === "auto" || !frame) {
         dropFrame(frame);
         return makeFiche(k, dialog.returnValue === "auto", title);
@@ -532,9 +532,8 @@ const Fiche = (() => {
       attente.ok();
       host.setStatus(`Fiche${several ? "s" : ""} enregistrée${several ? "s" : ""} en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
     } catch (error) {
-      console.warn("Fiche PDF :", error);
       attente?.echec("Fiche impossible");
-      host.setStatus(`Fiche impossible : ${error.message}`, "echec");
+      host.setStatus(echec("Fiche impossible", error, "Fiche PDF :"), "echec");
     } finally {
       setBusy(false);
     }
@@ -565,15 +564,15 @@ const Fiche = (() => {
           models.push(await buildFiche({ objet: id, champs, own: true, seq }, view, `${title || host.overlay.name}, objet ${name}`,
             (text) => step(`Objet ${name} (${i + 1} / ${n}) : ${text.toLowerCase()}`)));
         } catch (error) {  // objet sans fiche : les suivants quand même, puis la liste
-          console.warn(`Fiche de l'objet ${name} :`, error);
-          missed.push(`${name} (${error.message})`);
+          const cause = pourUtilisateur(error, `Fiche de l'objet ${name} :`);
+          missed.push(cause ? `${name} (${cause})` : name);
         }
         step(`Fiche ${i + 1} sur ${n} terminée`);
       }
       if (missed.length) {
         host.setStatus(`Fiches : ${missed.length} objet${missed.length > 1 ? "s" : ""} sans fiche : ${missed.join(" ; ")}.`, "echec");
       }
-      if (!models.length) throw new Error(`aucun objet n'a pu avoir sa fiche (${missed[0] || "couche vide"})`);
+      if (!models.length) throw new ErreurClaire(`aucun objet n'a pu avoir sa fiche${missed.length ? ` (${missed[0]})` : " (couche vide)"}`);
       models[0].titreDocument = `${title || host.overlay.name} : fiches de ${models.length} objet${models.length > 1 ? "s" : ""} — Mesures Panoramax`;
       return models;
     });
@@ -618,7 +617,7 @@ const Fiche = (() => {
     const shown = () => host.psv.getPictureMetadata?.()?.id;
     if (auto && data.photo && shown() !== data.photo) await host.openPhotoReady(data.photo);
     if (k.own && (!data.photo || shown() !== data.photo)) {  // fiches de tous les objets : jamais sur la photo d'un autre
-      throw new Error(data.photo ? `photo ${data.photo} non ouverte` : "aucune photo trouvée près de l'objet (filtre, instance ?)");
+      throw new ErreurClaire(data.photo ? `photo ${data.photo} non ouverte` : "aucune photo trouvée près de l'objet (filtre, instance ?)");
     }
     step(auto ? "Cadrage sur la mesure" : "Capture de la vue actuelle");
     const ends = !auto ? [] : layered ? host.overlayEnds(k.objet) : JSON.parse(host.app.fiche_frame(k));

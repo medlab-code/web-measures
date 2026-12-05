@@ -200,7 +200,10 @@ const Disposition = {
     }
     $("#plein-ecran").addEventListener("click", () => {
       const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-      change.catch((error) => setStatus(`Plein écran impossible : ${error.message}`, "echec"));
+      change.catch((error) => {
+        console.warn("Plein écran :", error);
+        setStatus("Plein écran impossible", "echec");
+      });
     });
     document.addEventListener("fullscreenchange", () => {
       const full = Boolean(document.fullscreenElement), button = $("#plein-ecran");

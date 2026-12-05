@@ -9,6 +9,7 @@ import { Carte } from "./carte.js";
 import { Couche } from "./couche.js";
 import { Dessus } from "./dessus.js";
 import { Traits } from "./traits.js";
+import { ErreurClaire } from "./erreurs.js";
 
 const Mesure = {
   /** Branche la prise de mesure sur la page ; host : etat (état partagé) et fonctions de la page. Rend ce dont
@@ -570,7 +571,7 @@ const Mesure = {
       await goToPhoto(id);
       const t0 = Date.now();
       while (etat.psv?.getPictureMetadata?.()?.id !== id || !photoReady()) {
-        if (Date.now() - t0 > 30000) throw new Error("photo de la mesure non chargée");
+        if (Date.now() - t0 > 30000) throw new ErreurClaire("photo de la mesure non chargée");
         await new Promise((r) => setTimeout(r, 250));
       }
       await new Promise((r) => setTimeout(r, 1500));  // repères de la photo dessinés

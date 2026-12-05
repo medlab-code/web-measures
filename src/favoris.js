@@ -8,6 +8,7 @@
 import { Attente } from "./attente.js";
 import { Carte } from "./carte.js";
 import { Lieu } from "./lieu.js";
+import { echec } from "./erreurs.js";
 
 const Favoris = {
   /** Branche la fiche photo, l'accès par identifiant et les favoris sur la page ; host : etat (état partagé),
@@ -86,7 +87,7 @@ const Favoris = {
         openPhoto(feature);
         map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
       } catch (error) {
-        help.textContent = `Recherche impossible : ${error.message}`;
+        help.textContent = echec("Recherche impossible", error, "Recherche d'une photo par identifiant :");
       }
     });
     // Photo aléatoire : tirée parmi celles qui passent le filtre (instance, producteur, date, type, précision GPS)
@@ -110,7 +111,7 @@ const Favoris = {
         attente.ok();
       } catch (error) {
         help.hidden = false;
-        help.textContent = `Tirage impossible : ${error.message}`;
+        help.textContent = echec("Tirage impossible", error, "Photo aléatoire :");
         attente.echec("Tirage impossible");
       } finally {
         button.disabled = false;
@@ -257,7 +258,7 @@ const Favoris = {
             if (Number.isFinite(f.cap)) lookWhenLoaded(feature, f.cap);
             map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
           } catch (error) {
-            notice(`Favori : recherche impossible (${error.message})`);
+            notice(echec("Favori : recherche impossible", error, "Favori :"));
           }
         });
         const remove = Object.assign(document.createElement("button"), {

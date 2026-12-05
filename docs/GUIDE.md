@@ -505,7 +505,7 @@ mini-carte est alors reprise telle que recadrée), et un titre libre (« point d
 « Enregistrer sous » est demandée au clic du choix, nom `Fiche_<commune>_<route>_<PR>_<JJ-MM-AAAA>.pdf`, `Fiche-objet-<nom>_…` pour un objet ;
 sans cette boîte, téléchargement) : plus de fenêtre ni de boîte d'impression. Pendant la préparation, l'animation d'attente est
 montrée au centre de la visionneuse (icône de document, ondes, sans titre : l'étape en cours en ligne principale, « Ouverture de la photo », « Cadrage sur la mesure », « Mini-carte », « Mise en page » ; fiches de plusieurs objets : « Photos des objets », « Objet … (n / N) : … », « Fiche n sur N terminée » ; pas de pourcentage), et les boutons de fiche sont grisés. Fermer la boîte « Enregistrer sous » renonce sans
-message ; bibliothèques non chargées (réseau) : « Fiche impossible : … ». Une page A4
+message ; bibliothèques non chargées (réseau) : « Fiche impossible : bibliothèques du PDF non chargées (réseau ?) ». Une page A4
 (plusieurs si le tableau ou la méthode ne tiennent pas : leur fin passe sur la page suivante, sous le même
 en-tête marqué « (suite) » et avec les mêmes en-têtes de colonnes, jamais une ligne seule d'un côté de la coupure).
 La page contient la photo d'où la plus grande mesure du point a été prise, cadrée
@@ -798,7 +798,7 @@ l'ouverture de Bird Eye, sans titre, l'étape en cours en ligne principale (« L
 « Hauteur de caméra », « Assemblage des photos », « Calage sur l'orthophoto », « Masquage du véhicule », « Inclinaison »), et pour
 chaque réglage qui refait un calcul visible (« Tangage… », « Roulis… », « Position… », « Véhicule masqué… », « Haute
 résolution… »…), avec les mêmes étapes en sous-ligne ; coche quand la vue est finie avec ses raffinements, croix
-« Bird Eye impossible : … » sinon (la barre de messages en bas de la carte reste le bilan) ; export GeoTIFF (icône du
+« Bird Eye impossible » sinon (jamais le message technique d'une exception : il va dans la console du navigateur ; l'écran ne garde que les causes en français de notre code ou un échec de réseau reconnu) (la barre de messages en bas de la carte reste le bilan) ; export GeoTIFF (icône du
 bouton, sans texte) ; capture de la carte (icône appareil photo, sans texte ; un échec est aussi annoncé par un message) ; « Recherche du PR… »
 (borne de PR ; croix « PR … introuvable ») et « Contour de la commune… » (loupe ; pour une commune, le temps de son contour ; croix si
 le contour manque, la carte restant sur le lieu), pas pendant la frappe des suggestions ; « Lecture de la couche… » (icône de

@@ -10,6 +10,7 @@ import { Attente } from "./attente.js";
 import { Carte } from "./carte.js";
 import { MOVING_MSG } from "./choix.js";
 import { Couche } from "./couche.js";
+import { echec } from "./erreurs.js";
 
 const Objets = {
   /** Branche la couche importée et l'import commun sur la page ; host : etat (état partagé), fonctions de la page,
@@ -369,7 +370,7 @@ const Objets = {
           etat.psv.animate({ yaw: bearing - azimuth * Math.PI / 180, pitch: 0, speed: 1200 });
         }
       } catch (error) {
-        notice(`Objet ${overlayObjectName(i)} : ${error.message}`);
+        notice(echec(`Objet ${overlayObjectName(i)} : photo non ouverte`, error, "Revue d'un objet :"));
       }
     }
 
@@ -605,8 +606,8 @@ const Objets = {
         attente.ok();
         if (review >= 0) reviewMeasure(review);
       } catch (error) {
-        setStatus(`Couche non importée : ${error.message}`, "echec");
-        attente.echec(`Couche non importée : ${error.message}`);
+        setStatus(echec("Couche non importée", error, "Import de la couche :"), "echec");
+        attente.echec("Couche non importée");
       }
     }
     // à chaque lettre : étiquettes à jour en tapant
@@ -639,7 +640,7 @@ const Objets = {
       try {
         return await download(content, `${overlayBaseName()}-recale.geojson`, "application/geo+json");
       } catch (error) {
-        notice(`Couche non exportée : ${error.message}`);
+        notice(echec("Couche non exportée", error, "Export de la couche :"));
         return false;
       }
     }
@@ -711,7 +712,7 @@ const Objets = {
         saveOverlay();
         setStatus(`Couche enregistrée${window.showSaveFilePicker ? ` dans « ${etat.overlay.name} »` : ""}.`);
       } catch (error) {
-        if (error.name !== "AbortError") notice(`Couche non enregistrée : ${error.message}`);
+        if (error.name !== "AbortError") notice(echec("Couche non enregistrée", error, "Enregistrement de la couche :"));
       }
     }
     $("#couche-enregistrer").addEventListener("click", saveOverlayFile);

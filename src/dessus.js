@@ -12,6 +12,7 @@ import { CalageOrtho, RAIL_HALF_LEN } from "./calage-ortho.js";
 import { Lieu } from "./lieu.js";
 import { Nuage } from "./nuage.js";
 import { Services } from "./services.js";
+import { echec } from "./erreurs.js";
 
 // Convention du roulis du véhicule, dans tout ce fichier et dans le code qui lui parle (py/web_pose.py : profils de campagne, pose.roll_defect) :
 // positif = véhicule penché à DROITE (côté droit plus bas, vu dans le sens de la marche), négatif = à gauche. Le cœur de calcul
@@ -3397,9 +3398,9 @@ const Dessus = (() => {
       await showImage();
     } catch (error) {
       if (!signal.aborted) {
-        console.error(error);
-        say(`Bird Eye impossible : ${error.message}`);
-        stopWait(mine, `Bird Eye impossible : ${error.message}`, true);
+        const message = echec("Bird Eye impossible", error, "Bird Eye :");
+        say(message);
+        stopWait(mine, message, true);
         mine.calage = { ok: false };
         calageListener?.(mine.pic, false, true);
       }

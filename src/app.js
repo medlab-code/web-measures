@@ -31,6 +31,7 @@ import { Services } from "./services.js";
 import { Traits } from "./traits.js";
 import { Vignette } from "./vignette.js";
 import { Visionneuse } from "./visionneuse.js";
+import { pourUtilisateur } from "./erreurs.js";
 
 (() => {
   const $ = (selector) => document.querySelector(selector);
@@ -703,7 +704,7 @@ import { Visionneuse } from "./visionneuse.js";
   }).catch((error) => {
     console.error(error);
     $("#mesure").dataset.echec = "1";  // infobulle des outils grisés : « Mesure indisponible » (src/mesure.js)
-    setStatus(`Calcul indisponible : ${error.message}`, "echec");
+    setStatus("Calcul indisponible", "echec");  // détail dans la console (console.error ci-dessus)
   }).finally(checkServices);
 
   /** Services sans réponse (fiche « Cette photo »), et message d'inclinaison de la fiche d'inclinaison. Les voyants RTK, sol (LiDAR HD ou RGE ALTI)
@@ -1187,7 +1188,7 @@ import { Visionneuse } from "./visionneuse.js";
       sequenceMessage(bbox ? `Séquence ${id} seule affichée.` : `Séquence ${id} seule affichée (emprise inconnue : carte non cadrée).`);
       if (bbox) map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 40, maxZoom: 19 });
     } catch (error) {
-      sequenceMessage(error.message);
+      sequenceMessage(pourUtilisateur(error, "Recherche de la séquence :") || "Recherche de la séquence impossible.");
     }
     sequenceButtons();
   }

@@ -10,6 +10,7 @@ import { Carte } from "./carte.js";
 import { Couche } from "./couche.js";
 import { Dessus } from "./dessus.js";
 import { Fiche } from "./fiche.js";
+import { echec } from "./erreurs.js";
 
 const Choix = {
   /** Branche le choix de la photo sur la page ; host : etat (état partagé), fonctions de la page, et noms
@@ -98,7 +99,7 @@ const Choix = {
         openPhoto(feature);
         attente.ok();
       } catch (error) {
-        showPhotoInfo(null, `Recherche impossible : ${error.message}`);
+        showPhotoInfo(null, echec("Recherche impossible", error, "Recherche d'une photo :"));
         attente.echec("Recherche impossible");
       }
     }
@@ -232,7 +233,7 @@ const Choix = {
         if (etat.photo?.id !== pic) await host.openPhotoReady(pic);
         host.frameView(overlayView(id));
       } catch (error) {
-        notice(`Mesure : ${error.message}`);
+        notice(echec("Mesure : photo non ouverte", error, "Revue d'une mesure :"));
       }
     }
 
@@ -292,7 +293,7 @@ const Choix = {
           openPhoto(feature);
           map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
         } catch (error) {
-          notice(`Photo recalée : recherche impossible (${error.message})`);
+          notice(echec("Photo recalée : recherche impossible", error, "Photo recalée :"));
         }
       }, { once: true });
       showOverViewer(dialog);
@@ -472,7 +473,8 @@ const Choix = {
           height: Math.max(480, Math.round(mapBox.clientHeight * 1.6)),
         });
       } catch (error) {
-        setStatus(`Carte non détachée : ${error.message}`);
+        console.warn("Carte détachée :", error);
+        setStatus("Carte non détachée");
         return;
       }
       etat.mapWindow = win;
@@ -585,7 +587,8 @@ const Choix = {
             2: "Position introuvable.",
             3: "Localisation trop longue : réessayez.",
           };
-          notice(messages[err.code] || `Localisation impossible (${err.message}).`);
+          console.warn("Localisation :", err);
+          notice(messages[err.code] || "Localisation impossible.");
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
       );

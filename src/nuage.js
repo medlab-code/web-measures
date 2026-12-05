@@ -10,6 +10,8 @@
 // 2026-10-27 (tests/essai-lidar.html, retiré) ; décompression par laz-perf, chargé au premier usage. Le même lecteur
 // donne la hauteur de chute d'un pont (bridgeFall) : points classés pont (17), sol (2) et eau (9).
 
+import { ErreurClaire } from "./erreurs.js";
+
 const Nuage = (() => {
   const WFS = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&OUTPUTFORMAT=application/json"
     + "&TYPENAMES=IGNF_LIDAR-HD_METADONNEE:metadata";
@@ -27,9 +29,10 @@ const Nuage = (() => {
         if (!response.ok) { problem = `HTTP ${response.status}`; continue; }
         const text = await response.text();
         try { return JSON.parse(text).features || []; } catch { problem = "réponse illisible"; }
-      } catch (error) { problem = error.message; }
+      } catch (error) { problem = `${error.name} : ${error.message}`; }
     }
-    throw new Error(`nuage LiDAR : le service de l'IGN qui situe les dalles ne répond pas correctement (${problem}, 3 essais) ;`
+    console.warn(`nuage LiDAR : service des dalles, 3 essais, dernier échec : ${problem}`);
+    throw new ErreurClaire("nuage LiDAR : le service de l'IGN qui situe les dalles ne répond pas correctement ;"
       + " panne passagère en général, réessayer dans un moment");
   }
   const LAZ = "https://cdn.jsdelivr.net/npm/laz-perf@0.0.7/lib/web/laz-perf.js";
@@ -167,7 +170,7 @@ const Nuage = (() => {
     if (lazPerf) return lazPerf;
     if (typeof createLazPerf === "undefined") {
       await new Promise((resolve, reject) => document.head.append(Object.assign(document.createElement("script"),
-        { src: LAZ, onload: resolve, onerror: () => reject(new Error("nuage LiDAR : décodeur laz-perf injoignable")) })));
+        { src: LAZ, onload: resolve, onerror: () => reject(new ErreurClaire("nuage LiDAR : décodeur injoignable (réseau ?)")) })));
     }
     lazPerf = await createLazPerf();  // eslint-disable-line no-undef
     return lazPerf;
@@ -281,7 +284,7 @@ const Nuage = (() => {
     const strip = stripTest(o, [ux, uy], HALF + 2, STRIP + Math.max(...SECTION_STEPS) + 1);
     progress("Recherche des dalles du nuage LiDAR HD…");
     const meta = await tilesAround(lon, lat, 0.0005);
-    if (!meta.length) throw new Error("pas de nuage LiDAR HD ici");
+    if (!meta.length) throw new ErreurClaire("pas de nuage LiDAR HD ici");
     // case -> intensités du sol ; altitude la plus haute de la végétation ; altitudes des points d'eau
     const bins = new Map(), mix = new Map(), plants = new Map(), water = new Map(), soil = [];
     let points = 0;
@@ -327,7 +330,7 @@ const Nuage = (() => {
       c.veg = pts.filter((q) => q[2] > 1 || (q[1] >= 3 && q[1] <= 5 && q[0] - soil2 <= GRASS_NEAR)).length;
     }
     const ref = median(cells.filter((c) => Math.abs(c.x) <= (profile.origine === "caméra" ? 1.5 : 3)).map((c) => c.i));
-    if (!ref) throw new Error("nuage LiDAR : pas de points du sol sous l'origine");
+    if (!ref) throw new ErreurClaire("nuage LiDAR : pas de points du sol sous l'origine");
     // Nature du sol : enrobé, peinture (bande claire étroite), autre (herbe, gravillons, béton)
     for (const c of cells) c.kind = c.i < ROAD * ref ? "enrobé" : "autre";
     const lines = [];  // milieux des lignes blanches

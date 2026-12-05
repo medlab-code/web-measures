@@ -11,6 +11,7 @@ import { Lieu } from "./lieu.js";
 import { Nuage } from "./nuage.js";
 import { Pdf } from "./pdf.js";
 import { Profil } from "./profil.js";
+import { echec } from "./erreurs.js";
 
 const Reglages = {
   /** Branche les réglages et la fenêtre du profil sur la page ; host : etat (état partagé), fonctions de la page,
@@ -236,12 +237,12 @@ const Reglages = {
           etat.app.use_manual_talus(JSON.stringify(profile.repere), JSON.stringify({ [side]: wanted }));
         } catch (error) {  // points hors du terrain lu : rien n'est gardé, le talus calculé revient et le dit
           console.error("Talus recalé :", error);
-          refused = error.message.split("ValueError: ").pop();
+          refused = /ValueError: /.test(error.message) ? error.message.split("ValueError: ").pop().split("\n")[0] : "";  // texte français de nos ValueError seulement, jamais une trace Python
         }
         refresh();
         drawProfile(true);
-        if (refused) {
-          const notice = Object.assign(document.createElement("p"), { className: "erreur-talus", role: "alert", textContent: `Recalage du talus refusé : ${refused}` });
+        if (refused !== null) {
+          const notice = Object.assign(document.createElement("p"), { className: "erreur-talus", role: "alert", textContent: `Recalage du talus refusé${refused ? ` : ${refused}` : ""}` });
           $("#fenetre-profil").querySelector(".legende").prepend(notice);
         }
         $("#fenetre-profil").querySelector(`[data-poignee="${key}"]`)?.focus();
@@ -492,7 +493,7 @@ const Reglages = {
         refresh();
       } catch (error) {
         console.error("Recalcul du profil :", error);
-        stopWaiting(`Recalcul impossible : ${error.message}`);
+        stopWaiting("Recalcul impossible");
         showProfileButton();
         return;
       }
@@ -551,7 +552,7 @@ const Reglages = {
         state.textContent = `Nuage LiDAR HD : ${found.points} points du sol, ${found.requetes} requêtes, ${found.secondes} s.`;
         if (nuageKey(etat.edgeProfile?.profile) === nuageKey(profile)) drawProfile();
       } catch (error) {
-        state.textContent = `Analyse fine impossible : ${error.message}`;
+        state.textContent = echec("Analyse fine impossible", error, "Analyse fine du nuage LiDAR :");
       } finally {
         bar.hidden = true;
         nuageReady();
@@ -590,8 +591,7 @@ const Reglages = {
         await save(blob);
         setStatus(`Profil enregistré en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
       } catch (error) {
-        console.error(error);
-        setStatus(`Profil en PDF impossible : ${error.message}`, "echec");
+        setStatus(echec("Profil en PDF impossible", error, "Profil en PDF :"), "echec");
       } finally {
         button.disabled = false;
       }
