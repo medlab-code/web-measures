@@ -1421,13 +1421,13 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   /* Carte : toute la place de la moitié basse, hauteur réglée ignorée ; la carte en grand garde ses gabarits */
   body:not(.carte-en-grand):not(.fenetre-carte) #carte, body:not(.fenetre-carte) #carte[hidden] { display: block; flex: 1 1 0; height: auto !important; min-height: 0; }
   #place-carte { flex: 1 1 0; height: auto !important; min-height: 0; }
-  #poignee-carte { height: 22px; box-sizing: border-box; cursor: default; }  /* moitié de la hauteur tactile de 44 px (voulu par l'auteur) */
+  #poignee-carte { height: 30px; box-sizing: border-box; cursor: default; }  /* hauteur voulue par l'auteur : 30 px */
   #replier-carte { display: none; }
   #bouton-onglets { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; height: 100%; padding: 0; border: 0;
     background: none; color: var(--texte); font-weight: 600; font-size: 0.85rem; line-height: 1; cursor: pointer; }
   /* Panneau : feuille par-dessus l'élément du bas (carte, ou visionneuse si la carte est en haut), de la hauteur exacte de cette zone
      (le bloc `aside`, jusqu'à la barre) ; l'élément du haut reste visible. La barre « Onglets » reste dessous pour le refermer */
-  #panneau { display: none; position: absolute; left: 0; right: 0; top: 0; bottom: 22px; z-index: 30; background: var(--fond);
+  #panneau { display: none; position: absolute; left: 0; right: 0; top: 0; bottom: 30px; z-index: 30; background: var(--fond);
     border-top: 1px solid var(--bord); box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35); }
   body.onglets-ouverts #panneau { display: flex; }
   /* Barre d'outils sur toute la largeur ; captures et plein écran passent dessous, à droite, puis la mention de version (jamais en doublon :
