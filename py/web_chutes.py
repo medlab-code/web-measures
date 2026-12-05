@@ -318,12 +318,12 @@ class Chutes:
         lidar_key = "{:.6f},{:.6f}".format(*min(p for c in chain for p in c["line"]))
         lidar = self.lidar_falls.get(lidar_key)
         if lidar is None or time.monotonic() >= lidar.get("retry_at", float("inf")):
-            return {"text": bridge + "\nHauteur de chute : lecture du nuage LiDAR HD…", "title": "",
+            return {"text": bridge + "\nHauteur de chute : lecture du nuage LiDAR HD", "title": "",
                     "lidar": {"key": lidar_key, "lon": lon, "lat": lat, "chain": [list(p[:2]) for c in chain for p in c["line"]]}}
         if "text" in lidar:
             return {"text": bridge + "\n" + lidar["text"], "title": lidar["title"]}
         if self.quality is None:
-            return {"text": bridge + "\nHauteur de chute : vérification de la position GPS en cours…", "title": ""}
+            return {"text": bridge + "\nHauteur de chute : vérification de la position GPS en cours", "title": ""}
         if not self.quality.get("precise"):
             return {"text": bridge + "\n" + self.FALL_NO_RTK, "title": ""}
         camera = self._fall_camera()
@@ -333,7 +333,7 @@ class Chutes:
         key = (item.get("collection"), min(p for c in chain for p in c["line"]), camera)
         res = self.falls.get(key)
         if res is None or time.monotonic() >= res.get("retry_at", float("inf")):
-            res = self.falls[key] = {"text": "Hauteur de chute : calcul en cours…", "title": ""}
+            res = self.falls[key] = {"text": "Hauteur de chute : calcul en cours", "title": ""}
             self._compute_fall(key, chain, item, lon, lat)
         return {"text": bridge + "\n" + res["text"], "title": res["title"]}
 
@@ -736,7 +736,7 @@ class Chutes:
             corner = (cell[0] * roads.CELL + 1e-9, cell[1] * roads.CELL + 1e-9)
             more = sections if cell == roads._cell(lon, lat) else self._fall_sections(*corner)
             if more is roads.PENDING:
-                return told("Calcul en cours…")
+                return told("Calcul en cours")
             for sec in more or []:
                 tag = (sec.get("name"), sec.get("level"), tuple(sec["line"][0]), tuple(sec["line"][-1]))
                 if tag not in seen:
@@ -796,12 +796,12 @@ class Chutes:
         if res is None or time.monotonic() >= res.get("retry_at", float("inf")):
             track = self._track_line(item, lon, lat)  # profil en long le long de la trajectoire de la caméra
             if track is None:
-                return told("Calcul en cours…")
+                return told("Calcul en cours")
             if track is False:  # pas de repli silencieux sur l'axe BD TOPO : nouvel essai plus tard
                 res = self.edges[key] = {"text": "Calcul impossible (service injoignable)", "title": "",
                                          "retry_at": time.monotonic() + self.FALL_RETRY}
             else:
-                res = self.edges[key] = {"text": "Calcul en cours…", "title": ""}
+                res = self.edges[key] = {"text": "Calcul en cours", "title": ""}
                 self._compute_edges(key, line, s, self._road_width(sec), metadata.item_heading(item), lon, lat, twin, track,
                                     (ends, sec.get("name"), works), getattr(self, "long_rtk", {}).get(item.get("id"), []))
         road = sec.get("name") if re.match(r"[A-Z]+\d", sec.get("name") or "") else None

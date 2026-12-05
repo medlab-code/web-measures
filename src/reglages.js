@@ -382,7 +382,7 @@ const Reglages = {
     // Une seule fonction à la fois parmi hauteur, profil en travers et largeur : « outil-visionneuse » annonce celle qui démarre.
     const profileButton = $("#profil-visionneuse"), profileDialog = $("#fenetre-profil");
     let waiting = null, profileCan = false;  // waiting : identifiant de la photo dont le calcul est attendu
-    // Attente au centre de la visionneuse (Attente) pendant le calcul : icône du bouton ; l'étiquette #chute n'affiche plus « Calcul en cours… »
+    // Attente au centre de la visionneuse (Attente) pendant le calcul : icône du bouton ; l'étiquette #chute n'affiche plus « Calcul en cours »
     let waitingAnimation = null;
     function startWaiting(id, delai, zone = $("#vue")) {
       stopWaiting("fin");
@@ -576,7 +576,7 @@ const Reglages = {
         const name = await photoFileName("Profil", "pdf", { road: etat.edgeProfile?.road });
         const save = await saveAs(name, "application/pdf");  // au clic, avant les chargements (boîte « Enregistrer sous »)
         if (!save) return;
-        setStatus("Profil en PDF : préparation…");
+        setStatus("Profil en PDF : préparation");
         // Lieu de la photo comme l'encart de la visionneuse (route, PR, commune ; d'ordinaire déjà lu : sans requête)
         const coords = feature?.geometry?.coordinates;
         const { text, parts } = coords

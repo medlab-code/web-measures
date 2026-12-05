@@ -75,7 +75,7 @@ const Favoris = {
         help.textContent = "Identifiant non reconnu : collez l'identifiant de la photo (8-4-4-4-12 caractères).";
         return;
       }
-      help.textContent = "Recherche de la photo…";
+      help.textContent = "Recherche de la photo";
       try {
         const feature = await Carte.photoById(match[0].toLowerCase());
         if (!feature) {

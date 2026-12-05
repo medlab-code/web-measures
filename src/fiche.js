@@ -51,7 +51,7 @@ const Fiche = (() => {
     button.dataset.titre = title;
     button.dataset.etat = "en-cours";
     button.disabled = true;
-    button.title = "Capture en cours…";
+    button.title = "Capture en cours";
     button.setAttribute("aria-busy", "true");
     running++;
     let attente = null;

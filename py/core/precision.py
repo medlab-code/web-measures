@@ -151,7 +151,7 @@ def computed_text(res):
         return "{:.0f}".format(value * 100)
 
     if not res:
-        return "en cours…"
+        return "en cours"
     if res["precise"]:
         accuracy = "±{} m".format("{:.2f}".format(res["accuracy"]).replace(".", ","))
         if res.get("count"):
@@ -171,7 +171,7 @@ def state_text(res, accuracy=None, tilt=None):
     `tilt` (texte, manquante) est donné, inclinaison de la photo."""
     tilt_text, tilt_missing = tilt or ("", False)
     if not res:
-        text = "Position GPS et LiDAR HD : vérification en cours…"
+        text = "Position GPS et LiDAR HD : vérification en cours"
         return "⚠ {} · {}".format(text, tilt_text) if tilt_missing else (
             "{} · {}".format(text, tilt_text) if tilt_text else text)
     if res["precise"]:

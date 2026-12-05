@@ -282,7 +282,7 @@ const Nuage = (() => {
     // de 68 m de côté n'était lu que pour rien (une requête de plus par bloc, une seconde chacune : voir download)
     const box = [o[0] - HALF - 2, o[1] - HALF - 2, o[0] + HALF + 2, o[1] + HALF + 2];
     const strip = stripTest(o, [ux, uy], HALF + 2, STRIP + Math.max(...SECTION_STEPS) + 1);
-    progress("Recherche des dalles du nuage LiDAR HD…");
+    progress("Recherche des dalles du nuage LiDAR HD");
     const meta = await tilesAround(lon, lat, 0.0005);
     if (!meta.length) throw new ErreurClaire("pas de nuage LiDAR HD ici");
     // case -> intensités du sol ; altitude la plus haute de la végétation ; altitudes des points d'eau
@@ -297,7 +297,7 @@ const Nuage = (() => {
       todo.push(...nodes.filter((n) => n.d >= deepest - 1).map((n) => [tile, n]));
     }
     for (const [done, [tile, n]] of todo.entries()) {
-      progress(`Lecture du nuage LiDAR HD… ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
+      progress(`Lecture du nuage LiDAR HD ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
         done / todo.length);
       for (const [x, y, z, intensity, cls, returns] of await ground(tile, n)) {
         const ex = x - o[0], ey = y - o[1], across = ex * ux + ey * uy, along = ey * ux - ex * uy;

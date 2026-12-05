@@ -121,12 +121,12 @@ const Nez = {
     const ROTATION_MAX = 45;  // degrés : rotation de la droite autour du droit de la caméra, de part et d'autre de la perpendiculaire au trajet (comme NOSE_ROTATION_MAX en Python)
     const ROTATION_RATE = 0.1;  // degrés par px de glissement horizontal (Alt tenu pendant le glissement : 10 fois moins), précision de 0,1°
     const CALAGE_MAX = 90000;  // ms : attente au plus du calage Bird Eye, puis largeur sans calage
-    const CALAGE_WAIT = "Calage Bird Eye en cours…";
+    const CALAGE_WAIT = "Calage Bird Eye en cours";
     const DOUBLE_MS = 400, TAP_PX = 5;  // double clic sur la droite : délai entre les deux appuis ; déplacement (px) en deçà duquel un appui reste un simple clic
     const toRad = Math.PI / 180;
     const LOUPE_PX = 180, LOUPE_ZOOM = 3;  // px : diamètre de la pastille de la loupe (les autres tailles en dérivent) ; agrandissement maximal de la photo (plafond)
     const LOUPE_TEXEL_MAX = 1.5;  // agrandissement d'un texel natif de la photo au plus dans la loupe : au-delà, l'image serait pixellisée (la photo n'a pas plus de détail), l'agrandissement est réduit (plancher ×1)
-    const LOUPE_WAIT = "chargement…";  // pastille tant que la tuile pleine résolution de la zone n'est pas arrivée (sinon, l'aperçu flou de la base)
+    const LOUPE_WAIT = "chargement";  // pastille tant que la tuile pleine résolution de la zone n'est pas arrivée (sinon, l'aperçu flou de la base)
     const LOUPE_W = LOUPE_PX + 30, LOUPE_H = LOUPE_PX + 26;  // px : encombrement de la loupe, légende comprise (marge de 15 px de part et d'autre ; légende de 22 px sous la pastille, écart de 4 px)
     const LOUPE_GAP_PX = 9;  // px (dans la loupe) : rayon du vide autour du point visé de chaque poignée agrandie ; ni la tige rouge ni la droite verte n'y entrent
     const LOUPE_DOT_PX = 1.5;  // px (dans la loupe) : rayon du point blanc de visée au centre de chaque poignée agrandie
@@ -282,7 +282,7 @@ const Nez = {
 
     /** Droite de la photo affichée (nose_line) : garde la réponse ; null et message d'erreur sans photo 360°. */
     function load(relief = true) {
-      const text = etat.app ? etat.app.nose_line(depth ?? 0, rotation, relief) : JSON.stringify({ error: "Calcul en chargement…" });
+      const text = etat.app ? etat.app.nose_line(depth ?? 0, rotation, relief) : JSON.stringify({ error: "Calcul en chargement" });
       if (text === raw) return false;
       raw = text;
       line = JSON.parse(text);
@@ -389,7 +389,7 @@ const Nez = {
 
     /** Source du sol et écart de sol aux deux poignées (« sol LiDAR HD : −8 cm à gauche, +3 cm à droite »). */
     function groundText() {
-      if (line.sol_en_lecture) return rotation === 0 ? "sol plat (relief non arrivé)" : "relief en lecture…";
+      if (line.sol_en_lecture) return rotation === 0 ? "sol plat (relief non arrivé)" : "relief en lecture";
       if (!line.sol_dz) return `sol ${line.sol}`;
       return `sol ${line.sol} : ${signed(groundAt(handles.gauche) * 100)} à gauche, ${signed(groundAt(handles.droit) * 100)} à droite`;
     }
@@ -447,7 +447,7 @@ const Nez = {
         return;
       }
       if (!shown()) {
-        text.textContent = "Calcul de la droite…";  // position pas encore définitive : seule l'animation d'attente est montrée
+        text.textContent = "Calcul de la droite";  // position pas encore définitive : seule l'animation d'attente est montrée
         readout.title = "";
         return;
       }
@@ -1008,7 +1008,7 @@ const Nez = {
         paintLoupeWaiting();
       }
       const wrong = side === "gauche" ? o > 0 : o < 0;  // poignée passée de l'autre côté de la caméra
-      loupe.legend.textContent = calageWaiting() ? "calage en cours…"
+      loupe.legend.textContent = calageWaiting() ? "calage en cours"
         : `bord ${side} : ${Math.abs(o) < 0.005 ? "au droit" : `${metres(Math.abs(o))}${wrong ? ` à ${o < 0 ? "gauche" : "droite"}` : ""}`}`;
       const size = { w: LOUPE_W, h: LOUPE_H }, bounds = { w: box.width, h: box.height }, margin = 14;
       // Molette : loupe figée à sa place tant que le point visé reste hors d'elle (marge comprise) ; glissement : même côté, qui suit le point

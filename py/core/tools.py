@@ -101,7 +101,7 @@ def tilt_state(cal, pic, pending=False):
         how = "verticales de la photo" if tilt["source"] == "verticales" else "pente et dévers du terrain IGN"
         return "inclinaison calée ({}, ±{:.1f}°)".format(how, max(tilt["sigma"], 0.1)).replace(".", ","), False
     if pending:
-        return "inclinaison en cours de calcul…", False
+        return "inclinaison en cours de calcul", False
     return "inclinaison non calée", True
 
 

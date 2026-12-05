@@ -877,7 +877,7 @@ import { pourUtilisateur } from "./erreurs.js";
     $("#refaire").disabled = !state.can_redo;
     $("#tout-effacer").disabled = !state.can_clear;
     const computed = $("#fiche .precision-calculee");
-    if (computed) computed.textContent = state.computed || "en cours…";
+    if (computed) computed.textContent = state.computed || "en cours";
     showPosition(state.quality, state.calibration);
     // Réglage « Hauteur de caméra » (#59) : une seule hauteur par photo (App._camera_used : calée, monture, écart RTK − sol, réglage en
     // dernier rang), prise par toutes les mesures et le profil en long. Le champ n'est actif que si elle vient du réglage (source null),
@@ -901,8 +901,8 @@ import { pourUtilisateur } from "./erreurs.js";
     const fall = playing() ? null : JSON.parse(etat.app.fall_json());
     const [bridge, ...rest] = (fall?.text || "").split("\n");
     // Bords de route : l'étiquette ne sert qu'à l'attente du calcul et à ses échecs ; le graphique du profil (fall.profile) porte le résultat
-    // et, tant que le calcul est en cours, l'attente au centre de la visionneuse (Attente, src/reglages.js) remplace son texte « Calcul en cours… »
-    const edgesWaiting = Boolean(fall?.edges && !fall.profile && /Calcul en cours…\s*$/.test(fall.text));
+    // et, tant que le calcul est en cours, l'attente au centre de la visionneuse (Attente, src/reglages.js) remplace son texte « Calcul en cours »
+    const edgesWaiting = Boolean(fall?.edges && !fall.profile && /Calcul en cours\s*$/.test(fall.text));
     Object.assign($("#chute"), { hidden: !fall || Boolean(fall.edges && fall.profile) || edgesWaiting || Boolean(fall.abords), title: fall?.title || "" });
     etat.edgeProfile = fall?.profile ? fall : null;
     etat.fallNow = fall;
@@ -1179,7 +1179,7 @@ import { pourUtilisateur } from "./erreurs.js";
   }
   async function applySequence() {
     sequenceBox.apply.disabled = true;
-    sequenceMessage("Recherche de la séquence…");
+    sequenceMessage("Recherche de la séquence");
     try {
       const { id, bbox } = await Carte.resolveSequence(sequenceBox.input.value);
       sequenceActive = id;

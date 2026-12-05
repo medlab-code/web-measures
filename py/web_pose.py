@@ -142,9 +142,9 @@ class Pose:
                     how += ", fragile : " + self._verticals_fragile(pic)
             return "inclinaison calée " + how, False
         if pic and self.tilts.pending(pic):
-            return "inclinaison : calcul en cours…", False
+            return "inclinaison : calcul en cours", False
         if pic in self.relay_pending:
-            return "inclinaison : calcul par le terrain en cours ({})…".format(self.relay_pending[pic]), False
+            return "inclinaison : calcul par le terrain en cours ({})".format(self.relay_pending[pic]), False
         if fallback and not self._tilt_final():  # verticales pas encore cherchées : pas « non calée »
             return "inclinaison " + self._tilt_reason() + " ; " + self._roll_label(self.item) + self._pitch_known(self.item) + " en attendant", False
         if fallback and fallback["source"] == self.ROUTE_SOURCE:  # calcul fait sans résultat : la route (LiDAR HD) et le profil

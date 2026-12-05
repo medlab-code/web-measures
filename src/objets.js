@@ -587,7 +587,7 @@ const Objets = {
       // Attente au centre de la carte qui montre la couche (petite, en grand ou détachée : son conteneur, Attente)
       const attente = Attente.start(map.getContainer(), { icone: Attente.icones.couches, message: "Lecture de la couche" });
       try {
-        setStatus("Lecture de la couche…");
+        setStatus("Lecture de la couche");
         // GeoPackage de plusieurs tables : celle à afficher, par son numéro
         const choose = (names) => (names.length < 2 ? names[0]
           : names[Number(prompt(`Tables du GeoPackage :\n${names.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n\n`

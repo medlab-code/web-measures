@@ -62,7 +62,7 @@ const Services = (() => {
         state.title = title;
         return;
       }
-      state.textContent = `${text}, nouvel essai…`;
+      state.textContent = `${text}, nouvel essai`;
     }
   }
 

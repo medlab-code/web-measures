@@ -2031,7 +2031,7 @@ const Dessus = (() => {
   async function alignJoins() {
     const mine = shown, [main, ...others] = readyLayers(), key = joinKey(), begun = performance.now();
     mine.joining = true;
-    say("Raccords en cours…");
+    say("Raccords en cours");
     await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
     const joins = new Map(), results = [], rests = [], farResults = [];
     let pitchChanged = false;
@@ -2389,8 +2389,8 @@ const Dessus = (() => {
   // Étape en cours -> texte du panneau d'état (say) et libellé de la pastille d'attente (minuscule initiale : Attente la met en
   // majuscule quand l'étape est la ligne principale). Le contour du véhicule et les photos voisines forment une seule étape de pastille.
   const PROGRESS_TEXT = {
-    tangage: "tangage en cours…", hauteur: "hauteur de caméra en calcul…", raccords: "raccords en cours…",
-    position: "position en cours…", contour: "contour du véhicule en cours…", voisines: "photos voisines en cours…",
+    tangage: "tangage en cours", hauteur: "hauteur de caméra en calcul", raccords: "raccords en cours",
+    position: "position en cours", contour: "contour du véhicule en cours", voisines: "photos voisines en cours",
   };
   const WAIT_STEPS = {
     lecture: "lecture de la photo et du terrain", tangage: "tangage", hauteur: "hauteur de caméra", raccords: "assemblage des photos",
@@ -3059,7 +3059,7 @@ const Dessus = (() => {
     const mine = shown, [main] = readyLayers();
     mine.locating = true;
     mine.locatedWith = withNeighbours();
-    say("Position sur l'orthophoto en cours…");
+    say("Position sur l'orthophoto en cours");
     try {
       const ortho = await readOrtho(mine.pose, abort.signal);
       if (shown !== mine) return;
@@ -3086,7 +3086,7 @@ const Dessus = (() => {
   async function measureHeight() {
     const mine = shown;
     mine.estimated = mine.estimating = true;
-    say("Hauteur de caméra en calcul…");
+    say("Hauteur de caméra en calcul");
     await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
     if (shown !== mine) return;
     const [main, ...others] = readyLayers(), flat = (l) => ({ ...l, pose: { ...l.pose, groundTilt: false } });
@@ -3369,7 +3369,7 @@ const Dessus = (() => {
       });
     }
     if (!silent) {
-      say("Lecture de la photo et du terrain…");
+      say("Lecture de la photo et du terrain");
       wait(mine);
       mine.attente?.etape(WAIT_STEPS.lecture);
     }
