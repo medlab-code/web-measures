@@ -3018,9 +3018,12 @@ const Dessus = (() => {
     const tilt = pose.pending ? "inclinaison en calcul" : layers[0].pose.groundTilt ? roadTiltText(layers[0].pose, auto)
       : `${pose.up ? "inclinaison" : "sans inclinaison,"} ±${number(pose.sigma, 1)}°`;
     const others = shown.terrain || !withNeighbours() ? 0 : pose.neighbours.filter((p) => !p.up && !p.pending).length;
+    // Contour et photos voisines seulement avec « Véhicule masqué » ; l'inclinaison de la photo passe avant les voisines (sans texte
+    // dans le panneau : « inclinaison en calcul » y est déjà en tête)
     const step = linesPending ? "tangage" : shown.estimating ? "hauteur" : shown.joining ? "raccords" : shown.locating ? "position"
-      : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour" : busy() ? "voisines" : "";
-    const progress = step ? PROGRESS_TEXT[step] : "";
+      : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour" : pose.pending ? "inclinaison"
+      : withNeighbours() && busy() ? "voisines" : "";
+    const progress = PROGRESS_TEXT[step] || "";
     const head = `${place}, ${layers.length} photo${layers.length > 1 ? "s" : ""}, ${tilt}`
       + `${others ? ` (${others} voisine${others > 1 ? "s" : ""} sans inclinaison)` : ""}`
       + `, caméra à ${number(layers[0].pose.height, 2)} m`;
@@ -3032,7 +3035,6 @@ const Dessus = (() => {
     }
     // étape de l'attente : ce qui est encore en cours, avec les libellés de la pastille (WAIT_STEPS)
     if (step) shown.attente?.etape(WAIT_STEPS[step]);
-    else if (pose.pending) shown.attente?.etape(WAIT_STEPS.inclinaison);
     // Calage sans affichage : l'inclinaison de la première lecture des lignes suffit à « Largeur dans la visionneuse », qui affiche
     // sa largeur sans attendre le raffinement du tangage (passes suivantes) ; la page est avertie encore à la fin (final)
     if (linesPending && shown.silent && !shown.calage && (shown.linePasses || 0) >= 1 && !pose.pending
