@@ -554,6 +554,10 @@ const Choix = {
         onRemove: () => {},
       }, "top-left");
       $("#rattacher-carte").addEventListener("click", toggleMapWindow);
+      // Pas de carte détachée en mode mobile (bouton masqué par style.css) : si l'on y passe avec la carte détachée, elle revient dans la page
+      window.matchMedia("(orientation: portrait) and (max-width: 900px)").addEventListener("change", (event) => {
+        if (event.matches) etat.mapWindow?.close();  // pagehide : carte remise en place
+      });
     }
 
     // Bouton « Ici » (mode mobile, style.css) : centre la carte et la visionneuse sur la position du mobile

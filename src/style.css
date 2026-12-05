@@ -1429,6 +1429,7 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   body:not(.fenetre-carte) #carte, body:not(.fenetre-carte) #carte[hidden] { display: block; height: auto !important; }
   #poignee-carte { height: 30px; box-sizing: border-box; cursor: default; }  /* hauteur voulue par l'auteur : 30 px */
   #replier-carte { display: none; }
+  .maplibregl-ctrl button.detacher-carte { display: none; }  /* pas de carte détachée en mode mobile (choix.js la rattache au passage) */
   #bouton-onglets { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; height: 100%; padding: 0; border: 0;
     background: none; color: var(--texte); font-weight: 600; font-size: 0.85rem; line-height: 1; cursor: pointer; }
   /* Panneau : feuille par-dessus l'élément du bas (carte, ou visionneuse si la carte est en haut), de la hauteur exacte de cette zone

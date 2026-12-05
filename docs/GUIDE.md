@@ -695,7 +695,7 @@ pas utilisé (talus et murs pris pour la route).
 - carte **détachable** dans une fenêtre à part, à placer sur un second écran (bouton de la fenêtre à part, sous
   l'échange des vues, Edge, Chrome et Firefox récents) : elle reste reliée à la page et se déplace à la
   souris ; fermer la fenêtre, ou
-  « Remettre la carte ici » dans la colonne, la remet en place ;
+  « Remettre la carte ici » dans la colonne, la remet en place ; pas de carte détachée en mode mobile (bouton masqué, carte ramenée dans la page si l'on y passe) ;
 - **filtre des photos** (date, type, précision GPS, producteur) et choix de l'**instance**
   Panoramax : les photos écartées ne s'ouvrent pas, ni par la carte ni par les flèches ;
 - captures, deux boutons en forme d'appareil photo en haut à droite de la visionneuse, à gauche du plein écran (« Image seule » : appareil photo ;
