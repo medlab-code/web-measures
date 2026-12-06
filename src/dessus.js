@@ -73,8 +73,8 @@ const Dessus = (() => {
   // degrés au-dessus et au-dessous des contours relevés et OUTLINE_FLOOR (logo du CD21 sous le véhicule) : le haut du capot
   // plutôt que l'essuie-glace. Gardé par séquence dans ce navigateur (OUTLINES_KEY).
   // OUTLINE_FLOOR : au-dessus du haut du logo (-48,3°), dont le bord blanc sur la carrosserie noire écraserait les autres
-  const OUTLINE_PHOTOS = 12, OUTLINE_BAND = 6, OUTLINE_EDGE = 0.45, OUTLINE_FLOOR = -47, OUTLINE_MARGIN = 1.5;
-  const OUTLINES_KEY = "web-measures/dessus-contours-2";  // -2 : contours lus avant la fermeture finale abandonnés
+  const OUTLINE_PHOTOS = 12, OUTLINE_BAND = 6, OUTLINE_BAND_UP = 2.5, OUTLINE_EDGE = 0.45, OUTLINE_FLOOR = -47, OUTLINE_MARGIN = 1.5;
+  const OUTLINES_KEY = "web-measures/dessus-contours-3";  // -3 : pic local + plafond OUTLINE_BAND_UP (sans pics sur les marquages)
   const CAR = { ahead: 0, long: 5.8, wide: 2.9 };  // m : ellipse au sol, hors CD21 (véhicule inconnu) : toit, capot et leurs reflets
   // Ombre et reflets du véhicule sur le sol, autour de lui (ellipse CAR) : une voisine y compte son erreur attendue SHADE fois,
   // pour combler le sol caché par le véhicule de la photo affichée (ville d946f2cf-cddc-4476-a414-35aee429c05a,
@@ -662,7 +662,7 @@ const Dessus = (() => {
     const { data } = context.getImageData(0, 0, W, H), rowOf = (e) => -e * H / 180 - 0.5 + H / 2;
     const rows = new Float32Array(W);
     for (let x = 0; x < W; x++) {
-      const u = (x + 0.5) / W, r0 = Math.max(2, Math.floor(rowOf(outlineAt(EITHER, u) + OUTLINE_BAND)));
+      const u = (x + 0.5) / W, r0 = Math.max(2, Math.floor(rowOf(outlineAt(EITHER, u) + OUTLINE_BAND_UP)));
       const r1 = Math.min(H - 3, Math.floor(rowOf(Math.max(outlineAt(LOWEST, u) - OUTLINE_BAND, OUTLINE_FLOOR))));
       const grad = [];
       for (let y = r0; y < r1; y++) {  // bord horizontal : écart de couleur entre 2 lignes au-dessus et au-dessous
@@ -670,7 +670,9 @@ const Dessus = (() => {
         grad.push(Math.hypot(data[b] - data[a], data[b + 1] - data[a + 1], data[b + 2] - data[a + 2]));
       }
       const strong = OUTLINE_EDGE * Math.max(...grad);
-      rows[x] = r0 + grad.findIndex((v) => v >= strong);
+      let idx = grad.findIndex((v, i) => i > 0 && i + 1 < grad.length && v >= strong && v >= grad[i - 1] && v >= grad[i + 1]);
+      if (idx < 0) idx = grad.indexOf(Math.max(...grad));
+      rows[x] = r0 + idx;
     }
     // Forme d'un véhicule : médiane sur 9 colonnes (bords isolés dans l'herbe) ; fermeture sur ±12 colonnes (4°) : une encoche
     // étroite, impossible sur une carrosserie, est comblée sans gonfler le reste (15/07/2025, 3e222d68 : triangles sombres) ;
@@ -683,7 +685,8 @@ const Dessus = (() => {
       const top = Math.min(...[...Array(9)].map((__, d) => shape[(8 * k + d - 4 + W) % W]));
       // côtés : le bas des portières touche presque le logo, hors de la recherche ; 1° au-dessus de son bas au moins ; jamais
       // sous le plus bas des contours relevés (même Renault Clio)
-      return Math.round(Math.max(-(top + 0.5 - H / 2) * 180 / H + OUTLINE_MARGIN, OUTLINE_FLOOR + 1, LOWEST[k]) * 10) / 10;
+      return Math.round(Math.min(Math.max(-(top + 0.5 - H / 2) * 180 / H + OUTLINE_MARGIN, OUTLINE_FLOOR + 1, LOWEST[k]),
+        EITHER[k] + OUTLINE_BAND_UP) * 10) / 10;
     });
     // fermeture sur ±2 valeurs (±5,6°) : pas d'encoche d'une ou deux valeurs (rétroviseurs, 7e0cd23d), puis symétrie
     const close = (o, pick) => o.map((_, k) => pick(...[-2, -1, 0, 1, 2].map((d) => o[(k + d + 128) % 128])));
