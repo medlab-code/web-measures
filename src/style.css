@@ -776,6 +776,10 @@ details.plus > .bascules, details.plus > label.reglette { margin-top: 0.5rem; }
 #chute .pont { color: var(--pont); font-weight: 600; }  /* nom du pont en vert */
 #chute .dessus { color: var(--dessus); }  /* ce que le pont franchit en bleu */
 #chute .chute-reglage { margin-top: 0.3rem; font: inherit; font-size: 13px; cursor: pointer; }  /* hauteur de caméra du réglage */
+#informations #fiche-chute #chute-progres { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.25rem;
+  overflow: visible; white-space: normal; font-size: 0.85em; color: var(--discret); }
+#informations #fiche-chute #chute-progres[hidden] { display: none; }
+#chute-barre { width: 7rem; height: 0.55rem; accent-color: var(--panoramax); flex: none; }
 #fiche-chute .icone-fiche { color: var(--pont); }
 #calcul-inclinaison { cursor: pointer; }
 #calcul-inclinaison:hover { border-color: var(--discret); }

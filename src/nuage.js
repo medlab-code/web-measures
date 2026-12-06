@@ -495,9 +495,10 @@ const Nuage = (() => {
   const bridges = [], reads = new Map(), READS_MAX = 200, BRIDGES_MAX = 100;  // ponts déjà calculés ; points des nœuds déjà lus (dalle:adresse)
   /** Hauteur de chute du pont sous la photo (lon, lat), tronçon BD TOPO chain [[lon, lat]…] : { height, below } (m ; « sol »
    * ou « eau »), une fois par pont : même réponse sur toutes ses photos, quel que soit le tronçon ; null sans points classés
-   * pont ici (la hauteur se calcule alors autrement). */
-  async function bridgeFall(lon, lat, chain) {
-    const o = toL93(lon, lat);
+   * pont ici (la hauteur se calcule alors autrement). progress(texte, part) suit la lecture comme dans analyse(). */
+  async function bridgeFall(lon, lat, chain, progress = () => {}) {
+    const b0 = count.bytes, o = toL93(lon, lat);
+    progress("Recherche des dalles du nuage LiDAR HD");
     // Le long du tablier : nœuds proches de ce qu'on en connaît, jusqu'à n'en plus trouver de nouveau (pont plus long que son
     // tronçon BD TOPO ; bien moins de nœuds qu'un carré autour d'un long pont)
     let seeds = [o, ...chain.map((p) => toL93(...p))], found = null;
@@ -506,7 +507,7 @@ const Nuage = (() => {
       const room = DECK_REACH + 2 * DECK_CELL, xs = seeds.map((p) => p[0]), ys = seeds.map((p) => p[1]);
       const box = [Math.min(...xs) - room, Math.min(...ys) - room, Math.max(...xs) + room, Math.max(...ys) + room];
       const d = Math.max(box[2] - o[0], o[0] - box[0], box[3] - o[1], o[1] - box[1]) / 70000;  // degrés : large partout en métropole
-      const chunks = [];
+      const chunks = [], todo = [];
       for (const m of await tilesAround(lon, lat, d)) {
         const tile = await openTile(m.properties.url_npl), nodes = await nodesIn(tile, box);
         const deepest = Math.max(...nodes.map((n) => n.d));
@@ -515,17 +516,30 @@ const Nuage = (() => {
           const size = 2 * tile.half / 2 ** n.d, x0 = tile.center[0] - tile.half + n.x * size, y0 = tile.center[1] - tile.half + n.y * size;
           const near = seeds.some(([x, y]) => Math.hypot(Math.max(x0 - x, 0, x - x0 - size), Math.max(y0 - y, 0, y - y0 - size)) <= room);
           const id = `${tile.url}:${n.at}`;
-          if (near && !reads.has(id)) {
-            reads.set(id, await ground(tile, n, BRIDGE_CLASSES));
-            if (reads.size > READS_MAX) reads.delete(reads.keys().next().value);
-            added = true;
-          } else if (reads.has(id)) {
+          if (near && !reads.has(id)) todo.push([tile, n, id]);
+          else if (reads.has(id)) {
             const pts = reads.get(id);
             reads.delete(id);
             reads.set(id, pts);
+            chunks.push(pts);
           }
-          if (reads.has(id)) chunks.push(reads.get(id));
         }
+      }
+      for (const [done, [tile, n, id]] of todo.entries()) {
+        if (reads.has(id)) {
+          chunks.push(reads.get(id));
+          continue;
+        }
+        progress(`Lecture du nuage LiDAR HD ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
+          done / todo.length);
+        const pts = await ground(tile, n, BRIDGE_CLASSES);
+        reads.set(id, pts);
+        if (reads.size > READS_MAX) reads.delete(reads.keys().next().value);
+        chunks.push(pts);
+        added = true;
+      }
+      if (todo.length > 0) {
+        progress(`Lecture du nuage LiDAR HD 100 % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`, 1);
       }
       found = bridgeHeight(chunks, o);
       if (!found) return null;

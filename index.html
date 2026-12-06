@@ -365,7 +365,9 @@ enregistrée en PNG et copiée dans le presse-papiers">
             <!-- Photo sur un pont : son nom et la hauteur de chute ; ailleurs, chute et dévers des bords après « Profils » (voir App.fall) ; survol : explication -->
             <div id="fiche-chute" class="fiche-couche large chute-fiche">
               <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h20M4 9v10M20 9v10M4 15c4-5 12-5 16 0"/></svg></span>
-              <div class="nom-couche"><p id="chute" hidden></p></div>
+              <div class="nom-couche"><p id="chute" hidden></p>
+                <p id="chute-progres" hidden><progress id="chute-barre" max="1" aria-label="Avancement du calcul de la hauteur de chute"></progress>
+                  <span id="chute-progres-texte" aria-live="polite"></span></p></div>
             </div>
             <!-- Inclinaison retenue pour la photo (src/calage.js) et rappel quand elle n'est pas calée ; un clic ouvre le panneau du calage -->
             <div id="calcul-inclinaison" class="fiche-couche large" role="button" tabindex="0" aria-controls="calage-panneau"

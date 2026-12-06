@@ -864,18 +864,35 @@ import { pourUtilisateur } from "./erreurs.js";
 
   /** Redessine tout : texte de la mesure, état de la photo, repères, carte, résultats. */
   /** Hauteur de chute d'un pont demandée par App.fall : nuage LiDAR lu une fois par demande, réponse rendue au calcul. */
-  let bridgeReading = null;
+  let bridgeReading = null, bridgeProgress = null;
+  function updateBridgeProgress(fall) {
+    const wrap = $("#chute-progres"), bar = $("#chute-barre"), label = $("#chute-progres-texte");
+    const lidar = Boolean(fall?.lidar && bridgeReading === fall.lidar.key);
+    const rtkWaiting = Boolean(fall && !fall.edges && !fall.abords && !fall.lidar && /en cours\s*$/.test(fall.text || ""));
+    const active = lidar || rtkWaiting;
+    wrap.hidden = !active;
+    if (!active) return;
+    if (lidar && bridgeProgress?.key === fall.lidar.key && bridgeProgress.part !== undefined) bar.value = bridgeProgress.part;
+    else bar.removeAttribute("value");
+    label.textContent = (lidar && bridgeProgress?.key === fall.lidar.key && bridgeProgress.text) || "";
+  }
   async function readBridgeFall(ask) {
     if (bridgeReading === ask.key) return;
     bridgeReading = ask.key;
+    bridgeProgress = { key: ask.key, text: "", part: undefined };
+    updateBridgeProgress(etat.fallNow);
     let answer;
     try {
-      answer = await Nuage.bridgeFall(ask.lon, ask.lat, ask.chain) || { none: true };
+      answer = await Nuage.bridgeFall(ask.lon, ask.lat, ask.chain, (text, part) => {
+        bridgeProgress = { key: ask.key, text, part };
+        updateBridgeProgress(etat.fallNow);
+      }) || { none: true };
     } catch (error) {
       console.warn("Hauteur de chute : nuage LiDAR illisible", error);
       answer = { error: true };
     }
     bridgeReading = null;
+    bridgeProgress = null;
     refresh(etat.app.use_bridge_lidar(ask.key, JSON.stringify(answer)));
   }
 
@@ -932,6 +949,7 @@ import { pourUtilisateur } from "./erreurs.js";
     etat.edgeProfile = fall?.profile ? fall : null;
     etat.fallNow = fall;
     if (fall?.lidar) readBridgeFall(fall.lidar);
+    updateBridgeProgress(fall);
     reglages.updateProfile(fall, playing());  // bouton « Profil en travers » : grisé en lecture et sur un pont ; fenêtre du profil à l'arrivée du calcul
     // Nom du pont en vert, « Au-dessus de … » en bleu, puis la hauteur
     const chuteKey = JSON.stringify([bridge, rest, fall?.ask || ""]);
