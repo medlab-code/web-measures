@@ -138,12 +138,17 @@ const Profil = (() => {
 
   // Largeur réelle d'un texte (canvas hors écran, police des étiquettes lue une fois dans la page), en cache par texte et
   // taille ; repli sur l'estimation (ratio × taille par caractère) si le canvas ou la police sont indisponibles
-  const widths = new Map();
+  const widths = new Map(), WIDTHS_MAX = 1000;
   let measuring;  // contexte 2D, ou null s'il est indisponible
   let family;
   function textWidth(text, size, weight = 400, ratio = 0.56) {
     const key = `${weight}|${size}|${text}`;
-    if (widths.has(key)) return widths.get(key);
+    if (widths.has(key)) {
+      const w = widths.get(key);
+      widths.delete(key);
+      widths.set(key, w);
+      return w;
+    }
     let w = text.length * size * ratio;
     try {
       if (measuring === undefined) {
@@ -164,6 +169,7 @@ const Profil = (() => {
       }
     } catch { measuring = null; }
     widths.set(key, w);
+    if (widths.size > WIDTHS_MAX) widths.delete(widths.keys().next().value);
     return w;
   }
 
@@ -278,7 +284,7 @@ const Profil = (() => {
       for (let k = 1; k < poly.length; k++) {  // un segment, puis son point d'arrivée (along d'une ligne à deux points)
         const [x0, y0] = poly[k - 1], [x1, y1] = poly[k], n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / SAMPLE_STEP));
         for (let i = 0; i < n; i++) push(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n);
-        push(x1 + (x1 - x1) * 0 / 1, y1 + (y1 - y1) * 0 / 1);
+        push(x1, y1);
       }
     };
     const result = { textes: 0, lignes: 0 };
