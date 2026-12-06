@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Tests de relief.py : diagnostic du relief LiDAR HD, porté de `diagnoseRelief` de src/dessus.js (ticket #67).
+"""Tests de relief.py : diagnostic du relief LiDAR HD, porté de `diagnoseRelief` (src/dessus-terrain.js, ticket #67).
 
 Scènes synthétiques à réponse connue : les mêmes grilles que tests/essai-dessus.html (plan, trous, rupture, bruit, pente forte), mêmes
-conclusions ; et les constantes du diagnostic, relues dans src/dessus.js, qui doivent être celles d'ici."""
+conclusions ; et les constantes du diagnostic, relues dans src/dessus-terrain.js et src/dessus-cv.js, qui doivent être celles d'ici."""
 
 import os
 import re
@@ -13,7 +13,8 @@ import unittest
 from support import module
 
 relief = module("core.relief")
-JS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src", "dessus.js")
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src")
+JS_FILES = ("dessus-terrain.js", "dessus-cv.js")
 
 
 def diagnose(f, heading=0.0, under=None):
@@ -23,9 +24,12 @@ def diagnose(f, heading=0.0, under=None):
 
 class Constants(unittest.TestCase):
     def test_same_as_dessus_js(self):
-        """Seuils et zone utile : ceux de src/dessus.js (toute modification se fait des deux côtés)."""
-        with open(JS, encoding="utf-8") as f:
-            code = f.read()
+        """Seuils et zone utile : ceux de src/dessus-terrain.js et src/dessus-cv.js (toute modification se fait des deux côtés)."""
+        parts = []
+        for name in JS_FILES:
+            with open(os.path.join(SRC, name), encoding="utf-8") as f:
+                parts.append(f.read())
+        code = "\n".join(parts)
 
         def js(name):
             return float(re.search(r"\b%s = ([0-9.]+)" % name, code).group(1))
