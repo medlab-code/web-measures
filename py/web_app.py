@@ -107,6 +107,8 @@ class RankPrecisionChecker(precision.PrecisionChecker):
         self._items = {}  # séquence -> photo dont la vérification a été demandée (rang, adresse de la séquence)
 
     def _check_sequence(self, item, sequence, lon, lat, done):
+        if len(self._items) >= 200:
+            self._items.pop(next(iter(self._items)))
         self._items[sequence] = item
         super()._check_sequence(item, sequence, lon, lat, done)
 
