@@ -1229,6 +1229,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #aller-photo label { display: block; margin-bottom: 0.25rem; color: var(--discret); }
 #aller-photo .ligne-aller { display: flex; gap: 0.4rem; }
 #aller-photo input { flex: 1; min-width: 0; font-size: 13px; }
+#aller-photo .boutons { margin-top: 0.45rem; }
 #aller-photo .aide { margin: 0.3rem 0 0; }
 
 /* Repères dans la photo et étiquettes sur la carte : mêmes couleurs que le plugin QGIS */

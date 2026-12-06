@@ -31,7 +31,7 @@ const Favoris = {
       }
       // Photo changée (quel qu'en soit le moyen) : la saisie de « Aller à une photo » et son message sont effacés
       $("#id-photo").value = "";
-      $("#aller-photo button").disabled = true;
+      $("#aller-photo button[type=submit]").disabled = true;
       $("#aller-photo .aide").hidden = true;
       const p = feature.properties || {};
       // En-tête : date de prise de vue, producteur et caméra
@@ -63,7 +63,7 @@ const Favoris = {
 
     // Aller à une photo par son identifiant (ou un lien Panoramax qui le contient)
     $("#id-photo").addEventListener("input", () => {
-      $("#aller-photo button").disabled = !$("#id-photo").value.trim();  // champ vide : sans effet
+      $("#aller-photo button[type=submit]").disabled = !$("#id-photo").value.trim();  // champ vide : sans effet
       $("#aller-photo .aide").hidden = true;  // message périmé dès qu'on retape
     });
     $("#aller-photo").addEventListener("submit", async (event) => {
@@ -93,7 +93,7 @@ const Favoris = {
     // Photo aléatoire : tirée parmi celles qui passent le filtre (instance, producteur, date, type, précision GPS)
     $("#photo-aleatoire").addEventListener("click", async () => {
       const button = $("#photo-aleatoire");
-      const help = $("#photo-hasard .aide");
+      const help = $("#aller-photo .aide");
       button.disabled = true;  // grisé pendant le tirage
       help.hidden = true;
       const attente = Attente.start($("#vue"), { icone: Attente.icones.de, message: "" });  // au centre de la visionneuse
