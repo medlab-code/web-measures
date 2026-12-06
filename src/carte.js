@@ -2014,19 +2014,20 @@ const Carte = (() => {
     return req;
   }
 
-  const ESSAIS_PHOTO_ALEATOIRE = 6;  // tirages de séquence avant de renoncer (un tirage tombe souvent hors filtre)
+  const ESSAIS_PHOTO_ALEATOIRE = 10;  // tirages avant de renoncer (un tirage tombe souvent hors filtre)
 
   /**
    * Photo (fiche STAC) tirée au hasard sur l'instance courante, parmi celles qui passent le filtre `accept`
-   * (fiche -> booléen). Par essai (`ESSAIS_PHOTO_ALEATOIRE` au plus, 2 requêtes chacun) : une séquence au hasard (date de création tirée
-   * entre `since` ou 2022 et maintenant, première séquence créée ensuite, du producteur `producer` si donné),
-   * puis un instant au hasard dans sa durée et 20 photos à partir de lui, dont une est tirée parmi celles qui
-   * passent `accept`. Séquences et instants ne sont pas équiprobables (une séquence isolée dans le temps est plus
-   * souvent tirée) ; rend null si aucun essai n'aboutit.
+   * (fiche -> booléen). Respecte le filtre par séquence (`sequence`, sinon `sequenceFilter` actif sur la carte),
+   * la date minimale (`since`), le type (`kind`), la précision GPS (`maxGps`) et le producteur (`producer`).
+   * Par essai (`ESSAIS_PHOTO_ALEATOIRE` au plus) : sélection d'une séquence dans l'intervalle réel des dates de
+   * création (ou de la séquence imposée), puis d'un instant au hasard dans sa durée, puis d'une photo parmi
+   * celles retournées qui passent `accept` ; rend null si aucun essai n'aboutit.
    */
-  async function randomPhoto(accept, { since = null, producer = null } = {}) {
-    const get = async (path, params) => {
-      const response = await fetch(`${apiUrl}/${path}?${new URLSearchParams(params)}`);
+  async function randomPhoto(accept, { since = null, kind = null, maxGps = null, producer = null, sequence = sequenceFilter } = {}) {
+    const get = async (path, params = {}) => {
+      const qs = Object.keys(params).length ? `?${new URLSearchParams(params)}` : "";
+      const response = await fetch(`${apiUrl}/${path}${qs}`);
       if (!response.ok) {
         // Détail donné par l'API (« message »), s'il y en a un
         let detail = "";
@@ -2035,24 +2036,81 @@ const Carte = (() => {
       }
       return response.json();
     };
-    const start = since ? Date.parse(since) : Date.UTC(2022, 0, 1);
-    // Producteur : ses séquences sont les « enfants » de sa collection d'utilisateur (le méta-catalogue n'en a pas :
-    // le filtre `accept` seul s'applique alors). Sinon : toutes les séquences de l'instance.
-    const byProducer = producer && apiUrl !== META_API;
-    for (let attempt = 0; attempt < ESSAIS_PHOTO_ALEATOIRE; attempt++) {
-      const created = new Date(start + Math.random() * Math.max(0, Date.now() - start)).toISOString();
-      const params = { limit: 1, sortby: "+created", filter: `created > '${created}'` };
-      const collection = byProducer
-        ? ((await get(`users/${encodeURIComponent(producer)}/collection`, params)).links || []).find((l) => l.rel === "child")
-        : ((await get("collections", params)).collections || [])[0];
+    const sinceMs = since ? Date.parse(since) : null;
+    const temporalBounds = (collection) => {
       const [from, to] = ((collection?.extent?.temporal?.interval || [])[0] || []).map((d) => Date.parse(d));
-      if (!collection || !(to >= from)) continue;
-      const at = new Date(from + Math.random() * (to - from)).toISOString();
+      if (!(to >= from)) return null;
+      if (sinceMs != null && to < sinceMs) return null;
+      return [from, to];
+    };
+    const pickInCollection = async (collectionId, [from, to], limit = 20, atStart = false) => {
+      const lo = sinceMs != null ? Math.max(from, sinceMs) : from;
+      const at = atStart ? lo : lo + Math.random() * (to - lo);
       const features = (await get("search", {
-        collections: collection.id, datetime: `${at}/..`, sortby: "+ts", limit: 20,
+        collections: collectionId, datetime: `${new Date(at).toISOString()}/..`, sortby: "+ts", limit,
       })).features || [];
       const accepted = features.filter((f) => accept(f));
-      if (accepted.length) return accepted[Math.floor(Math.random() * accepted.length)];
+      return accepted.length ? accepted[Math.floor(Math.random() * accepted.length)] : null;
+    };
+
+    // Cas 1 : filtre par séquence actif sur la carte
+    if (sequence) {
+      const collection = await get(`collections/${encodeURIComponent(sequence)}`);
+      const bounds = temporalBounds(collection);
+      if (!bounds) return null;
+      for (let attempt = 0; attempt < ESSAIS_PHOTO_ALEATOIRE; attempt++) {
+        const lastAttempt = attempt === ESSAIS_PHOTO_ALEATOIRE - 1;
+        const feature = await pickInCollection(sequence, bounds, lastAttempt ? 100 : 20, lastAttempt);
+        if (feature) return feature;
+      }
+      return null;
+    }
+
+    // Cas 2 : tirage sur l'instance (avec ou sans producteur)
+    const listCollections = async (extra) => {
+      if (producer && apiUrl !== META_API) {
+        const data = await get(`users/${encodeURIComponent(producer)}/collection`, extra);
+        return (data.links || []).filter((l) => l.rel === "child");
+      }
+      const params = { ...extra };
+      if (producer) {
+        const byProvider = `provider_id = '${producer}'`;
+        params.filter = params.filter ? `${byProvider} AND ${params.filter}` : byProvider;
+      }
+      return (await get("collections", params)).collections || [];
+    };
+    const [first, last] = await Promise.all([
+      listCollections({
+        limit: 1, sortby: "+created",
+        ...(sinceMs != null ? { filter: `created > '${new Date(sinceMs - 1000).toISOString()}'` } : {}),
+      }),
+      listCollections({ limit: 1, sortby: "-created" }),
+    ]);
+    if (!first[0] || !last[0]) return null;
+    const start = Date.parse(first[0].created);
+    const end = Date.parse(last[0].created);
+    if (!(end >= start)) return null;
+
+    const matchesKindSummary = (collection) => {
+      if (!kind) return true;
+      const list = collection.summaries?.["pers:interior_orientation"];
+      if (!Array.isArray(list) || !list.length) return true;  // inconnu au niveau séquence : tranché photo par photo
+      return list.some((o) => ((Number(o?.field_of_view) || 0) >= 360) === (kind === "360"));
+    };
+
+    for (let attempt = 0; attempt < ESSAIS_PHOTO_ALEATOIRE; attempt++) {
+      const created = new Date(start - 1000 + Math.random() * (end - start + 1000)).toISOString();
+      const candidates = (await listCollections({
+        limit: 10, sortby: "+created", filter: `created > '${created}'`,
+      })).filter((c) => temporalBounds(c) && matchesKindSummary(c));
+      if (!candidates.length) continue;
+      const gpsCandidates = maxGps != null
+        ? candidates.filter((c) => c["quality:horizontal_accuracy"] != null && Number(c["quality:horizontal_accuracy"]) <= maxGps)
+        : [];
+      const pool = gpsCandidates.length ? gpsCandidates : candidates;
+      const collection = pool[Math.floor(Math.random() * pool.length)];
+      const feature = await pickInCollection(collection.id, temporalBounds(collection));
+      if (feature) return feature;
     }
     return null;
   }

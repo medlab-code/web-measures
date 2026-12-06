@@ -90,7 +90,7 @@ const Favoris = {
         help.textContent = echec("Recherche impossible", error, "Recherche d'une photo par identifiant :");
       }
     });
-    // Photo aléatoire : tirée parmi celles qui passent le filtre (instance, producteur, date, type, précision GPS)
+    // Photo aléatoire : tirée parmi celles qui passent le filtre (instance, producteur, date, type, précision GPS, séquence)
     $("#photo-aleatoire").addEventListener("click", async () => {
       const button = $("#photo-aleatoire");
       const help = $("#aller-photo .aide");
@@ -98,8 +98,10 @@ const Favoris = {
       help.hidden = true;
       const attente = Attente.start($("#vue"), { icone: Attente.icones.de, message: "" });  // au centre de la visionneuse
       try {
-        const { since, producer } = currentFilter();
-        const feature = await Carte.randomPhoto(passesFilter, { since, producer: producer ? producer[0] : null });
+        const { since, kind, max_gps, producer } = currentFilter();
+        const feature = await Carte.randomPhoto(passesFilter, {
+          since, kind, maxGps: max_gps, producer: producer ? producer[0] : null,
+        });
         if (!feature) {
           help.hidden = false;
           help.textContent = "Aucune photo ne correspond aux filtres (réessayez, ou élargissez le filtre).";

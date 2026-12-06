@@ -1136,9 +1136,25 @@ import { pourUtilisateur } from "./erreurs.js";
     return Object.values(currentFilter()).some((v) => v != null);
   }
 
-  /** La photo (fiche STAC) passe-t-elle le filtre ? Tant que le calcul se charge, un filtre actif refuse tout. */
+  /** La photo (fiche STAC) passe-t-elle le filtre ? Repli en JS tant que le calcul (Pyodide) se charge. */
   function passesFilter(feature) {
-    return etat.app ? etat.app.filter_matches(JSON.stringify(feature)) : !filterActive();
+    if (etat.app) return etat.app.filter_matches(JSON.stringify(feature));
+    const f = currentFilter();
+    const p = feature?.properties || {};
+    if (f.since && String(p.datetime || "").slice(0, 10) < f.since) return false;
+    if (f.kind) {
+      const fov = Number(p["pers:interior_orientation"]?.field_of_view) || 0;
+      if ((fov >= 360) !== (f.kind === "360")) return false;
+    }
+    if (f.max_gps != null) {
+      const gps = p["quality:horizontal_accuracy"];
+      if (gps == null || Number(gps) > f.max_gps) return false;
+    }
+    if (f.producer) {
+      const ids = new Set((feature?.providers || p.providers || []).map((x) => x?.id));
+      if (!ids.has(f.producer[0])) return false;
+    }
+    return true;
   }
 
   function applyFilter(save = true) {
