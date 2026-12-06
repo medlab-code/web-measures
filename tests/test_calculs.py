@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py"))
 import web_app  # noqa: E402
 import web_chutes  # noqa: E402
 import web_nez  # noqa: E402
+import web_pose  # noqa: E402
 import web_profils  # noqa: E402
 import web_tilt  # noqa: E402
 from core import autotilt, calibration, capture, host, precision, roads, triangulation  # noqa: E402
@@ -28,6 +29,7 @@ from core import autotilt, calibration, capture, host, precision, roads, triangu
 HOST = {name: getattr(host, name) for name in host.SERVICES}  # cœur sans hôte : pas de réseau, calcul immédiat
 
 App = web_app.App
+Pose = web_pose.Pose
 app = App.__new__(App)  # seulement les constantes de la classe
 
 
@@ -152,20 +154,22 @@ class VueDessus(unittest.TestCase):
         a.calibration, a.tilts, a.quality = Cal, Tilts, {"precise": True, "lidar": True, "height": 2.4, "spread": 0.02}
         a.item = {"id": "p", "collection": "s", "geometry": {"coordinates": [5.0, 47.0, 300.0]},
                   "properties": {"view:azimuth": 40, "pers:interior_orientation": {"field_of_view": field_of_view}}}
-        a.birdeye_items, a.birdeye_checks = [dict(a.item, id="v", geometry={"coordinates": [5.0, 47.00005]})], (Tilts,)
         a.fall_cells, a.fall_retry, a.fall_error, a.tool = {roads._cell(5.0, 47.0): []}, {}, {}, types.SimpleNamespace(camera_height=2.1)
         a.roads, a.neighbours, a._bridge_waiting_items = roads.RoadAxisProvider(), {}, {}
         a.roads._sections[roads._cell(5.0, 47.0)] = []  # tronçons BD TOPO de la maille : aucun
-        a.birdeye_loose, a.birdeye_far_items = {}, []
         a.nez = web_nez.Nez(a)
+        a.pose = Pose(None)
+        a.pose.app = a
+        a.pose.birdeye_items, a.pose.birdeye_checks = [dict(a.item, id="v", geometry={"coordinates": [5.0, 47.00005]})], (Tilts,)
+        a.pose.birdeye_loose, a.pose.birdeye_far_items = {}, []
         return a
 
     def test_defaut_de_roulis(self):
         """Défaut de roulis de la caméra (profil de campagne) : CD21, campagnes 2025 et 2026 (jusqu'au 11/06) ; ni avant, ni après, ni ailleurs."""
-        a = App.__new__(App)
+        a = Pose()
         photo = lambda producer, date: {"providers": [{"id": producer}], "properties": {"datetime": date}}
-        self.assertEqual(a._roll_defect(photo(App.FLEET_PRODUCER, "2025-07-03T10:53:25Z")), 1.0)  # penché à droite de 1° (convention du véhicule)
-        for producer, date in ((App.FLEET_PRODUCER, "2024-12-31T23:00:00Z"), (App.FLEET_PRODUCER, "2026-06-12T09:00:00Z"),
+        self.assertEqual(a._roll_defect(photo(Pose.FLEET_PRODUCER, "2025-07-03T10:53:25Z")), 1.0)  # penché à droite de 1° (convention du véhicule)
+        for producer, date in ((Pose.FLEET_PRODUCER, "2024-12-31T23:00:00Z"), (Pose.FLEET_PRODUCER, "2026-06-12T09:00:00Z"),
                                ("autre", "2025-07-03T10:53:25Z")):
             self.assertEqual(a._roll_defect(photo(producer, date)), 0.0)
         self.assertEqual(a._roll_defect({}), 0.0)  # sans producteur ni date
@@ -179,28 +183,28 @@ class VueDessus(unittest.TestCase):
         self.assertTrue(any("chevauchent" in p for p in web_profils.check_profiles(broken)))
         self.assertTrue(any("champ manquant (height)" in p for p in web_profils.check_profiles([{**profiles[0], "height": None}])))
         self.assertTrue(any("n'est pas avant" in p for p in web_profils.check_profiles([dict(profiles[0], end="2025-01-01")])))
-        a = App.__new__(App)
+        a = Pose()
         photo = lambda producer, date: {"providers": [{"id": producer}], "properties": {"datetime": date}}
-        low, high = (a._profile(photo(App.FLEET_PRODUCER, d)) for d in ("2025-06-23T12:39:00Z", "2025-06-24T12:12:00Z"))
+        low, high = (a._profile(photo(Pose.FLEET_PRODUCER, d)) for d in ("2025-06-23T12:39:00Z", "2025-06-24T12:12:00Z"))
         self.assertEqual((low["id"], low["height"], low["roll"]), ("cd21-2025-renault-clio5-blanche", 1.93, 1.0))
         self.assertEqual((high["id"], high["height"], high["roll"], high["height_sigma"], high["roll_sigma"]), ("cd21-2025-renault-captur-bleu", 2.07, 1.0, 0.04, 1.0))
-        self.assertEqual(a._mount_height(photo(App.FLEET_PRODUCER, "2025-06-23T12:39:00Z")), (1.93, 0.04))
-        self.assertEqual(a._fleet_mount(photo(App.FLEET_PRODUCER, "2025-06-24T00:00:00Z")), 2.07)
-        for producer, date in (("autre", "2025-07-03T10:53:25Z"), (App.FLEET_PRODUCER, "2024-12-31T23:00:00Z"), (App.FLEET_PRODUCER, "2026-06-12T00:00:00Z")):
+        self.assertEqual(a._mount_height(photo(Pose.FLEET_PRODUCER, "2025-06-23T12:39:00Z")), (1.93, 0.04))
+        self.assertEqual(a._fleet_mount(photo(Pose.FLEET_PRODUCER, "2025-06-24T00:00:00Z")), 2.07)
+        for producer, date in (("autre", "2025-07-03T10:53:25Z"), (Pose.FLEET_PRODUCER, "2024-12-31T23:00:00Z"), (Pose.FLEET_PRODUCER, "2026-06-12T00:00:00Z")):
             self.assertIsNone(web_profils.profile_of(photo(producer, date)))
         self.assertIsNone(web_profils.profile_of({}))
-        p26 = web_profils.profile_of(photo(App.FLEET_PRODUCER, "2026-06-11T08:00:00Z"))  # fiche 2026 (Renault Clio 5 blanche, fin exclue au 12/06)
+        p26 = web_profils.profile_of(photo(Pose.FLEET_PRODUCER, "2026-06-11T08:00:00Z"))  # fiche 2026 (Renault Clio 5 blanche, fin exclue au 12/06)
         self.assertEqual((p26["id"], p26["height"]), ("cd21-2026-renault-clio5-blanche", 1.93))
-        self.assertIsNone(web_profils.profile_of(photo(App.FLEET_PRODUCER, "2026-06-12T08:00:00Z")))
-        self.assertEqual(web_profils.profile_of(photo(App.FLEET_PRODUCER, "2025-12-31T10:00:00Z"))["id"], "cd21-2025-renault-captur-bicolore")
+        self.assertIsNone(web_profils.profile_of(photo(Pose.FLEET_PRODUCER, "2026-06-12T08:00:00Z")))
+        self.assertEqual(web_profils.profile_of(photo(Pose.FLEET_PRODUCER, "2025-12-31T10:00:00Z"))["id"], "cd21-2025-renault-captur-bicolore")
         for date, ident, vehicle in (("2025-06-23", "cd21-2025-renault-clio5-blanche", "Renault Clio 5 blanche"), ("2025-07-08", "cd21-2025-renault-captur-bleu", "Renault Captur bleu (1re génération probable)"),
                                      ("2025-07-10", "cd21-2025-renault-captur-bicolore", "Renault Captur bicolore (2019)"), ("2026-06-11", "cd21-2026-renault-clio5-blanche", "Renault Clio 5 blanche")):
-            p = web_profils.profile_of(photo(App.FLEET_PRODUCER, date + "T10:00:00Z"))
+            p = web_profils.profile_of(photo(Pose.FLEET_PRODUCER, date + "T10:00:00Z"))
             self.assertEqual((p["id"], p["vehicle"]), (ident, vehicle))
         # contour du véhicule masqué : par véhicule (#76), même contour pour les deux Clio 5 blanches
-        self.assertEqual([web_profils.profile_of(photo(App.FLEET_PRODUCER, d + "T10:00:00Z"))["outline"] for d in ("2025-06-23", "2025-07-08", "2025-07-10", "2026-06-11")],
+        self.assertEqual([web_profils.profile_of(photo(Pose.FLEET_PRODUCER, d + "T10:00:00Z"))["outline"] for d in ("2025-06-23", "2025-07-08", "2025-07-10", "2026-06-11")],
                          ["clio5-blanche", "captur-bleu", "captur-bicolore", "clio5-blanche"])
-        info = a._profile_info(photo(App.FLEET_PRODUCER, "2025-08-01T10:00:00Z"))
+        info = a._profile_info(photo(Pose.FLEET_PRODUCER, "2025-08-01T10:00:00Z"))
         self.assertEqual(info["outline"], "captur-bicolore")
         self.assertEqual((info["label"], info["first"], info["end"]), ("CD21 2025, Renault Captur bicolore (2019)", "2025-07-10", "2026-01-01"))
 
@@ -242,7 +246,7 @@ class VueDessus(unittest.TestCase):
         """Photo du CD21 (producteur) signalée à la vue du dessus (hauteur par monture) ; autre producteur : non."""
         a = self.app_on(360)
         self.assertFalse(json.loads(a.birdeye_pose())["fleet"])
-        a.item["providers"] = [{"id": App.FLEET_PRODUCER, "roles": ["producer"]}]
+        a.item["providers"] = [{"id": Pose.FLEET_PRODUCER, "roles": ["producer"]}]
         self.assertTrue(json.loads(a.birdeye_pose())["fleet"])
         pose = json.loads(a.birdeye_pose())  # #59 : la pose donne la source de la hauteur et l'écart RTK − sol à part (étiquette Bird Eye)
         self.assertEqual((pose["height_source"], pose["rtk_height"]), ("altitude GPS", 2.4))
@@ -260,10 +264,10 @@ class VueDessus(unittest.TestCase):
         a = self.app_on(360)
         pose = json.loads(a.birdeye_pose())
         self.assertEqual(pose["width_depth"], round(web_nez.NOSE_DISTANCE_DEFAULT + web_nez.NOSE_FAR_DEFAULT, 2))
-        self.assertEqual(pose["width_depth"], round(a.nez._nose_range(a._fleet_mount(a.item))[1], 2))
+        self.assertEqual(pose["width_depth"], round(a.nez._nose_range(a.pose._fleet_mount(a.item))[1], 2))
         self.assertEqual([n["width_depth"] for n in pose["neighbours"]], [pose["width_depth"]])
         self.assertEqual(pose["width_reach"], web_nez.NOSE_REACH)  # portée latérale de la droite, même source
-        a.item["providers"] = [{"id": App.FLEET_PRODUCER, "roles": ["producer"]}]
+        a.item["providers"] = [{"id": Pose.FLEET_PRODUCER, "roles": ["producer"]}]
         a.item.setdefault("properties", {})["datetime"] = "2025-07-07T05:56:32Z"  # monture de 2,07 m : nez à 4,8 m
         self.assertEqual(json.loads(a.birdeye_pose())["width_depth"], round(4.8 + web_nez.NOSE_FAR_DEFAULT, 2))
 
@@ -333,7 +337,7 @@ class VueDessus(unittest.TestCase):
         7dcdccf9-3c52-4c54-bc5b-de72740a7967) ; date hors campagne : le réglage."""
         def pose_on(date):
             a = self.app_on(360)
-            a.item["providers"] = [{"id": App.FLEET_PRODUCER}]
+            a.item["providers"] = [{"id": Pose.FLEET_PRODUCER}]
             a.item.setdefault("properties", {})["datetime"] = date
             h = math.radians(40.0)
             line = [list(triangulation._geographic(t * math.sin(h), t * math.cos(h), 5.0, 47.0)) for t in (-20.0, 20.0)]
@@ -368,7 +372,7 @@ class VueDessus(unittest.TestCase):
         self.assertEqual((res["reason"], res["loose"]["sigma"]), (web_tilt.FEW_EDGES, 0.42))
         a = self.app_on(360)
         a.calibration.tilt = staticmethod(lambda pic, photo_only=False: None)
-        a.birdeye_loose = {"p": res["loose"]}
+        a.pose.birdeye_loose = {"p": res["loose"]}
         pose = json.loads(a.birdeye_pose())
         self.assertEqual((pose["up"], pose["sigma"]), ([0.0, -0.052, 0.9986], 0.42))
         a.calibration.tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, -0.016, 0.9999), "sigma": 0.5})  # relais par le terrain
@@ -384,9 +388,9 @@ class VueDessus(unittest.TestCase):
                 done()
 
         a = self.app_on(360)
-        a.birdeye_checks, calls = (Checker(),), []
+        a.pose.birdeye_checks, calls = (Checker(),), []
         a.notify = lambda: calls.append(1)
-        a.birdeye_neighbours(json.dumps(a.birdeye_items))
+        a.birdeye_neighbours(json.dumps(a.pose.birdeye_items))
         self.assertEqual(calls, [1])
 
 
@@ -1383,6 +1387,8 @@ class CameraPont(unittest.TestCase):
         a.quality, a.item = quality, item or {"collection": "s"}
         a.calibration = types.SimpleNamespace(camera=lambda seq: calibrated)
         a.tool = types.SimpleNamespace(camera_height=1.9)
+        a.pose = Pose(None)
+        a.pose.app = a
         return a
 
     def test_ordre(self):
@@ -1400,7 +1406,7 @@ class CameraPont(unittest.TestCase):
         """#59 : photo du CD21 du 10/06/2025, position vérifiée, écart RTK − sol 2,06 m : la monture (1,93 m) prime, l'écart RTK − sol
         n'est qu'une borne ; autre producteur : 2,06 m « altitude GPS » ; sans rien : le réglage."""
         verified = {"count": 20, "precise": True, "lidar": True, "height": 2.06, "spread": 0.03}
-        item = {"collection": "s", "providers": [{"id": App.FLEET_PRODUCER}], "properties": {"datetime": "2025-06-10T10:00:00Z"}}
+        item = {"collection": "s", "providers": [{"id": Pose.FLEET_PRODUCER}], "properties": {"datetime": "2025-06-10T10:00:00Z"}}
         a = self.app(verified, item=item)
         self.assertEqual(a.camera_of(item, verified), (1.93, "monture", 0.04))
         self.assertEqual(a.camera_of(item, verified, sequence_only=True)[:2], (1.93, "monture"))
@@ -1409,17 +1415,17 @@ class CameraPont(unittest.TestCase):
         other = dict(item, providers=[{"id": "autre"}])
         self.assertEqual(a.camera_of(other, verified), (2.06, "altitude GPS", 0.03))
         self.assertEqual(a.camera_of(other, None), (1.9, None, 0.15))
-        used = a._camera_used(item)  # infobulle du réglage « Hauteur de caméra »
+        used = a.pose._camera_used(item)  # infobulle du réglage « Hauteur de caméra »
         self.assertEqual((used["height"], used["source"]), (1.93, "monture"))
         self.assertIn("Hauteur utilisée pour cette photo : 1,93 m (profil CD21 2025, Renault Clio 5 blanche)", used["text"])
-        self.assertIn("écart RTK − sol LiDAR, une borne", a._camera_used(other)["text"])
-        self.assertIn("(réglage)", self.app(None, item=other)._camera_used(other)["text"])
+        self.assertIn("écart RTK − sol LiDAR, une borne", a.pose._camera_used(other)["text"])
+        self.assertIn("(réglage)", self.app(None, item=other).pose._camera_used(other)["text"])
 
     def test_monture(self):
         """Photo du CD21 sans hauteur mesurée ni calée (sur un pont, 13/11/2026) : la monture de sa date, sans rien demander ;
         aussi pour les objets posés au sol, et dans l'export ; pas pour la vue du dessus (mount=False)."""
         declared = {"count": 0, "precise": True, "lidar": False, "height": None}
-        item = {"collection": "s", "providers": [{"id": App.FLEET_PRODUCER}], "properties": {"datetime": "2025-08-01T10:00:00Z"}}
+        item = {"collection": "s", "providers": [{"id": Pose.FLEET_PRODUCER}], "properties": {"datetime": "2025-08-01T10:00:00Z"}}
         a = self.app(declared, item=item)
         self.assertEqual(a._fall_camera(), (2.07, "monture", 0.04))
         self.assertEqual(a._camera_height(), 2.07)
@@ -2075,7 +2081,7 @@ class Parcours(unittest.TestCase):
         self.assertEqual(before["inclinaison_source"], "aucune")
         r = math.tan(math.radians(-3.5))
         norm = math.sqrt(1 + r * r)
-        self.app.birdeye_loose["p1"] = {"up": [r / norm, 0.0, 1 / norm], "sigma": 0.3}  # cap 0 : penchée de 3,5° vers l'ouest
+        self.app.pose.birdeye_loose["p1"] = {"up": [r / norm, 0.0, 1 / norm], "sigma": 0.3}  # cap 0 : penchée de 3,5° vers l'ouest
         after = json.loads(self.app.nose_line(5.0))
         self.assertEqual((after["inclinaison_source"], after["inclinaison_sigma"]), ("verticales (seuil élargi)", 0.3))
         gap = max(abs(a[2] - b[2]) for a, b in zip(before["points"], after["points"]))
@@ -2088,7 +2094,7 @@ class Parcours(unittest.TestCase):
         self.show("p1")
         r = math.tan(math.radians(-3.5))
         norm = math.sqrt(1 + r * r)
-        self.app.birdeye_loose["p1"] = {"up": [r / norm, 0.0, 1 / norm], "sigma": 0.3}
+        self.app.pose.birdeye_loose["p1"] = {"up": [r / norm, 0.0, 1 / norm], "sigma": 0.3}
         loose = json.loads(self.app.nose_line(5.0))
         r = math.tan(math.radians(2.0))
         norm = math.sqrt(1 + r * r)
@@ -2160,18 +2166,18 @@ class Parcours(unittest.TestCase):
         source = lambda: (cal.tilt(pic) or {}).get("source")
         self.show(pic)
         self.assertEqual((cal.tilt(pic), source()), (None, None))  # 7 : rien (UNCALIBRATED)
-        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         t = cal.tilt(pic)  # 6 : roulis par défaut de la campagne (+1°, penché à droite ; -1° pour le cœur) et tangage du profil (monture haute : +0,2°)
         self.assertEqual((t["source"], t["sigma"], t["fallback"]), ("roulis de campagne", calibration.UNCALIBRATED, True))
         for got, want in zip(t["up"], calibration.up_from_components(0.2, -1.0, 0.0)):
             self.assertAlmostEqual(got, want, places=6)
-        a._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # 5 : verticales à seuil élargi, avant le roulis par défaut de la campagne
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # 5 : verticales à seuil élargi, avant le roulis par défaut de la campagne
         self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("verticales (seuil élargi)", 0.4))
         self.assertNotIn("fallback", cal.tilt(pic))
-        core = a._core_auto_tilt
-        a._core_auto_tilt = lambda p: calibration.tilt_entry(self._up(-0.5), 0.6, "lidar")  # 4 : LiDAR, avant le seuil élargi
+        core = a.pose._core_auto_tilt
+        a.pose._core_auto_tilt = lambda p: calibration.tilt_entry(self._up(-0.5), 0.6, "lidar")  # 4 : LiDAR, avant le seuil élargi
         self.assertEqual(source(), "lidar")
-        a._core_auto_tilt = core
+        a.pose._core_auto_tilt = core
         cal.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": {"up": self._up(1.0), "count": 5, "sigma": 0.2}, "lidar": None}
         self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("verticales", 0.2))  # 3
         cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))
@@ -2186,7 +2192,7 @@ class Parcours(unittest.TestCase):
         a.birdeye_tilt_set(pic, "null")
         cal.clear_tilt(pic)
         del cal.auto[pic]
-        a.birdeye_loose.clear()
+        a.pose.birdeye_loose.clear()
         self.assertEqual(cal.tilt(pic, photo_only=True), None)  # photo seule : ni roulis par défaut de la campagne ni seuil élargi
         self.assertEqual(source(), "roulis de campagne")
         self.show(pic)  # même photo hors campagne : rien
@@ -2212,31 +2218,31 @@ class Parcours(unittest.TestCase):
         a, cal, pic = self.app, self.app.calibration, "p1"
         want = self._share(2.0)
         self.assertAlmostEqual(want, -1.4, delta=0.01)  # penché à gauche : négatif
-        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         self.assertEqual(self._roll_of(pic), ("roulis de campagne", 1.0))  # sans dévers : le défaut seul
         self._lidar(pic, 2.0)
         source, roll = self._roll_of(pic)
         self.assertEqual(source, "roulis de campagne")
         self.assertAlmostEqual(roll, 1.0 + want, places=6)  # CD21 2025 : défaut + part du dévers
-        self.assertAlmostEqual(a._roll_default(a.item, pic), 1.0 + want, places=9)
+        self.assertAlmostEqual(a.pose._roll_default(a.item, pic), 1.0 + want, places=9)
         self.assertTrue(cal.tilt(pic)["fallback"])
         self.assertEqual(cal.tilt(pic)["sigma"], calibration.UNCALIBRATED)
-        self.assertEqual(a._roll_label(a.item), "roulis par défaut (70 % du dévers + campagne 2025)")
+        self.assertEqual(a.pose._roll_label(a.item), "roulis par défaut (70 % du dévers + campagne 2025)")
         cal.set_bridge_photo(pic, True)  # pont : le sol sous l'ouvrage n'est pas la route
         self.assertEqual(self._roll_of(pic), ("roulis de campagne", 1.0))
-        self.assertEqual(a._roll_label(a.item), "roulis par défaut de la campagne 2025 seul")
+        self.assertEqual(a.pose._roll_label(a.item), "roulis par défaut de la campagne 2025 seul")
         cal.set_bridge_photo(pic, False)
         self._lidar(pic, 2.0, "RGE ALTI")  # terrain RGE ALTI : trop grossier pour le dévers
         self.assertEqual(self._roll_of(pic), ("roulis de campagne", 1.0))
         self._lidar(pic, 2.0, None)  # entrée d'une version précédente : source inconnue
         self.assertEqual(self._roll_of(pic), ("roulis de campagne", 1.0))
         self._lidar(pic, 2.0, "RGE ALTI")
-        self.assertIn("terrain RGE ALTI", a._roll_why(a.item))
+        self.assertIn("terrain RGE ALTI", a.pose._roll_why(a.item))
         self._lidar(pic, 2.0)
-        a._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # 5 : verticales à seuil élargi, avant le rang 6
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # 5 : verticales à seuil élargi, avant le rang 6
         self.assertEqual(self._roll_of(pic)[0], "verticales (seuil élargi)")
         self.assertAlmostEqual(self._roll_of(pic)[1], -2.0, places=6)  # inchangé : le dévers n'y est pas ajouté
-        a.birdeye_loose.clear()
+        a.pose.birdeye_loose.clear()
 
     SLOPE_OK = {"valid": 1.0, "rms": 0.01, "slope": 3.0, "rupture": 0.2, "reasons": []}
 
@@ -2245,7 +2251,7 @@ class Parcours(unittest.TestCase):
         self.app.calibration.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": None, "lidar": [slope, cross],
                                           "lidar_source": source, "relief": relief}
         self.app.calibration._tilts.clear()
-        self.app._flat_ground = lambda pose: False  # pas de pont à moins de BRIDGE_FLAT_RADIUS (BD TOPO non interrogée ici)
+        self.app.pose._flat_ground = lambda pose: False  # pas de pont à moins de BRIDGE_FLAT_RADIUS (BD TOPO non interrogée ici)
 
     @staticmethod
     def _ground_up(slope, cross, pitch=0.0, defect=0.0, share=0.7):
@@ -2260,17 +2266,17 @@ class Parcours(unittest.TestCase):
         ROUTE_* ; même verticale que la vue du dessus par la route (groundUp). Conditions : sol LiDAR HD, ni pont ni pont proche, relief non
         douteux ; sinon, le rang 6 d'avant (« roulis de campagne », UNCALIBRATED)."""
         a, cal, pic = self.app, self.app.calibration, "p1"
-        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)  # CD21 monture haute : défaut de roulis +1°, tangage +0,2°
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)  # CD21 monture haute : défaut de roulis +1°, tangage +0,2°
         self._route(pic, 3.0, 2.0)
         t = cal.tilt(pic)
         self.assertEqual((t["source"], t["fallback"], t["sigma"]), ("route (LiDAR HD) + profil", True, 1.0))
-        self.assertEqual((t["sigma_pitch"], t["sigma_roll"]), (App.ROUTE_PITCH_SIGMA, App.ROUTE_ROLL_SIGMA))
+        self.assertEqual((t["sigma_pitch"], t["sigma_roll"]), (Pose.ROUTE_PITCH_SIGMA, Pose.ROUTE_ROLL_SIGMA))
         for got, want in zip(t["up"], self._ground_up(3.0, 2.0, pitch=0.2, defect=1.0)):
             self.assertAlmostEqual(got, want, places=5)  # la vue du dessus par la route : la même verticale, à la précision des angles près
         pitch, roll = calibration.tilt_components(t["up"], 0.0)
         self.assertAlmostEqual(pitch, math.degrees(math.atan(math.tan(math.radians(3.0)) + math.tan(math.radians(0.2)))), places=6)
         self.assertAlmostEqual(-roll, 1.0 + self._share(2.0), places=5)  # roulis du véhicule : défaut + part du dévers
-        text = a._tilt_line()
+        text = a.pose._tilt_line()
         self.assertTrue(text[1])
         self.assertIn("route (LiDAR HD) + profil", text[0])
         self.assertIn("tangage +3,2°", text[0])
@@ -2281,15 +2287,15 @@ class Parcours(unittest.TestCase):
         for got, want in zip(t["up"], self._ground_up(3.0, 2.0)):
             self.assertAlmostEqual(got, want, places=5)
         # conditions non remplies : le rang 6 d'avant
-        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         old = ("roulis de campagne", calibration.UNCALIBRATED)
         for name, setup in (
                 ("RGE ALTI", lambda: self._route(pic, 3.0, 2.0, source="RGE ALTI")),
                 ("source inconnue", lambda: self._route(pic, 3.0, 2.0, source=None)),
                 ("relief douteux", lambda: self._route(pic, 3.0, 2.0, relief=dict(self.SLOPE_OK, reasons=["pente forte (9 %)"]))),
                 ("relief non lu", lambda: self._route(pic, 3.0, 2.0, relief=None)),
-                ("pont proche", lambda: (self._route(pic, 3.0, 2.0), setattr(a, "_flat_ground", lambda pose: True))),
-                ("ponts inconnus", lambda: (self._route(pic, 3.0, 2.0), setattr(a, "_flat_ground", lambda pose: None)))):
+                ("pont proche", lambda: (self._route(pic, 3.0, 2.0), setattr(a.pose, "_flat_ground", lambda pose: True))),
+                ("ponts inconnus", lambda: (self._route(pic, 3.0, 2.0), setattr(a.pose, "_flat_ground", lambda pose: None)))):
             setup()
             cal._tilts.clear()
             t = cal.tilt(pic)
@@ -2299,29 +2305,29 @@ class Parcours(unittest.TestCase):
         self.assertEqual(cal.tilt(pic)["source"], "roulis de campagne")
         cal.set_bridge_photo(pic, False)
         self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")
-        a._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # verticales à seuil élargi (5) : devant la route
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # verticales à seuil élargi (5) : devant la route
         self.assertEqual(cal.tilt(pic)["source"], "verticales (seuil élargi)")
-        a.birdeye_loose.clear()
+        a.pose.birdeye_loose.clear()
         cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))  # un objet à la main : complété par la route
         self.assertEqual(cal.tilt(pic)["source"], "clics + route (LiDAR HD) + profil")
-        self.assertIn("à la main, avec route (LiDAR HD) + profil", a._tilt_line()[0])
+        self.assertIn("à la main, avec route (LiDAR HD) + profil", a.pose._tilt_line()[0])
 
     def test_tangage_lu_sur_les_raccords(self):
         """Rang 3 bis : tangage lu par la vue du dessus sur les raccords (birdeye_tilt_set, pitch_read), relatif à la route (pente LiDAR HD
         ajoutée, pas le tangage du profil), roulis de la route ; devant le LiDAR et la route (6), derrière les verticales de la photo ;
         mesures de la photo recalculées à l'arrivée de la lecture ; sans route lisible (RGE ALTI, relief douteux), rien."""
         a, cal, pic = self.app, self.app.calibration, "p1"
-        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         self._route(pic, 3.0, 2.0)
         self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")  # sans lecture
         self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45})))  # la lecture arrive
         t = cal.tilt(pic)
-        self.assertEqual((t["source"], t["sigma"], t["sigma_pitch"]), ("tangage lu sur les raccords", 1.0, App.RACCORD_PITCH_SIGMA))
+        self.assertEqual((t["source"], t["sigma"], t["sigma_pitch"]), ("tangage lu sur les raccords", 1.0, Pose.RACCORD_PITCH_SIGMA))
         self.assertNotIn("fallback", t)
         for got, want in zip(t["up"], self._ground_up(3.0, 2.0, pitch=0.45, defect=1.0)):  # +0,45° lu, sans le +0,2° du profil
             self.assertAlmostEqual(got, want, places=5)
         self.assertFalse(a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45})))  # rien de changé
-        self.assertIn("tangage lu sur les raccords", a._tilt_line()[0])
+        self.assertIn("tangage lu sur les raccords", a.pose._tilt_line()[0])
         self.assertEqual(cal.tilt(pic, photo_only=True), None)  # la vue du dessus ne relit pas ce qu'elle a produit
         cal.auto[pic]["verticals"] = {"up": self._up(1.0), "count": 5, "sigma": 0.2}
         cal._tilts.clear()
@@ -2344,23 +2350,23 @@ class Parcours(unittest.TestCase):
         a, cal, pic = self.app, self.app.calibration, "p1"
         pitch_of = lambda: round(calibration.tilt_components(cal.tilt(pic)["up"], 0.0)[0], 6)
         for date, want in (("2025-05-28T05:40:22Z", 0.7), ("2025-07-03T10:53:25Z", 0.2), ("2026-06-11T08:00:00Z", 0.7)):
-            self.show(pic, date, App.FLEET_PRODUCER)
-            self.assertEqual(a._pitch_default(a.item)[0], want)
+            self.show(pic, date, Pose.FLEET_PRODUCER)
+            self.assertEqual(a.pose._pitch_default(a.item)[0], want)
             self.assertAlmostEqual(pitch_of(), want, places=5)
             self.assertTrue(cal.tilt(pic)["fallback"])
             self.assertEqual(cal.tilt(pic)["sigma"], calibration.UNCALIBRATED)  # la pente de la route n'est pas lue : l'incertitude reste
-        self.show(pic, "2025-05-28T05:40:22Z", App.FLEET_PRODUCER)
-        self.assertEqual(a._pitch_label(a.item), "tangage +0,7° de la campagne (profil, ±0,3°)")
-        self.assertIn("tangage +0,7° de la campagne", a._tilt_line()[0])
-        self.assertEqual(json.loads(a.calage_manuel())["pitch_label"], a._pitch_label(a.item))
-        a._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # tangage lu (verticales à seuil élargi) : rien ajouté
+        self.show(pic, "2025-05-28T05:40:22Z", Pose.FLEET_PRODUCER)
+        self.assertEqual(a.pose._pitch_label(a.item), "tangage +0,7° de la campagne (profil, ±0,3°)")
+        self.assertIn("tangage +0,7° de la campagne", a.pose._tilt_line()[0])
+        self.assertEqual(json.loads(a.calage_manuel())["pitch_label"], a.pose._pitch_label(a.item))
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # tangage lu (verticales à seuil élargi) : rien ajouté
         self.assertAlmostEqual(pitch_of(), 0.0, places=6)
-        a.birdeye_loose.clear()
+        a.pose.birdeye_loose.clear()
         self.show(pic)  # sans profil : tangage inconnu, comme avant
-        self.assertEqual((a._pitch_default(a.item), a._pitch_label(a.item)), ((0.0, None), "tangage inconnu"))
+        self.assertEqual((a.pose._pitch_default(a.item), a.pose._pitch_label(a.item)), ((0.0, None), "tangage inconnu"))
         self._lidar(pic, 2.0)
         self.assertAlmostEqual(pitch_of(), 0.0, places=6)
-        self.show(pic, "2025-05-28T05:40:22Z", App.FLEET_PRODUCER)
+        self.show(pic, "2025-05-28T05:40:22Z", Pose.FLEET_PRODUCER)
         self.assertEqual(json.loads(a.birdeye_pose())["pitch_default"], 0.7)  # transmis à la vue du dessus (réglette, src/dessus.js)
         self.assertEqual(json.loads(a.birdeye_pose())["pitch_default_sigma"], 0.3)
 
@@ -2381,7 +2387,7 @@ class Parcours(unittest.TestCase):
         source, roll = self._roll_of(pic)
         self.assertEqual(source, "roulis de campagne")
         self.assertAlmostEqual(roll, self._share(2.0), places=6)
-        self.assertEqual(a._roll_label(a.item), "roulis par défaut (70 % du dévers)")
+        self.assertEqual(a.pose._roll_label(a.item), "roulis par défaut (70 % du dévers)")
         self._lidar(pic, -2.0)  # route qui monte à gauche : penché à droite, positif
         self.assertAlmostEqual(self._roll_of(pic)[1], -self._share(2.0), places=6)
         self._lidar(pic, 2.0, "RGE ALTI")
@@ -2389,14 +2395,14 @@ class Parcours(unittest.TestCase):
         self._lidar(pic, 2.0)
         cal.set_bridge_photo(pic, True)
         self.assertIsNone(cal.tilt(pic))
-        text = a._tilt_line()[0]
+        text = a.pose._tilt_line()[0]
         self.assertNotIn("dévers", text)
 
     def test_roulis_par_defaut_verticales_et_clics(self):
         """Verticales de la photo (rang 3) : le dévers n'est pas ajouté ; clics à la main + rang 6 : le roulis par défaut sert de repère
         (« clics + roulis de campagne »)."""
         cal, pic = self.app.calibration, "p1"
-        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         self._lidar(pic, 2.0)
         cal.auto[pic]["verticals"] = {"up": self._up(1.0), "count": 5, "sigma": 0.2}
         cal._tilts.clear()
@@ -2447,13 +2453,13 @@ class Parcours(unittest.TestCase):
         cal.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": {"up": list(up), "count": 7, "sigma": 0.2}, "lidar": None}
         info = json.loads(a.calage_manuel())
         self.assertIsNone(info["auto"]["fragile"])  # ancienne entrée, sans indicateurs de qualité
-        text, alert = a._tilt_line()
+        text, alert = a.pose._tilt_line()
         self.assertNotIn("fragile", text)
         quality = {"edges": 5, "gap": 200.0, "sigma_pitch": 0.1, "sigma_roll": 0.05, "fragile": True, "fragile_reason": "peu d'arêtes distinctes"}
         cal.set_auto(pic, calibration._auto_entry({**cal.auto[pic], "verticals": {"up": list(up), "count": 7, "sigma": 0.2, **quality}}))
         auto = json.loads(a.calage_manuel())["auto"]
         self.assertEqual((auto["edges"], auto["segments"], auto["gap"], auto["fragile_reason"]), (5, 7, 200.0, "peu d'arêtes distinctes"))
-        self.assertIn(", fragile : peu d'arêtes distinctes", a._tilt_line()[0])
+        self.assertIn(", fragile : peu d'arêtes distinctes", a.pose._tilt_line()[0])
         cal.auto[pic]["verticals"] = {"up": list(up), "count": 7, "sigma": 0.2}
         info = json.loads(a.calage_manuel())
         self.assertEqual((info["retained"]["source"], info["auto"]["count"], info["auto"]["available"], info["auto"]["off"]),
@@ -2475,28 +2481,28 @@ class Parcours(unittest.TestCase):
     def test_ordre_inclinaison_ligne_etat(self):
         """Ligne d'état : la source (vue du dessus, seuil élargi, roulis par défaut de la campagne seul) et son incertitude."""
         a, pic = self.app, "p1"
-        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         a.tilts.pending = lambda p: False
         a.set_mode("tilt")  # en hauteur et en relevé, le calcul automatique n'est pas lancé (test_inclinaison_pas_automatique)
         a.set_active(False)
-        text, alert = a._tilt_line()  # verticales pas encore cherchées : pas « non calée »
+        text, alert = a.pose._tilt_line()  # verticales pas encore cherchées : pas « non calée »
         self.assertIn("calculée à l'activation de la mesure", text)
         self.assertNotIn("non calée", text)
         self.assertFalse(alert)
         self.assertNotIn("ok", [v for n, v in a._lights(pic) if n == "Inclinaison"])
-        a.tilt_reasons[pic] = "pas assez de bords"  # calcul fait, sans résultat
-        text, alert = a._tilt_line()
+        a.pose.tilt_reasons[pic] = "pas assez de bords"  # calcul fait, sans résultat
+        text, alert = a.pose._tilt_line()
         self.assertIn("non calée : roulis par défaut de la campagne 2025 seul", text)
         self.assertIn("roulis par défaut de la campagne 2025 seul", text)
         self.assertIn("±2,0°", text)
         self.assertTrue(alert)
         self.assertNotIn("ok", [v for n, v in a._lights(pic) if n == "Inclinaison"])  # pas une inclinaison calée
-        a._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})
-        self.assertEqual(a._tilt_line(), ("inclinaison calée par les verticales de la photo, seuil élargi (±0,4°)", False))
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})
+        self.assertEqual(a.pose._tilt_line(), ("inclinaison calée par les verticales de la photo, seuil élargi (±0,4°)", False))
         a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": False}))
-        self.assertEqual(a._tilt_line(), ("inclinaison calée dans la vue du dessus (±0,8°)", False))
+        self.assertEqual(a.pose._tilt_line(), ("inclinaison calée dans la vue du dessus (±0,8°)", False))
         a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": True}))
-        self.assertEqual(a._tilt_line()[0], "inclinaison calée dans la vue du dessus (à la main) (±0,8°)")
+        self.assertEqual(a.pose._tilt_line()[0], "inclinaison calée dans la vue du dessus (à la main) (±0,8°)")
 
     def test_inclinaison_pas_automatique(self):
         """Hauteur et relevé d'objets : l'inclinaison automatique de la photo n'est lancée ni à l'activation de « Mesure » ni au clic ;
@@ -2504,12 +2510,12 @@ class Parcours(unittest.TestCase):
         a, pic, asked = self.app, "p1", []
         a.tilts.check = lambda item, cal, done=None: asked.append(item["id"])
         a.set_mode("height")
-        self.show(pic, "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)  # active la mesure
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)  # active la mesure
         a.set_active(True)
         self.aim(pic, self.A)
         self.assertEqual(asked, [])
-        text, _ = a._tilt_line()
-        self.assertIn("calcul automatique non lancé", a._tilt_reason())
+        text, _ = a.pose._tilt_line()
+        self.assertIn("calcul automatique non lancé", a.pose._tilt_reason())
         self.assertEqual([v for n, v in a._lights(pic) if n == "Inclinaison"], ["non"])  # ni « avant » ni attente
         self.assertIn("roulis par défaut de la campagne 2025", text)  # la campagne sert à la place
         a.set_mode("releve")
@@ -2539,7 +2545,7 @@ class Parcours(unittest.TestCase):
     def test_droite_nez_roulis_campagne(self):
         """Droite au nez, photo du CD21 en 2025 sans autre inclinaison : roulis par défaut de la campagne seul (-1°), comme avant l'ordre unique
         (verticale penchée de -1° vers la droite du cap, untilt inverse) ; source et incertitude annoncées."""
-        self.show("p1", "2025-07-03T10:53:25Z", App.FLEET_PRODUCER)
+        self.show("p1", "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         line = json.loads(self.app.nose_line(5.0))
         self.assertEqual((line["inclinaison_source"], line["inclinaison_sigma"], line["roulis_campagne"]),
                          ("roulis de campagne", calibration.UNCALIBRATED, 1.0))  # véhicule penché de 1° à droite

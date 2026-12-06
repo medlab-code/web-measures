@@ -245,7 +245,7 @@ class Nez:
         following_id = metadata.id_from_href(metadata.item_link(item, "next"))
         following = self.app.neighbours.get(following_id)
         if not following and item is not self.app.item:  # voisine de la vue du dessus : sa suivante est l'affichée ou une autre voisine
-            following = next((i for i in [self.app.item, *self.app.birdeye_items, *self.app.birdeye_far_items] if i and i.get("id") == following_id), None)
+            following = next((i for i in [self.app.item, *self.app.pose.birdeye_items, *self.app.pose.birdeye_far_items] if i and i.get("id") == following_id), None)
         if not following:
             return None
         try:
@@ -268,7 +268,7 @@ class Nez:
     def _nose_confidence(self, item):
         """Confiance de l'inclinaison de la photo (Calibration.confidence) pour l'encart de la droite : {etat, ecart_tangage,
         ecart_roulis} (écarts en degrés, arrondis) ou None sans inclinaison."""
-        got = self.app.tilt_confidence_of(item.get("id"), item)
+        got = self.app.pose.tilt_confidence_of(item.get("id"), item)
         if not got:
             return None
         return {"etat": got["state"], "ecart_tangage": None if got["d_pitch"] is None else round(got["d_pitch"], 2),
@@ -294,10 +294,10 @@ class Nez:
         if not autotilt.is_360(item):
             return json.dumps({"error": "Photo non 360° : la droite au sol n'est tracée que sur les photos 360°."})
         height, source, sigma = self._nose_height(item)
-        mount = self.app._fleet_mount(item)
+        mount = self.app.pose._fleet_mount(item)
         d_min, d_max = self._nose_range(mount)
         d = min(max(float(distance), d_min), d_max) if distance else d_min
-        roll = round(self.app._roll_default(item, item.get("id")), 2)  # roulis par défaut du véhicule (positif : à droite)
+        roll = round(self.app.pose._roll_default(item, item.get("id")), 2)  # roulis par défaut du véhicule (positif : à droite)
         tilt_source, tilt_sigma = self._nose_tilt()
         axis = self._nose_axis()  # cap de la caméra : le centre de la droite est à d devant
         along, turn = self._nose_axis_at(d)  # direction de la droite : perpendiculaire à celle-ci
@@ -337,7 +337,7 @@ class Nez:
             east, north = d * math.sin(a) + x * math.cos(b), d * math.cos(a) - x * math.sin(b)
             ends.append([round(v, 7) for v in triangulation._geographic(east, north, lon, lat)])
         out = {"d": d, "d_min": d_min, "d_max": d_max, "hauteur": height, "hauteur_source": source, "sigma_h": sigma,
-               "roulis_campagne": roll, "roulis_libelle": self.app._roll_label(item), "tangage_libelle": self.app._pitch_label(item), "inclinaison_source": tilt_source, "inclinaison_sigma": tilt_sigma,
+               "roulis_campagne": roll, "roulis_libelle": self.app.pose._roll_label(item), "tangage_libelle": self.app.pose._pitch_label(item), "inclinaison_source": tilt_source, "inclinaison_sigma": tilt_sigma,
                "inclinaison_confiance": self._nose_confidence(item),
                "inclinaison_en_calcul": self.app.tilts.pending(item.get("id")), "points": points, "lonlat": ends, "reach": NOSE_REACH,
                "voisines": self._neighbours_here(), "sol": ground[0] if ground else ("plat (vue du dessus)" if flat_bird else NOSE_FLAT),

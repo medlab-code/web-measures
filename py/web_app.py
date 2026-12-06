@@ -160,7 +160,7 @@ class RankPrecisionChecker(precision.PrecisionChecker):
         next_portion()
 
 
-class App(Pose, Chutes, session.Session):
+class App(Chutes, session.Session):
     def __init__(self, notify, remote=None, api_url=web_host.API_URL):
         web_host.install(remote, api_url)
         if remote is not None:
@@ -210,29 +210,7 @@ class App(Pose, Chutes, session.Session):
         self.overlay_asked = set()  # (lon, lat) dont l'altitude est en cours de lecture
         self.point_ground = {}  # (lon, lat caméra, lon, lat point) -> (z caméra, z point) ou None (_point_ground)
         self.nez = Nez(self)
-        self.tilt_reasons = {}  # photo -> raison de l'échec de l'inclinaison automatique (ticket #29)
-        self.birdeye_loose = {}  # photo -> verticales refusées pour les mesures, gardées pour la vue du dessus (web_tilt.LOOSE_SIGMA)
-        self.tilts.run = self._run_tilt
-        # Inclinaison par le terrain hors agglomération, expérimentale (option, voir web_terrain)
-        self.terrain_relay = False
-        self.relay_tilts = {}  # photo -> inclinaison par le terrain (dict comme Calibration.auto_tilt)
-        self.birdeye_items, self.birdeye_checks = [], (autotilt.TiltChecker(), autotilt.TiltChecker())  # voir birdeye_neighbours
-        for checker in (self.tilts, *self.birdeye_checks):
-            checker.relief = autotilt.fetch_relief  # diagnostic du relief devant la caméra (rang 6 « route », core/relief.py)
-        for checker in self.birdeye_checks:
-            checker.roads = self.roads  # LiDAR sous l'emprise d'un pont voisin écarté
-        self.birdeye_far_items = []  # voir birdeye_far
-        self.relay_pending = {}  # photo -> étape du calcul en cours
-        self.relay_failed = {}  # photo -> raison de l'échec
-        self.relay_models = {}  # séquence -> références, modèle (web_terrain.model), raison d'un échec
-        self._core_auto_tilt = self.calibration.auto_tilt
-        self.calibration.auto_tilt = self._auto_tilt
-        # Sources d'inclinaison de l'hôte, rangées par Calibration.tilt (ordre unique : voir sa docstring)
-        self.calibration.ground_tilt = self._ground_tilt
-        self.calibration.seam_tilt = self._seam_tilt
-        self.calibration.loose_tilt = self._loose_tilt
-        self.calibration.route_tilt = self._route_tilt
-        self.calibration.campaign_tilt = self._campaign_tilt
+        self.pose = Pose(self)
         # Relevé d'objets (mode "releve" de la page) : le mode « tri » du cœur (points gardés), chacun gardé avec les champs saisis par l'utilisateur (values["releve"])
         self.releve = False
 
@@ -268,7 +246,7 @@ class App(Pose, Chutes, session.Session):
         placed = self._tilt_pending() and len(self.tilt_clicks) == 2
         # tilt_placed : pied et sommet placés (bouton montré) ; tilt_ready : et l'objet serait accepté (bouton actif)
         out = dict(super().state(), tilt_placed=placed, tilt_ready=placed and self._tilt_problem() is None)
-        out["tilt_reason"] = self._tilt_reason()
+        out["tilt_reason"] = self.pose._tilt_reason()
         out["height"] = self._height_card()
         # Effacer, Refaire, Tout effacer : grisés quand ils n'auraient pas d'effet
         single = self.releve_single()  # relevé : objet sur cette seule photo, à proposer avec sa précision
@@ -276,12 +254,39 @@ class App(Pose, Chutes, session.Session):
         out.update(can_undo=self._can_undo(), can_redo=bool(self.redo_stack) and self._redo_state() == self.redo_key,
                    can_clear=self._can_clear())
         if self.item:  # inclinaison de la ligne d'état : textes du web (_tilt_line), pas ceux du cœur
-            text, alert = self._tilt_line()
+            text, alert = self.pose._tilt_line()
             quality = precision.state_text(self.quality, metadata.item_accuracy(self.item), (text, False))
             out["quality"] = "⚠ " + quality if alert and not quality.startswith("⚠") else quality
             out["quality"] = self._bridge_note(out["quality"])
-            out["camera_used"] = self._camera_used(self.item)
+            out["camera_used"] = self.pose._camera_used(self.item)
         return json.dumps(out)
+
+    def _lights(self, pic):
+        return self.pose._lights(pic, super()._lights(pic))
+
+    def _mount_height(self, item):
+        return self.pose._mount_height(item)
+
+    def set_terrain_relay(self, on):
+        return self.pose.set_terrain_relay(on)
+
+    def birdeye_request(self):
+        return self.pose.birdeye_request()
+
+    def birdeye_neighbours(self, items_json):
+        return self.pose.birdeye_neighbours(items_json)
+
+    def birdeye_far(self, items_json):
+        return self.pose.birdeye_far(items_json)
+
+    def birdeye_impossible(self, pic):
+        return self.pose.birdeye_impossible(pic)
+
+    def birdeye_pose(self):
+        return self.pose.birdeye_pose()
+
+    def tilt_confidence_of(self, pic, item=None):
+        return self.pose.tilt_confidence_of(pic, item)
 
     def _bridge_note(self, quality):
         """Ligne « Position » + « sur un pont (détecté) » quand le mode « sur un pont » est actif (activé tout seul d'après la BD TOPO,
@@ -633,7 +638,7 @@ class App(Pose, Chutes, session.Session):
         item = self.photo_items.get(m.clicks[0].get("pic"))
         height, source, _ = self.camera_of(item, self.precision.known(item)) if item else (self.tool.camera_height, None, 0)
         parts = ["objet à {} m de la photo".format(measures._num(m.result["ranges"][0], 1)),
-                 "caméra à {} m ({})".format(measures._num(height, 2), self.CAMERA_LABELS.get(source, "réglage"))]
+                 "caméra à {} m ({})".format(measures._num(height, 2), Pose.CAMERA_LABELS.get(source, "réglage"))]
         return label, parts
 
     def fiche_frame(self, k):
@@ -828,7 +833,7 @@ class App(Pose, Chutes, session.Session):
         loose, et sa propre inclinaison : pitch, roll, sigma, segments, et les indicateurs de qualité edges, gap, sigma_pitch, sigma_roll, fragile, fragile_reason : null sur les anciennes entrées) et confidence (confiance de l'inclinaison retenue, voir
         tilt_confidence_of ; null sans inclinaison), roll_label et profile (profil de campagne de la photo affichée : id, label, first, end, method, provenance ; null sans profil)."""
         pic = self._calage_pic()
-        out = {"manual": None, "retained": None, "confidence": None, "roll_label": self._roll_label(self.item), "pitch_label": self._pitch_label(self.item), "profile": self._profile_info(self.item), "auto": {"available": False, "off": False, "count": None, "loose": False}}
+        out = {"manual": None, "retained": None, "confidence": None, "roll_label": self.pose._roll_label(self.item), "pitch_label": self.pose._pitch_label(self.item), "profile": self.pose._profile_info(self.item), "auto": {"available": False, "off": False, "count": None, "loose": False}}
         if not pic:
             return json.dumps(out)
         report = self._calage_report()
@@ -847,7 +852,7 @@ class App(Pose, Chutes, session.Session):
         out["confidence"] = self.tilt_confidence_of(pic, self.item)  # indicateur de confiance (Calibration.confidence)
         entry = self.calibration.auto.get(pic) or {}
         found = entry.get("verticals")
-        loose = self.birdeye_loose.get(pic)
+        loose = self.pose.birdeye_loose.get(pic)
         out["auto"] = {"available": bool(found or loose), "off": pic in self.calibration.auto_off,
                        "count": found["count"] if found else None, "loose": not found and bool(loose)}
         own = found or loose  # sa propre inclinaison, retenue ou non
@@ -1605,7 +1610,7 @@ class App(Pose, Chutes, session.Session):
                 "horiz_m": num(d["horizontal"]), "vert_m": num(d["vertical"]),
                 "long_route_m": num(d["along"]), "travers_m": num(d["across"]),
                 "dist_photo_m": num(max(r["ranges"]), 1), "camera_m": num(height, 2),
-                "camera_calee": self.CAMERA_CODES.get(source, 0),
+                "camera_calee": Pose.CAMERA_CODES.get(source, 0),
                 "recales": len(m.overrides),
                 "photos": ",".join(dict.fromkeys(c.get("pic") or "" for c in m.clicks)),
                 "date_mesure": m.date_mesure,
@@ -1618,7 +1623,7 @@ class App(Pose, Chutes, session.Session):
                 "confiance_inclinaison": (getattr(m, "confiance", None) or {}).get("etat"),
                 "ecart_tangage": num((getattr(m, "confiance", None) or {}).get("ecart_tangage"), 2),
                 "ecart_roulis": num((getattr(m, "confiance", None) or {}).get("ecart_roulis"), 2),
-                "profil": (self._profile(item) or {}).get("id") if item else None,  # profil de campagne de la photo (web_profils), en dernier
+                "profil": (self.pose._profile(item) or {}).get("id") if item else None,  # profil de campagne de la photo (web_profils), en dernier
             }))
         for lon, lat, values in self.points:
             if "releve" not in values:  # objets relevés : export à part, gardés à part dans le navigateur
