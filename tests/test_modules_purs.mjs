@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { Bus, createHub } from "../src/bus.js";
+import { ErreurClaire, echec, pourUtilisateur } from "../src/erreurs.js";
 import { lruGet, lruSet } from "../src/lru.js";
+import { metresBetween } from "../src/panoramax-api.js";
+import { cassure } from "../src/profil-long.js";
 import {
   REACH, boxBlur, fft, fft2, leastSquares, median, percentile, smooth,
 } from "../src/dessus-cv.js";
@@ -215,4 +218,57 @@ test("lru.js : lruSet et lruGet éviction et récence", () => {
   assert.deepEqual([...m.entries()], [["a", 1], ["c", 3]]);
   lruSet(m, "a", 10, 2);  // mise à jour sans dépasser max
   assert.deepEqual([...m.entries()], [["c", 3], ["a", 10]]);
+});
+
+test("profil-long.js : cassure sur pente uniforme et double pente", () => {
+  assert.equal(cassure([[0, 0], [1, 1]]), null);
+
+  const uniform = [];
+  for (let d = -50; d <= 50; d += 2) uniform.push([d, 0.03 * d]);
+  const resUniform = cassure(uniform);
+  assert.equal(resUniform.cassure, false);
+  assert.equal(resUniform.parties.length, 1);
+  assert.ok(Math.abs(resUniform.parties[0].pente - 3) < 1e-6);
+
+  const broken = [];
+  for (let d = -50; d <= 50; d += 2) broken.push([d, d <= 0 ? 0.02 * d : 0.08 * d]);
+  const resBroken = cassure(broken);
+  assert.equal(resBroken.cassure, true);
+  assert.equal(resBroken.parties.length, 2);
+  assert.ok(Math.abs(resBroken.parties[0].pente - 2) < 0.1);
+  assert.ok(Math.abs(resBroken.parties[1].pente - 8) < 0.1);
+  assert.ok(Math.abs(resBroken.parties[0].a) <= 2);
+});
+
+test("panoramax-api.js : metresBetween", () => {
+  const a = [5.0, 47.3];
+  const b = [5.0, 47.301];
+  assert.equal(metresBetween(a, a), 0);
+  const d = metresBetween(a, b);
+  assert.ok(d > 110 && d < 113);
+  assert.equal(metresBetween(a, b), metresBetween(b, a));
+});
+
+test("erreurs.js : ErreurClaire, pourUtilisateur et echec", () => {
+  const origWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const claire = new ErreurClaire("cause claire");
+    assert.equal(claire.name, "ErreurClaire");
+    assert.equal(pourUtilisateur(claire, "ctx"), "cause claire");
+    assert.equal(echec("Action", claire, "ctx"), "Action : cause claire");
+
+    const aborted = Object.assign(new Error("aborted"), { name: "AbortError" });
+    assert.equal(pourUtilisateur(aborted, "ctx"), "le service ne répond pas");
+    const timedOut = Object.assign(new Error("timeout"), { name: "TimeoutError" });
+    assert.equal(pourUtilisateur(timedOut, "ctx"), "le service ne répond pas");
+
+    assert.equal(pourUtilisateur(new TypeError("Failed to fetch"), "ctx"), "service injoignable (réseau ?)");
+
+    const tech = new Error("erreur technique interne");
+    assert.equal(pourUtilisateur(tech, "ctx"), "");
+    assert.equal(echec("Action", tech, "ctx"), "Action");
+  } finally {
+    console.warn = origWarn;
+  }
 });
