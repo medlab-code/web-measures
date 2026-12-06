@@ -74,7 +74,7 @@ const Dessus = (() => {
   // plutôt que l'essuie-glace. Gardé par séquence dans ce navigateur (OUTLINES_KEY).
   // OUTLINE_FLOOR : au-dessus du haut du logo (-48,3°), dont le bord blanc sur la carrosserie noire écraserait les autres
   const OUTLINE_PHOTOS = 12, OUTLINE_BAND = 6, OUTLINE_BAND_UP = 2.5, OUTLINE_EDGE = 0.45, OUTLINE_FLOOR = -47, OUTLINE_MARGIN = 1.5;
-  const OUTLINES_KEY = "web-measures/dessus-contours-3";  // -3 : pic local + plafond OUTLINE_BAND_UP (sans pics sur les marquages)
+  const OUTLINES_KEY = "web-measures/dessus-contours-4";  // -4 : plancher sur le contour du profil véhicule (pas Clio 5)
   const CAR = { ahead: 0, long: 5.8, wide: 2.9 };  // m : ellipse au sol, hors CD21 (véhicule inconnu) : toit, capot et leurs reflets
   // Ombre et reflets du véhicule sur le sol, autour de lui (ellipse CAR) : une voisine y compte son erreur attendue SHADE fois,
   // pour combler le sol caché par le véhicule de la photo affichée (ville d946f2cf-cddc-4476-a414-35aee429c05a,
@@ -633,7 +633,7 @@ const Dessus = (() => {
   }
 
   /** Contour du véhicule (128 élévations, marge comprise, comme OUTLINES) lu sur les photos de la séquence de photo, ou null. */
-  async function readOutline(photo, signal) {
+  async function readOutline(photo, signal, base = null) {
     let items = [];
     for (const api of Services.sequenceApis(photo)) {
       try {
@@ -685,7 +685,7 @@ const Dessus = (() => {
       const top = Math.min(...[...Array(9)].map((__, d) => shape[(8 * k + d - 4 + W) % W]));
       // côtés : le bas des portières touche presque le logo, hors de la recherche ; 1° au-dessus de son bas au moins ; jamais
       // sous le plus bas des contours relevés (même Renault Clio)
-      return Math.round(Math.min(Math.max(-(top + 0.5 - H / 2) * 180 / H + OUTLINE_MARGIN, OUTLINE_FLOOR + 1, LOWEST[k]),
+      return Math.round(Math.min(Math.max(-(top + 0.5 - H / 2) * 180 / H + OUTLINE_MARGIN, OUTLINE_FLOOR + 1, (base || LOWEST)[k]),
         EITHER[k] + OUTLINE_BAND_UP) * 10) / 10;
     });
     // fermeture sur ±2 valeurs (±5,6°) : pas d'encoche d'une ou deux valeurs (rétroviseurs, 7e0cd23d), puis symétrie
@@ -740,17 +740,22 @@ const Dessus = (() => {
       float u = (atan(v.x, v.y) - heading) / (2.0 * PI) + 0.5;
       float along = (ray.x * car.x + ray.y * car.y - car.z) / car.w, across = (ray.x * car.y - ray.y * car.x) / wide;
       bool hidden, near = along * along + across * across < 1.0;  // sol caché par le véhicule (voir hidden) ; près de lui (CAR)
+      float buried = index < 1.5 ? 1.0 : 0.5;
       if (hasOutline == 1) {
         float x = fract(u) * 128.0;
         int k = int(x) % 128;
-        hidden = degrees(asin(clamp(v.z, -1.0, 1.0))) < mix(outline[k], outline[(k + 1) % 128], fract(x));
+        float elev = degrees(asin(clamp(v.z, -1.0, 1.0)));
+        float lim = mix(outline[k], outline[(k + 1) % 128], fract(x));
+        hidden = elev < lim;
+        buried = clamp((lim - elev) / 90.0, 0.0, 1.0);
       } else {
         hidden = near;
       }
       // photo affichée (index 1) devant tout hors de son véhicule : elle n'est pas retouchée ; voisines sous ce véhicule
-      // seulement, la plus précise (erreur attendue, voir sourceOf) ; sol caché partout : en dernier recours, pas de trou
+      // seulement, la plus précise (erreur attendue, voir sourceOf) ; sol caché partout : en dernier recours, la photo la moins
+      // enfoncée dans son masque (bord de marge d'une voisine plutôt que nadir/logo de la photo affichée)
       float error = (height * height + dist * dist) / height * sigma / 50.0 * (near ? shade : 1.0);
-      gl_FragDepth = masked > 0.5 && hidden ? 0.99 : index < 1.5 ? 0.0 : 0.01 + 0.49 * min(error, 1.0);
+      gl_FragDepth = masked > 0.5 && hidden ? 0.80 + 0.19 * buried : index < 1.5 ? 0.0 : 0.01 + 0.49 * min(error, 1.0);
       float a = fract(u), b = fract(u + 0.5) - 0.5;  // la coupure du panorama ne doit pas faire choisir un niveau flou
       float w = ((0.5 - asin(clamp(v.z, -1.0, 1.0)) / PI) - top) / (1.0 - top);
       vec3 c = texture(pano, vec2(fwidth(a) < fwidth(b) ? a : b, w)).rgb;
@@ -2401,7 +2406,7 @@ const Dessus = (() => {
     try { saved = JSON.parse(localStorage.getItem(OUTLINES_KEY))?.[sequence]; } catch { /* stockage absent ou illisible */ }
     if (saved) { outlines.set(sequence, saved); return; }
     outlines.set(sequence, "reading");
-    readOutline(mine.photo, signal).then((outline) => {
+    readOutline(mine.photo, signal, VEHICLE_OUTLINES[mine.pose.profile?.outline]).then((outline) => {
       outlines.set(sequence, outline);
       if (outline) {
         try {
