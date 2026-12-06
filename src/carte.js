@@ -811,6 +811,7 @@ const Carte = (() => {
       const url = wmts(EXPRESS_LAYERS[year], "image/jpeg").replace("{z}", z).replace("{y}", y).replace("{x}", x);
       try {
         const response = await fetch(url);
+        if (expressCover.size >= 500) expressCover.delete(expressCover.keys().next().value);
         expressCover.set(key, response.ok && (response.headers.get("content-type") || "").startsWith("image/"));
       } catch {
         return false;  // service injoignable : pas gardé, redemandé plus tard

@@ -1388,6 +1388,7 @@ const Dessus = (() => {
     const text = JSON.stringify(tilt);
     if (tiltAnnounced.get(main.pic) === text) return;
     tiltAnnounced.set(main.pic, text);
+    if (tiltAnnounced.size > 200) tiltAnnounced.delete(tiltAnnounced.keys().next().value);
     tiltListener(main.pic, text);
   }
   /** Calage de la photo (même chose que la vue Bird Eye, sans l'afficher : update(…, silent)) : { ok } une fois fait, undefined avant.
@@ -1613,16 +1614,20 @@ const Dessus = (() => {
   }
 
   const outlines = new Map();  // séquence -> contour du véhicule lu (readOutline), null s'il n'a pas pu l'être, "reading"
+  const setOutline = (sequence, value) => {
+    outlines.set(sequence, value);
+    if (outlines.size > 100) outlines.delete(outlines.keys().next().value);
+  };
   /** Contour du véhicule de la séquence de mine : gardé dans ce navigateur, sinon lu (une fois), puis vue refaite. */
   function readSequenceOutline(mine, signal) {
     const sequence = mine.sequence;
     if (!mine.pose.fleet || outlines.has(sequence)) return;
     let saved;
     try { saved = JSON.parse(localStorage.getItem(OUTLINES_KEY))?.[sequence]; } catch { /* stockage absent ou illisible */ }
-    if (saved) { outlines.set(sequence, saved); return; }
-    outlines.set(sequence, "reading");
+    if (saved) { setOutline(sequence, saved); return; }
+    setOutline(sequence, "reading");
     readOutline(mine.photo, signal, VEHICLE_OUTLINES[mine.pose.profile?.outline]).then((outline) => {
-      outlines.set(sequence, outline);
+      setOutline(sequence, outline);
       if (outline) {
         try {
           const all = JSON.parse(localStorage.getItem(OUTLINES_KEY)) || {};
@@ -1631,7 +1636,7 @@ const Dessus = (() => {
       }
     }).catch((error) => {
       if (signal.aborted) outlines.delete(sequence);  // repris à la prochaine vue
-      else { outlines.set(sequence, null); console.warn("Contour du véhicule :", error); }
+      else { setOutline(sequence, null); console.warn("Contour du véhicule :", error); }
     }).finally(() => { if (shown?.sequence === sequence && shown.panos.has(shown.pic)) showImage(); });
   }
 

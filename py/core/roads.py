@@ -243,8 +243,12 @@ class RoadAxisProvider:
         def done(data, error):
             self._pending.discard(key)
             if error:
+                if len(self._failed) >= 100:
+                    self._failed.pop(next(iter(self._failed)))
                 self._failed[key] = time.monotonic()
             else:
+                if len(cache) >= 200:
+                    cache.pop(next(iter(cache)))
                 cache[cache_key] = parse(data)
             waiters, self._waiters = self._waiters, []
             for waiter in waiters:

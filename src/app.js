@@ -1138,6 +1138,7 @@ import { pourUtilisateur } from "./erreurs.js";
     const width = etat.psv.state.textureData?.panoData?.fullWidth || 12288;  // photo HD imajbox
     const height = etat.psv.container.clientHeight;
     if (!etat.photo || zoomReminded.has(etat.photo.id) || !height || viewFov(true) / height <= 2 * 360 / width) return;
+    if (zoomReminded.size >= 200) zoomReminded.delete(zoomReminded.values().next().value);
     zoomReminded.add(etat.photo.id);
     notice("Zoomez sur le point pour cliquer plus précisément : à ce zoom, un clic couvre plusieurs pixels de la photo.");
   }
