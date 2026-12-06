@@ -25,6 +25,7 @@
 // est vidé et illisible), puis la vue normale est redessinée aussitôt.
 
 import { Attente } from "./attente.js";
+import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Traits } from "./traits.js";
 
@@ -417,8 +418,8 @@ const Nez = {
       const width = handles.droit - handles.gauche, sigma = roundUp05(widthSigma(handles.gauche, handles.droit));
       kept = keptKey();
       keptAt = { key: kept, n: etat.app.nose_widths() + 1 };
-      host.refresh(etat.app.add_nose_width(a[0], a[1], b[0], b[1], width, sigma, photoId, line.inclinaison_source || ""));
-      host.setStatus(`Largeur gardée : ${metres(width)}`, "");
+      Bus.refresh(etat.app.add_nose_width(a[0], a[1], b[0], b[1], width, sigma, photoId, line.inclinaison_source || ""));
+      Bus.status(`Largeur gardée : ${metres(width)}`, "");
       showReadout();
     }
 
@@ -1262,12 +1263,12 @@ const Nez = {
     function activate() {
       if (!available()) return;
       if (!etat.app) {
-        host.notice("Calcul en chargement : réessayez dans un instant.");
+        Bus.notice("Calcul en chargement : réessayez dans un instant.");
         return;
       }
       document.dispatchEvent(new CustomEvent("outil-visionneuse", { detail: "largeur" }));  // une seule fonction à la fois (hauteur, profil, largeur)
       active = true;
-      host.refresh(etat.app.set_nose_tool(true));  // « Annuler » retire la dernière largeur validée
+      Bus.refresh(etat.app.set_nose_tool(true));  // « Annuler » retire la dernière largeur validée
       moved = { gauche: false, droit: false };
       anchors = { gauche: null, droit: null };
       resetCalage();
@@ -1305,7 +1306,7 @@ const Nez = {
 
     function deactivate() {
       active = false;
-      if (etat.app) host.refresh(etat.app.set_nose_tool(false));
+      if (etat.app) Bus.refresh(etat.app.set_nose_tool(false));
       syncWaiting();  // attente en cours : disparition sans coche
       cancelAnimationFrame(frame);
       frame = null;

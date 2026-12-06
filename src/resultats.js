@@ -6,6 +6,7 @@
 // Sorti de la page (app.js) : Resultats.init s'exécute à la même place qu'avant.
 
 import { Attente } from "./attente.js";
+import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Dessus } from "./dessus.js";
 import { echec } from "./erreurs.js";
@@ -17,7 +18,7 @@ const Resultats = {
     const $ = (selector) => document.querySelector(selector);
     const $carte = (selector) => map.getContainer().querySelector(selector);  // cadre de la carte, là où elle se trouve (détachée : autre document)
     const {
-      etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, notice, nez, saveAs, photoFileName,
+      etat, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, nez, saveAs, photoFileName,
     } = host;
 
     // Résultats ------------------------------------------------------------------------------
@@ -49,7 +50,7 @@ const Resultats = {
         });
         remove.setAttribute("aria-label", `Effacer : ${r.text}`);
         remove.addEventListener("click", () => {
-          refresh(etat.app.delete_result(r.kind, r.id));
+          Bus.refresh(etat.app.delete_result(r.kind, r.id));
         });
         const line = document.createElement("div");
         line.className = "ligne";
@@ -355,7 +356,7 @@ const Resultats = {
         await save(blob);
         attente.ok();
       } catch (error) {
-        notice(echec("Capture de la carte impossible", error, "Capture de la carte :"));
+        Bus.notice(echec("Capture de la carte impossible", error, "Capture de la carte :"));
         attente?.echec("Capture impossible");
       } finally {
         captureButton.disabled = false;
@@ -379,14 +380,14 @@ const Resultats = {
         attente = Attente.start(map.getContainer(), { icone: Attente.icones.tif, message: "" });
         const file = await Dessus.exportView();
         if (!file) {
-          notice("Vue Bird Eye pas encore prête : export géoréférencé impossible pour l'instant.");
+          Bus.notice("Vue Bird Eye pas encore prête : export géoréférencé impossible pour l'instant.");
           attente.echec("Vue pas encore prête");
           return;
         }
         await save(file.blob);
         attente.ok();
       } catch (error) {
-        notice(echec("Export géoréférencé impossible", error, "Export géoréférencé :"));
+        Bus.notice(echec("Export géoréférencé impossible", error, "Export géoréférencé :"));
         attente?.echec("Export impossible");
       } finally {
         showMapMeasureButton();

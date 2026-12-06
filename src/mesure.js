@@ -6,6 +6,7 @@
 // Sorti de la page (app.js) : Mesure.init s'exécute à la même place qu'avant.
 
 import { Carte } from "./carte.js";
+import { Bus } from "./bus.js";
 import { Couche } from "./couche.js";
 import { Dessus } from "./dessus.js";
 import { Traits } from "./traits.js";
@@ -17,8 +18,8 @@ const Mesure = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, showMapMeasureButton, viewer, stopPlayer, syncMapMeasure, updatePlayer, refresh, overlayAt, overlayHiddenTest,
-      movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store, setStatus, editReleve,
+      etat, showMapMeasureButton, viewer, stopPlayer, syncMapMeasure, updatePlayer, overlayAt, overlayHiddenTest,
+      movingId, overlayPoints, viewHeading, openPhoto, setPlacing, store, editReleve,
       escapeHtml,
     } = host;
 
@@ -282,7 +283,7 @@ const Mesure = {
       syncMapMeasure();
       applyMeasureUi();
       if (etat.psv) updatePlayer();
-      refresh(etat.app.set_active(etat.measuring));
+      Bus.refresh(etat.app.set_active(etat.measuring));
     });
 
     const MARK = "mesure-";  // préfixe de nos repères, pour ne pas toucher à ceux de la visionneuse
@@ -601,7 +602,7 @@ const Mesure = {
       try {
         const feature = await Carte.photoById(id);
         if (feature) openPhoto(feature);
-        else notice("Photo introuvable sur l'instance choisie.");
+        else Bus.notice("Photo introuvable sur l'instance choisie.");
       } catch (error) {
         console.warn("Changement de photo :", error);
       }
@@ -640,13 +641,13 @@ const Mesure = {
       syncMapMeasure();
       applyMeasureUi();  // triangulation : navigation rétablie
       if (etat.psv) updatePlayer();  // lecteur libre en mode carte
-      refresh(etat.app.set_mode(event.target.value));
+      Bus.refresh(etat.app.set_mode(event.target.value));
     });
     function setCamera() {
       const value = Number($("#camera").value);
       if (value >= 0.3 && value <= 6) {
         store.set("camera", $("#camera").value);
-        refresh(etat.app.set_camera_height(value));
+        Bus.refresh(etat.app.set_camera_height(value));
       }
     }
     $("#camera").addEventListener("change", setCamera);
@@ -655,35 +656,35 @@ const Mesure = {
       setCamera();
     });
     $("#valider-objet").addEventListener("click", () => {
-      refresh(etat.app.validate_tilt());
+      Bus.refresh(etat.app.validate_tilt());
       const refus = etat.app.take_refusal();  // refus restant : sa raison dans la bulle de la visionneuse
-      if (refus) setStatus(refus, "echec");
+      if (refus) Bus.status(refus, "echec");
     });
     $("#garder").addEventListener("click", () => {
       const before = etat.app.has_releve() ? etat.app.releve_json() : "";
-      refresh(etat.app.keep_point());
+      Bus.refresh(etat.app.keep_point());
       const reference = etat.app.take_goto();  // retour sur la photo de référence, pour la mesure
       if (reference) goToPhoto(reference);
       if ($("#mode").value === "releve" && etat.app.releve_json() !== before) editReleve(null, true);
     });
     $("#garder-seul").addEventListener("click", () => {
-      refresh(etat.app.keep_single());
+      Bus.refresh(etat.app.keep_single());
       editReleve(null, true);
     });
-    $("#hauteur-valider").addEventListener("click", () => refresh(etat.app.validate_height()));
-    $("#nouvelle-mesure").addEventListener("click", () => refresh(etat.app.new_measure()));
-    $("#nouvelle-reference").addEventListener("click", () => refresh(etat.app.new_reference()));
+    $("#hauteur-valider").addEventListener("click", () => Bus.refresh(etat.app.validate_height()));
+    $("#nouvelle-mesure").addEventListener("click", () => Bus.refresh(etat.app.new_measure()));
+    $("#nouvelle-reference").addEventListener("click", () => Bus.refresh(etat.app.new_reference()));
     $("#effacer").addEventListener("click", () => {  // comme Ctrl+Z : le dernier geste (onUndoKey)
       if (Dessus.cancelStart(false)) {
-        refresh();
+        Bus.refresh();
         return applyMeasureUi();
       }
-      refresh(etat.app.undo());
+      Bus.refresh(etat.app.undo());
     });
     $("#refaire").addEventListener("click", () => {  // comme Ctrl+Y : ce que le dernier « Effacer » a retiré
-      refresh(etat.app.redo());
+      Bus.refresh(etat.app.redo());
     });
-    $("#tout-effacer").addEventListener("click", () => refresh(etat.app.clear_all()));
+    $("#tout-effacer").addEventListener("click", () => Bus.refresh(etat.app.clear_all()));
     new MutationObserver(showModeOptions).observe(viewer, { attributes: true, attributeFilter: ["hidden"] });
 
     return {

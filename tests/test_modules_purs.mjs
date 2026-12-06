@@ -31,6 +31,19 @@ test("bus.js : abonnements, émission unique, reset et hub dynamique", () => {
   Bus.emit("once", 4);
   assert.deepEqual(events, [1, 3]);
 
+  const busCalls = [];
+  Bus.on("notice", (d) => busCalls.push(["notice", d]));
+  Bus.on("status", (d) => busCalls.push(["status", d]));
+  Bus.on("refresh", (d) => busCalls.push(["refresh", d]));
+  Bus.notice("info", { duree: 2000 });
+  Bus.status("ok", "echec", { tenir: true });
+  Bus.refresh("etat");
+  assert.deepEqual(busCalls, [
+    ["notice", { text: "info", options: { duree: 2000 } }],
+    ["status", { text: "ok", kind: "echec", options: { tenir: true } }],
+    ["refresh", "etat"],
+  ]);
+
   let dynamic = 10;
   const hub = createHub({ base: "ok" });
   const ext = hub.extend({ get dyn() { return dynamic; } });

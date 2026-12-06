@@ -1054,12 +1054,12 @@ import { pourUtilisateur } from "./erreurs.js";
 
   // Bus d'événements transversaux et hub partagé entre modules (src/bus.js)
   Bus.on("notice", ({ text, options } = {}) => notice(text, options));
-  Bus.on("status", ({ text, kind } = {}) => setStatus(text, kind));
+  Bus.on("status", ({ text, kind, options } = {}) => setStatus(text, kind, options));
   Bus.on("refresh", (state) => refresh(state));
 
   const hub = createHub({
     etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, nez,
-    setStatus, refresh, notice, showOverViewer, askFiche, saveAs, download, exportName,
+    showOverViewer, askFiche, saveAs, download, exportName,
     photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
     showPlace, passesFilter, filterActive, currentFilter, remindZoom, lookAtHeading,
   });

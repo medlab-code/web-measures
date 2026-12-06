@@ -6,6 +6,7 @@
 // Sorti de la page (app.js) : Favoris.init s'exécute à la même place qu'avant.
 
 import { Attente } from "./attente.js";
+import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Lieu } from "./lieu.js";
 import { echec } from "./erreurs.js";
@@ -16,7 +17,7 @@ const Favoris = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter, currentFilter, lookAtHeading,
+      etat, photoProducer, openPhoto, map, store, download, exportName, passesFilter, currentFilter, lookAtHeading,
     } = host;
 
     function showPhotoInfo(feature, message) {
@@ -237,12 +238,12 @@ const Favoris = {
         go.addEventListener("click", async () => {
           try {
             const feature = await Carte.photoById(f.id);
-            if (!feature) return notice("Photo du favori introuvable sur l'instance choisie (Filtre › Instance).");
+            if (!feature) return Bus.notice("Photo du favori introuvable sur l'instance choisie (Filtre › Instance).");
             openPhoto(feature);
             if (Number.isFinite(f.cap)) lookAtHeading(feature, f.cap);
             map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
           } catch (error) {
-            notice(echec("Favori : recherche impossible", error, "Favori :"));
+            Bus.notice(echec("Favori : recherche impossible", error, "Favori :"));
           }
         });
         const remove = Object.assign(document.createElement("button"), {
@@ -338,7 +339,7 @@ const Favoris = {
     $("#favoris-importer").addEventListener("click", () => $("#favoris-fichier").click());
     /** Favoris lus d'un fichier (JSON [{ id, name, titre, cap }]), ajoutés à ceux gardés. */
     function importFavorites(read) {
-      if (!Array.isArray(read)) return notice("Fichier de favoris illisible.");
+      if (!Array.isArray(read)) return Bus.notice("Fichier de favoris illisible.");
       const known = new Set(favorites().map((f) => f.id));
       const added = read  // fichier venu d'ailleurs : seulement des identifiants de photo et des noms courts
         .filter((f) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(f?.id) && !known.has(f.id) && known.add(f.id))
@@ -348,7 +349,7 @@ const Favoris = {
           ...(typeof f.cap === "number" && Number.isFinite(f.cap) ? { cap: ((f.cap % 360) + 360) % 360 } : {}) }));
       store.set("favoris", JSON.stringify([...favorites(), ...added]));
       showFavorites();
-      notice(added.length ? `${added.length} favori${added.length > 1 ? "s" : ""} importé${added.length > 1 ? "s" : ""}.`
+      Bus.notice(added.length ? `${added.length} favori${added.length > 1 ? "s" : ""} importé${added.length > 1 ? "s" : ""}.`
         : "Favoris importés : rien de nouveau.");
     }
 

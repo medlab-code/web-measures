@@ -6,6 +6,7 @@
 // mesures exportées revues sur leur photo. Sorti de la page (app.js) : Choix.init s'exécute à la même place.
 
 import { Attente } from "./attente.js";
+import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Couche } from "./couche.js";
 import { Dessus } from "./dessus.js";
@@ -21,7 +22,7 @@ const Choix = {
     // document de la fenêtre à part, que `document.querySelector` ne voit pas)
     const $carte = (selector) => map.getContainer().querySelector(selector);
     const {
-      map, setStatus, etat, refresh, showPhotoInfo, passesFilter, filterActive, viewer, notice, showOverViewer,
+      map, etat, showPhotoInfo, passesFilter, filterActive, viewer, showOverViewer,
       setSwapped, mapBox, setFolded, grip, swapButton, measureButton, captureButton,
       exportButton, store, showFavorites, photoProducer, updateProducers, showPlace, nez, showMapMeasureButton,
     } = host;
@@ -32,9 +33,9 @@ const Choix = {
       if (Dessus.calageOrtho.active()) return;  // calage sur l'orthophoto : un clic à côté d'une poignée ne change pas de photo
       if (etat.measuring && $("#mode").value === "carte") {  // mesure sur la carte : jamais d'autre photo ouverte d'un clic
         const done = Dessus.addPoint(event.lngLat);
-        if (done?.kind === "surface") refresh(etat.app.add_map_area(JSON.stringify(done.ring)));
-        else if (done) refresh(etat.app.add_map_length(done.a[0], done.a[1], done.b[0], done.b[1], done.length, done.error, done.photos));
-        else refresh();  // Effacer : le départ se retire
+        if (done?.kind === "surface") Bus.refresh(etat.app.add_map_area(JSON.stringify(done.ring)));
+        else if (done) Bus.refresh(etat.app.add_map_length(done.a[0], done.a[1], done.b[0], done.b[1], done.length, done.error, done.photos));
+        else Bus.refresh();  // Effacer : le départ se retire
         host.applyMeasureUi();
       } else if (etat.placing) placeOnMap(event.lngLat);
       else if (etat.addingObject) host.addObjectAt(event.lngLat);
@@ -57,12 +58,12 @@ const Choix = {
       map.getCanvas().style.cursor = on ? "crosshair" : "";
       $("#placer-carte").textContent = on ? "Annuler (Échap)" : "📍 Placer sur la carte";
       $("#placer-carte").setAttribute("aria-pressed", String(on));
-      if (on) setStatus(PLACING_MSG, "", { tenir: true });
-      else setStatus("", "", { fin: PLACING_MSG });
+      if (on) Bus.status(PLACING_MSG, "", { tenir: true });
+      else Bus.status("", "", { fin: PLACING_MSG });
     }
     function placeOnMap(lngLat) {
       setPlacing(false);
-      refresh(etat.app.keep_map(lngLat.lng, lngLat.lat));
+      Bus.refresh(etat.app.keep_map(lngLat.lng, lngLat.lat));
       host.editReleve(null, true);
     }
     $("#placer-carte").addEventListener("click", () => setPlacing(!etat.placing));
@@ -71,7 +72,7 @@ const Choix = {
       if (event.key === "Escape" && Dessus.cancelStart()) host.applyMeasureUi();  // tracé d'une mesure sur la carte
       if (event.key === "Escape" && etat.placing) {
         setPlacing(false);
-        refresh();
+        Bus.refresh();
       }
       if (event.key === "Escape" && etat.addingObject) host.setAddingObject(false);
     }
@@ -135,7 +136,7 @@ const Choix = {
       if (event.target.closest?.("input, select, textarea, button")) return;  // champ ou bouton actif
       event.preventDefault();
       event.stopPropagation();
-      refresh(etat.app.finish_point());  // calage terminé
+      Bus.refresh(etat.app.finish_point());  // calage terminé
     }
     document.addEventListener("keydown", onNudgeKey, true);
 
@@ -167,7 +168,7 @@ const Choix = {
         // vers le haut (deltaY < 0) : ↑ ; vers le bas : ↓ ; horizontale : deltaX > 0 : →
         const direction = horizontal ? (steps > 0 ? "right" : "left") : (steps < 0 ? "up" : "down");
         if (moving) shiftObject(direction);
-        else refresh(etat.app.nudge_point(direction));
+        else Bus.refresh(etat.app.nudge_point(direction));
       }
     }
     document.addEventListener("wheel", onNudgeWheel, { capture: true, passive: false });
@@ -233,7 +234,7 @@ const Choix = {
         if (etat.photo?.id !== pic) await host.openPhotoReady(pic);
         host.frameView(overlayView(id));
       } catch (error) {
-        notice(echec("Mesure : photo non ouverte", error, "Revue d'une mesure :"));
+        Bus.notice(echec("Mesure : photo non ouverte", error, "Revue d'une mesure :"));
       }
     }
 
@@ -253,7 +254,7 @@ const Choix = {
       etat.objectCurrent = id;  // ses attributs et son statut dans le parcours
       host.showObjectState();
       document.activeElement?.blur?.();  // un bouton cliqué avant (« Exporter »…) ne reçoit pas l'Entrée
-      setStatus(MOVING_MSG, "", { tenir: true });
+      Bus.status(MOVING_MSG, "", { tenir: true });
       host.drawViewerMarks(etat.currentMarks);
     }
 
@@ -289,11 +290,11 @@ const Choix = {
         if (dialog.returnValue !== "oui") return declinedSequences.add(key);
         try {
           const feature = await Carte.photoById(near[0].id);
-          if (!feature) return notice("Photo recalée introuvable sur l'instance choisie (Filtre › Instance).");
+          if (!feature) return Bus.notice("Photo recalée introuvable sur l'instance choisie (Filtre › Instance).");
           openPhoto(feature);
           map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
         } catch (error) {
-          notice(echec("Photo recalée : recherche impossible", error, "Photo recalée :"));
+          Bus.notice(echec("Photo recalée : recherche impossible", error, "Photo recalée :"));
         }
       }, { once: true });
       showOverViewer(dialog);
@@ -336,7 +337,7 @@ const Choix = {
     /** Recalage fini (Entrée, Échap, Suppr, ou clic qui pose l'objet) : objet désélectionné. */
     function endMoving() {
       etat.moving = null;
-      setStatus("", "", { fin: MOVING_MSG });
+      Bus.status("", "", { fin: MOVING_MSG });
       host.drawViewerMarks(etat.currentMarks);
     }
     document.addEventListener("keydown", onOverlayKey, true);
@@ -436,7 +437,7 @@ const Choix = {
       if (!etat.app || !etat.measuring || event.target.closest?.("input, select, textarea")) return;
       event.preventDefault();
       if (key === "z" && !event.shiftKey && Dessus.cancelStart(false)) return host.applyMeasureUi();  // départ d'une longueur sur la carte
-      refresh(key === "y" || event.shiftKey ? etat.app.redo() : etat.app.undo());
+      Bus.refresh(key === "y" || event.shiftKey ? etat.app.redo() : etat.app.undo());
     }
     document.addEventListener("keydown", onUndoKey);
 
@@ -474,7 +475,7 @@ const Choix = {
         });
       } catch (error) {
         console.warn("Carte détachée :", error);
-        setStatus("Carte non détachée");
+        Bus.status("Carte non détachée");
         return;
       }
       etat.mapWindow = win;
@@ -569,7 +570,7 @@ const Choix = {
       innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
     });
     locateButton.addEventListener("click", () => {
-      if (!("geolocation" in navigator)) return notice("Géolocalisation non disponible sur cet appareil.");
+      if (!("geolocation" in navigator)) return Bus.notice("Géolocalisation non disponible sur cet appareil.");
       locateButton.classList.add("attente");
       locateButton.disabled = true;
       locateButton.setAttribute("aria-busy", "true");
@@ -592,7 +593,7 @@ const Choix = {
             3: "Localisation trop longue : réessayez.",
           };
           console.warn("Localisation :", err);
-          notice(messages[err.code] || "Localisation impossible.");
+          Bus.notice(messages[err.code] || "Localisation impossible.");
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
       );
@@ -740,7 +741,7 @@ const Choix = {
     function setPhoto(feature, recenter) {
       if (etat.moving && etat.moving.photo !== feature.id) {  // recalage d'une autre photo : sans objet ici, terminé
         etat.moving = null;
-        setStatus("", "", { fin: MOVING_MSG });
+        Bus.status("", "", { fin: MOVING_MSG });
       }
       etat.photo = feature;
       store.set("photo", feature.id);  // rouverte à la prochaine visite (voir reopenPhoto)
@@ -772,7 +773,7 @@ const Choix = {
       showPhotoInfo(feature);
       Fiche.updateCaptureButton();  // « Avec annotations » : selon les annotations (updateAnnotationsButton)
       $("#plein-ecran").disabled = !document.fullscreenEnabled;
-      if (etat.app) refresh(etat.app.set_picture(JSON.stringify(feature)));
+      if (etat.app) Bus.refresh(etat.app.set_picture(JSON.stringify(feature)));
       nez.update();  // largeur dans la visionneuse : bouton selon la photo 360°, droite refaite
       proposeRecaledPhoto();
       updateProducers();
@@ -800,7 +801,7 @@ const Choix = {
   },
 };
 
-/** Consigne tenue du recalage d'un objet de la couche (effacée par setStatus("", "", { fin: MOVING_MSG })). */
+/** Consigne tenue du recalage d'un objet de la couche (effacée par Bus.status("", "", { fin: MOVING_MSG })). */
 const MOVING_MSG = "Objet de la couche : cliquez sa place dans la photo (le clic le pose et finit), ou molette pour l'ajuster "
   + "puis Entrée ; Suppr le remet à sa place calculée. La carte n'est pas modifiée.";
 

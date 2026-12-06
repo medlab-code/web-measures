@@ -5,6 +5,7 @@
 // objets de la couche (mise en page : src/fiche-pdf.js), sortis de la page (app.js) : état et fonctions de la page lus par Fiche.init.
 
 import { Attente } from "./attente.js";
+import { Bus } from "./bus.js";
 import { Calcul } from "./calcul.js";
 import { Carte } from "./carte.js";
 import { Couche } from "./couche.js";
@@ -60,14 +61,14 @@ const Fiche = (() => {
       const file = await task(commencer);
       if (file) {
         const message = `Capture « ${label} » enregistrée : ${file}`;
-        host.setStatus(message);
+        Bus.status(message);
         attente?.ok();
       } else {
         attente?.fin();  // renoncement : rien à signaler
       }
     } catch (error) {
       const message = echec(`Capture « ${label} » impossible`, error, `Capture « ${label} » :`);
-      host.setStatus(message, "echec");
+      Bus.status(message, "echec");
       attente?.echec("Capture impossible");
     } finally {
       running--;
@@ -84,7 +85,7 @@ const Fiche = (() => {
     const { yaw, pitch } = host.psv.getPosition();
     const text = host.app.capture_args(yaw, pitch, host.viewFov(true));
     if (!text) {
-      host.setStatus("Pas de photo HD pour cette photo : capture impossible.");
+      Bus.status("Pas de photo HD pour cette photo : capture impossible.");
       return;
     }
     const params = JSON.parse(text), place = placeText();  // localisation lue maintenant : la visionneuse peut être fermée ensuite
@@ -277,7 +278,7 @@ const Fiche = (() => {
       const title = $("#titre-fiche").value.trim();
       const ids = all ? [...$("#fiche-objets").querySelectorAll("input:checked")].map((box) => Number(box.value)) : [];
       if (all) return dialog.returnValue === "auto" ? makeFiches(ids, k.champs, title) : modelFiche(ids, k.champs, title)
-        .catch((error) => host.setStatus(echec("Fiches impossibles", error, "Fiches de plusieurs objets :"), "echec"));
+        .catch((error) => Bus.status(echec("Fiches impossibles", error, "Fiches de plusieurs objets :"), "echec"));
       if (dialog.returnValue === "auto" || !frame) {
         dropFrame(frame);
         return makeFiche(k, dialog.returnValue === "auto", title);
@@ -307,7 +308,7 @@ const Fiche = (() => {
     cadrageMsg = `Cadrage type sur l'objet ${host.overlayObjectName(ids[0])} : réglez le zoom et la hauteur de vue (molette, glisser), `
       + "changez de photo dans la séquence si besoin ; repris pour tous les objets, le cap tourné vers chacun. "
       + "Puis « Valider le cadrage » (Échap pour annuler).";
-    host.setStatus(cadrageMsg, "", { tenir: true });
+    Bus.status(cadrageMsg, "", { tenir: true });
   }
 
   /** Identifiant de la photo offset rangs plus loin que la photo id dans sa séquence (lue comme la lecture rapide,
@@ -338,18 +339,18 @@ const Fiche = (() => {
       end();
     };
     const end = () => {
-      host.setStatus("", "", { fin: cadrageMsg });  // fin du cadrage : valider, annuler ou Échap
+      Bus.status("", "", { fin: cadrageMsg });  // fin du cadrage : valider, annuler ou Échap
       dropFrame(frame);
       document.removeEventListener("keydown", onKey, true);
     };
-    bar.append(button("Annuler", "non", () => host.setStatus("Fiche annulée.")), button("✔ Valider le cadrage", "oui", go));
+    bar.append(button("Annuler", "non", () => Bus.status("Fiche annulée.")), button("✔ Valider le cadrage", "oui", go));
     frame.append(bar);
     const below = frame.offsetHeight - (frame.firstChild.offsetTop + frame.firstChild.offsetHeight);
     if (below >= 56) Object.assign(bar.style, { bottom: "auto", top: `${frame.offsetHeight - below + 10}px` });  // sous le cadre
     document.addEventListener("keydown", onKey, true);
     cadrageMsg = "Fiche : recadrez la vue dans la visionneuse et la mini-carte (glisser, molette) ; seul l'intérieur des cadres "
       + "sera repris. Puis « Valider le cadrage » (Échap pour annuler).";
-    host.setStatus(cadrageMsg, "", { tenir: true });
+    Bus.status(cadrageMsg, "", { tenir: true });
   }
 
   /** Cadre de la photo que retiendrait « Vue actuelle » (cropCenter de la vue entière, au format de la
@@ -521,7 +522,7 @@ const Fiche = (() => {
    * visionneuse, boutons de fiche grisés ; l'étape en cours est la ligne principale (pas de titre, pas de pourcentage). Échec (bibliothèques du PDF non chargées, photo introuvable…) : dit en français. */
   async function generate(name, build) {
     if (!host.app || !host.psv) return;
-    if (busy) return host.setStatus("Une fiche est déjà en préparation.");
+    if (busy) return Bus.status("Une fiche est déjà en préparation.");
     setBusy(true);
     let attente = null;
     try {
@@ -535,10 +536,10 @@ const Fiche = (() => {
       const { blob } = await FichePdf.make(models, { titre: models[0].titreDocument || `Fiche ${models[0].nom} — Mesures Panoramax` });
       await save(blob);
       attente.ok();
-      host.setStatus(`Fiche${several ? "s" : ""} enregistrée${several ? "s" : ""} en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
+      Bus.status(`Fiche${several ? "s" : ""} enregistrée${several ? "s" : ""} en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
     } catch (error) {
       attente?.echec("Fiche impossible");
-      host.setStatus(echec("Fiche impossible", error, "Fiche PDF :"), "echec");
+      Bus.status(echec("Fiche impossible", error, "Fiche PDF :"), "echec");
     } finally {
       setBusy(false);
     }
@@ -575,7 +576,7 @@ const Fiche = (() => {
         step(`Fiche ${i + 1} sur ${n} terminée`);
       }
       if (missed.length) {
-        host.setStatus(`Fiches : ${missed.length} objet${missed.length > 1 ? "s" : ""} sans fiche : ${missed.join(" ; ")}.`, "echec");
+        Bus.status(`Fiches : ${missed.length} objet${missed.length > 1 ? "s" : ""} sans fiche : ${missed.join(" ; ")}.`, "echec");
       }
       if (!models.length) throw new ErreurClaire(`aucun objet n'a pu avoir sa fiche${missed.length ? ` (${missed[0]})` : " (couche vide)"}`);
       models[0].titreDocument = `${title || host.overlay.name} : fiches de ${models.length} objet${models.length > 1 ? "s" : ""} — Mesures Panoramax`;

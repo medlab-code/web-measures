@@ -4,12 +4,14 @@
 // Disposition de la page, sortie d'app.js : hauteur de la carte (poignée, repli), plein écran de la
 // visionneuse, largeur de la colonne de droite (poignée, repli). Réglages mémorisés (store de la page).
 
+import { Bus } from "./bus.js";
+
 const Disposition = {
   /** Met la page en place (tailles mémorisées) et branche poignées et boutons ; host : fonctions de la
    * page (map, store, setStatus, setSwapped, wantSwap). Rend ce dont la page se sert ailleurs. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
-    const { map, store, setStatus, setSwapped, wantSwap } = host;
+    const { map, store, setSwapped, wantSwap } = host;
 
     // Luminosité et contraste de l'affichage de la photo : curseurs horizontaux (mémorisés), filtre CSS ----
 
@@ -202,7 +204,7 @@ const Disposition = {
       const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
       change.catch((error) => {
         console.warn("Plein écran :", error);
-        setStatus("Plein écran impossible", "echec");
+        Bus.status("Plein écran impossible", "echec");
       });
     });
     document.addEventListener("fullscreenchange", () => {

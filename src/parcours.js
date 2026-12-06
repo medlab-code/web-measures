@@ -5,13 +5,14 @@
 // Sorti de la page (app.js) : Parcours.init s'exécute à la même place qu'avant.
 
 import { Services } from "./services.js";
+import { Bus } from "./bus.js";
 
 const Parcours = {
   /** Branche le lecteur de séquence sur la page ; host : fonctions de la page et état courant (psv, photo, measuring :
    * lus à chaque appel). Rend les commandes du lecteur utilisées ailleurs. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
-    const { viewer, follow, refresh, notice } = host;
+    const { viewer, follow } = host;
 
     // Lecture en arrière, pause et reprise (même sens, même vitesse), lecture en avant. Chaque
     // appui sur un sens déjà en lecture passe à la vitesse suivante : 1x → 2x → 4x → 8x → 16x → 1x.
@@ -35,7 +36,7 @@ const Parcours = {
         clearTimeout(fast.timer);
         fast = null;
         updatePlayer();
-        refresh();  // hauteur de chute d'un pont : calculée hors lecture
+        Bus.refresh();  // hauteur de chute d'un pont : calculée hors lecture
       }
       if (host.psv?.isSequencePlaying?.()) host.psv.stopSequence();
     }
@@ -106,7 +107,7 @@ const Parcours = {
       if (run !== fast) return;  // arrêtée entre-temps
       if (!run.ids.size) {  // liste de la séquence introuvable : lecture 1x de la visionneuse
         stopPlayer();
-        notice("Lecture rapide impossible ici (liste de la séquence introuvable) : lecture normale.");
+        Bus.notice("Lecture rapide impossible ici (liste de la séquence introuvable) : lecture normale.");
         play(sign < 0, 1);
         return;
       }
@@ -159,7 +160,7 @@ const Parcours = {
       });
       host.psv.addEventListener("sequence-stopped", () => {
         updatePlayer();
-        refresh();  // hauteur de chute d'un pont : calculée hors lecture
+        Bus.refresh();  // hauteur de chute d'un pont : calculée hors lecture
       });
       host.psv.addEventListener("picture-loaded", (event) => {
         // Lecture rapide : photo demandée affichée, la suivante après la durée de transition de
