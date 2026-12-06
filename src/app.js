@@ -5,6 +5,7 @@
 // de calcul Python (py/, exécuté par Pyodide, voir calcul.js) fait les mesures et les calages.
 
 import { Attente } from "./attente.js";
+import { Bus, createHub } from "./bus.js";
 import { Calage } from "./calage.js";
 import { Calcul } from "./calcul.js";
 import { Carte } from "./carte.js";
@@ -1031,94 +1032,55 @@ import { pourUtilisateur } from "./erreurs.js";
     map.fitBounds(bounds, { padding: 40, maxZoom: 20, duration: 400 });
   }
 
+  // Bus d'événements transversaux et hub partagé entre modules (src/bus.js)
+  Bus.on("notice", ({ text, options } = {}) => notice(text, options));
+  Bus.on("status", ({ text, kind } = {}) => setStatus(text, kind));
+  Bus.on("refresh", (state) => refresh(state));
+
+  const hub = createHub({
+    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, nez,
+    setStatus, refresh, notice, showOverViewer, askFiche, saveAs, download, exportName,
+    photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
+    showPlace, passesFilter, filterActive, currentFilter, remindZoom,
+  });
+
   // Résultats, carte et visionneuse échangées, boutons de la carte (Bird Eye, capture, export) : src/resultats.js
   const {
-    setSwapped, wantSwap, updateBirdeye, showResults, swapButton, measureButton, birdeyeButton,
-    captureButton, exportButton, showMapMeasureButton, syncMapMeasure, showResultsInfo,
-  } = Resultats.init({
-    etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, notice, nez, saveAs, photoFileName,
-    get coneHeading() { return coneHeading; }, get viewCross() { return viewCross; }, get editReleve() { return editReleve; },
-    get saveResults() { return saveResults; }, get viewFov() { return viewFov; }, get applyMeasureUi() { return applyMeasureUi; },
-  });
+    setSwapped, wantSwap, updateBirdeye, showResults, showResultsInfo,
+  } = hub.provide(Resultats.init(hub));
 
   // Choix de la photo sur la carte, carte détachée, tracés et recalages au clavier : src/choix.js
   const {
-    openNearest, checkPhoto, openPhoto, overlayObjectName, overlayFicheData, overlayEnds,
-    proposeRecaledPhoto, reviewMeasure, endMoving, moveOverlayObject, placeOverlayObject, setPhoto, follow,
-    overlayPoints, setPlacing, echelleFenetreCarte,
-  } = Choix.init({
-    map, setStatus, etat, refresh, passesFilter, filterActive, viewer, notice, showOverViewer,
-    setSwapped, mapBox, setFolded, grip, swapButton, measureButton, birdeyeButton, captureButton,
-    exportButton, store, photoProducer, updateProducers, showPlace, nez, showMapMeasureButton,
+    openNearest, checkPhoto, openPhoto, overlayEnds, echelleFenetreCarte,
+  } = hub.provide(Choix.init(hub.extend({
     // favoris et fiche photo : déclarés plus bas (Favoris.init)
-    showPhotoInfo: (...args) => showPhotoInfo(...args), showFavorites: (...args) => showFavorites(...args),
-    get addObjectAt() { return addObjectAt; },
-    get applyMeasureUi() { return applyMeasureUi; }, get attachViewer() { return attachViewer; },
-    get coneHeading() { return coneHeading; }, get viewCross() { return viewCross; }, get drawViewerMarks() { return drawViewerMarks; },
-    get editReleve() { return editReleve; }, get frameView() { return frameView; }, get movingId() { return movingId; },
-    get openPhotoReady() { return openPhotoReady; }, get overlayAt() { return overlayAt; },
-    get overlayLabels() { return overlayLabels; }, get overlayProperties() { return overlayProperties; },
-    get playing() { return playing; }, get saveOverlay() { return saveOverlay; },
-    get setAddingObject() { return setAddingObject; }, get setOverlayChanged() { return setOverlayChanged; },
-    get showModeOptions() { return showModeOptions; },
-    get showObjectState() { return showObjectState; }, get showOverlayInfo() { return showOverlayInfo; },
-    get updatePlayer() { return updatePlayer; }, get viewFov() { return viewFov; }, get viewHeading() { return viewHeading; },
-  });
+    showPhotoInfo: (...args) => hub.showPhotoInfo(...args),
+    showFavorites: (...args) => hub.showFavorites(...args),
+  })));
 
   // Fiche photo, aller à une photo, favoris : src/favoris.js
-  const {
-    showPhotoInfo, showFavorites, favorites, importFavorites,
-  } = Favoris.init({
-    etat, photoProducer, openPhoto, map, store, notice, download, exportName,
-    passesFilter, currentFilter, get viewHeading() { return viewHeading; },
-  });
+  hub.provide(Favoris.init(hub));
 
   // Couche importée dans la page (filtre, tableau des objets, recalages, ajout) et import commun : src/objets.js
-  const {
-    restoreOverlay, addObjectAt, setAddingObject, overlayAt, overlayProperties, overlayLabels, showObjectState,
-    setOverlayChanged, saveOverlay, showOverlayInfo, movingId, fileInput, overlayHiddenTest,
-    exportOverlay, loadOverlay, setOverlayFile, overlaySaved, applySavedOverlay, UUID, importOverlay,
-    fileStore,
-  } = Objets.init({
-    etat, setStatus, map, refresh, overlayObjectName, overlayFicheData, overlayEnds, notice, proposeRecaledPhoto, store,
-    reviewMeasure, download, showOverViewer, askFiche, importFavorites,
-    get DOSSIER_FORMAT() { return DOSSIER_FORMAT; }, get MODELES_FORMAT() { return MODELES_FORMAT; },
-    get fieldsError() { return fieldsError; }, get frameView() { return frameView; },
-    get importCalibration() { return importCalibration; }, get importFolder() { return importFolder; },
-    get importModels() { return importModels; },
-    get openPhotoReady() { return openPhotoReady; }, get overlayFields() { return overlayFields; },
-  });
+  const { restoreOverlay, importOverlay, fileStore } = hub.provide(Objets.init(hub));
 
   // Visionneuse (cap, champ, chargement des photos, flèches, clics) : src/visionneuse.js
-  const {
-    slideOnGuide, coneHeading, viewCross, viewFov, attachViewer, viewHeading,
-  } = Visionneuse.init({
-    etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, refresh, remindZoom,
-    passesFilter, setPhoto, notice, setStatus, get LOADING() { return LOADING; }, get applyMeasureUi() { return applyMeasureUi; },
-    get attachPlayer() { return attachPlayer; }, get onArrow() { return onArrow; },
-    get photoReady() { return photoReady; }, get reticleColor() { return reticleColor; },
-    get scheduleDeclutter() { return scheduleDeclutter; }, get showGuide() { return showGuide; },
-    get stopPlayer() { return stopPlayer; }, get waitParcelTiles() { return waitParcelTiles; },
-  });
+  const { slideOnGuide, viewFov } = hub.provide(Visionneuse.init(hub));
 
   // Lecture de la séquence : src/parcours.js
-  const { updatePlayer, stopPlayer, playing, attachPlayer, loadRanks } = Parcours.init({
-    get psv() { return etat.psv; }, get photo() { return etat.photo; },
+  const { playing } = hub.provide(Parcours.init(hub.extend({
+    get psv() { return etat.psv; },
+    get photo() { return etat.photo; },
     get measuring() { return etat.measuring && $("#mode").value !== "carte"; },  // mesure de la visionneuse (la mesure sur la carte ne bloque pas le lecteur)
-    viewer, follow, refresh, notice,
-  });
+  })));
 
   // Commande « Mesure », visées guidées, mode et réglages de la mesure : src/mesure.js
   const {
     applyMeasureUi, showParcelMark, showModeOptions, showGuide, photoReady, frameView, drawViewerMarks,
-    openPhotoReady, reticleColor, onArrow, LOADING, scheduleDeclutter, waitParcelTiles, goToPhoto,
-  } = Mesure.init({
-    etat, showMapMeasureButton, viewer, stopPlayer, syncMapMeasure, updatePlayer, refresh, overlayAt, overlayHiddenTest,
-    movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store, setStatus,
-    escapeHtml, showPane,
-    editReleve: (k, fresh) => editReleve(k, fresh),  // relevé : déclaré plus bas (Releve.init)
-  });
-  Calage.init({ etat, refresh, showOverViewer, drawViewerMarks });  // voyant et panneau du calage manuel, « Purger tout »
+  } = hub.provide(Mesure.init(hub.extend({
+    editReleve: (k, fresh) => hub.editReleve(k, fresh),  // relevé : déclaré plus bas (Releve.init)
+  })));
+  Calage.init(hub);  // voyant et panneau du calage manuel, « Purger tout »
 
   // Filtre des photos -----------------------------------------------------------------------
 
@@ -1287,14 +1249,7 @@ import { pourUtilisateur } from "./erreurs.js";
   });
 
   // Relevé d'objets, dossier de travail, modèles de champs, import des calages : src/releve.js
-  const {
-    showFolderExport, saveResults, saveReleve, editReleve, fieldsError, overlayFields, importModels, importCalibration,
-    importFolder, DOSSIER_FORMAT, MODELES_FORMAT,
-  } = Releve.init({
-    store, etat, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
-    setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map,
-    favorites, overlaySaved, notice, applySavedOverlay, importFavorites, UUID, goToPhoto,
-  });
+  const { showFolderExport, saveResults, saveReleve } = hub.provide(Releve.init(hub));
 
   // Enregistrement des fichiers ---------------------------------------------------------------
 
@@ -1391,17 +1346,16 @@ import { pourUtilisateur } from "./erreurs.js";
   });
 
   // Captures et fiches PDF : src/fiche.js (Fiche)
-  Fiche.init({
-    get app() { return etat.app; }, get photo() { return etat.photo; }, get psv() { return etat.psv; },
+  Fiche.init(hub.extend({
+    get app() { return etat.app; },
+    get photo() { return etat.photo; },
+    get psv() { return etat.psv; },
     get overlay() { return etat.overlay; },
-    map, mapBox, setStatus, notice, escapeHtml, placeMarkup, saveAs, photoFileName, viewFov, viewHeading, frameView,
-    showOverViewer, openPhotoReady, loadRanks, overlayObjectName, overlayFicheData, overlayHiddenTest, overlayEnds,
-    overlayPoints, saveOverlay,
-  });
+  }));
 
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
-    Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+    Attente, Bus, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
   // Interface initialisée (écouteurs posés) : la pastille « Démarrage » disparaît dès que la carte est chargée
   // Le style de départ de la carte est inclus dans le code (baseStyle) : « load » arrive même si des tuiles échouent.
