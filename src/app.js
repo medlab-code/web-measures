@@ -615,26 +615,46 @@ import { pourUtilisateur } from "./erreurs.js";
       if (etat.app && !passesFilter(feature)) return;  // sinon vérifiée au chargement du calcul
       openPhoto(feature);
       map.jumpTo({ center: feature.geometry.coordinates, zoom: 17 });
-      if (id === DEFAULT_PHOTO) lookWhenShown(feature, DEFAULT_HEADING);
+      if (id === DEFAULT_PHOTO) lookAtHeading(feature, DEFAULT_HEADING, { delay: 300 });
     } catch (error) {
       console.warn("Dernière photo non rouverte :", error);
     }
   }
 
-  /** Vue tournée vers le cap heading (degrés) dès que la photo est affichée. */
-  function lookWhenShown(feature, heading) {
+  /** Vue tournée vers le cap heading (degrés) une fois la photo chargée dans la visionneuse (événement « picture-loaded »). */
+  let cancelLook = null;
+  function lookAtHeading(feature, heading, { delay = 0 } = {}) {
+    cancelLook?.();
+    const azimuth = Number(feature.properties?.["view:azimuth"]) || 0;  // cap du centre de la photo
+    const yaw = (((heading - azimuth) % 360 + 540) % 360 - 180) * Math.PI / 180;
+    const rotate = () => { if (!etat.photo || etat.photo.id === feature.id) etat.psv.rotate({ yaw, pitch: 0 }); };
+    const look = () => (delay > 0 ? setTimeout(rotate, delay) : rotate());
+    const wait = () => {
+      if (etat.psv.getPictureMetadata?.()?.id === feature.id) return look();  // déjà affichée : tourner tout de suite
+      const onLoaded = (event) => {
+        if (event.detail?.picId !== feature.id) return;
+        etat.psv.removeEventListener("picture-loaded", onLoaded);
+        cancelLook = null;
+        look();
+      };
+      etat.psv.addEventListener("picture-loaded", onLoaded);
+      cancelLook = () => { etat.psv?.removeEventListener("picture-loaded", onLoaded); cancelLook = null; };
+    };
+    if (etat.psv) return wait();
     const t0 = Date.now();
     const timer = setInterval(() => {
       if (Date.now() - t0 > 30000 || (etat.photo && etat.photo.id !== feature.id)) {
-        clearInterval(timer);  // trop long, ou autre photo choisie entre-temps
+        clearInterval(timer);
+        cancelLook = null;
         return;
       }
-      if (etat.psv?.getPictureMetadata?.()?.id !== feature.id) return;
-      clearInterval(timer);
-      const azimuth = Number(feature.properties?.["view:azimuth"]) || 0;  // cap du centre de la photo
-      const yaw = (((heading - azimuth) % 360 + 540) % 360 - 180) * Math.PI / 180;
-      setTimeout(() => etat.psv.rotate({ yaw, pitch: 0 }), 300);  // après la mise en place de la vue
-    }, 200);
+      if (etat.psv) {
+        clearInterval(timer);
+        cancelLook = null;
+        wait();
+      }
+    }, 200);  // visionneuse pas encore prête
+    cancelLook = () => { clearInterval(timer); cancelLook = null; };
   }
 
   reopenPhoto();
@@ -1041,7 +1061,7 @@ import { pourUtilisateur } from "./erreurs.js";
     etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, nez,
     setStatus, refresh, notice, showOverViewer, askFiche, saveAs, download, exportName,
     photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
-    showPlace, passesFilter, filterActive, currentFilter, remindZoom,
+    showPlace, passesFilter, filterActive, currentFilter, remindZoom, lookAtHeading,
   });
 
   // Résultats, carte et visionneuse échangées, boutons de la carte (Bird Eye, capture, export) : src/resultats.js

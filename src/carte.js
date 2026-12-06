@@ -5,6 +5,7 @@
 // curseur de vue, photo la plus proche d'un clic, filtre des photos, instance Panoramax.
 
 import { Couche } from "./couche.js";
+import { lruSet } from "./lru.js";
 import { PanoramaxApi, metresBetween } from "./panoramax-api.js";
 
 const Carte = (() => {
@@ -809,8 +810,7 @@ const Carte = (() => {
       const url = wmts(EXPRESS_LAYERS[year], "image/jpeg").replace("{z}", z).replace("{y}", y).replace("{x}", x);
       try {
         const response = await fetch(url);
-        if (expressCover.size >= 500) expressCover.delete(expressCover.keys().next().value);
-        expressCover.set(key, response.ok && (response.headers.get("content-type") || "").startsWith("image/"));
+        lruSet(expressCover, key, response.ok && (response.headers.get("content-type") || "").startsWith("image/"), 500);
       } catch {
         return false;  // service injoignable : pas gardé, redemandé plus tard
       }
@@ -950,12 +950,7 @@ const Carte = (() => {
         })
         .then((data) => {
           for (const f of data.features || []) {
-            const id = f.properties?.cleabs ?? f.id;
-            entry.features.delete(id);
-            entry.features.set(id, f);
-          }
-          while (entry.features.size > ADMIN_FEATURES_MAX) {
-            entry.features.delete(entry.features.keys().next().value);
+            lruSet(entry.features, f.properties?.cleabs ?? f.id, f, ADMIN_FEATURES_MAX);
           }
           all();
         })

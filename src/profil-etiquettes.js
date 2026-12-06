@@ -4,6 +4,8 @@
 // Utilitaires SVG, mesure de texte et placement automatique des étiquettes (declutter)
 // pour les graphiques de profil en travers et en long (src/profil.js, src/profil-long.js).
 
+import { lruGet, lruSet } from "./lru.js";
+
 const NS = "http://www.w3.org/2000/svg";
 const LINE = 14;  // px entre deux lignes d'une étiquette
 
@@ -55,12 +57,8 @@ let measuring;  // contexte 2D, ou null s'il est indisponible
 let family;
 function textWidth(text, size, weight = 400, ratio = 0.56) {
   const key = `${weight}|${size}|${text}`;
-  if (widths.has(key)) {
-    const w = widths.get(key);
-    widths.delete(key);
-    widths.set(key, w);
-    return w;
-  }
+  const cached = lruGet(widths, key);
+  if (cached !== undefined) return cached;
   let w = text.length * size * ratio;
   try {
     if (measuring === undefined) {
@@ -80,9 +78,7 @@ function textWidth(text, size, weight = 400, ratio = 0.56) {
       if (Number.isFinite(m) && m > 0) w = m;
     }
   } catch { measuring = null; }
-  widths.set(key, w);
-  if (widths.size > WIDTHS_MAX) widths.delete(widths.keys().next().value);
-  return w;
+  return lruSet(widths, key, w, WIDTHS_MAX);
 }
 
 /** Placement des étiquettes du graphique (classe « place ») : chacune a une ancre (data-ancre = « x,y », le point qu'elle

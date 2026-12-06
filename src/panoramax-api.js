@@ -6,6 +6,7 @@
 // filtré et distance métrique WGS 84 (zéro DOM, zéro MapLibre).
 
 import { ErreurClaire } from "./erreurs.js";
+import { lruSet } from "./lru.js";
 
 const META_API = "https://api.panoramax.xyz/api";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -112,10 +113,7 @@ const PanoramaxApi = {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       const feature = (data.features || [])[0] || null;
-      if (feature) {
-        if (photoCache.size >= PHOTO_CACHE_MAX) photoCache.delete(photoCache.keys().next().value);
-        photoCache.set(key, feature);
-      }
+      if (feature) lruSet(photoCache, key, feature, PHOTO_CACHE_MAX);
       return feature;
     })().finally(() => {
       if (photoInFlight.get(key) === req) photoInFlight.delete(key);

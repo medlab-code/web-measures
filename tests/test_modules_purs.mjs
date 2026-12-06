@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { Bus, createHub } from "../src/bus.js";
+import { lruGet, lruSet } from "../src/lru.js";
 import {
   REACH, boxBlur, fft, fft2, leastSquares, median, percentile, smooth,
 } from "../src/dessus-cv.js";
@@ -189,4 +190,16 @@ test("dessus-cv.js : statistiques, boxBlur, leastSquares et FFT", () => {
   fft2(re2, im2, 4, false);
   fft2(re2, im2, 4, true);
   for (let k = 0; k < 16; k++) assert.ok(Math.abs(re2[k] - orig2[k]) < 1e-9 && Math.abs(im2[k]) < 1e-9);
+});
+
+test("lru.js : lruSet et lruGet éviction et récence", () => {
+  const m = new Map();
+  lruSet(m, "a", 1, 2);
+  lruSet(m, "b", 2, 2);
+  assert.equal(lruGet(m, "a"), 1);  // "a" devient le plus récent, "b" le plus ancien
+  assert.equal(lruGet(m, "absent"), undefined);
+  lruSet(m, "c", 3, 2);  // évince "b"
+  assert.deepEqual([...m.entries()], [["a", 1], ["c", 3]]);
+  lruSet(m, "a", 10, 2);  // mise à jour sans dépasser max
+  assert.deepEqual([...m.entries()], [["c", 3], ["a", 10]]);
 });

@@ -16,7 +16,7 @@ const Favoris = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter, currentFilter,
+      etat, photoProducer, openPhoto, map, store, notice, download, exportName, passesFilter, currentFilter, lookAtHeading,
     } = host;
 
     function showPhotoInfo(feature, message) {
@@ -219,41 +219,6 @@ const Favoris = {
       });
     }
 
-    /** Vue tournée vers le cap (degrés) une fois la photo chargée dans la visionneuse (événement « picture-loaded »). */
-    let cancelLook = null;
-    function lookWhenLoaded(feature, heading) {
-      cancelLook?.();
-      const azimuth = Number(feature.properties?.["view:azimuth"]) || 0;  // cap du centre de la photo
-      const yaw = (((heading - azimuth) % 360 + 540) % 360 - 180) * Math.PI / 180;
-      const look = () => { if (!etat.photo || etat.photo.id === feature.id) etat.psv.rotate({ yaw, pitch: 0 }); };
-      const wait = () => {
-        if (etat.psv.getPictureMetadata?.()?.id === feature.id) return look();  // déjà affichée : tourner tout de suite
-        const onLoaded = (event) => {
-          if (event.detail?.picId !== feature.id) return;
-          etat.psv.removeEventListener("picture-loaded", onLoaded);
-          cancelLook = null;
-          look();
-        };
-        etat.psv.addEventListener("picture-loaded", onLoaded);
-        cancelLook = () => { etat.psv?.removeEventListener("picture-loaded", onLoaded); cancelLook = null; };
-      };
-      if (etat.psv) return wait();
-      const t0 = Date.now();
-      const timer = setInterval(() => {
-        if (Date.now() - t0 > 30000 || (etat.photo && etat.photo.id !== feature.id)) {
-          clearInterval(timer);
-          cancelLook = null;
-          return;
-        }
-        if (etat.psv) {
-          clearInterval(timer);
-          cancelLook = null;
-          wait();
-        }
-      }, 200);  // visionneuse pas encore prête
-      cancelLook = () => { clearInterval(timer); cancelLook = null; };
-    }
-
     function showFavorites() {
       initDragList();
       $("#favoris ol").replaceChildren(...favorites().map((f) => {
@@ -274,7 +239,7 @@ const Favoris = {
             const feature = await Carte.photoById(f.id);
             if (!feature) return notice("Photo du favori introuvable sur l'instance choisie (Filtre › Instance).");
             openPhoto(feature);
-            if (Number.isFinite(f.cap)) lookWhenLoaded(feature, f.cap);
+            if (Number.isFinite(f.cap)) lookAtHeading(feature, f.cap);
             map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
           } catch (error) {
             notice(echec("Favori : recherche impossible", error, "Favori :"));
