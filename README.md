@@ -7,7 +7,7 @@ vérifier depuis le bureau. Site : <https://mesures-panoramax-web.medlab-code.wo
 Ses calculs sont validés sur des photos de routes réelles, prises par une caméra 360° HD à
 position RTK.
 
-![Mesures Panoramax : hauteur d'un objet sur une route réelle, visionneuse, carte et résultats](docs/demo.jpg)
+![Mesures Panoramax : hauteur d'un objet sur une route réelle, visionneuse, carte et résultats](docs/demo.webp)
 
 ## Principe
 
