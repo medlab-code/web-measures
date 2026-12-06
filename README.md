@@ -95,7 +95,7 @@ rubrique « Précision ».
 
 ## Version
 
-**0.8.1** (06/12/2026) : décodage LiDAR et calculs Bird Eye déportés en Web Workers, découpage modulaire de `dessus.js` et `app.js` (`bus.js`), photo aléatoire respectant tous les filtres, barre d'avancement des ponts et correctifs Bird Eye / profil. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
+**0.8.2** (06/12/2026) : fermeture sûre des `ImageBitmap`, file WFS atomique, caches LRU unifiés (`src/lru.js`), découpage modulaire de `carte.js`, `profil.js` et `web_chutes.py`, bus étendu à `notice` / `status` / `refresh` et tests unitaires Node sur les modules purs. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
 
 ## Licence
 
