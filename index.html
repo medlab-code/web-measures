@@ -384,6 +384,11 @@ enregistrée en PNG et copiée dans le presse-papiers">
             <!-- Services sans réponse (src/app.js, showLights) -->
             <ul id="voyants" hidden></ul>
           </div>
+          <!-- Build de l'application (rempli par tools/construire.sh à la mise en ligne : numéro de build, date et heure françaises) -->
+          <div id="fiche-build" class="fiche-couche">
+            <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></svg></span>
+            <div class="nom-couche"><p id="info-build">Build local</p><p id="info-build-date">développement local</p></div>
+          </div>
         </section>
         <section id="resultats" role="tabpanel" aria-labelledby="onglet-resultats">
           <!-- En-tête : nombre de points et de mesures, exportées ou non ; exports -->

@@ -785,7 +785,7 @@ details.plus > .bascules, details.plus > label.reglette { margin-top: 0.5rem; }
 #informations #inclinaison-message { color: var(--attente); font-size: 0.9em; }
 #calcul-inclinaison.manuel #inclinaison-message { color: var(--echec); }  /* calcul automatique sans résultat */
 #calcul-inclinaison.calage #inclinaison-message { color: var(--visee); }  /* calage de l'inclinaison : pas une mesure */
-#informations #fiche-lieu .nom-couche p, #informations #fiche-producteur #producteur-photo { white-space: normal; }
+#informations #fiche-lieu .nom-couche p, #informations #fiche-producteur #producteur-photo, #informations #fiche-build .nom-couche p { white-space: normal; }
 #fiche-producteur.fiche-couche:has(#producteur-photo[hidden]) { display: none; }
 #voyants { margin: 0; padding: 0; list-style: none; }
 #voyants li.muet { padding: 0.3rem 0.5rem; border: 1px solid var(--attente); border-radius: 10px; color: var(--attente); cursor: help; }

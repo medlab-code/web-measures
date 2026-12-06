@@ -25,11 +25,21 @@ if [ "$branch" = birdeye ]; then
   sed -i 's|href="src/favicon.svg"|href="src/faucon.svg"|' dist/index.html
   grep -q 'href="src/faucon.svg"' dist/index.html  # lien introuvable : construction en échec plutôt que muette
 fi
+version=$(git rev-parse --short HEAD 2>/dev/null || true)
+if [ -z "$version" ] && [ -n "${WORKERS_CI_COMMIT_SHA:-}" ]; then
+  version=$(printf '%.7s' "$WORKERS_CI_COMMIT_SHA")
+fi
+build_date=$(TZ=Europe/Paris date +'%d/%m/%Y à %H:%M')
+build_label="Build ${version:-local}"
+if [ -n "$branch" ] && [ "$branch" != HEAD ] && [ "$branch" != main ]; then build_label="$build_label ($branch)"; fi
+sed -i -e "s|<p id=\"info-build\">[^<]*</p>|<p id=\"info-build\">$build_label</p>|" \
+  -e "s|<p id=\"info-build-date\">[^<]*</p>|<p id=\"info-build-date\">$build_date</p>|" dist/index.html
+grep -F -q "<p id=\"info-build\">$build_label</p>" dist/index.html
+grep -F -q "<p id=\"info-build-date\">$build_date</p>" dist/index.html
 # Version dans l'adresse des fichiers : après une mise en ligne, un visiteur ne mêle pas d'anciens fichiers (cache) aux nouveaux.
 # Balise version-fichiers (lue par src/calcul.js pour les .py et le worker), ?v= sur le <script type="module" src="src/app.js"> et les
 # <link href="src/…">, et import map (modules ES : leurs « import "./x.js" » n'ont pas de ?v=) qui associe « ./src/x.js » à « ./src/x.js?v=… »
 # pour chaque src/*.js sauf app.js (point d'entrée, déjà versionné) et les workers (versionnés par leur appelant) ; les adresses des CDN ne changent pas. Sans git : rien (les fichiers restent sans ?v=).
-version=$(git rev-parse --short HEAD 2>/dev/null || true)
 if [ -n "$version" ]; then
   carte=
   for f in dist/src/*.js; do
