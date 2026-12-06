@@ -109,7 +109,9 @@ async function feature(id) {
       && getComputedStyle(doc.body).backgroundColor === "rgb(30, 31, 34)";
     theme.value = "";
     theme.dispatchEvent(new Event("change"));
-    expect("thème nuit forcé puis automatique", dark && !doc.documentElement.dataset.theme);
+    const autoExpected = w.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : undefined;
+    expect("thème nuit forcé puis automatique", dark && w.localStorage.getItem("web-measures/theme") === ""
+      && doc.documentElement.dataset.theme === autoExpected);
   }
   expect("mode de départ : hauteur, dans la liste et dans le calcul", doc.querySelector("#mode").value === "height" && app.mode === "height", `${doc.querySelector("#mode").value} / ${app.mode}`);
   log("bouton Mesure désactivé : " + app.status());
@@ -130,7 +132,7 @@ async function feature(id) {
   const bytes = new Uint8Array(await (await fetch(params.href)).arrayBuffer());
   const t0 = Date.now();
   const jpeg = await Calcul.capture(params, bytes);
-  log("capture HD : " + Math.round(jpeg.length * 0.75 / 1024) + " Ko en " + (Date.now() - t0) + " ms · " + params.caption);
+  log("capture HD : " + Math.round((jpeg?.byteLength ?? jpeg?.length ?? 0) / 1024) + " Ko en " + (Date.now() - t0) + " ms · " + params.caption);
 
   // Montbard (imajbox) : inclinaison automatique, calculée en arrière-plan
   await open(MONTBARD);

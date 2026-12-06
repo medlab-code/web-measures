@@ -10,8 +10,24 @@
 import { Attente } from "./attente.js";
 import { CalageOrtho, RAIL_HALF_LEN } from "./calage-ortho.js";
 import { Lieu } from "./lieu.js";
-import { Nuage } from "./nuage.js";
 import { Services } from "./services.js";
+import { echec } from "./erreurs.js";
+import {
+  JOIN_REACH, LINE_REACH, MAX_HEIGHT, MIN_HEIGHT, MIN_NCC,
+  REACH, SIZE, boxBlur,
+  linesPitch, median, orthoShift, parallax,
+  roadHeading,
+} from "./dessus-cv.js";
+import {
+  EITHER, HEIGHT_ALERT, LOWEST, OUTLINES, STEP,
+  TERRAIN_SMOOTH, TERRAIN_SMOOTH_ACROSS, VEHICLE_OUTLINES, diagnoseRelief,
+  fillUnderDeck, groundLevel, groundSlopes, groundUp, heightLine, hidden,
+  levelOf, measureError as measureErrorOf, meshSide, number, outlineAt,
+  profileLine, reliefLine, roadAxis, shownError as shownErrorOf,
+  smoothTerrain, sourceOf as sourceOfPoint, toLocal, toLonLat, toRad,
+  uncertainty, underDeck, view, zoneRect,
+} from "./dessus-terrain.js";
+import { BEST, context, freeViewTextures, geotiff, maxTextureSize, panoTexture, render, renderBlended } from "./dessus-webgl.js";
 
 // Convention du roulis du véhicule, dans tout ce fichier et dans le code qui lui parle (py/web_pose.py : profils de campagne, pose.roll_defect) :
 // positif = véhicule penché à DROITE (côté droit plus bas, vu dans le sens de la marche), négatif = à gauche. Le cœur de calcul
@@ -19,75 +35,24 @@ import { Services } from "./services.js";
 // (roulis_vehicule_depuis_camera, py/web_pose.py), jamais ici. Voir docs/CALCULS.md.
 
 const Dessus = (() => {
-  const WGS84_A = 6378137, WGS84_E2 = 0.00669437999014;  // ellipsoïde des positions GPS, comme py/core/triangulation.py
-  const REACH = 15;  // m : portée de la vue
-  const SURE = 10;  // m : grisé au-delà (0,6° d'inclinaison y déplacent déjà un point de 45 cm)
-  const MARGE_ZONE = 0.5;  // m : marge au-delà de la zone mesurable par « Largeur dans la visionneuse » (option « Limiter à la zone mesurable »)
-  const STEP = 1;  // m : maille du terrain (LiDAR HD à 50 cm, toit de la chaussée compris)
-  const SIZE = 1024;  // px : côté de l'image des calculs (hauteur, raccords, position), soit 3 cm par pixel
   // px : côté de l'image affichée, 1,5 cm par pixel ; la photo est plus fine jusqu'à 10 m (12 288 px : 0,5 cm en travers et
   // 2,6 cm le long à 10 m, 0,2 et 0,5 cm à 4 m), les voisines (NEAR_LIMIT) deux fois moins
   const SHOWN_SIZE = 2048, FINE_SIZE = 4096;  // FINE_SIZE : « Haute résolution », 0,7 cm par pixel (zoom 24 de la carte)
   const ALTI_CHUNK = 300;  // points par requête d'altitude en GET, si le POST échoue (longueur de l'adresse : environ 6,5 Ko)
-  // Contour du véhicule dans le panorama, par hauteur de caméra (hauteurs de py/web_profils.py), repli hors profil de véhicule connu : élévation (degrés) sous laquelle le véhicule cache le sol,
-  // tous les 2,8° depuis l'arrière (bord du panorama), avant au milieu ; marge de 1,5° comprise (environ 10 cm au sol ; à 1°, des bords de
-  // carrosserie des voisines restaient visibles). Relevé le
-  // 09/11/2026 sur la médiane de 16 photos d'une séquence (1,93 m, Renault Clio 5 blanche : 67e2ef09, 10/06/2025 ; 2,07 m, Renault Captur bleu : 5bab4dc2, 03/07/2025).
-  // shortcut: relevé à la main sur deux séquences, à refaire si le véhicule change
-  const OUTLINES = {
-    1.93: [
-      -26.7, -26.8, -26.8, -26.8, -26.9, -27.1, -27.2, -27.5, -27.8, -28.3, -28.8, -29.7, -30.6, -31.5, -32.3, -33.1, -33.9,
-      -34.7, -35.5, -36.4, -37.3, -38.1, -38.8, -39.5, -40.2, -41.0, -41.8, -42.5, -43.2, -43.9, -44.6, -45.1, -45.5, -45.7,
-      -45.9, -45.8, -45.7, -45.5, -45.3, -45.0, -44.6, -44.1, -43.6, -42.8, -42.0, -41.3, -40.6, -36.2, -33.7, -33.0, -33.0,
-      -33.0, -32.3, -31.5, -30.6, -28.3, -26.0, -25.7, -25.3, -25.2, -25.1, -25.1, -25.1, -25.1, -25.1, -25.3, -25.5, -25.7,
-      -25.8, -26.2, -26.5, -27.2, -27.8, -28.7, -29.7, -30.8, -32.0, -32.5, -32.9, -33.0, -33.6, -35.0, -37.3, -38.3, -39.4,
-      -40.2, -41.1, -41.9, -42.7, -43.2, -43.8, -44.2, -44.6, -45.0, -45.3, -45.5, -45.7, -45.7, -45.7, -45.5, -45.3, -44.9,
-      -44.5, -44.0, -43.6, -43.0, -42.4, -41.6, -40.8, -39.9, -39.0, -38.1, -37.1, -36.0, -35.0, -33.8, -32.7, -31.4, -30.1,
-      -29.0, -27.9, -27.4, -26.9, -26.8, -26.7, -26.7, -26.7, -26.7],
-    2.07: [
-      -24.3, -24.3, -24.3, -24.4, -24.4, -24.5, -24.5, -25.2, -25.8, -26.9, -27.9, -29.5, -31.1, -32.4, -33.7, -34.8, -35.9,
-      -36.7, -37.6, -38.5, -39.4, -40.2, -41.1, -41.9, -42.7, -43.2, -43.8, -44.5, -45.2, -45.4, -45.7, -45.8, -45.9, -45.8,
-      -45.7, -45.4, -45.2, -44.8, -44.5, -43.9, -43.4, -42.7, -42.0, -41.3, -40.6, -35.3, -34.6, -33.2, -33.2, -33.2, -33.4,
-      -32.8, -32.3, -31.3, -30.2, -27.9, -25.7, -25.4, -25.1, -25.0, -25.0, -24.9, -24.8, -24.8, -24.8, -24.8, -24.8, -24.9,
-      -25.0, -25.1, -25.3, -26.4, -27.6, -29.3, -31.1, -32.0, -32.9, -33.2, -33.6, -33.7, -34.1, -36.2, -40.2, -40.9, -41.5,
-      -42.1, -42.7, -43.2, -43.8, -44.2, -44.6, -45.0, -45.3, -45.5, -45.7, -45.8, -45.9, -45.8, -45.7, -45.5, -45.3, -44.9,
-      -44.5, -43.9, -43.4, -42.7, -42.0, -41.4, -40.8, -40.0, -39.2, -38.2, -37.3, -36.3, -35.3, -34.1, -32.9, -30.7, -28.5,
-      -26.7, -25.0, -24.6, -24.3, -24.3, -24.3, -24.3, -24.3, -24.3],
-  };
-  // Contour par véhicule (clé « outline » du profil de campagne, py/web_profils.py) : choisi d'abord, la hauteur ne sert plus qu'hors
-  // profil connu (#76). Renault Captur bicolore (dès le 10/07/2025) : relevé du 04/12/2026 sur la médiane de 16 photos de
-  // 394a9e52-79b9-4b9f-af09-1ab0e2bd4007 (08/10/2025), contrôlé le 10/07/2025 (6f7e55ef-307c-48c3-b169-18749e1f6bf7) et le 15/07/2025
-  // (3e222d68-94fe-48d4-af2d-8d08a1746332, 1a3978ea-cce7-437c-bb3d-0dcbca8a166f) : même contour que le Captur bleu à moins de 1° près
-  // sur les flancs, aucun écart au-delà du bruit du relevé (environ 1,5°), rétroviseurs à 1 colonne (2,8°) près : mêmes valeurs.
-  const VEHICLE_OUTLINES = { "clio5-blanche": OUTLINES[1.93], "captur-bleu": OUTLINES[2.07], "captur-bicolore": OUTLINES[2.07] };
-  const EITHER = OUTLINES[1.93].map((e, k) => Math.max(e, OUTLINES[2.07][k]));  // hauteur pas encore connue : les deux
-  const LOWEST = OUTLINES[1.93].map((e, k) => Math.min(e, OUTLINES[2.07][k]));
   // Contour lu sur la séquence elle-même (readOutline), d'abord : d'autres montages existent (15/07/2025, 3e222d68 : caméra plus
   // en arrière, rétroviseurs 7 à 9° plus près de l'avant). Moyenne de OUTLINE_PHOTOS photos SD de la séquence : le sol y est
   // flou, le véhicule net. Par colonne, le bord le plus haut assez marqué (OUTLINE_EDGE fois le plus fort) entre OUTLINE_BAND
   // degrés au-dessus et au-dessous des contours relevés et OUTLINE_FLOOR (logo du CD21 sous le véhicule) : le haut du capot
   // plutôt que l'essuie-glace. Gardé par séquence dans ce navigateur (OUTLINES_KEY).
   // OUTLINE_FLOOR : au-dessus du haut du logo (-48,3°), dont le bord blanc sur la carrosserie noire écraserait les autres
-  const OUTLINE_PHOTOS = 12, OUTLINE_BAND = 6, OUTLINE_EDGE = 0.45, OUTLINE_FLOOR = -47, OUTLINE_MARGIN = 1.5;
-  const OUTLINES_KEY = "web-measures/dessus-contours-2";  // -2 : contours lus avant la fermeture finale abandonnés
-  const CAR = { ahead: 0, long: 5.8, wide: 2.9 };  // m : ellipse au sol, hors CD21 (véhicule inconnu) : toit, capot et leurs reflets
-  // Ombre et reflets du véhicule sur le sol, autour de lui (ellipse CAR) : une voisine y compte son erreur attendue SHADE fois,
-  // pour combler le sol caché par le véhicule de la photo affichée (ville d946f2cf-cddc-4476-a414-35aee429c05a,
-  // 09/11/2026 : taches sombres sinon)
-  const SHADE = 3;
+  const OUTLINE_PHOTOS = 12, OUTLINE_BAND = 6, OUTLINE_BAND_UP = 2.5, OUTLINE_EDGE = 0.45, OUTLINE_FLOOR = -47, OUTLINE_MARGIN = 1.5;
+  const OUTLINES_KEY = "web-measures/dessus-contours-4";  // -4 : plancher sur le contour du profil véhicule (pas Clio 5)
   const NEAR_LIMIT = 6144;  // px : largeur des photos voisines, qui ne servent que près de leur caméra (mémoire graphique)
-  // m : zone idéale d'une largeur, en face de la caméra (essai du 08/11 : écart à l'orthophoto ≤ 1,5 % jusqu'à 4 m en long, 2 % au-delà)
-  const BEST = { along: 4, wide: 8 };
   const MIN_LENGTH = 0.05;  // m : longueur (ou aire, m²) en deçà de laquelle une mesure sur la carte est nulle
-  const MEASURED = 0.05;  // part de la longueur : incertitude affichée au moins égale à l'écart à l'orthophoto (voir docs/CALCULS.md)
   const HEIGHT_SIGMA = 0.05;  // m : hauteur de caméra lue sur le décalage entre photos voisines (essai de 28 paires)
   // m : hauteur par l'altitude RTK moins le sol, au moins : 12 cm d'écart avec le décalage entre photos sur le giratoire
   // b47b4351 (2,06 contre 1,94 m, stable sur 15 photos), alors que l'écart entre photos de la séquence n'est que de 2 cm
   const RTK_SIGMA = 0.1;
-  // m : écart de la hauteur lue entre photos, ou de l'écart RTK − sol, à la hauteur retenue au-delà duquel l'étiquette alerte (heightLine).
-  // Provisoire : environ 2 σ d'une photo (la hauteur lue entre photos disperse de 8 à 9 cm par photo, l'écart RTK − sol de 10 cm : études
-  // du 27/11/2026, #59) ; à resserrer quand la dispersion d'une campagne sera mieux connue
-  const HEIGHT_ALERT = 0.15;
   const GROUND_SIGMA = 1;  // degrés : inclinaison déduite de la route, sans verticales à lire (voir docs/CALCULS.md)
   // Sol supposé plat (pose.flat, décision du cœur : py/core/roads.py, BRIDGE_FLAT_RADIUS) : un pont BD TOPO à 15 m au plus de la
   // photo à vol d'oiseau (avant, sur ou après l'ouvrage), car le relief y donne le fond de la vallée, pas le tablier. Plan
@@ -99,182 +64,14 @@ const Dessus = (() => {
   // de l'ouvrage (pose.deck, voir underDeck)
   const DECK_SIGMA = 1.5;  // degrés
   const LIDAR_SIGMA = 0.02, FLAT_SIGMA = 0.1;  // m : écart du sol au terrain utilisé (résidu LiDAR ; sol supposé plat)
-  const GROUND_CORRELATION = 2;  // m : portée de la corrélation de cet écart entre deux points (gaussienne : terrain lissé sur 2 m)
   const ELEVATION_URL = "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json";
   const LIDAR_RESOURCE = "ign_lidar_hd_mnt_mono_wld";
-  const toRad = Math.PI / 180;
   const IMAGE_ID = "dessus-image", LINE_ID = "dessus-traits";
 
-  /** Rotation (matrice par lignes) d'une direction vraie (est, nord, haut) vers celle vue par la caméra :
-   * inverse de Calibration.correct (cap de la séquence, puis inclinaison, voir calibration.untilt). */
-  function rotation(pose) {
-    const o = pose.offset * toRad, co = Math.cos(o), so = Math.sin(o);
-    const heading = [[co, -so, 0], [so, co, 0], [0, 0, 1]];
-    const up = pose.up || [0, 0, 1], s = Math.hypot(up[0], up[1]);
-    if (s < 1e-12) return heading;
-    const kx = up[1] / s, ky = -up[0] / s, c = up[2], t = 1 - c;
-    const tilt = [[c + t * kx * kx, t * kx * ky, -s * ky],
-                  [t * kx * ky, c + t * ky * ky, s * kx],
-                  [s * ky, -s * kx, c]];
-    return tilt.map((row) => heading[0].map((_, j) => row[0] * heading[0][j] + row[1] * heading[1][j] + row[2] * heading[2][j]));
-  }
-
-  /** Direction brute (cap absolu, élévation, degrés) vue dans la photo d'une direction vraie. */
-  function view(east, north, up, pose) {
-    const m = rotation(pose), n = Math.hypot(east, north, up);
-    const [x, y, z] = m.map((row) => (row[0] * east + row[1] * north + row[2] * up) / n);
-    return [((Math.atan2(x, y) / toRad) % 360 + 360) % 360, Math.asin(z) / toRad];
-  }
-
-  /** Incertitude (m, un écart-type) de la distance au sol entre deux points (est, nord en m depuis la caméra) :
-   * inclinaison sur ses deux axes, hauteur de caméra, écart du sol au terrain utilisé (sigmaGround, m). */
-  function uncertainty(a, b, pose, sigmaGround) {
-    const H = pose.height, length = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-    const d = pose.sigma * toRad, L = length(a, b);
-    const moved = (p, nx, ny) => {  // point au sol vu après une petite rotation d'axe horizontal (nx, ny)
-      const vx = p[0] + d * ny * -H, vy = p[1] - d * nx * -H, vz = -H + d * (nx * p[1] - ny * p[0]);
-      return [vx * H / -vz, vy * H / -vz];
-    };
-    const east = length(moved(a, 1, 0), moved(b, 1, 0)) - L, north = length(moved(a, 0, 1), moved(b, 0, 1)) - L;
-    const scale = L * pose.height_sigma / H;
-    // écart du sol Δz : un point vu à p s'écarte de p Δz / H. Écarts des deux bouts corrélés à courte distance (terrain lissé
-    // sur 2 m, GROUND_CORRELATION) : deux points proches bougent ensemble, la distance change de L Δz / H seulement (l'écart
-    // compté indépendamment à chaque bout donnait 9 cm sur une bande de passage piéton de 0,50 m à 5 m, 13/11/2026)
-    const u = L ? [(b[0] - a[0]) / L, (b[1] - a[1]) / L] : [0, 0], ua = u[0] * a[0] + u[1] * a[1], ub = u[0] * b[0] + u[1] * b[1];
-    const rho = Math.exp(-0.5 * (L / GROUND_CORRELATION) ** 2);
-    const ground = Math.sqrt(Math.max(0, ua * ua + ub * ub - 2 * rho * ua * ub)) * sigmaGround / H;
-    return Math.hypot(east, north, scale, ground);
-  }
-
-  /** Place du point (est, nord, m depuis la caméra) dans l'ellipse du véhicule (CAR), dans l'axe de la photo : sous 1, il est
-   * caché. */
-  function inCar(east, north, pose) {
-    const h = pose.heading * toRad, along = east * Math.sin(h) + north * Math.cos(h), across = east * Math.cos(h) - north * Math.sin(h);
-    return ((along - CAR.ahead) / CAR.long) ** 2 + (across / CAR.wide) ** 2;
-  }
-  /** Élévation du contour du véhicule (OUTLINES) à la place u (0 à 1) dans la largeur du panorama. */
-  function outlineAt(outline, u) {
-    const x = u * outline.length, k = Math.floor(x) % outline.length;
-    return outline[k] + (outline[(k + 1) % outline.length] - outline[k]) * (x - Math.floor(x));
-  }
-  /** Le point au sol (est, nord, m depuis la caméra) est-il caché par le véhicule ? Contour de la hauteur de caméra (pose.outline), sinon
-   * ellipse. Même calcul dans le dessin (FRAGMENT). */
-  function hidden(east, north, pose) {
-    if (!pose.outline) return inCar(east, north, pose) < 1;
-    const [azimuth, elevation] = view(east, north, -pose.height, pose);
-    return elevation < outlineAt(pose.outline, (((azimuth - pose.heading) / 360 + 0.5) % 1 + 1) % 1);
-  }
-
-  /** Erreur attendue (m) d'un point au sol à la distance d, due à l'inclinaison : sous le véhicule de la photo affichée, c'est
-   * la voisine où elle est la plus faible qui fournit le point. Même calcul dans le dessin (FRAGMENT). */
-  const tiltError = (d, pose) => (pose.height * pose.height + d * d) / pose.height * pose.sigma * toRad;
-
-  /** Couche qui fournit le point (est, nord, m depuis la caméra principale), comme render : la principale partout où son
-   * véhicule ne cache pas le sol (sa photo n'est pas retouchée) ; dessous, la voisine de plus faible erreur attendue (tiltError,
-   * SHADE fois près de son véhicule) qui le voit ; à défaut la principale ; null hors de la vue. layers[].at : position de sa caméra. */
-  function sourceOf(point, layers, zone = zoneOn ? zoneRect(layers) : null) {
-    if (Math.hypot(...point) > REACH || (zone && !inZone(point, zone))) return null;
-    const [main, ...others] = layers;
-    if (!others.length || !hidden(point[0], point[1], main.pose)) return main;
-    let best = main, bestError = Infinity;
-    for (const layer of others) {
-      const e = point[0] - layer.at[0], n = point[1] - layer.at[1], d = Math.hypot(e, n);
-      const error = tiltError(d, layer.pose) * (inCar(e, n, layer.pose) < 1 ? SHADE : 1);
-      if (d <= REACH && !hidden(e, n, layer.pose) && error < bestError) [best, bestError] = [layer, error];
-    }
-    return best;
-  }
-  /** Rectangle gardé par « Limiter à la zone mesurable », centré sur la caméra de la photo principale (layers[0]) : { axis (axe de la
-   * route, roadAxis), along, across } demi-longueur et demi-largeur en m. along : butée lointaine de la droite de « Largeur dans la
-   * visionneuse » (pose.width_depth, py/web_nez.py _nose_range) plus MARGE_ZONE, devant comme derrière ; across : portée latérale de
-   * la droite (pose.width_reach, NOSE_REACH) plus MARGE_ZONE. null si la pose ne les donne pas. */
-  function zoneRect(layers) {
-    const { width_depth: along, width_reach: across } = layers[0].pose;
-    return along > 0 && across > 0 ? { axis: roadAxis(layers), along: along + MARGE_ZONE, across: across + MARGE_ZONE } : null;
-  }
-  /** Le point (est, nord, m depuis la caméra principale) est-il dans le rectangle zone ? Même coupure dans le dessin (FRAGMENT, uniform zone). */
-  const inZone = (point, zone) => Math.abs(point[0] * zone.axis[0] + point[1] * zone.axis[1]) <= zone.along
-    && Math.abs(point[0] * zone.axis[1] - point[1] * zone.axis[0]) <= zone.across;
-
-  /** Axe de la route (vecteur unitaire est, nord) : la trajectoire entre les photos voisines, à défaut le cap de la photo,
-   * qui peut s'en écarter de quelques degrés (caméra montée de biais). */
-  function roadAxis(layers) {
-    const near = layers.slice(1).map((l) => l.at);
-    const [e, n] = near.length > 1 ? [near[1][0] - near[0][0], near[1][1] - near[0][1]] : near[0] || [0, 0];
-    const length = Math.hypot(e, n), h = layers[0].pose.heading * toRad;
-    return length >= 1 ? [e / length, n / length] : [Math.sin(h), Math.cos(h)];
-  }
-
-  /** Incertitude d'une distance entre deux points : même photo (uncertainty, les erreurs d'inclinaison se compensent en
-   * partie), sinon celle de chaque point dans sa photo et la position relative des deux photos. */
-  function measureError(a, b, layers, sigmaGround) {
-    const la = sourceOf(a, layers), lb = sourceOf(b, layers);
-    const local = (p, l) => [p[0] - l.at[0], p[1] - l.at[1]];
-    if (la === lb) return uncertainty(local(a, la), local(b, la), la.pose, sigmaGround);
-    const single = (p, { pose }) => {
-      const H = pose.height, d = Math.hypot(...p);
-      return Math.hypot((H * H + d * d) / H * pose.sigma * toRad, d * pose.height_sigma / H, d * sigmaGround / H);
-    };
-    // position relative des deux photos : au moins l'écart mesuré à leurs raccords (recalé, sinon d'origine)
-    const seam = (l) => (l.seam ? (l.seam.fix ? l.seam.after : l.seam.before) : 0);
-    return Math.hypot(single(local(a, la), la), single(local(b, lb), lb), Math.max(la.pose.relative_sigma, Math.hypot(seam(la), seam(lb))));
-  }
-
-  /** Incertitude affichée pour une longueur entre a et b : measureError, sans descendre sous l'écart mesuré (MEASURED).
-   * (Les 3,5 % comptés en travers jusqu'au 13/11/2026 venaient du roulis de la caméra, désormais corrigé : défaut de roulis du profil de campagne.) */
-  const shownError = (a, b, layers, sigmaGround) =>
-    Math.max(measureError(a, b, layers, sigmaGround), MEASURED * Math.hypot(b[0] - a[0], b[1] - a[1]));
-
-  /** Mètres par degré vers l'est et vers le nord à la latitude lat, sur l'ellipsoïde WGS 84 (rayon du parallèle, rayon de
-   * courbure du méridien ; voir triangulation._radii). Une sphère de 6 371 km étirait la vue de 0,3 % en est-ouest sur la carte. */
-  function radii(lat) {
-    const w = 1 - WGS84_E2 * Math.sin(lat * toRad) ** 2;
-    return [WGS84_A / Math.sqrt(w) * Math.cos(lat * toRad) * toRad, WGS84_A * (1 - WGS84_E2) / (w * Math.sqrt(w)) * toRad];
-  }
-  const toLocal = (lon, lat, pose) => { const [e, n] = radii(pose.lat); return [e * (lon - pose.lon), n * (lat - pose.lat)]; };
-  const toLonLat = (east, north, pose) => { const [e, n] = radii(pose.lat); return [pose.lon + east / e, pose.lat + north / n]; };
-
-  /** Côté (points) d'un maillage de terrain carré (readTerrain : ±REACH m, ou davantage). */
-  const meshSide = (terrain) => Math.round(Math.sqrt(terrain.length));
-  /** Altitude du terrain (voir readTerrain) à (est, nord, m depuis le centre du maillage), depuis le sol au centre. */
-  function terrainAt(terrain, east, north) {
-    const n = meshSide(terrain), R = (n - 1) * STEP / 2;
-    const x = Math.min(n - 1.001, Math.max(0, (east + R) / STEP)), y = Math.min(n - 1.001, Math.max(0, (north + R) / STEP));
-    const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, z = (a, b) => terrain[b * n + a] - terrain[(n * n - 1) / 2];
-    return (z(i, j) * (1 - u) + z(i + 1, j) * u) * (1 - v) + (z(i, j + 1) * (1 - u) + z(i + 1, j + 1) * u) * v;
-  }
-
-  /** Pentes du plan de la route sous une caméra, ajusté sur ±2,5 m en long et ±1,5 m en travers : [montée devant, montée vers la droite],
-   * en pente (tangente, m/m). Une route qui monte vers la droite penche le véhicule à gauche (roulis négatif, voir groundUp). */
-  function groundSlopes(terrain, at, heading) {
-    const h = heading * toRad, hu = [Math.sin(h), Math.cos(h)];
-    let along = 0, side = 0, aa = 0, ss = 0;
-    for (let a = -2.5; a <= 2.5; a += 0.5) {
-      for (let s = -1.5; s <= 1.5; s += 0.5) {
-        const z = terrainAt(terrain, at[0] + a * hu[0] + s * hu[1], at[1] + a * hu[1] - s * hu[0]);
-        along += a * z; side += s * z; aa += a * a; ss += s * s;
-      }
-    }
-    return [along / aa, side / ss];
-  }
-
-  /** Inclinaison d'une caméra sans verticales à lire, le véhicule étant posé sur la route : verticale vraie vue depuis la caméra
-   * (voir rotation), la route sous le véhicule étant un plan ajusté sur ±2,5 m en long et ±1,5 m en travers (groundSlopes). La
-   * route monte devant : la caméra regarde vers le haut et voit la verticale penchée vers l'avant. at : position de la caméra
-   * (est, nord, m), heading : cap (degrés), rollShare : part du dévers prise en roulis (rollShareOf ; le tangage suit la pente
-   * entière, voir docs/CALCULS.md), pitch : tangage ajouté (degrés, positif : caméra relevée vers l'avant), défaut de fixation de
-   * la caméra ; roll : roulis ajouté (degrés ; convention du véhicule, en tête de ce fichier : positif = penché à droite), défaut
-   * de la caméra par rapport à la route, propre au producteur et à la campagne (pose.roll_defect, profil de campagne, CAMPAIGN_PROFILES dans
-   * py/web_pose.py), plus le réglage à la main (rollOffset). Le véhicule posé sur une route qui monte vers la droite est penché à
-   * gauche : son roulis dû au dévers est négatif. */
-  function groundUp(terrain, at, heading, rollShare = 1, pitch = 0, roll = 0) {
-    const h = heading * toRad, hu = [Math.sin(h), Math.cos(h)];
-    const [slope, cross] = groundSlopes(terrain, at, heading);
-    // tangente du roulis vers la droite : celui du défaut et du réglage, moins la part du dévers (route qui monte à droite : penché à gauche)
-    const ga = slope + Math.tan(pitch * toRad), gs = -(Math.tan(roll * toRad) - rollShare * cross);  // gs : montée vers la droite de la verticale vraie
-    const east = ga * hu[0] + gs * hu[1], north = ga * hu[1] - gs * hu[0], length = Math.hypot(east, north, 1);
-    return [east / length, north / length, 1 / length];
-  }
+  const currentZone = (layers) => (zoneOn ? zoneRect(layers) : null);
+  const sourceOf = (point, layers, zone = currentZone(layers)) => sourceOfPoint(point, layers, zone);
+  const measureError = (a, b, layers, sigmaGround, zone = currentZone(layers)) => measureErrorOf(a, b, layers, sigmaGround, zone);
+  const shownError = (a, b, layers, sigmaGround, zone = currentZone(layers)) => shownErrorOf(a, b, layers, sigmaGround, zone);
 
   // Véhicule penché en virage : environ LEAN degrés par m/s² d'accélération latérale (5° par g), que l'inclinaison tirée de
   // la route ignore ; ajouté à son incertitude, sans corriger la vue (giratoire b47b4351, 4,4 m/s² : bord à 8 m décalé de
@@ -294,21 +91,6 @@ const Dessus = (() => {
     if (ab < 1 || bc < 1 || ab > 15 || bc > 15 || dt <= 0) return 0;
     const curvature = 2 * Math.abs((b.at[0] - a.at[0]) * (c.at[1] - b.at[1]) - (b.at[1] - a.at[1]) * (c.at[0] - b.at[0])) / (ab * bc * ac);
     return ((ab + bc) / dt) ** 2 * curvature;
-  }
-
-  /** Altitude de la route sous une caméra (depuis le sol au centre du maillage) : moyenne du terrain sur ±2,5 m en long et
-   * ±1,5 m en travers, la valeur au centre du plan de groundUp. Moins bruitée qu'un seul point du maillage : 2 à 3 cm de trop
-   * sous une photo changent son échelle d'environ 1 %, de quoi décaler les lignes aux raccords. */
-  function groundLevel(terrain, at, heading) {
-    const h = heading * toRad, hu = [Math.sin(h), Math.cos(h)];
-    let sum = 0, n = 0;
-    for (let a = -2.5; a <= 2.5; a += 0.5) {
-      for (let s = -1.5; s <= 1.5; s += 0.5) {
-        sum += terrainAt(terrain, at[0] + a * hu[0] + s * hu[1], at[1] + a * hu[1] - s * hu[0]);
-        n++;
-      }
-    }
-    return sum / n;
   }
 
   /** Altitudes brutes LiDAR HD d'une grille carrée de ±reach m (lignes du sud au nord, colonnes d'ouest en est, maille STEP)
@@ -357,67 +139,6 @@ const Dessus = (() => {
     return grids.get(key);
   }
 
-  // Photo non marquée « sur un pont » (remblai, approche) près d'un ouvrage : le MNT LiDAR HD sous l'emprise du tablier (pose.deck,
-  // axes du tronçon en pont en mètres autour de la photo, demi-largeur pose.deck_half, voir py/web_pose.py) décrit le sol sous
-  // l'ouvrage, pas la route : ces points sont écartés et remplacés par un tablier HORIZONTAL à l'altitude du terrain LiDAR à la
-  // culée (bord de l'emprise, le long de l'axe, côté photo) : le remblai garde sa pente, le tablier est un palier (le plan ajusté
-  // sur le remblai, prolongé sur le tablier, le relevait de 3 à 4° : vue très déformée, 7dcdccf9-3c52-4c54-bc5b-de72740a7967).
-  // Si moins de DECK_KEEP des points restent, le terrain est indisponible (null) plutôt que faux.
-  const DECK_KEEP = 0.6;
-  /** Indice de l'axe sous l'emprise duquel est le point (x, y) (axes lines, demi-largeur half), -1 sinon : entre les extrémités du
-   * tronçon seulement. */
-  function inDeck(lines, x, y, half) {
-    for (let n = 0; n < lines.length; n++) {
-      const line = lines[n];
-      for (let k = 1; k < line.length; k++) {
-        const [ax, ay] = line[k - 1], [bx, by] = line[k], length2 = (bx - ax) ** 2 + (by - ay) ** 2;
-        if (length2 === 0) continue;
-        const t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length2;
-        if (t >= 0 && t <= 1 && Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) <= half) return n;
-      }
-    }
-    return -1;
-  }
-  /** Pour chaque point du maillage de côté m (±reach m autour de la photo) : indice de l'axe de pont dont il est sous l'emprise,
-   * -1 sinon ; null s'il n'y en a aucun. */
-  function underDeck(pose, m, reach) {
-    if (!pose.deck?.length) return null;
-    const out = [];
-    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) out.push(inDeck(pose.deck, -reach + i * STEP, -reach + j * STEP, pose.deck_half));
-    return out.some((n) => n >= 0) ? out : null;
-  }
-  /** Altitude du terrain (maillage z de côté m, hors emprise) à la culée de l'axe line : extrémité la plus proche de la photo,
-   * lue sur l'axe prolongé de 1 à 3 m vers le remblai ; à défaut, les 3 points hors emprise les plus proches de cette extrémité
-   * (ou de l'entrée de l'axe dans la zone lue s'il la dépasse). null si rien de valide. */
-  function abutmentLevel(z, under, m, reach, line) {
-    const first = Math.hypot(...line[0]) <= Math.hypot(...line[line.length - 1]);
-    const pts = first ? line : [...line].reverse();
-    const [ex, ey] = pts[0], [nx, ny] = pts[1] || pts[0], len = Math.hypot(ex - nx, ey - ny) || 1;
-    const at = (x, y) => {  // point hors emprise et valide du maillage le plus proche de (x, y), à moins de 0,7 maille
-      const i = Math.round((x + reach) / STEP), j = Math.round((y + reach) / STEP);
-      if (i < 0 || j < 0 || i >= m || j >= m) return null;
-      const k = j * m + i;
-      return under[k] < 0 && z[k] > -1000 ? z[k] : null;
-    };
-    const along = [1, 2, 3].map((d) => at(ex + (ex - nx) / len * d, ey + (ey - ny) / len * d)).filter((v) => v !== null);
-    if (along.length) return along.reduce((a, v) => a + v, 0) / along.length;
-    let [qx, qy] = [ex, ey];
-    for (const [x, y] of pts) if (Math.abs(x) <= reach && Math.abs(y) <= reach) { [qx, qy] = [x, y]; break; }
-    const near = [];
-    z.forEach((v, k) => { if (under[k] < 0 && v > -1000) near.push([Math.hypot(-reach + (k % m) * STEP - qx, -reach + Math.floor(k / m) * STEP - qy), v]); });
-    near.sort((a, b) => a[0] - b[0]);
-    return near.length ? near.slice(0, 3).reduce((a, [, v]) => a + v, 0) / Math.min(3, near.length) : null;
-  }
-  /** Remplace les points sous l'emprise par le palier horizontal à l'altitude de la culée de leur axe ; faux s'il en reste trop
-   * peu hors emprise (DECK_KEEP) ou si une culée n'a pas d'altitude. */
-  function fillUnderDeck(z, under, m, reach, lines) {
-    if (under.filter((n) => n < 0).length < DECK_KEEP * z.length) return false;
-    const levels = lines.map((line) => abutmentLevel(z, under, m, reach, line));
-    if (under.some((n) => n >= 0 && levels[n] === null)) return false;
-    under.forEach((n, k) => { if (n >= 0) z[k] = levels[n]; });
-    return true;
-  }
-
   /** Altitudes LiDAR HD du maillage (lignes du sud au nord, colonnes d'ouest en est), lissées, ou null s'il en manque une ;
    * exception si le service ne répond pas. across : portée du lissage en travers (voir smoothTerrain). Extraites de la grille
    * de ±LINES_WIDE m (readGrid), une seule lecture pour toutes les portées. */
@@ -433,132 +154,13 @@ const Dessus = (() => {
     mesh.level = smoothTerrain(z, pose.heading, TERRAIN_SMOOTH);  // pour la route sous le véhicule (voir levelOf)
     return mesh;
   }
-  // Diagnostic du relief LiDAR HD (ticket #67), sans effet sur la projection ni sur les incertitudes : lu sur la grille brute,
-  // avant lissage, dans la zone utile (la chaussée devant la caméra : RELIEF_ALONG m en long dans le sens du cap, ± RELIEF_ACROSS m
-  // en travers). « Écart au plan » : résidus d'un plan ajusté sur cette zone, pas une précision du MNT. Seuils provisoires, à caler.
-  const RELIEF_ALONG = 12, RELIEF_ACROSS = 3;  // m : zone utile
-  const RELIEF_MIN_VALID = 0.9;  // part des points de la grille reçus (grille partielle en deçà) ; provisoire, à caler
-  const RELIEF_MAX_RMS = 0.10;  // m : écart quadratique au plan (relief irrégulier au-delà) ; provisoire, à caler
-  const RELIEF_MAX_SLOPE = 8;  // % : pente du plan (pente forte au-delà) ; provisoire, à caler
-  const RELIEF_MAX_BREAK = 2;  // degrés : écart entre les pentes de la moitié proche et de la moitié lointaine (rupture au-delà) ; provisoire, à caler
-  /** Diagnostic d'un maillage brut z (côté m, maille STEP, centre sur la caméra, cap heading en degrés, -1000 et moins : point
-   * sans altitude ; under : points sous l'emprise d'un pont, écartés, voir underDeck) : { valid (part reçue), rms, median (m,
-   * écart au plan de la zone utile), slope (%), rupture (degrés), reasons (liste de textes, vide si rien d'anormal) }. */
-  function diagnoseRelief(z, m, heading, under = null) {
-    const h = heading * toRad, f = [Math.sin(h), Math.cos(h)], c = (m - 1) / 2;
-    let asked = 0, got = 0;
-    const zone = [[], []];  // moitié proche, moitié lointaine : [x, y, z] avec x en travers, y en long (m)
-    for (let j = 0; j < m; j++) {
-      for (let i = 0; i < m; i++) {
-        const k = j * m + i;
-        if (under && under[k] >= 0) continue;
-        asked++;
-        if (!(z[k] > -1000)) continue;
-        got++;
-        const e = (i - c) * STEP, n = (j - c) * STEP, along = e * f[0] + n * f[1], across = e * f[1] - n * f[0];
-        if (along >= 0 && along <= RELIEF_ALONG && Math.abs(across) <= RELIEF_ACROSS) zone[along < RELIEF_ALONG / 2 ? 0 : 1].push([across, along, z[k]]);
-      }
-    }
-    const out = { valid: asked ? got / asked : 0, rms: null, median: null, slope: null, rupture: null, reasons: [] };
-    const fit = (points) => (points.length >= 6 ? leastSquares(points.map(([x, y]) => [1, x, y]), points.map((p) => p[2])) : null);
-    const all = [...zone[0], ...zone[1]], plane = fit(all);
-    if (plane) {
-      const res = all.map(([x, y, v]) => v - plane[0] - plane[1] * x - plane[2] * y);
-      out.rms = Math.sqrt(res.reduce((t, r) => t + r * r, 0) / res.length);
-      out.median = median(res.map(Math.abs));
-      out.slope = 100 * Math.hypot(plane[1], plane[2]);
-      const near = fit(zone[0]), far = fit(zone[1]);
-      if (near && far) out.rupture = Math.abs(Math.atan(far[2]) - Math.atan(near[2])) / toRad;
-    }
-    const pct = (v) => number(100 * v, 0);
-    if (out.valid < RELIEF_MIN_VALID) out.reasons.push(`grille partielle (${pct(out.valid)} %)`);
-    if (out.rms > RELIEF_MAX_RMS) out.reasons.push(`relief irrégulier (${number(100 * out.rms, 0)} cm)`);
-    if (out.slope > RELIEF_MAX_SLOPE) out.reasons.push(`pente forte (${number(out.slope, 0)} %)`);
-    if (out.rupture > RELIEF_MAX_BREAK) out.reasons.push(`rupture de pente (${number(out.rupture, 1)}°)`);
-    return out;
-  }
+
   /** Diagnostic du relief LiDAR HD autour de la photo (grille brute en mémoire, voir readGrid) ; exception si le service ne répond pas. */
   async function readRelief(pose) {
     const big = Math.max(REACH, LINES_WIDE), all = await readGrid(pose, big);
     const n = 2 * big / STEP + 1, m = 2 * REACH / STEP + 1, off = (big - REACH) / STEP, z = [];
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) z.push(all[(j + off) * n + i + off]);
     return diagnoseRelief(z, m, pose.heading, underDeck(pose, m, REACH));
-  }
-  /** Ligne du diagnostic pour l'étiquette : { text, alert }, ou null. */
-  function reliefLine(relief) {
-    if (!relief) return null;
-    if (relief.reasons.length) return { text: `Relief douteux : ${relief.reasons.join(", ")}`, alert: true };
-    return { text: `Relief LiDAR HD : ${number(100 * relief.valid, 0)} % des points, écart au plan ${number(100 * relief.rms, 0)} cm`, alert: false };
-  }
-
-  /** Date AAAA-MM-JJ en JJ/MM/AAAA, décalée de `days` jours. */
-  const frenchDate = (iso, days = 0) => {
-    const d = new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000);
-    return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`;
-  };
-  /** Ligne du profil de campagne appliqué (pose.profile, py/web_profils.py) : { text, title }, ou null sans profil. La fin du profil
-   * est un jour exclu : la ligne donne la veille. */
-  function profileLine(profile) {
-    if (!profile) return null;
-    return { text: `Profil : ${profile.label} (du ${frenchDate(profile.first)} au ${frenchDate(profile.end, -1)})`,
-      title: `Méthode : ${profile.method}. Provenance : ${profile.provenance}.` };
-  }
-
-  /** Ligne des hauteurs de caméra côte à côte pour l'étiquette (#59) : { text, title, alert }. height : hauteur retenue (m) ; origin :
-   * son origine (« Renault Captur bleu », « calée pour la séquence »…) ; read : hauteur lue entre photos, ou null (absente, ou déjà celle
-   * retenue) ; rtk : écart RTK − sol LiDAR de la photo (une borne), ou null (absent, ou déjà celui retenu). Chaque terme seulement s'il
-   * est connu ; alerte quand read ou rtk s'écarte de la hauteur retenue de plus de HEIGHT_ALERT. */
-  function heightLine(height, origin, read = null, rtk = null) {
-    const parts = [`Hauteur : ${number(height, 2)} m (${origin})`];
-    if (read !== null) parts.push(`lue entre photos ${number(read, 2)} m`);
-    if (rtk !== null) parts.push(`écart RTK − sol ${number(rtk, 2)} m (borne)`);
-    const far = [read, rtk].some((v) => v !== null && Math.abs(v - height) > HEIGHT_ALERT);
-    if (far) parts.push(`écart de plus de ${number(100 * HEIGHT_ALERT, 0)} cm à la hauteur retenue`);
-    return { text: parts.join(" ; "), alert: far,
-      title: "La hauteur lue entre photos disperse de 8 à 9 cm d'une photo à l'autre, l'écart RTK − sol LiDAR de 10 cm ; ce dernier est une borne : "
-        + "il surestime d'environ 5 cm la hauteur de caméra après le 24/06/2025 (étude du 27/11/2026)." };
-  }
-
-  /** Terrain de l'inclinaison et de la hauteur de la route sous une caméra (groundUp, groundLevel) : lissé aussi en travers.
-   * Le bombement gardé y penchait le plan sous le véhicule (une moitié de chaussée) : roulis restant de -1,4 à 0,05° au lieu
-   * de 0,08 à 0,9°, bandes de passage piéton à 0,513 m (essai-passages, calage par la route, 14/11/2026). */
-  const levelOf = (terrain) => terrain.level || terrain;
-
-  // Le MNT s'écarte d'une surface lisse de 1 à 3 cm d'un mètre à l'autre (5 cm au plus sous la chaussée de l'A38) : une bosse
-  // Δz sous un point à d de la caméra le déplace de d Δz / H, soit 8 cm à 5 m, et les lignes ondulent. Lissé sur
-  // TERRAIN_SMOOTH (gaussienne) le long de la route, la pente reste. Essai du 07/11/2026 (A38, f9f83571) : écart de la rive
-  // à une courbe douce de 3,5 cm (13,7 au plus) à 0,4 cm (0,8 au plus). En travers, TERRAIN_SMOOTH_ACROSS seulement : le
-  // bombement et les caniveaux (1 m de large, 15 à 19 cm de creux) se répètent d'un mètre à l'autre ; lissés sur 2 m, ils
-  // laissaient le milieu de la chaussée 3 à 5 cm trop bas et les caniveaux 7 à 9 cm trop haut, et les bouts des bandes d'un
-  // passage piéton à 5 m dérivaient de 30 cm (57c93b75-964f-4645-9a9f-5a9000d549ca, ville, 14/11/2026 : écart au LiDAR
-  // brut 4,5 → 2,6 cm, écart
-  // milieu-caniveau 11 → 2,5 cm). Tangage lu sur les lignes (learnLines, ±25 m) : lissage isotrope gardé, à 20 m le bruit du
-  // MNT laissé en travers déplace les lignes de 10 cm par cm et la lecture échoue (A38, essai du 14/11/2026)
-  const TERRAIN_SMOOTH = 2, TERRAIN_SMOOTH_ACROSS = 0.5;  // m
-  /** Maillage lissé : plan moyen gardé tel quel, écarts au plan lissés (pas de biais au bord du maillage), gaussienne allongée
-   * dans le sens du cap (degrés) : TERRAIN_SMOOTH le long, acrossSmooth en travers. */
-  function smoothTerrain(z, heading, acrossSmooth = TERRAIN_SMOOTH_ACROSS) {
-    const n = meshSide(z), xs = [], ys = [], h = heading * toRad, f = [Math.sin(h), Math.cos(h)];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { xs.push(i - (n - 1) / 2); ys.push(j - (n - 1) / 2); }
-    const plane = leastSquares(xs.map((x, k) => [1, x, ys[k]]), z), at = (k) => plane[0] + plane[1] * xs[k] + plane[2] * ys[k];
-    const r = Math.ceil(2.5 * TERRAIN_SMOOTH / STEP), kernel = [];
-    for (let dj = -r; dj <= r; dj++) {
-      for (let di = -r; di <= r; di++) {
-        const along = (di * f[0] + dj * f[1]) * STEP, across = (di * f[1] - dj * f[0]) * STEP;
-        const w = Math.exp(-0.5 * ((along / TERRAIN_SMOOTH) ** 2 + (across / acrossSmooth) ** 2));
-        if (w > 1e-4) kernel.push([di, dj, w]);
-      }
-    }
-    const d = z.map((v, k) => v - at(k));
-    return d.map((_, q) => {
-      const i = q % n, j = Math.floor(q / n);
-      let sum = 0, weight = 0;
-      for (const [di, dj, w] of kernel) {
-        const ii = i + di, jj = j + dj;
-        if (ii >= 0 && jj >= 0 && ii < n && jj < n) { sum += d[jj * n + ii] * w; weight += w; }
-      }
-      return sum / weight + at(q);
-    });
   }
 
   const IMAGE_STALL = 15;  // s : requête d'image sans réponse abandonnée, puis reprise
@@ -604,22 +206,31 @@ const Dessus = (() => {
         jobs.push(fetchImage(url, signal).then((bitmap) => ({ bitmap, c, r })));
       }
     }
-    const parts = await Promise.all(jobs), { width, height } = parts[0].bitmap;
+    const settled = await Promise.allSettled(jobs);
+    const failed = settled.find((r) => r.status === "rejected");
+    if (failed) {
+      for (const r of settled) if (r.status === "fulfilled") r.value.bitmap.close();
+      throw failed.reason;
+    }
+    const parts = settled.map((r) => r.value), { width, height } = parts[0].bitmap;
     const scale = Math.min(1, limit / (cols * width));
     const canvas = document.createElement("canvas");
     const top = image ? 0.5 : first / rows;  // image entière : sa moitié haute reste hors du canevas
     canvas.width = Math.round(cols * width * scale);
     canvas.height = Math.round(rows * height * (1 - top) * scale);
     const context = canvas.getContext("2d");
-    for (const { bitmap, c, r } of parts) {
-      context.drawImage(bitmap, c * width * scale, (r * height - top * rows * height) * scale, width * scale, height * scale);
-      bitmap.close();
+    try {
+      for (const { bitmap, c, r } of parts) {
+        context.drawImage(bitmap, c * width * scale, (r * height - top * rows * height) * scale, width * scale, height * scale);
+      }
+    } finally {
+      for (const { bitmap } of parts) bitmap.close();
     }
     return { canvas, top };
   }
 
   /** Contour du véhicule (128 élévations, marge comprise, comme OUTLINES) lu sur les photos de la séquence de photo, ou null. */
-  async function readOutline(photo, signal) {
+  async function readOutline(photo, signal, base = null) {
     let items = [];
     for (const api of Services.sequenceApis(photo)) {
       try {
@@ -631,21 +242,24 @@ const Dessus = (() => {
     const picked = urls.length < OUTLINE_PHOTOS ? urls : [...Array(OUTLINE_PHOTOS)].map((_, i) => urls[Math.floor(i * step)]);
     const bitmaps = (await Promise.allSettled(picked.map((url) => fetchImage(url, signal))))
       .filter((r) => r.status === "fulfilled").map((r) => r.value);
-    if (signal.aborted) throw new DOMException("Interrompu", "AbortError");
     const W = 1024, H = 512, canvas = new OffscreenCanvas(W, H), context = canvas.getContext("2d");
     let n = 0;
-    for (const bitmap of bitmaps) {
-      if (bitmap.width === 2 * bitmap.height) {  // panorama entier seulement
-        context.globalAlpha = 1 / ++n;  // moyenne au fil des photos (dessin par la carte graphique)
-        context.drawImage(bitmap, 0, 0, W, H);
+    try {
+      if (signal.aborted) throw new DOMException("Interrompu", "AbortError");
+      for (const bitmap of bitmaps) {
+        if (bitmap.width === 2 * bitmap.height) {  // panorama entier seulement
+          context.globalAlpha = 1 / ++n;  // moyenne au fil des photos (dessin par la carte graphique)
+          context.drawImage(bitmap, 0, 0, W, H);
+        }
       }
-      bitmap.close();
+    } finally {
+      for (const bitmap of bitmaps) bitmap.close();
     }
     if (n < OUTLINE_PHOTOS / 2) return null;
     const { data } = context.getImageData(0, 0, W, H), rowOf = (e) => -e * H / 180 - 0.5 + H / 2;
     const rows = new Float32Array(W);
     for (let x = 0; x < W; x++) {
-      const u = (x + 0.5) / W, r0 = Math.max(2, Math.floor(rowOf(outlineAt(EITHER, u) + OUTLINE_BAND)));
+      const u = (x + 0.5) / W, r0 = Math.max(2, Math.floor(rowOf(outlineAt(EITHER, u) + OUTLINE_BAND_UP)));
       const r1 = Math.min(H - 3, Math.floor(rowOf(Math.max(outlineAt(LOWEST, u) - OUTLINE_BAND, OUTLINE_FLOOR))));
       const grad = [];
       for (let y = r0; y < r1; y++) {  // bord horizontal : écart de couleur entre 2 lignes au-dessus et au-dessous
@@ -653,7 +267,9 @@ const Dessus = (() => {
         grad.push(Math.hypot(data[b] - data[a], data[b + 1] - data[a + 1], data[b + 2] - data[a + 2]));
       }
       const strong = OUTLINE_EDGE * Math.max(...grad);
-      rows[x] = r0 + grad.findIndex((v) => v >= strong);
+      let idx = grad.findIndex((v, i) => i > 0 && i + 1 < grad.length && v >= strong && v >= grad[i - 1] && v >= grad[i + 1]);
+      if (idx < 0) idx = grad.indexOf(Math.max(...grad));
+      rows[x] = r0 + idx;
     }
     // Forme d'un véhicule : médiane sur 9 colonnes (bords isolés dans l'herbe) ; fermeture sur ±12 colonnes (4°) : une encoche
     // étroite, impossible sur une carrosserie, est comblée sans gonfler le reste (15/07/2025, 3e222d68 : triangles sombres) ;
@@ -666,7 +282,8 @@ const Dessus = (() => {
       const top = Math.min(...[...Array(9)].map((__, d) => shape[(8 * k + d - 4 + W) % W]));
       // côtés : le bas des portières touche presque le logo, hors de la recherche ; 1° au-dessus de son bas au moins ; jamais
       // sous le plus bas des contours relevés (même Renault Clio)
-      return Math.round(Math.max(-(top + 0.5 - H / 2) * 180 / H + OUTLINE_MARGIN, OUTLINE_FLOOR + 1, LOWEST[k]) * 10) / 10;
+      return Math.round(Math.min(Math.max(-(top + 0.5 - H / 2) * 180 / H + OUTLINE_MARGIN, OUTLINE_FLOOR + 1, (base || LOWEST)[k]),
+        EITHER[k] + OUTLINE_BAND_UP) * 10) / 10;
     });
     // fermeture sur ±2 valeurs (±5,6°) : pas d'encoche d'une ou deux valeurs (rétroviseurs, 7e0cd23d), puis symétrie
     const close = (o, pick) => o.map((_, k) => pick(...[-2, -1, 0, 1, 2].map((d) => o[(k + d + 128) % 128])));
@@ -674,480 +291,8 @@ const Dessus = (() => {
     return filled.map((v, k) => Math.max(v, filled[(128 - k) % 128]));
   }
 
-  const VERTEX = `#version 300 es
-    in vec3 ground;
-    out vec3 world;
-    uniform float reach;
-    void main() { world = ground; gl_Position = vec4(ground.xy / reach, 0.0, 1.0); }`;
-  // Chaque photo est dessinée à son tour ; la profondeur (erreur attendue, voir tiltError) garde la plus précise
-  const FRAGMENT = `#version 300 es
-    precision highp float;
-    in vec3 world;
-    layout(location = 0) out vec4 color;
-    layout(location = 1) out vec4 picked;
-    uniform sampler2D pano;
-    uniform mat3 turn;
-    uniform vec3 camera;
-    const vec2 frameCentre = vec2(0.0);
-    uniform vec4 car;  // sin et cos du cap, centre et demi-longueur du véhicule ; demi-largeur à part
-    uniform vec4 band;  // axe de la route (est, nord), demi-longueur et demi-largeur de la bande gardée
-    uniform vec4 zone;  // « Limiter à la zone mesurable » : axe de la route (est, nord), demi-longueur et demi-largeur du rectangle gardé autour de la photo affichée (zone.z = 0 : sans limite, avec fondu)
-    uniform float wide, masked, heading, top, reach, sure, height, sigma, shade;
-    uniform float outline[128];  // contour du véhicule dans le panorama (OUTLINES), si hasOutline ; sinon ellipse (car, wide)
-    uniform int hasOutline;
-    uniform vec4 fix;  // recalage sur la principale (voir alignJoin) : décalage le long et en travers, tangage, lacet
-    uniform vec2 fixMore;  // et échelle, roulis
-    uniform sampler2D bend;  // écarts restants (est, nord, m) sur ±reach, si hasBend (voir bendField)
-    uniform int hasBend;
-    // 2 : photo seule sans son véhicule ni son grisé, opaque (voir renderBlended) ; 3 : numéro de la photo gagnante ; 4 : gris et
-    // sol sûr pour les raccords (voir readRaster)
-    uniform int stage;
-    uniform float index, joinReach;
-    const float PI = 3.14159265358979;
-    void main() {
-      vec2 rel = world.xy - camera.xy, f = car.xy, side = vec2(-car.y, car.x);  // repère de la photo : avant, gauche
-      float u0 = dot(rel, f), v0 = dot(rel, side);
-      vec2 moved = rel
-        + (fix.x + fix.z * (height * height + u0 * u0) / height + fix.w * v0 + fixMore.x * u0 + fixMore.y * u0 * v0 / height) * f
-        + (fix.y + fix.z * u0 * v0 / height - fix.w * u0 + fixMore.x * v0 + fixMore.y * (height * height + v0 * v0) / height) * side;
-      if (hasBend == 1) moved += texture(bend, world.xy / (2.0 * reach) + 0.5).xy;
-      vec3 ray = vec3(moved, world.z - camera.z);  // shortcut: altitude du point non déplacée (quelques cm de déplacement)
-      float dist = length(ray.xy);
-      if (dist > reach || length(world.xy - frameCentre) > reach) discard;  // une voisine ne déborde pas du cercle de la vue
-      if (abs(dot(world.xy, band.xy)) > band.z || abs(world.x * band.y - world.y * band.x) > band.w) discard;
-      if (zone.z > 0.0 && (abs(dot(world.xy, zone.xy)) > zone.z || abs(world.x * zone.y - world.y * zone.x) > zone.w)) discard;  // hors du rectangle : net, quelle que soit la photo
-      vec3 v = normalize(turn * ray);
-      float u = (atan(v.x, v.y) - heading) / (2.0 * PI) + 0.5;
-      float along = (ray.x * car.x + ray.y * car.y - car.z) / car.w, across = (ray.x * car.y - ray.y * car.x) / wide;
-      bool hidden, near = along * along + across * across < 1.0;  // sol caché par le véhicule (voir hidden) ; près de lui (CAR)
-      if (hasOutline == 1) {
-        float x = fract(u) * 128.0;
-        int k = int(x) % 128;
-        hidden = degrees(asin(clamp(v.z, -1.0, 1.0))) < mix(outline[k], outline[(k + 1) % 128], fract(x));
-      } else {
-        hidden = near;
-      }
-      // photo affichée (index 1) devant tout hors de son véhicule : elle n'est pas retouchée ; voisines sous ce véhicule
-      // seulement, la plus précise (erreur attendue, voir sourceOf) ; sol caché partout : en dernier recours, pas de trou
-      float error = (height * height + dist * dist) / height * sigma / 50.0 * (near ? shade : 1.0);
-      gl_FragDepth = masked > 0.5 && hidden ? 0.99 : index < 1.5 ? 0.0 : 0.01 + 0.49 * min(error, 1.0);
-      float a = fract(u), b = fract(u + 0.5) - 0.5;  // la coupure du panorama ne doit pas faire choisir un niveau flou
-      float w = ((0.5 - asin(clamp(v.z, -1.0, 1.0)) / PI) - top) / (1.0 - top);
-      vec3 c = texture(pano, vec2(fwidth(a) < fwidth(b) ? a : b, w)).rgb;
-      // grisé au-delà de sure m de la photo affichée (centre de la vue) : une voisine plus précise peut fournir un point proche
-      // d'elle mais à plus de sure m de sa propre caméra (14f7bc5a : taches transparentes à 7 m) ; photo seule : sa caméra
-      float far = zone.z > 0.0 ? 0.0 : smoothstep(sure, reach, masked > 0.5 ? length(world.xy - frameCentre) : dist);  // rectangle net : ni grisé ni transparence
-      color = vec4(mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), far), 1.0 - 0.5 * far);
-      picked = vec4(index / 255.0, 0.0, 0.0, 1.0);
-      if (stage == 2) { if (hidden || far > 0.02) discard; color.a = 1.0; }
-      if (stage == 3) color = picked;
-      if (stage == 4) color.a = !hidden && dist < joinReach ? 1.0 : 0.0;  // couleur gardée, alpha : sol sûr
-    }`;
-
-  let gl = null, program = null, programLocs = null, meshCache = null;
-  function context() {
-    if (gl) return gl;
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = SIZE;
-    gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, premultipliedAlpha: false });
-    if (!gl) throw new Error("WebGL 2 indisponible");
-    program = gl.createProgram();
-    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-    const u = (name) => gl.getUniformLocation(program, name);
-    programLocs = {
-      ground: gl.getAttribLocation(program, "ground"),
-      reach: u("reach"), sure: u("sure"), wide: u("wide"), shade: u("shade"), joinReach: u("joinReach"),
-      masked: u("masked"), stage: u("stage"), band: u("band"), bend: u("bend"), zone: u("zone"),
-      hasBend: u("hasBend"), index: u("index"), fix: u("fix"), fixMore: u("fixMore"), turn: u("turn"),
-      camera: u("camera"), car: u("car"), hasOutline: u("hasOutline"), outline: u("outline"),
-      height: u("height"), sigma: u("sigma"), heading: u("heading"), top: u("top"),
-    };
-    return gl;
-  }
-
-  /** Texture du panorama (le canevas intermédiaire est libéré) : { texture, top }. */
-  function panoTexture({ canvas, top }) {
-    const g = context(), texture = g.createTexture();
-    g.bindTexture(g.TEXTURE_2D, texture);
-    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, canvas);
-    g.generateMipmap(g.TEXTURE_2D);
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT);
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
-    const anisotropy = g.getExtension("EXT_texture_filter_anisotropic");  // le sol lointain est très comprimé en long
-    if (anisotropy) g.texParameterf(g.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, 16);
-    canvas.width = canvas.height = 0;
-    return { texture, top };
-  }
-
-  /** Dessine la vue : canevas de size px (SIZE par défaut), nord en haut, ±REACH m autour de la caméra de layers[0].
-   * layers : [{ pano, pose }] (photo principale d'abord) ; terrain : altitudes du maillage (voir readTerrain), ou null pour
-   * un plan horizontal ; frame : pose de la photo qui centre l'image et le maillage (par défaut, la principale) ; band : axe
-   * de la route (vecteur unitaire est, nord) pour ne garder que la bande de la zone idéale (BEST), ou null ; zone : rectangle de
-   * zoneRect pour ne garder que lui, net (sans grisé ni transparence), toutes photos confondues, ou null (image affichée seulement,
-   * pas les rendus de calcul des raccords, qui gardent leur fondu et leurs zones communes). */
-  function render(layers, terrain, frame = layers[0].pose, band = null, size = SIZE, stage = 0, into = null, reach = REACH, zone = null) {
-    const g = context(), L = programLocs;
-    if (!into && g.canvas.width !== size) g.canvas.width = g.canvas.height = size;
-    g.bindFramebuffer(g.FRAMEBUFFER, into ? into.frame : null);  // into : cible (voir target), sinon le canevas
-    // maillage du terrain, sinon plan (mis en cache tant que le terrain et la portée ne changent pas)
-    const n = terrain ? meshSide(terrain) : 2 * reach / STEP + 1;
-    if (!meshCache) meshCache = { vertexBuffer: g.createBuffer(), indexBuffer: g.createBuffer(), terrain: undefined, reach: undefined, n: 0, count: 0 };
-    if (meshCache.terrain !== terrain || meshCache.reach !== reach || meshCache.n !== n) {
-      const R = (n - 1) * STEP / 2, base = terrain ? terrain[(n * n - 1) / 2] : 0;
-      const vertices = new Float32Array(3 * n * n);
-      for (let j = 0, k = 0; j < n; j++) {
-        for (let i = 0; i < n; i++, k++) {
-          vertices[3 * k] = -R + i * STEP;
-          vertices[3 * k + 1] = -R + j * STEP;
-          vertices[3 * k + 2] = terrain ? terrain[k] - base : 0;
-        }
-      }
-      g.bindBuffer(g.ARRAY_BUFFER, meshCache.vertexBuffer);
-      g.bufferData(g.ARRAY_BUFFER, vertices, g.STATIC_DRAW);
-      if (meshCache.n !== n) {
-        const indices = new Uint16Array(6 * (n - 1) * (n - 1));
-        for (let j = 0, k = 0; j < n - 1; j++) {
-          for (let i = 0; i < n - 1; i++, k += 6) {
-            const c = j * n + i;
-            indices[k] = c; indices[k + 1] = c + 1; indices[k + 2] = c + n;
-            indices[k + 3] = c + 1; indices[k + 4] = c + n + 1; indices[k + 5] = c + n;
-          }
-        }
-        g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, meshCache.indexBuffer);
-        g.bufferData(g.ELEMENT_ARRAY_BUFFER, indices, g.STATIC_DRAW);
-        meshCache.n = n;
-        meshCache.count = indices.length;
-      }
-      meshCache.terrain = terrain;
-      meshCache.reach = reach;
-    }
-    g.useProgram(program);
-    g.viewport(0, 0, size, size);
-    g.clearColor(0, 0, 0, 0);
-    g.clearDepth(1);
-    g.enable(g.DEPTH_TEST);
-    g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
-    g.bindBuffer(g.ARRAY_BUFFER, meshCache.vertexBuffer);
-    g.enableVertexAttribArray(L.ground);
-    g.vertexAttribPointer(L.ground, 3, g.FLOAT, false, 0, 0);
-    g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, meshCache.indexBuffer);
-    const main = frame;
-    g.uniform1f(L.reach, reach);
-    g.uniform1f(L.sure, SURE);
-    g.uniform1f(L.wide, CAR.wide);
-    g.uniform1f(L.shade, SHADE);
-    g.uniform1f(L.joinReach, rasterReach);
-    g.uniform1f(L.masked, layers.length > 1 ? 1 : 0);  // photo seule : son véhicule plutôt qu'un trou
-    g.uniform1i(L.stage, stage);
-    // band : axe de la route [est, nord], et demi-longueur, demi-largeur gardées (par défaut la zone idéale, BEST)
-    g.uniform4f(L.band, band ? band[0] : 0, band ? band[1] : 1, band ? band[2] ?? BEST.along : 1e6,
-      band ? band[3] ?? BEST.wide : 1e6);
-    g.uniform1i(L.bend, 1);
-    g.uniform4f(L.zone, zone ? zone.axis[0] : 0, zone ? zone.axis[1] : 0, zone ? zone.along : 0, zone ? zone.across : 0);
-    g.activeTexture(g.TEXTURE0);
-    for (const [k, { pano, pose, fix, bend }] of layers.entries()) {
-      g.uniform1i(L.hasBend, bend ? 1 : 0);
-      if (bend) {
-        g.activeTexture(g.TEXTURE1);
-        g.bindTexture(g.TEXTURE_2D, bendTexture(bend));
-        g.activeTexture(g.TEXTURE0);
-      }
-      g.uniform1f(L.index, k + 1);
-      const [tu, tv, pitch, yaw, scale, roll] = fix || [0, 0, 0, 0, 0, 0];
-      g.uniform4f(L.fix, tu, tv, pitch, yaw);
-      g.uniform2f(L.fixMore, scale, roll);
-      const m = rotation(pose), [east, north] = toLocal(pose.lon, pose.lat, main), h = pose.heading * toRad;
-      g.uniformMatrix3fv(L.turn, false, [0, 1, 2].flatMap((c) => m.map((row) => row[c])));
-      g.uniform3f(L.camera, east, north, (terrain ? groundLevel(levelOf(terrain), [east, north], pose.heading) : 0) + pose.height);
-      g.uniform4f(L.car, Math.sin(h), Math.cos(h), CAR.ahead, CAR.long);
-      g.uniform1i(L.hasOutline, pose.outline ? 1 : 0);
-      if (pose.outline) g.uniform1fv(L.outline, pose.outline);
-      g.uniform1f(L.height, pose.height);
-      g.uniform1f(L.sigma, pose.sigma * toRad);
-      g.uniform1f(L.heading, pose.heading * toRad);
-      g.uniform1f(L.top, pano.top);
-      g.bindTexture(g.TEXTURE_2D, pano.texture);
-      g.drawElements(g.TRIANGLES, meshCache.count, g.UNSIGNED_SHORT, 0);
-    }
-    g.bindFramebuffer(g.FRAMEBUFFER, null);
-    return g.canvas;
-  }
-
-  const bendTextures = new WeakMap();  // champ (bendField) -> texture, faite une fois
-  function bendTexture(field) {
-    if (!bendTextures.has(field)) {
-      const g = context(), texture = g.createTexture();
-      g.bindTexture(g.TEXTURE_2D, texture);
-      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA16F, BEND, BEND, 0, g.RGBA, g.FLOAT, field);  // filtrable : bilinéaire
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
-      bendTextures.set(field, texture);
-    }
-    return bendTextures.get(field);
-  }
-
-  /** Cible de dessin hors du canevas : texture RGBA de size px (avec ses niveaux réduits si levels), profondeur. */
-  function target(size, levels = 1) {
-    const g = context(), texture = g.createTexture(), frame = g.createFramebuffer(), depth = g.createRenderbuffer();
-    g.bindTexture(g.TEXTURE_2D, texture);
-    g.texStorage2D(g.TEXTURE_2D, levels, g.RGBA8, size, size);
-    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);  // lue pixel à pixel (texelFetch)
-    g.bindRenderbuffer(g.RENDERBUFFER, depth);
-    g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT24, size, size);
-    g.bindFramebuffer(g.FRAMEBUFFER, frame);
-    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, texture, 0);
-    g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, depth);
-    g.bindFramebuffer(g.FRAMEBUFFER, null);
-    const free = () => { g.deleteTexture(texture); g.deleteFramebuffer(frame); g.deleteRenderbuffer(depth); };
-    return { texture, frame, free };
-  }
-
-  /** Cible double (rendu et numéro de photo gagnante en une passe, MRT). */
-  function dualTarget(size) {
-    const g = context(), texture = g.createTexture(), winner = g.createTexture(), frame = g.createFramebuffer(), depth = g.createRenderbuffer();
-    for (const tex of [texture, winner]) {
-      g.bindTexture(g.TEXTURE_2D, tex);
-      g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, size, size);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
-    }
-    g.bindRenderbuffer(g.RENDERBUFFER, depth);
-    g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT24, size, size);
-    g.bindFramebuffer(g.FRAMEBUFFER, frame);
-    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, texture, 0);
-    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT1, g.TEXTURE_2D, winner, 0);
-    g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, depth);
-    g.drawBuffers([g.COLOR_ATTACHMENT0, g.COLOR_ATTACHMENT1]);
-    g.bindFramebuffer(g.FRAMEBUFFER, null);
-    const free = () => { g.deleteTexture(texture); g.deleteTexture(winner); g.deleteFramebuffer(frame); g.deleteRenderbuffer(depth); };
-    return { texture, winner, frame, free };
-  }
-
-  // Fondu des raccords : la luminosité lente d'une photo dépend de l'angle du soleil, le même sol paraît plus clair sur l'une que
-  // sur l'autre. Les voisines, sous le véhicule de la photo affichée, prennent sa bande basse (LOW px, flou de LOW_SIGMA m) :
-  // écart de teinte lu là où les deux voient le sol, étendu dessous (FILL_SIGMA m) ; détail fin gardé. La photo affichée n'est
-  // pas retouchée.
-  const LOW = 256, LOW_SIGMA = 1, FILL_SIGMA = 3;
-  let faithful = null;
-  /** Relecture des pixels fidèle : Firefox (resistFingerprinting) la remplace par du bruit, d'où des taches de couleur. */
-  function readsBack() {
-    if (faithful !== null) return faithful;
-    const g = context(), px = new Uint8Array(4 * 16 * 16);
-    g.clearColor(1 / 255, 120 / 255, 200 / 255, 1);
-    g.clear(g.COLOR_BUFFER_BIT);
-    g.readPixels(0, 0, 16, 16, g.RGBA, g.UNSIGNED_BYTE, px);
-    faithful = px.every((v, k) => v === [1, 120, 200, 255][k % 4]);
-    if (!faithful) console.warn("Vue du dessus : relecture des pixels faussée par le navigateur, raccords non fondus");
-    return faithful;
-  }
-
-  // Mélange final (renderBlended) : image dessinée plus l'écart de teinte de la photo gagnante, si c'est une voisine
-  const BLEND_VERTEX = `#version 300 es
-    in vec2 corner;
-    void main() { gl_Position = vec4(corner, 0.0, 1.0); }`;
-  const BLEND = `#version 300 es
-    precision highp float;
-    out vec4 color;
-    uniform sampler2D shown, winner, shift1, shift2;  // shift : écart de teinte de chaque voisine (LOW x LOW, 0-255)
-    uniform float scale;  // px de l'image par case basse
-    vec3 at(sampler2D grid, vec2 p) {  // bilinéaire entre les centres des cases basses
-      vec2 f = clamp(p / scale - 0.5, 0.0, ${LOW - 1}.0), t = f - floor(f);
-      ivec2 a = ivec2(floor(f)), b = min(a + 1, ivec2(${LOW - 1}));
-      return mix(mix(texelFetch(grid, a, 0).rgb, texelFetch(grid, ivec2(b.x, a.y), 0).rgb, t.x),
-                 mix(texelFetch(grid, ivec2(a.x, b.y), 0).rgb, texelFetch(grid, b, 0).rgb, t.x), t.y);
-    }
-    void main() {
-      ivec2 p = ivec2(gl_FragCoord.xy);
-      vec4 c = texelFetch(shown, p, 0);
-      int l = int(texelFetch(winner, p, 0).r * 255.0 + 0.5);
-      vec3 s = l == 2 ? at(shift1, gl_FragCoord.xy) : l == 3 ? at(shift2, gl_FragCoord.xy) : vec3(0.0);
-      color = vec4(c.rgb + s / 255.0, c.a);
-    }`;
-  let blend = null, blendLocs = null, blendCorners = null;
-  function blendProgram() {
-    if (blend) return blend;
-    const g = context();
-    blend = g.createProgram();
-    for (const [type, source] of [[g.VERTEX_SHADER, BLEND_VERTEX], [g.FRAGMENT_SHADER, BLEND]]) {
-      const shader = g.createShader(type);
-      g.shaderSource(shader, source);
-      g.compileShader(shader);
-      if (!g.getShaderParameter(shader, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(shader));
-      g.attachShader(blend, shader);
-    }
-    g.linkProgram(blend);
-    if (!g.getProgramParameter(blend, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(blend));
-    blendLocs = {
-      corner: g.getAttribLocation(blend, "corner"),
-      shown: g.getUniformLocation(blend, "shown"),
-      winner: g.getUniformLocation(blend, "winner"),
-      shift1: g.getUniformLocation(blend, "shift1"),
-      shift2: g.getUniformLocation(blend, "shift2"),
-      scale: g.getUniformLocation(blend, "scale"),
-    };
-    blendCorners = g.createBuffer();
-    g.bindBuffer(g.ARRAY_BUFFER, blendCorners);
-    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
-    return blend;
-  }
-
-  let blendPx = null, blendIn = null, blendTmpA = null, blendTmpB = null, blendMask = null, blendW = null, blendV = null, blendGrid = null;
-  /** Comme render, raccords fondus : tout par la carte graphique, sauf les bandes basses (LOW x LOW), lues et floutées ici.
-   * shortcut: deux voisines au plus (précédente et suivante), à étendre si la vue en prend davantage */
-  function renderBlended(layers, terrain, frame = layers[0].pose, band = null, size = SIZE, zone = null) {
-    if (layers.length < 2 || layers.length > 3 || !readsBack()) return render(layers, terrain, frame, band, size, 0, null, REACH, zone);
-    const g = context(), lowRender = Math.min(size, LOW * 2), lowLevel = Math.log2(lowRender / LOW), k = size / LOW, L2 = LOW * LOW;
-    blendPx ??= new Uint8Array(4 * L2);
-    blendIn ??= new Float32Array(L2);
-    blendTmpA ??= new Float32Array(L2);
-    blendTmpB ??= new Float32Array(L2);
-    blendMask ??= new Float32Array(L2);
-    blendW ??= new Float32Array(L2);
-    blendV ??= new Float32Array(L2);
-    blendGrid ??= new Float32Array(4 * L2);
-    const radius = (sigma) => Math.max(1, Math.round(sigma * LOW / (2 * REACH) / 1.7));  // 3 boîtes : σ ≈ 1,7 r
-    const blur = (a, r, out) => {
-      boxBlur(a, r, LOW, blendTmpA);
-      boxBlur(blendTmpA, r, LOW, blendTmpB);
-      return boxBlur(blendTmpB, r, LOW, out);
-    };
-    const px = blendPx, inp = blendIn, mask = blendMask;
-    // Bande basse de chaque photo seule (hors de son véhicule) : rendue à 512 px puis réduite à LOW px par mipmap
-    const read = g.createFramebuffer(), alone = target(lowRender, lowLevel + 1), rLow = radius(LOW_SIGMA), rFill = radius(FILL_SIGMA);
-    const low = layers.map((layer) => {
-      render([layer], terrain, frame, band, lowRender, 2, alone);
-      if (lowLevel > 0) {
-        g.bindTexture(g.TEXTURE_2D, alone.texture);
-        g.generateMipmap(g.TEXTURE_2D);
-      }
-      g.bindFramebuffer(g.FRAMEBUFFER, read);
-      g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, alone.texture, lowLevel);
-      g.readPixels(0, 0, LOW, LOW, g.RGBA, g.UNSIGNED_BYTE, px);  // lignes du sud au nord
-      for (let q = 0; q < L2; q++) inp[q] = px[4 * q + 3] / 255;
-      blur(inp, rLow, mask);
-      return [0, 1, 2].map((c) => {
-        for (let q = 0; q < L2; q++) inp[q] = px[4 * q + c];
-        const v = blur(inp, rLow, new Float32Array(L2));
-        for (let q = 0; q < L2; q++) v[q] = mask[q] > 0.05 ? v[q] / mask[q] : NaN;
-        return v;
-      });
-    });
-    alone.free();
-    g.bindFramebuffer(g.FRAMEBUFFER, null);
-    g.deleteFramebuffer(read);
-    // Écart de chaque voisine à la photo affichée, étendu sous le véhicule (un seul flou du masque par voisine : identique sur R, V, B)
-    const shifts = low.slice(1).map((color) => {
-      const grid = blendGrid;
-      grid.fill(0);
-      for (let q = 0; q < L2; q++) inp[q] = !Number.isNaN(low[0][0][q]) && !Number.isNaN(color[0][q]) ? 1 : 0;
-      const w = blur(inp, rFill, blendW);
-      for (let c = 0; c < 3; c++) {
-        for (let q = 0; q < L2; q++) {
-          const d = low[0][c][q] - color[c][q];
-          inp[q] = Number.isNaN(d) ? 0 : d;
-        }
-        const v = blur(inp, rFill, blendV);
-        for (let q = 0; q < L2; q++) grid[4 * q + c] = w[q] > 1e-3 ? v[q] / w[q] : 0;
-      }
-      const texture = g.createTexture();
-      g.bindTexture(g.TEXTURE_2D, texture);
-      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, LOW, LOW, 0, g.RGBA, g.FLOAT, grid);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
-      return texture;
-    });
-    const both = dualTarget(size);
-    render(layers, terrain, frame, band, size, 0, both, REACH, zone);
-    // Mélange sur le canevas
-    if (g.canvas.width !== size) g.canvas.width = g.canvas.height = size;
-    const prog = blendProgram(), BL = blendLocs;
-    g.useProgram(prog);
-    g.viewport(0, 0, size, size);
-    g.disable(g.DEPTH_TEST);
-    g.bindBuffer(g.ARRAY_BUFFER, blendCorners);
-    g.enableVertexAttribArray(BL.corner);
-    g.vertexAttribPointer(BL.corner, 2, g.FLOAT, false, 0, 0);
-    [both.texture, both.winner, ...shifts, shifts[0]].slice(0, 4).forEach((texture, unit) => {
-      g.activeTexture(g.TEXTURE0 + unit);
-      g.bindTexture(g.TEXTURE_2D, texture);
-    });
-    g.uniform1i(BL.shown, 0);
-    g.uniform1i(BL.winner, 1);
-    g.uniform1i(BL.shift1, 2);
-    g.uniform1i(BL.shift2, 3);
-    g.uniform1f(BL.scale, k);
-    g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
-    g.activeTexture(g.TEXTURE0);
-    both.free();
-    shifts.forEach((texture) => g.deleteTexture(texture));
-    return g.canvas;
-  }
-
   // Hauteur de la caméra, lue sur le décalage entre photos voisines ------------------------
   // Avec une hauteur fausse dans un rapport k, le sol projeté depuis deux caméras distantes de b se décale de b(1 - k) : le
-  // grain de la chaussée le montre, sans donnée extérieure. L'inclinaison commune aux deux photos s'y annule.
-  const MIN_NCC = 0.2, MIN_HEIGHT = 1.5, MAX_HEIGHT = 2.6;  // corrélation exigée d'une mesure et hauteurs plausibles (m)
-  const median = (list) => {
-    if (!list.length) return undefined;
-    const sorted = [...list].sort((a, b) => a - b), k = sorted.length >> 1;
-    return sorted.length % 2 ? sorted[k] : (sorted[k - 1] + sorted[k]) / 2;
-  };
-
-  /** Flou en boîte (2r + 1 px de côté, bords prolongés), en deux passes à somme glissante (coût indépendant de r) : lignes,
-   * puis colonnes, toutes les colonnes ensemble (une somme par colonne, lecture ligne par ligne). Mêmes opérations dans le
-   * même ordre que la version à fermetures : résultat identique au bit près. out : tampon de sortie (à fournir, ne doit pas
-   * être source), sinon un tableau neuf. */
-  let blurMiddle = new Float32Array(0), blurSums = new Float64Array(0);
-  function boxBlur(source, r, n = SIZE, out = new Float32Array(source.length)) {
-    if (blurMiddle.length < source.length) blurMiddle = new Float32Array(source.length);
-    if (blurSums.length < n) blurSums = new Float64Array(n);
-    const middle = blurMiddle, sums = blurSums, width = 2 * r + 1, last = n - 1;
-    for (let l = 0; l < n; l++) {  // lignes
-      const base = l * n;
-      let sum = 0;
-      for (let k = -r; k <= r; k++) sum += source[base + (k < 0 ? 0 : k > last ? last : k)];
-      for (let k = 0; k < n; k++) {
-        middle[base + k] = sum / width;
-        const hi = k + r + 1, lo = k - r;
-        sum += source[base + (hi > last ? last : hi)] - source[base + (lo < 0 ? 0 : lo)];
-      }
-    }
-    sums.fill(0, 0, n);  // colonnes
-    for (let k = -r; k <= r; k++) {
-      const row = (k < 0 ? 0 : k > last ? last : k) * n;
-      for (let c = 0; c < n; c++) sums[c] += middle[row + c];
-    }
-    for (let k = 0; k < n; k++) {
-      const hi = (k + r + 1 > last ? last : k + r + 1) * n, lo = (k - r < 0 ? 0 : k - r) * n, row = k * n;
-      for (let c = 0; c < n; c++) {
-        out[row + c] = sums[c] / width;
-        sums[c] += middle[hi + c] - middle[lo + c];
-      }
-    }
-    return out;
-  }
-
-  /** Passe-haut d'une image de gris (SIZE x SIZE) : gris moins trois flous de 8 px (presque une gaussienne). Tampons des
-   * flous gardés d'un appel à l'autre ; seul le résultat est un tableau neuf. */
-  let highA = new Float32Array(0), highB = new Float32Array(0);
-  function highPass(gray) {
-    if (highA.length < gray.length) { highA = new Float32Array(gray.length); highB = new Float32Array(gray.length); }
-    boxBlur(gray, 8, SIZE, highA);
-    boxBlur(highA, 8, SIZE, highB);
-    boxBlur(highB, 8, SIZE, highA);
-    const high = new Float32Array(gray.length);
-    for (let k = 0; k < high.length; k++) high[k] = gray[k] - highA[k];
-    return high;
-  }
 
   let rasterRgba = null, rasterGray = null, grainFine = null, grainWide = null;
   /** Grain du sol vu par une photo seule, dans le repère de frame : détail fin (lignes du sud au nord) et pixels valides. */
@@ -1171,79 +316,6 @@ const Dessus = (() => {
     return { grain, valid };
   }
 
-  let parallaxIdx = new Int32Array(0), parallaxAg = new Float32Array(0), parallaxAg2 = new Float32Array(0);
-  /** Décalage (m, est et nord) du grain de b par rapport à a, cherché le long de u (±2 m, ±0,5 m en travers), sur les pixels
-   * keep : { east, north, ncc }, ou null. Passe grossière (pas de 2 px sur 1 pixel sur 2 de keep) puis passe fine sur les
-   * 3 meilleurs pics séparés. */
-  function parallax(a, b, keep, u) {
-    const M = 2 * REACH / SIZE, reach = Math.round(2 / M), side = 2 * reach + 1, scores = new Float32Array(side * side).fill(NaN);
-    const n = keep.length;
-    if (!n) return null;
-    if (parallaxIdx.length < n) {
-      parallaxIdx = new Int32Array(n);
-      parallaxAg = new Float32Array(n);
-      parallaxAg2 = new Float32Array(n);
-    }
-    const idx = parallaxIdx, ag = parallaxAg, ag2 = parallaxAg2, grainA = a.grain, bg = b.grain, bv = b.valid, blen = bv.length;
-    for (let m = 0; m < n; m++) {
-      const k = keep[m], v = grainA[k];
-      idx[m] = k;
-      ag[m] = v;
-      ag2[m] = v * v;
-    }
-    const scoreAt = (qx, qy, step) => {
-      const off = qy * SIZE + qx;
-      let ab = 0, aa = 0, bb = 0;
-      for (let m = 0; m < n; m += step) {
-        const i = idx[m] + off;
-        if (i < 0 || i >= blen || !bv[i]) continue;
-        const bval = bg[i];
-        ab += ag[m] * bval;
-        aa += ag2[m];
-        bb += bval * bval;
-      }
-      return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
-    };
-    const tops = [];
-    for (let qy = -reach; qy <= reach; qy += 2) {
-      for (let qx = -reach; qx <= reach; qx += 2) {
-        if (Math.abs(qx * M * u[1] - qy * M * u[0]) > 0.5 + M) continue;
-        const s = scoreAt(qx, qy, 2);
-        const near = tops.findIndex((t) => Math.max(Math.abs(t.qx - qx), Math.abs(t.qy - qy)) <= 4);
-        if (near >= 0) {
-          if (s <= tops[near].s) continue;
-          tops[near] = { qx, qy, s };
-          tops.sort((x, y) => y.s - x.s);
-        } else if (tops.length < 3 || s > tops[2].s) {
-          tops.push({ qx, qy, s });
-          tops.sort((x, y) => y.s - x.s);
-          if (tops.length > 3) tops.pop();
-        }
-      }
-    }
-    const evalFull = (qx, qy) => {
-      if (Math.abs(qx) > reach || Math.abs(qy) > reach || Math.abs(qx * M * u[1] - qy * M * u[0]) > 0.5) return NaN;
-      const cell = (qy + reach) * side + qx + reach;
-      let score = scores[cell];
-      if (Number.isNaN(score)) score = scores[cell] = scoreAt(qx, qy, 1);
-      return score;
-    };
-    let best = -Infinity, bx = 0, by = 0;
-    for (const { qx: cx, qy: cy } of tops) {
-      for (let dy = -3; dy <= 3; dy++) {
-        for (let dx = -3; dx <= 3; dx++) {
-          const score = evalFull(cx + dx, cy + dy);
-          if (score > best) { best = score; bx = cx + dx; by = cy + dy; }
-        }
-      }
-    }
-    if (best === -Infinity) return null;
-    const fit = (l, c, r) => (Number.isNaN(l) || Number.isNaN(r) || l - 2 * c + r === 0 ? 0 : (l - r) / (2 * (l - 2 * c + r)));
-    const inside = Math.abs(bx) < reach && Math.abs(by) < reach;
-    const dx = inside ? fit(evalFull(bx - 1, by), best, evalFull(bx + 1, by)) : 0;
-    const dy = inside ? fit(evalFull(bx, by - 1), best, evalFull(bx, by + 1)) : 0;
-    return { east: (bx + dx) * M, north: (by + dy) * M, ncc: best };
-  }
 
   /** Hauteurs de caméra (m) lues entre la photo principale et ses voisines, ou null. Chaque mesure est refaite à la hauteur
    * trouvée (partir de trop loin dégrade la corrélation) et gardée si elle se stabilise. Il faut le terrain et l'inclinaison
@@ -1286,10 +358,9 @@ const Dessus = (() => {
   // direction relative donne le cap et le tangage (terme en distance à la caméra), leur position commune le décalage latéral.
   // Le roulis n'est pas calé : il se confond avec un écart de largeur (essai du 07/11/2026, docs/CALCULS.md).
   const ORTHO_URL = "https://data.geopf.fr/wms-r/wms", ORTHO_LAYER = "ORTHOIMAGERY.ORTHOPHOTOS";  // 20 cm, la plus récente
-  const GRID = 0.05, ALONG = 12, SIDE = 8, CAR_GAP = 3.2, ROAD = 6;  // m : pas, demi-longueur et demi-largeur du repère, véhicule, chaussée
 
-  /** Orthophoto autour de la pose : fonction (est, nord en m) -> gris (0-765), ou NaN hors image. */
-  async function readOrtho(pose, signal) {
+  /** Orthophoto autour de la pose : données RGBA brutes et emprise locale, pour le worker ou readOrtho. */
+  async function readOrthoRaw(pose, signal) {
     const [w, s] = toLonLat(-REACH - 1, -REACH - 1, pose), [e, n] = toLonLat(REACH + 1, REACH + 1, pose), px = 640;
     const url = `${ORTHO_URL}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&FORMAT=image/jpeg&CRS=EPSG:4326&LAYERS=${ORTHO_LAYER}`
       + `&WIDTH=${px}&HEIGHT=${px}&BBOX=${s},${w},${n},${e}`;  // WMS 1.3.0 en EPSG:4326 : latitude d'abord
@@ -1298,6 +369,12 @@ const Dessus = (() => {
     const bitmap = await createImageBitmap(await response.blob()), canvas = new OffscreenCanvas(px, px), c = canvas.getContext("2d");
     c.drawImage(bitmap, 0, 0, px, px);
     const data = c.getImageData(0, 0, px, px).data, [x0, y0] = toLocal(w, s, pose), [x1, y1] = toLocal(e, n, pose);
+    return { data, px, x0, y0, x1, y1 };
+  }
+
+  /** Orthophoto autour de la pose : fonction (est, nord en m) -> gris (0-765), ou NaN hors image. */
+  async function readOrtho(pose, signal) {
+    const { data, px, x0, y0, x1, y1 } = await readOrthoRaw(pose, signal);
     return (east, north) => {
       const x = (east - x0) / (x1 - x0) * px - 0.5, y = (y1 - north) / (y1 - y0) * px - 0.5;
       if (x < 0 || y < 0 || x >= px - 1 || y >= px - 1) return NaN;
@@ -1307,12 +384,17 @@ const Dessus = (() => {
     };
   }
 
-  /** Vue d'une photo seule (réglages en cours), même convention que readOrtho. */
-  function readView(layer, terrain, frame, reach = REACH, size = SIZE) {
+  /** Vue d'une photo seule (réglages en cours) : pixels RGBA bruts, pour le worker ou readView. */
+  function readViewRaw(layer, terrain, frame, reach = REACH, size = SIZE) {
     const g = context(), rgba = new Uint8Array(4 * size * size);
     render([layer], terrain, frame, null, size, 0, null, reach);
     g.readPixels(0, 0, size, size, g.RGBA, g.UNSIGNED_BYTE, rgba);  // lignes du sud au nord
-    const M = 2 * reach / size;
+    return { rgba, size, reach };
+  }
+
+  /** Vue d'une photo seule (réglages en cours), même convention que readOrtho. */
+  function readView(layer, terrain, frame, reach = REACH, size = SIZE) {
+    const { rgba } = readViewRaw(layer, terrain, frame, reach, size), M = 2 * reach / size;
     return (east, north) => {
       const x = (east + reach) / M - 0.5, y = (north + reach) / M - 0.5;
       if (x < 0 || y < 0 || x >= size - 1 || y >= size - 1) return NaN;
@@ -1321,274 +403,12 @@ const Dessus = (() => {
     };
   }
 
-  const percentile = (values, q) => {
-    const v = values.filter((x) => !Number.isNaN(x)).sort((a, b) => a - b);
-    return v.length ? v[Math.min(v.length - 1, Math.floor(q * v.length))] : NaN;
-  };
-  const smooth = (p, r) => p.map((_, i) => {
-    let sum = 0, n = 0;
-    for (let k = Math.max(0, i - r); k <= Math.min(p.length - 1, i + r); k++) if (!Number.isNaN(p[k])) { sum += p[k]; n++; }
-    return n ? sum / n : NaN;
-  });
-
-  /** Passe-haut en travers sur une rangée (moyenne glissante sur 2r + 1 colonnes en O(cols)), rend un Float32Array. */
-  function highPassRow(row, r) {
-    const cols = row.length, out = new Float32Array(cols);
-    let sum = 0, count = 0;
-    for (let k = 0; k <= Math.min(cols - 1, r); k++) {
-      const v = row[k];
-      if (!Number.isNaN(v)) { sum += v; count++; }
-    }
-    for (let c = 0; c < cols; c++) {
-      const v = row[c];
-      out[c] = count && !Number.isNaN(v) ? v - sum / count : NaN;
-      const add = c + r + 1, rem = c - r;
-      if (add < cols) { const va = row[add]; if (!Number.isNaN(va)) { sum += va; count++; } }
-      if (rem >= 0) { const vr = row[rem]; if (!Number.isNaN(vr)) { sum -= vr; count--; if (!count) sum = 0; } }
-    }
-    return out;
-  }
-
-  /** Images brute et passe-haut dans le repère de la route (cap theta, rad) en une seule lecture : [hp, raw]. */
-  function roadFrames(sample, theta, along = ALONG) {
-    const ua = [Math.sin(theta), Math.cos(theta)], us = [ua[1], -ua[0]], cols = Math.round(2 * SIDE / 0.02);
-    const rows = Math.round(2 * along / GRID), raw = new Array(rows), hp = new Array(rows);
-    for (let r = 0; r < rows; r++) {
-      const a = -along + (r + 0.5) * GRID, row = new Float32Array(cols), ax = a * ua[0], ay = a * ua[1];
-      for (let c = 0; c < cols; c++) {
-        const s = -SIDE + (c + 0.5) * 0.02;
-        row[c] = sample(ax + s * us[0], ay + s * us[1]);
-      }
-      raw[r] = row;
-      hp[r] = highPassRow(row, 15);
-    }
-    return [hp, raw];
-  }
-
-  /** Image dans le repère de la route (cap theta, rad) : rangées le long (a), colonnes en travers (s, vers la droite), sans le
-   * fond (moyenne glissante sur 0,6 m en travers). */
-  function roadFrame(sample, theta, raw = false, along = ALONG) {  // raw : sans retirer le fond (bords de chaussée)
-    const ua = [Math.sin(theta), Math.cos(theta)], us = [ua[1], -ua[0]], cols = Math.round(2 * SIDE / 0.02);
-    const rows = Math.round(2 * along / GRID);
-    const out = new Array(rows);
-    for (let r = 0; r < rows; r++) {
-      const a = -along + (r + 0.5) * GRID, row = new Float32Array(cols), ax = a * ua[0], ay = a * ua[1];
-      for (let c = 0; c < cols; c++) {
-        const s = -SIDE + (c + 0.5) * 0.02;
-        row[c] = sample(ax + s * us[0], ay + s * us[1]);
-      }
-      out[r] = raw ? row : highPassRow(row, 15);
-    }
-    return out;
-  }
-  const sideOf = (c) => -SIDE + (c + 0.5) * 0.02, alongOf = (r) => -ALONG + (r + 0.5) * GRID;
-
-  /** Cap de la route (rad) : l'orientation où le profil en travers de l'orthophoto est le plus contrasté (±12° du cap). */
-  function roadHeading(ortho, heading) {
-    let best = heading * toRad, top = -1;
-    for (let d = -12; d <= 12; d += 0.25) {
-      const theta = (heading + d) * toRad, ua = [Math.sin(theta), Math.cos(theta)], us = [ua[1], -ua[0]], profile = [];
-      for (let s = -SIDE; s <= SIDE; s += 0.04) {
-        const v = [];
-        for (let a = -ALONG; a <= ALONG; a += 0.5) v.push(ortho(a * ua[0] + s * us[0], a * ua[1] + s * us[1]));
-        profile.push(percentile(v, 0.5));
-      }
-      const base = smooth(profile, 15), d2 = profile.map((v, i) => v - base[i]).filter((v) => !Number.isNaN(v));
-      const mean = d2.reduce((t, v) => t + v, 0) / d2.length, variance = d2.reduce((t, v) => t + (v - mean) ** 2, 0) / d2.length;
-      if (variance > top) { top = variance; best = theta; }
-    }
-    return best;
-  }
-
-  /** Décalage en travers de la vue sur l'orthophoto (m, vue moins orthophoto, selon us), par corrélation des profils en
-   * travers de la chaussée (ROAD de part et d'autre, hors véhicule) : { shift, us, score } ou null (corrélation sous 0,3).
-   * Un appariement ligne à ligne se trompe dès que herbe et bordures donnent des pics. shortcut: recherche sur
-   * ±1,2 m, moins qu'un écart entre lignes (2,5 m et plus) ; au-delà, le décalage trouvé serait celui d'une autre ligne. */
-  function orthoShift(view, ortho, theta) {
-    const seen = (a) => Math.abs(a) > CAR_GAP && Math.abs(a) < 11, cols = Math.round(2 * SIDE / 0.02);
-    const profile = (frame) => {
-      const rows = frame.filter((_, r) => seen(alongOf(r)));
-      return smooth(Array.from({ length: cols }, (_, c) => percentile(rows.map((row) => row[c]), 0.9)), 2);
-    };
-    const pv = profile(roadFrame(view, theta)), po = profile(roadFrame(ortho, theta)), MAX = 60;
-    const inside = (c) => Math.abs(sideOf(c)) <= ROAD;
-    const score = (lag) => {  // corrélation normée de pv(s) et po(s - lag)
-      const pairs = [];
-      for (let c = Math.max(0, lag); c < Math.min(cols, cols + lag); c++) {
-        if (inside(c) && !Number.isNaN(pv[c]) && !Number.isNaN(po[c - lag])) pairs.push([pv[c], po[c - lag]]);
-      }
-      if (pairs.length < 200) return -1;
-      const ma = pairs.reduce((t, p) => t + p[0], 0) / pairs.length, mb = pairs.reduce((t, p) => t + p[1], 0) / pairs.length;
-      const ab = pairs.reduce((t, p) => t + (p[0] - ma) * (p[1] - mb), 0);
-      const aa = pairs.reduce((t, p) => t + (p[0] - ma) ** 2, 0), bb = pairs.reduce((t, p) => t + (p[1] - mb) ** 2, 0);
-      return aa && bb ? ab / Math.sqrt(aa * bb) : -1;
-    };
-    const scores = Array.from({ length: 2 * MAX + 1 }, (_, k) => score(k - MAX)), best = scores.indexOf(Math.max(...scores));
-    if (scores[best] < 0.3 || best === 0 || best === 2 * MAX) return null;  // au bord : le vrai maximum est plus loin
-    const [a, b, c] = [scores[best - 1], scores[best], scores[best + 1]], dk = (a - c) / (2 * (a - 2 * b + c)) || 0;
-    const ua = [Math.sin(theta), Math.cos(theta)];
-    return { shift: (best - MAX + dk) * 0.02, us: [ua[1], -ua[0]], score: scores[best] };
-  }
 
   // Tangage lu sur les lignes en long d'une photo seule ------------------------------------
   // Une erreur de tangage δ change l'échelle de la vue en travers selon la distance le long : 1 + a δ / H (a : le long, devant
   // positif). Deux lignes parallèles (rives, axe) s'y écartent devant et se resserrent derrière : la pente m de chaque ligne
   // (s = p + m a + c a², s en travers) vaut q + κ p, q commun (cap, courbe), κ = δ / H. Environ 7 % d'écartement à 8 m pour
   // 1° et 2 m de hauteur, contre 4,8 % par degré sur les raccords (learnPitch), et sans voisine. Le roulis change l'échelle
-  // en travers sans la faire varier le long : il ne se confond pas avec le tangage.
-  // m : tranche, portée, écart de suivi ; tranches par ligne au moins ; écart admis à l'ajustement (m)
-  const LINE_BIN = 1, LINE_FAR = 10, LINE_GAP = 0.25, LINE_MIN = 3, LINE_FIT = 0.04;
-  // Balayage de la courbure κ (±3° pour 2 m de hauteur) : pas initial puis affinage autour du minimum
-  const LINE_KAPPA_MAX = 0.026, LINE_KAPPA_STEP = 0.0005, LINE_KAPPA_FINE = 0.00005;
-  /** Lignes claires d'un profil en travers (passe-haut, pas de 2 cm) : { s (m en travers, centre de gravité du pic), w (largeur à
-   * mi-hauteur, m) }. */
-  function linePeaks(profile) {
-    const top = percentile(profile, 0.98), out = [];
-    if (!(top > 60)) return out;  // pas de marquage net
-    const floor = Math.max(60, 0.4 * top);
-    for (let c = 2; c < profile.length - 2; c++) {
-      const v = profile[c];
-      if (!(v > floor) || !(v >= profile[c - 1]) || !(v > profile[c + 1])) continue;
-      let i = c, j = c;
-      while (i > 0 && profile[i - 1] > v / 2) i--;
-      while (j < profile.length - 1 && profile[j + 1] > v / 2) j++;
-      // largeur à mi-hauteur, bords interpolés entre colonnes
-      const left = i > 0 ? i - 1 + (v / 2 - profile[i - 1]) / (profile[i] - profile[i - 1]) : i;
-      const right = j < profile.length - 1 ? j + (profile[j] - v / 2) / (profile[j] - profile[j + 1]) : j;
-      const width = (right - left) * 0.02;
-      if (width < 0.06 || width > 0.45) continue;  // ni grain ni zone claire (bande de passage, tache)
-      let sum = 0, weight = 0;
-      for (let k = i; k <= j; k++) { sum += profile[k] * k; weight += profile[k]; }
-      out.push({ s: sideOf(sum / weight), w: width });
-      c = j;
-    }
-    return out;
-  }
-  // Bords de chaussée (enrobé contre accotement, herbe, gravillons), sans peinture : marche de teinte du profil brut, médiane
-  // de la tranche, pente sur ±EDGE_HALF ; flous, mais nombreux le long d'une route (demande de l'auteur, 13/11/2026)
-  const EDGE_HALF = 5, EDGE_MIN = 40, EDGE_FIT = 0.06;  // colonnes de 2 cm ; marche minimale (somme RVB) ; écart admis (m)
-  /** Bords (m en travers, signe de la marche) d'un profil brut, loin des lignes peintes (paint : leurs positions). */
-  function lineEdges(profile, paint) {
-    const n = profile.length, p = smooth(profile, 3);
-    const g = p.map((_, c) => (c >= EDGE_HALF && c < n - EDGE_HALF ? p[c + EDGE_HALF] - p[c - EDGE_HALF] : NaN));
-    const strength = g.map(Math.abs), top = percentile(strength, 0.99), floor = Math.max(EDGE_MIN, 0.5 * top), out = [];
-    for (let c = EDGE_HALF + 1; c < n - EDGE_HALF - 1; c++) {
-      const v = strength[c];
-      if (!(v > floor) || !(v >= strength[c - 1]) || !(v > strength[c + 1])) continue;
-      const d = (strength[c - 1] - strength[c + 1]) / (2 * (strength[c - 1] - 2 * v + strength[c + 1])) || 0, s = sideOf(c + d);
-      if (!paint.some((x) => Math.abs(x.s - s) < 0.3)) out.push({ s, kind: Math.sign(g[c]) });
-      c += EDGE_HALF;
-    }
-    return out.sort((x, y) => strength[Math.round((y.s + SIDE) / 0.02)] - strength[Math.round((x.s + SIDE) / 0.02)]).slice(0, 4);
-  }
-  /** Tangage à ajouter à celui de la vue (degrés), lu sur ses lignes en long (sample : readView, theta : cap de la route en
-   * rad, height : hauteur de caméra) : { pitch, lines, spread (m entre les lignes extrêmes), rms (m) } ou null (moins de
-   * deux lignes vues devant et derrière). */
-  function linesPitch(sample, theta, height, far = LINE_FAR) {
-    const along = Math.max(ALONG, far + 1), [frame, rawFrame] = roadFrames(sample, theta, along);
-    const per = Math.round(LINE_BIN / GRID), cols = frame[0].length, colBuf = new Float32Array(per), bins = [];
-    const colPercentile = (rows, r0, c, q) => {
-      let n = 0;
-      for (let k = 0; k < per; k++) { const v = rows[r0 + k][c]; if (!Number.isNaN(v)) colBuf[n++] = v; }
-      if (!n) return NaN;
-      const view = colBuf.subarray(0, n);
-      view.sort();
-      return view[Math.min(n - 1, Math.floor(q * n))];
-    };
-    for (let r0 = 0; r0 + per <= frame.length; r0 += per) {
-      const a = -along + (r0 + per / 2) * GRID;
-      if (Math.abs(a) - LINE_BIN / 2 < CAR_GAP || Math.abs(a) > far) continue;
-      const profile = smooth(Array.from({ length: cols }, (_, c) => colPercentile(frame, r0, c, 0.75)), 1);
-      const paint = linePeaks(profile);
-      const edges = lineEdges(Array.from({ length: cols }, (_, c) => colPercentile(rawFrame, r0, c, 0.5)), paint);
-      bins.push({ a, peaks: [...paint.map(({ s, w }) => ({ s, w, kind: 0 })), ...edges] });
-    }
-    // suivi de chaque côté du véhicule, du plus près au plus loin (une ligne peut n'être vue que d'un côté)
-    const follow = (side) => {
-      const tracks = [];
-      for (const { a, peaks } of side) {
-        for (const { s, w, kind } of peaks) {  // kind : 0 ligne peinte, ±1 bord (sens de la marche) ; suivis chacun avec les siens
-          const guess = (t) => { const [p0, p1] = t.slice(-2); return p1 ? p1.s + (p1.s - p0.s) / (p1.a - p0.a) * (a - p1.a) : p0.s; };
-          const best = tracks.map((t) => ({ t, d: Math.abs(guess(t) - s) })).filter(({ t, d }) => t.kind === kind
-            && d < LINE_GAP && t.at(-1).a !== a)
-            .sort((x, y) => x.d - y.d)[0];
-          if (best) best.t.push({ a, s, w }); else tracks.push(Object.assign([{ a, s, w }], { kind }));
-        }
-      }
-      return tracks.filter((t) => t.length >= LINE_MIN);
-    };
-    const lines = [...follow(bins.filter((b) => b.a > 0)), ...follow(bins.filter((b) => b.a < 0).reverse())];
-    // s_i(a) = p_i (1 + κ a) + q a + c a² : à κ donné, linéaire en p_i, q, c ; chaque piste ne dépend des autres
-    // que par (q, c) : élimination analytique des p_i (complément de Schur) -> système 2×2 en (q, c), sans matrice dense
-    let stats = lines.map((t) => {
-      let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0, yy = 0;
-      for (const { a, s } of t) {
-        const a2 = a * a;
-        s0 += 1; s1 += a; s2 += a2; s3 += a2 * a; s4 += a2 * a2;
-        y0 += s; y1 += a * s; y2 += a2 * s; yy += s * s;
-      }
-      return { t, s0, s1, s2, s3, s4, y0, y1, y2, yy };
-    });
-    const evalSse = (set, kappa) => {
-      let m11 = 0, m12 = 0, m22 = 0, r1 = 0, r2 = 0, baseSse = 0;
-      for (let i = 0; i < set.length; i++) {
-        const st = set[i], d = st.s0 + kappa * (2 * st.s1 + kappa * st.s2);
-        if (d < 1e-12) return null;
-        const g1 = st.s1 + kappa * st.s2, g2 = st.s2 + kappa * st.s3, b = st.y0 + kappa * st.y1, inv = 1 / d;
-        m11 += st.s2 - g1 * g1 * inv;
-        m12 += st.s3 - g1 * g2 * inv;
-        m22 += st.s4 - g2 * g2 * inv;
-        r1 += st.y1 - g1 * b * inv;
-        r2 += st.y2 - g2 * b * inv;
-        baseSse += st.yy - b * b * inv;
-      }
-      const det = m11 * m22 - m12 * m12;
-      if (Math.abs(det) < 1e-12) return null;
-      const q = (m22 * r1 - m12 * r2) / det, c = (m11 * r2 - m12 * r1) / det;
-      return { sse: baseSse - (q * r1 + c * r2), q, c };
-    };
-    const search = (set) => {
-      let best = null;
-      for (let kappa = -LINE_KAPPA_MAX; kappa <= LINE_KAPPA_MAX; kappa += LINE_KAPPA_STEP) {
-        const f = evalSse(set, kappa);
-        if (f && (!best || f.sse < best.sse)) best = { ...f, kappa };
-      }
-      if (!best) return null;
-      for (let kappa = best.kappa - LINE_KAPPA_STEP; kappa <= best.kappa + LINE_KAPPA_STEP; kappa += LINE_KAPPA_FINE) {
-        const f = evalSse(set, kappa);
-        if (f && f.sse < best.sse) best = { ...f, kappa };
-      }
-      const { kappa, q, c } = best;
-      const p = set.map((st) => (st.y0 + kappa * st.y1 - (st.s1 + kappa * st.s2) * q - (st.s2 + kappa * st.s3) * c)
-        / (st.s0 + kappa * (2 * st.s1 + kappa * st.s2)));
-      let sse = 0, count = 0;
-      const rms = set.map((st, i) => {
-        let e = 0;
-        for (const { a, s } of st.t) {
-          const r = p[i] * (1 + kappa * a) + q * a + c * a * a - s;
-          e += r * r;
-        }
-        sse += e; count += st.t.length;
-        return Math.sqrt(e / st.t.length);
-      });
-      return { p, sse, rms, count, kappa };
-    };
-    let best = null;
-    // lignes qui ne s'accordent pas (bord flou, ombre) écartées une à une : 4 au plus sur 10 m, 20 sur 25 m (A38 : 22 pistes)
-    for (let pass = 0; pass < (far > LINE_FAR ? 20 : 4) && stats.length >= 2; pass++) {
-      best = search(stats);
-      if (!best) break;
-      const ratio = best.rms.map((v, i) => v / (stats[i].t.kind ? EDGE_FIT : LINE_FIT)), worst = ratio.indexOf(Math.max(...ratio));
-      if (ratio[worst] < 1) break;
-      stats = stats.filter((_, i) => i !== worst);
-      best = null;
-    }
-    if (!best || stats.length < 2) return null;
-    const spread = Math.max(...best.p) - Math.min(...best.p);
-    if (spread < 1.5) return null;  // lignes trop proches (ligne double) : κ mal déterminé
-    return { pitch: -Math.atan(best.kappa * height) / toRad, lines: stats.length, edges: stats.filter((st) => st.t.kind).length,
-      spread, rms: Math.sqrt(best.sse / best.count) };
-  }
 
   // Raccords entre photos, recalés par corrélation --------------------------------------------
   // Une voisine qui ne s'accorde pas avec la principale fait une marche au raccord. Les deux photos sont dessinées seules ;
@@ -1597,452 +417,86 @@ const Dessus = (() => {
   // est net : une ligne en long fixe le travers seulement. La pose relative de la voisine (décalage, tangage, roulis,
   // lacet, échelle) est ajustée hors du raccord, vérifiée au raccord. Essai du 07/11/2026 : écart médian au raccord de
   // 10,8 à 2,9 cm sur 38 raccords de route, de 17,6 à 3,9 cm sur 14 en ville (passages piétons), tous améliorés.
-  const SEAM = 1.5;  // m : demi-zone du raccord, où l'ajustement est vérifié
-  const BLOCK = 48, SEARCH = 40, BLOCK_STEP = 20;  // px (3 cm) : côté d'un bloc, recherche de part et d'autre, pas des blocs
-  const JOIN_REACH = 11;  // m : au-delà, photo trop floue pour s'y fier
-  // m : écart au raccord après recalage au-delà duquel il n'est pas appliqué (route et ville : 2 à 4 cm ; courbe serrée du
-  // 15/07/2025, 9d92052e : 19,7 → 7,4 cm, lignes de l'axe déformées, mieux sans recalage, constat de l'utilisateur 09/11/2026)
-  const JOIN_GOOD = 0.05;
-  // Écarts restants après le recalage, lissés en un champ de déplacement de la voisine (bendField) : la pose ajustée est
-  // juste en moyenne, pas partout (bc400f2b, 09/11/2026 : axe rompu de quelques cm au bord du masque). BEND cases sur la vue,
-  // portée BEND_SIGMA m, BEND_PRIOR : poids d'un déplacement nul (loin des mesures, le champ s'éteint)
-  const BEND = 60, BEND_SIGMA = 1.2, BEND_PRIOR = 0.02;  // a priori faible : sous le masque, les écarts du bord sont repris
 
-  /** Champ de déplacement (est, nord, m ; BEND x BEND cases, lignes du sud au nord, RGBA) qui annule au mieux les écarts
-   * restants points ([{ p, dir, r }] : r, écart le long de dir) : moindres carrés pondérés par case, a priori nul. */
-  function bendField(points) {
-    const field = new Float32Array(4 * BEND * BEND), cell = 2 * REACH / BEND, far = (3 * BEND_SIGMA) ** 2;
-    for (let j = 0; j < BEND; j++) {
-      for (let i = 0; i < BEND; i++) {
-        const x = -REACH + (i + 0.5) * cell, y = -REACH + (j + 0.5) * cell;
-        let a11 = BEND_PRIOR, a12 = 0, a22 = BEND_PRIOR, b1 = 0, b2 = 0;
-        for (const { p, dir, r } of points) {
-          const d2 = (p[0] - x) ** 2 + (p[1] - y) ** 2;
-          if (d2 > far) continue;
-          const w = Math.exp(-d2 / (2 * BEND_SIGMA ** 2));
-          a11 += w * dir[0] * dir[0]; a12 += w * dir[0] * dir[1]; a22 += w * dir[1] * dir[1];
-          b1 += w * dir[0] * r; b2 += w * dir[1] * r;
-        }
-        const det = a11 * a22 - a12 * a12, k = 4 * (j * BEND + i);
-        field[k] = (a22 * b1 - a12 * b2) / det;
-        field[k + 1] = (a11 * b2 - a12 * b1) / det;
-      }
-    }
-    return field;
+  function cvWorkerUrl() {
+    const v = document.querySelector('meta[name="version-fichiers"]')?.content;
+    const suffix = v ? `?v=${encodeURIComponent(v)}` : "";
+    return new URL(`./worker-dessus.js${suffix}`, import.meta.url);
   }
-  // A priori sur la pose relative (écarts types : décalage 0,3 m, angles 1°, échelle 0,5 % ; mesures à 2 cm) : un terme mal
-  // déterminé par une zone commune étroite reste près de 0. Échelle tenue serrée : même caméra, même hauteur ; le long de
-  // la route, elle se confond presque avec le décalage (a9fd217d, 08/11/2026 : 85 cm et 11 % d'un côté, 3 cm et 2 % dans
-  // l'autre sens pour le même raccord, l'image tordue au-delà). Au-delà de JOIN_LIMIT, correction refusée (décalage jusqu'à
-  // 1,2 m, la portée de la recherche : GPS décalé de 1 m le long entre deux photos sur la D33 du 04/07/2025). Même ordre que
-  // les termes de alignJoin : décalages, tangage, lacet, échelle, roulis
-  const JOIN_PRIOR = [0.3, 0.3, toRad, toRad, 0.005, toRad].map((s) => (0.02 / s) ** 2);
-  const JOIN_LIMIT = [1.2, 1.2, 3 * toRad, 3 * toRad, 0.06, 3 * toRad];
-  const JOIN_SHIFT_ONLY = JOIN_PRIOR.map((v, i) => (i < 2 ? v : 1e12));  // décalage seul : les autres termes tenus à 0
 
-  /** Photo seule dessinée (réglages en cours, sans recalage) : gris (0-255) passe-haut, sûr (0/1), lignes du sud au nord. */
-  let rasterReach = 11;  // m : portée du sol sûr de readRaster (JOIN_REACH ; LINE_REACH pour les lignes)
-  function readRaster(layer, terrain, frame, keepFix = false, reach = JOIN_REACH) {
-    rasterReach = reach;
+  let cvWorker = null, cvNextId = 1;
+  const cvWaiting = new Map();
+
+  function ensureCvWorker() {
+    if (!cvWorker) {
+      cvWorker = new Worker(cvWorkerUrl(), { type: "module" });
+      const fail = (error) => {
+        console.error("Calcul CV Bird Eye d'arrière-plan :", error);
+        for (const request of cvWaiting.values()) request.reject(new Error(String(error)));
+        cvWaiting.clear();
+        cvWorker?.terminate();
+        cvWorker = null;
+      };
+      cvWorker.onerror = (event) => fail(event.message || "arrêt du worker CV Bird Eye");
+      cvWorker.onmessage = (event) => {
+        const { id, result, error } = event.data;
+        const request = cvWaiting.get(id);
+        cvWaiting.delete(id);
+        if (!request) return;
+        if (error) request.reject(new Error(error));
+        else request.resolve(result);
+      };
+    }
+    return cvWorker;
+  }
+
+  function runCv(op, payload, transfers = []) {
+    const id = cvNextId++;
+    const w = ensureCvWorker();
+    return new Promise((resolve, reject) => {
+      cvWaiting.set(id, { resolve, reject });
+      try {
+        w.postMessage({ id, op, ...payload }, transfers);
+      } catch (error) {
+        cvWaiting.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  /** Photo seule dessinée (réglages en cours, sans recalage) : gris (0-255) et sûr (0/1) transférables au worker. */
+  function readRasterRaw(layer, terrain, frame, keepFix = false, reach = JOIN_REACH) {
     const g = context(), n = SIZE * SIZE;
     rasterRgba ??= new Uint8Array(4 * n);
-    rasterGray ??= new Float32Array(n);
-    const rgba = rasterRgba, gray = rasterGray, safe = new Uint8Array(n);
+    const rgba = rasterRgba, gray = new Float32Array(n), safe = new Uint8Array(n);
     // gris et sol sûr (hors véhicule, à moins de JOIN_REACH m)
-    render([{ ...layer, fix: keepFix ? layer.fix : null, bend: null }], terrain, frame, null, SIZE, 4);
+    render([{ ...layer, fix: keepFix ? layer.fix : null, bend: null }], terrain, frame, null, SIZE, 4, null, REACH, null, reach);
     g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rgba);
     for (let k = 0; k < n; k++) {
       gray[k] = (rgba[4 * k] + rgba[4 * k + 1] + rgba[4 * k + 2]) / 3;
       safe[k] = rgba[4 * k + 3] > 127 ? 1 : 0;
     }
-    return { high: highPass(gray), safe };
-  }
-
-  /** Plan de FFT de taille n (puissance de 2), gardé par taille : paires à échanger (inversion de bits) et rotations de
-   * chaque étage, calculées par la même récurrence qu'une rotation recalculée à chaque paquet (mêmes valeurs au bit près),
-   * pour le sens direct (cos, sin) et inverse (cos, -sin) ; l'étage de longueur len commence à len / 2 - 1. */
-  const fftPlans = new Map();
-  function fftPlan(n) {
-    let plan = fftPlans.get(n);
-    if (plan) return plan;
-    const swaps = [];
-    for (let i = 1, j = 0; i < n; i++) {
-      let bit = n >> 1;
-      for (; j & bit; bit >>= 1) j ^= bit;
-      j ^= bit;
-      if (i < j) swaps.push(i, j);
-    }
-    const table = (sign) => {
-      const cs = new Float64Array(n), sn = new Float64Array(n);
-      for (let len = 2; len <= n; len <<= 1) {
-        const a = sign * 2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a), o = len / 2 - 1;
-        let cr = 1, ci = 0;
-        for (let k = 0; k < len / 2; k++) {
-          cs[o + k] = cr; sn[o + k] = ci;
-          const t = cr * wr - ci * wi;
-          ci = cr * wi + ci * wr; cr = t;
-        }
-      }
-      return [cs, sn];
-    };
-    plan = { swaps: Int32Array.from(swaps), forward: table(-1), inverse: table(1) };
-    fftPlans.set(n, plan);
-    return plan;
-  }
-  /** Transformée de Fourier en place des n valeurs de re, im (Float64Array) à partir de off, inverse si invert. */
-  function fft(re, im, invert, off = 0, n = re.length) {
-    const { swaps, forward, inverse } = fftPlan(n), [cs, sn] = invert ? inverse : forward;
-    for (let s = 0; s < swaps.length; s += 2) {
-      const i = off + swaps[s], j = off + swaps[s + 1], tr = re[i], ti = im[i];
-      re[i] = re[j]; im[i] = im[j]; re[j] = tr; im[j] = ti;
-    }
-    for (let len = 2; len <= n; len <<= 1) {
-      const half = len >> 1, o = half - 1;
-      for (let i = off; i < off + n; i += len) {
-        for (let k = 0; k < half; k++) {
-          const p = i + k, q = p + half, cr = cs[o + k], ci = sn[o + k];
-          const tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr;
-          re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
-        }
-      }
-    }
-    if (invert) for (let i = off; i < off + n; i++) { re[i] /= n; im[i] /= n; }
-  }
-  /** En 2D (côté size, puissance de 2), lignes puis colonnes. rows, cols : seules les rows premières lignes (les autres sont
-   * nulles) puis les cols premières colonnes sont transformées ; le reste n'est alors pas à lire. Les colonnes sont
-   * transformées toutes ensemble, ligne par ligne (même rotation pour toute une ligne) : mêmes opérations par colonne que
-   * la FFT d'une colonne copiée, sans copie. */
-  function fft2(re, im, size, invert, rows = size, cols = size) {
-    for (let l = 0; l < rows; l++) fft(re, im, invert, l * size, size);
-    const { swaps, forward, inverse } = fftPlan(size), [cs, sn] = invert ? inverse : forward;
-    for (let s = 0; s < swaps.length; s += 2) {
-      const i = swaps[s] * size, j = swaps[s + 1] * size;
-      for (let c = 0; c < cols; c++) {
-        const tr = re[i + c], ti = im[i + c];
-        re[i + c] = re[j + c]; im[i + c] = im[j + c]; re[j + c] = tr; im[j + c] = ti;
-      }
-    }
-    for (let len = 2; len <= size; len <<= 1) {
-      const half = len >> 1, o = half - 1;
-      for (let i = 0; i < size; i += len) {
-        for (let k = 0; k < half; k++) {
-          const p = (i + k) * size, q = p + half * size, cr = cs[o + k], ci = sn[o + k];
-          for (let c = 0; c < cols; c++) {
-            const tr = re[q + c] * cr - im[q + c] * ci, ti = re[q + c] * ci + im[q + c] * cr;
-            re[q + c] = re[p + c] - tr; im[q + c] = im[p + c] - ti; re[p + c] += tr; im[p + c] += ti;
-          }
-        }
-      }
-    }
-    if (invert) for (let k = 0; k < size; k++) for (let c = 0; c < cols; c++) { re[k * size + c] /= size; im[k * size + c] /= size; }
-  }
-
-  // Quadrique ajustée sur 5 x 5 autour d'un pic : [c, gx, gy, hxx/2, hxy, hyy/2] et sa pseudo-inverse constante (6 x 25)
-  const QUAD = [];
-  for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) QUAD.push([1, x, y, x * x, x * y, y * y]);
-  const QUAD_PINV = new Float64Array(6 * 25);
-  for (let k = 0; k < 25; k++) {
-    const e = new Float64Array(25);
-    e[k] = 1;
-    const col = leastSquares(QUAD, e);
-    for (let i = 0; i < 6; i++) QUAD_PINV[i * 25 + k] = col[i];
-  }
-
-  const allocSums = () => [
-    new Float64Array((SIZE + 1) * (SIZE + 1)),
-    new Float64Array((SIZE + 1) * (SIZE + 1)),
-    new Int32Array((SIZE + 1) * (SIZE + 1)),
-  ];
-  let mainSums = null, blockSums = null, blockBuffers = null;
-  const blockQ = new Float64Array(6);
-  function blockFields(W, side) {  // tampons de blockShifts (fenêtre, gabarit, corrélations), gardés d'un appel à l'autre
-    if (blockBuffers?.[0].length !== W * W || blockBuffers?.[4].length !== side * side) {
-      blockBuffers = [...[0, 1, 2, 3].map(() => new Float64Array(W * W)), new Float64Array(side * side)];
-    }
-    return blockBuffers;
-  }
-  /** Sommes cumulées d'un raster (high, high², safe) pour normaliser et vérifier les zones sûres en temps constant. */
-  function prepareRasterSums(raster, into) {
-    const [S1, S2, Ssafe] = into, { high, safe } = raster;
-    for (let j = 0; j < SIZE; j++) {
-      for (let i = 0; i < SIZE; i++) {
-        const q = j * SIZE + i, v = high[q], k = (j + 1) * (SIZE + 1) + i + 1;
-        S1[k] = v + S1[k - 1] + S1[k - SIZE - 1] - S1[k - SIZE - 2];
-        S2[k] = v * v + S2[k - 1] + S2[k - SIZE - 1] - S2[k - SIZE - 2];
-        Ssafe[k] = safe[q] + Ssafe[k - 1] + Ssafe[k - SIZE - 1] - Ssafe[k - SIZE - 2];
-      }
-    }
-    return into;
-  }
-
-  /** Décalages de blocs de la principale (a) dans la voisine (b) : [{ p (est, nord, m), dir, d (m) }].
-   * Corrélation croisée par FFT, deux astuces pour les signaux réels : la fenêtre (b) et le gabarit (a) passent ensemble
-   * dans une seule FFT complexe (fenêtre + i gabarit, spectres séparés par symétrie), et les corrélations de deux blocs
-   * reviennent par une seule FFT inverse (la première en partie réelle, la seconde en partie imaginaire). Par bloc : 1,5 FFT 2D
-   * au lieu de 3 ; valeurs égales à celles de trois FFT séparées à quelques 1e-13 près (arrondis). */
-  function blockShifts(a, b, mainPrep = null) {
-    const M = 2 * REACH / SIZE, W = BLOCK + 2 * SEARCH, half = BLOCK / 2, out = [], side = 2 * SEARCH + 1;  // W = 128 : puissance de 2
-    // Sommes cumulées (principale réutilisée d'une voisine à l'autre si fournie ; voisine calculée ici)
-    // (tampons gardés : première ligne et première colonne restent nulles, le reste est réécrit)
-    mainSums ??= allocSums();
-    blockSums ??= allocSums();
-    const [A1, A2, Asafe] = mainPrep || prepareRasterSums(a, mainSums);
-    const [B1, B2, Bsafe] = prepareRasterSums(b, blockSums);
-    const [zr, zi, qr, qi, c] = blockFields(W, side);
-    const rect = (S, x, y, n) => S[(y + n) * (SIZE + 1) + x + n] - S[y * (SIZE + 1) + x + n]
-      - S[(y + n) * (SIZE + 1) + x] + S[y * (SIZE + 1) + x];
-    // Blocs retenus (assez sûrs, avec de la texture), dans l'ordre de lecture
-    const blocks = [], safeBlock = 0.95 * BLOCK * BLOCK, safeWin = 0.95 * W * W, minNorm = 16 * BLOCK * BLOCK;
-    for (let cy = SEARCH + half; cy < SIZE - SEARCH - half; cy += BLOCK_STEP) {
-      for (let cx = SEARCH + half; cx < SIZE - SEARCH - half; cx += BLOCK_STEP) {
-        const x0 = cx - half, y0 = cy - half;
-        if (rect(Asafe, x0, y0, BLOCK) < safeBlock || rect(Bsafe, x0 - SEARCH, y0 - SEARCH, W) < safeWin) continue;
-        const a1 = rect(A1, x0, y0, BLOCK), a2 = rect(A2, x0, y0, BLOCK);
-        const mean = a1 / (BLOCK * BLOCK), norm = Math.max(a2 - a1 * a1 / (BLOCK * BLOCK), 0);
-        if (norm < minNorm) continue;  // sans texture
-        blocks.push({ cx, cy, x0, y0, mean, norm });
-      }
-    }
-    // Spectre de corrélation d'un bloc (fenêtre fois conjugué du gabarit), tiré du spectre combiné (zr, zi) : pour des
-    // signaux réels, X[k] = (Z[k] + conj Z[-k]) / 2 (gabarit, partie imaginaire de Z) et Y[k] = (Z[k] - conj Z[-k]) / 2i
-    const spectrum = (k, m, into) => {
-      const p = zr[k], q = zi[k], r = zr[m], t = zi[m];
-      const gr = (q + t) / 2, gi = (r - p) / 2, fr = (p + r) / 2, fi = (q - t) / 2;  // gabarit g = Z + i·(imag), fenêtre f
-      into[0] = gr * fr + gi * fi;
-      into[1] = fi * gr - fr * gi;
-    };
-    const pair = new Float64Array(2);
-    const load = (blk) => {  // fenêtre (réelle) et gabarit (imaginaire) du bloc
-      const { x0, y0, mean } = blk;
-      zi.fill(0);
-      for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) zr[y * W + x] = b.high[(y0 - SEARCH + y) * SIZE + x0 - SEARCH + x];
-      for (let y = 0; y < BLOCK; y++) for (let x = 0; x < BLOCK; x++) zi[y * W + x] = a.high[(y0 + y) * SIZE + x0 + x] - mean;
-    };
-    // Pic de corrélation d'un bloc (src : tableau des corrélations, une ligne par W) puis décalage le long des directions plates
-    const peaks = (blk, src) => {
-      const { cx, cy, x0, y0, norm } = blk;
-      let top = -2, ky = 0, kx = 0;
-      for (let y = 0; y < side; y++) {
-        for (let x = 0; x < side; x++) {
-          const px = x0 - SEARCH + x, py = y0 - SEARCH + y, s1 = rect(B1, px, py, BLOCK), s2 = rect(B2, px, py, BLOCK);
-          const v = src[y * W + x] / Math.sqrt(Math.max(s2 - s1 * s1 / (BLOCK * BLOCK), 1e-9) * norm);
-          c[y * side + x] = v;
-          if (v > top) { top = v; ky = y; kx = x; }
-        }
-      }
-      if (top < 0.4 || kx < 2 || ky < 2 || kx > side - 3 || ky > side - 3) return;
-      const q = blockQ;
-      q.fill(0);
-      for (let y = -2, n = 0; y <= 2; y++) {
-        for (let x = -2; x <= 2; x++, n++) {
-          const v = c[(ky + y) * side + kx + x];
-          for (let i = 0; i < 6; i++) q[i] += QUAD_PINV[i * 25 + n] * v;
-        }
-      }
-      const hxx = 2 * q[3], hxy = q[4], hyy = 2 * q[5], tr2 = (hxx + hyy) / 2, dt = Math.sqrt(((hxx - hyy) / 2) ** 2 + hxy * hxy);
-      for (const lam of [tr2 - dt, tr2 + dt]) {
-        if (lam > -0.02) continue;  // pic plat dans cette direction
-        let e = Math.abs(hxy) > 1e-12 ? [lam - hyy, hxy] : (hxx <= hyy) === (lam === tr2 - dt) ? [1, 0] : [0, 1];  // vecteur propre
-        const len = Math.hypot(...e);
-        e = [e[0] / len, e[1] / len];
-        const ds = -(q[1] * e[0] + q[2] * e[1]) / lam;
-        if (Math.abs(ds) > 1.5) continue;
-        const shift = (kx - SEARCH) * e[0] + (ky - SEARCH) * e[1] + ds;  // px, colonnes vers l'est, lignes vers le nord
-        out.push({ p: [(cx + 0.5) * M - REACH, (cy + 0.5) * M - REACH], dir: e, d: shift * M });
-      }
-    };
-    for (let n = 0; n < blocks.length; n += 2) {
-      for (let h = 0; h < 2; h++) {
-        if (n + h >= blocks.length) break;  // dernier bloc seul : sa corrélation est réelle, la partie imaginaire reste nulle
-        load(blocks[n + h]);
-        fft2(zr, zi, W, false);
-        for (let ky = 0; ky < W; ky++) {
-          for (let kx = 0; kx < W; kx++) {
-            const k = ky * W + kx;
-            spectrum(k, ((W - ky) & (W - 1)) * W + ((W - kx) & (W - 1)), pair);
-            if (h === 0) { qr[k] = pair[0]; qi[k] = pair[1]; } else { qr[k] -= pair[1]; qi[k] += pair[0]; }  // q = P0 + i·P1
-          }
-        }
-      }
-      fft2(qr, qi, W, true, W, side);  // seules les side premières colonnes sont lues
-      peaks(blocks[n], qr);
-      if (n + 1 < blocks.length) peaks(blocks[n + 1], qi);
-    }
-    return out;
-  }
-
-  /** Moindres carrés (lignes X, valeurs y, a priori ridge ajouté à la diagonale), par les équations normales, ou null.
-   * Équations accumulées dans un Float64Array (matrice augmentée [XᵀX + ridge | Xᵀy], triangle supérieur puis symétrie),
-   * résolues par élimination de Gauss-Jordan à pivot partiel ; pivot < 1e-12 : matrice singulière, null. Appelée des
-   * milliers de fois par affichage (tangage lu sur les lignes) : pas de tableaux intermédiaires. */
-  function leastSquares(X, y, ridge = null) {
-    const n = X[0].length, N = X.length, W = n + 1, A = new Float64Array(n * W);
-    for (let k = 0; k < N; k++) {
-      const r = X[k], yk = y[k];
-      for (let i = 0; i < n; i++) {
-        const ri = r[i];
-        if (ri === 0) continue;
-        const o = i * W;
-        for (let j = i; j < n; j++) A[o + j] += ri * r[j];
-        A[o + n] += ri * yk;
-      }
-    }
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < i; j++) A[i * W + j] = A[j * W + i];
-      if (ridge) A[i * W + i] += ridge[i];
-    }
-    for (let c = 0; c < n; c++) {
-      let p = c;
-      for (let r = c + 1; r < n; r++) if (Math.abs(A[r * W + c]) > Math.abs(A[p * W + c])) p = r;
-      if (p !== c) for (let k = 0; k < W; k++) { const t = A[c * W + k]; A[c * W + k] = A[p * W + k]; A[p * W + k] = t; }
-      if (Math.abs(A[c * W + c]) < 1e-12) return null;
-      for (let r = 0; r < n; r++) {
-        if (r === c) continue;
-        const f = A[r * W + c] / A[c * W + c];
-        if (f !== 0) for (let k = c; k < W; k++) A[r * W + k] -= f * A[c * W + k];
-      }
-    }
-    return Array.from({ length: n }, (_, i) => A[i * W + n] / A[i * W + i]);
-  }
-
-  /** Pose relative de la voisine other sur la principale main (rasters : readRaster des deux ; ax : axe de la route) :
-   * { fix ([décalage avant, gauche (m), tangage, lacet (rad), échelle, roulis (rad)]) ou null, before, after (écart médian
-   * au raccord, m), n (mesures) }, ou null sans assez de mesures. */
-  function alignJoin(main, other, rasters, ax, mainPrep = null) {
-    const obs = blockShifts(...rasters, mainPrep), [ce, cn] = other.at, seam = (ce * ax[0] + cn * ax[1]) / 2;
-    // Déplacement d'un point dû à une erreur de pose de la voisine (petits angles, sol plan, voir docs/CALCULS.md)
-    const h = other.pose.heading * toRad, f = [Math.sin(h), Math.cos(h)], side = [-f[1], f[0]], H = other.pose.height;
-    const row = ({ p, dir }) => {
-      const de = p[0] - ce, dn = p[1] - cn, u = de * f[0] + dn * f[1], v = de * side[0] + dn * side[1];
-      const pu = dir[0] * f[0] + dir[1] * f[1], pv = dir[0] * side[0] + dir[1] * side[1];
-      return [pu, pv, (H * H + u * u) / H * pu + u * v / H * pv, v * pu - u * pv, u * pu + v * pv,
-        u * v / H * pu + (H * H + v * v) / H * pv];
-    };
-    const X = obs.map(row), y = obs.map((o) => o.d), test = obs.map((o) => Math.abs(o.p[0] * ax[0] + o.p[1] * ax[1] - seam) < SEAM);
-    // Pose complète, sinon décalage seul (JOIN_SHIFT_ONLY) : peu de mesures ou zone commune étroite tiennent mal les angles
-    // (bc400f2b, 09/11/2026 : 37 mesures, pose complète à 78 cm et 3° de lacet, voisine brute à 2,4 cm du raccord)
-    let found = null;
-    for (const prior of [JOIN_PRIOR, JOIN_SHIFT_ONLY]) {
-      let keep = test.map((t) => !t), w = null, sd = 0;
-      for (let pass = 0; pass < 4 && w !== undefined; pass++) {
-        if (keep.filter(Boolean).length < 16) return found;
-        w = leastSquares(X.filter((_, k) => keep[k]), y.filter((_, k) => keep[k]), prior) ?? undefined;
-        if (!w) break;
-        const r = y.map((v, k) => v - X[k].reduce((t, x, i) => t + x * w[i], 0));
-        sd = 1.4826 * median(r.filter((_, k) => keep[k]).map(Math.abs)) + 0.005;
-        keep = keep.map((on, k) => on && Math.abs(r[k]) < 3 * sd);  // mauvaises correspondances écartées
-      }
-      if (!w) continue;
-      const checked = obs.map((o, k) => [Math.abs(o.d),
-        Math.abs(o.d - X[k].reduce((t, x, i) => t + x * w[i], 0))]).filter((_, k) => test[k]);
-      if (checked.length < 3) return found;
-      const before = median(checked.map((c) => c[0])), after = median(checked.map((c) => c[1]));
-      const sane = w.every((v, i) => Math.abs(v) <= JOIN_LIMIT[i]);
-      const fix = after < before && after <= JOIN_GOOD && sane ? w : null;
-      const rest = obs.map((o, k) => ({ ...o, r: o.d - X[k].reduce((t, x, i) => t + x * w[i], 0) })).filter((o) => Math.abs(o.r) < 3 * sd);
-      found = found || { before, after, n: obs.length, w, fix: null, bend: null };  // bilan de la pose complète, si rien n'est gardé
-      if (fix) return { fix, bend: null, rest, before, after, n: obs.length, w, shiftOnly: prior === JOIN_SHIFT_ONLY };
-    }
-    return found;
-  }
-
-  // Peintures et bords calés au bord du masque (09/11/2026, idée de l'auteur) : le morceau de voisine sous le véhicule de la
-  // photo affichée est déformé en travers pour que chaque ligne en long y arrive sur celle de la photo affichée. Écart lu dans
-  // une bande de LINE_BAND m juste hors du masque, où les deux photos voient le sol ; lignes : pics du passe-haut de la photo
-  // affichée (LINE_PEAK fois l'écart médian), écart cherché à ±LINE_SEARCH m sur ±LINE_WINDOW m ; entre deux lignes,
-  // interpolé ; au-delà, celui de la plus proche.
-  // LINE_REACH : le bord du masque d'un côté n'est vu que par la voisine de l'autre côté, à 10 m environ (bc400f2b)
-  const LINE_BAND = 0.5, LINE_SEARCH = 0.15, LINE_WINDOW = 0.4, LINE_PEAK = 4, LINE_REACH = 13;
-
-  /** Champ de déplacement (comme bendField) qui cale les lignes en long de la voisine other sur celles de la principale au bord
-   * du masque, ou null sans ligne. a, b : readRaster de la principale et de la voisine (recalée) ; ax : axe de la route. */
-  function lineField(main, other, a, b, ax) {
-    const M = 2 * REACH / SIZE, side = [-ax[1], ax[0]], T = Math.round(8 / M);
-    const W = Math.round(LINE_WINDOW / M), S = Math.round(LINE_SEARCH / M);
-    const field = new Float32Array(4 * BEND * BEND), cell = 2 * REACH / BEND, found = [];
-    // Devant et derrière la caméra : le bord avant du masque est souvent comblé par la voisine arrière (la voisine avant a le
-    // sien juste là, bc400f2b) ; chaque côté où la voisine voit le sol hors du masque est calé à part
-    for (const ahead of [1, -1]) {
-      const at = (u, t) => {  // pixel du point à u m le long de la route (côté ahead), t m en travers
-        const e = ahead * u * ax[0] + t * side[0], n = ahead * u * ax[1] + t * side[1];
-        const i = Math.floor((e + REACH) / M), j = Math.floor((n + REACH) / M);
-        return i >= 0 && j >= 0 && i < SIZE && j < SIZE ? j * SIZE + i : -1;
-      };
-      const profileA = new Float32Array(2 * T), profileB = new Float32Array(2 * T), seen = new Uint8Array(2 * T);
-      const edges = new Float32Array(2 * T);
-      for (let k = 0; k < 2 * T; k++) {
-        const t = (k - T + 0.5) * M;
-        let edge = 0;  // bord du masque : premier point vu en partant de la caméra
-        while (edge < 8 && hidden(ahead * edge * ax[0] + t * side[0], ahead * edge * ax[1] + t * side[1], main.pose)) edge += 0.05;
-        if (edge === 0 || edge >= 8) continue;  // pas de masque à cette distance de l'axe
-        edges[k] = edge;
-        let sa = 0, sb = 0, n = 0;
-        for (let u = edge + 0.05; u < edge + LINE_BAND; u += M) {
-          const q = at(u, t);
-          if (q < 0 || !a.safe[q] || !b.safe[q]) continue;
-          sa += a.high[q]; sb += b.high[q]; n++;
-        }
-        if (n > 3) { profileA[k] = sa / n; profileB[k] = sb / n; seen[k] = 1; }
-      }
-      const strong = LINE_PEAK * (median([...profileA].filter((_, k) => seen[k]).map(Math.abs)) || Infinity), lines = [];
-      for (let k = W + S; k < 2 * T - W - S; k++) {
-        if (!seen[k] || profileA[k] < strong || profileA[k] < profileA[k - 1] || profileA[k] < profileA[k + 1]) continue;
-        const score = (d) => {  // ressemblance des deux profils autour de k, B décalé de d
-          let v = 0;
-          for (let i = -W; i <= W; i++) if (seen[k + i] && seen[k + i + d]) v += profileA[k + i] * profileB[k + i + d];
-          return v;
-        };
-        let best = 0, bestScore = score(0);
-        for (let d = -S; d <= S; d++) { const v = score(d); if (v > bestScore) { best = d; bestScore = v; } }
-        if (Math.abs(best) === S) continue;  // au bout de la recherche : pas la même ligne
-        const l = score(best - 1), c = score(best), r = score(best + 1), sub = (l - r) / (2 * (l - 2 * c + r) || 1);
-        lines.push({ t: (k - T + 0.5) * M, d: (best + Math.max(-0.5, Math.min(0.5, sub))) * M, ahead, edge: edges[k] });
-      }
-      if (!lines.length) continue;
-      found.push(...lines);
-      // déformation entière au bord du masque, nulle sous la caméra : les deux voisines s'y raccordent déjà entre elles
-      const edge = lines.reduce((t, l) => t + l.edge, 0) / lines.length;
-      const shiftAt = (t) => {  // écart en travers à t : interpolé entre les lignes, celui de la plus proche au-delà
-        if (t <= lines[0].t) return lines[0].d;
-        for (let i = 1; i < lines.length; i++) {
-          const [a, b] = [lines[i - 1], lines[i]];
-          if (t <= b.t) return a.d + (b.d - a.d) * (t - a.t) / (b.t - a.t);
-        }
-        return lines[lines.length - 1].d;
-      };
-      for (let j = 0; j < BEND; j++) {
-        for (let i = 0; i < BEND; i++) {
-          const e = -REACH + (i + 0.5) * cell, n = -REACH + (j + 0.5) * cell;
-          const along = ahead * (e * ax[0] + n * ax[1]);
-          if (along <= 0) continue;  // l'autre côté de la caméra
-          const d = shiftAt(e * side[0] + n * side[1]) * Math.min(1, along / edge), k = 4 * (j * BEND + i);
-          field[k] = d * side[0];
-          field[k + 1] = d * side[1];
-        }
-      }
-    }
-    if (!found.length) return null;
-    field.lines = found;  // pour le bilan et les essais
-    return field;
+    return { gray, safe };
   }
 
   /** Recalage de chaque voisine sur la principale : Map (photo -> fix), et le bilan affiché. */
   async function alignJoins() {
     const mine = shown, [main, ...others] = readyLayers(), key = joinKey(), begun = performance.now();
     mine.joining = true;
-    say("Raccords en cours…");
+    say("Raccords en cours");
     await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
     const joins = new Map(), results = [], rests = [], farResults = [];
     let pitchChanged = false;
     try {
       if (shown === mine && others.length) {
-        const ax = roadAxis([main, ...others]), raster = readRaster(main, mine.terrain, main.pose);
-        mainSums ??= allocSums();
-        const mainPrep = prepareRasterSums(raster, mainSums);
+        const ax = roadAxis([main, ...others]), mainRaw = readRasterRaw(main, mine.terrain, main.pose);
+        await runCv("setMain", mainRaw, [mainRaw.gray.buffer, mainRaw.safe.buffer]);
+        if (shown !== mine) return;
         for (const other of others) {
-          await new Promise((resolve) => setTimeout(resolve));
+          const otherRaw = readRasterRaw(other, mine.terrain, main.pose);
+          const found = await runCv("alignJoin", { other: { at: other.at, pose: other.pose }, ax, ...otherRaw },
+            [otherRaw.gray.buffer, otherRaw.safe.buffer]);
           if (shown !== mine) return;
-          const found = alignJoin(main, other, [raster, readRaster(other, mine.terrain, main.pose)], ax, mainPrep);
           if (found?.fix) joins.set(other.pose.pic, found.fix);
           rests.push(found?.rest || null);
           if (found) delete found.rest;
@@ -2050,9 +504,11 @@ const Dessus = (() => {
         }
         if (main.pose.groundTilt) {
           for (const other of readyFar()) {  // à deux pas : raccord lu pour le tangage seulement (inutile hors route)
-            await new Promise((resolve) => setTimeout(resolve));
+            const otherRaw = readRasterRaw(other, mine.terrain, main.pose);
+            const r = await runCv("alignJoin", { other: { at: other.at, pose: other.pose }, ax, ...otherRaw },
+              [otherRaw.gray.buffer, otherRaw.safe.buffer]);
             if (shown !== mine) return;
-            farResults.push({ other, r: alignJoin(main, other, [raster, readRaster(other, mine.terrain, main.pose)], ax, mainPrep) });
+            farResults.push({ other, r });
           }
         }
         pitchChanged = learnPitch(main, [...others.map((other, k) => ({ other, r: results[k] })), ...farResults]);
@@ -2060,11 +516,14 @@ const Dessus = (() => {
           for (const [k, other] of others.entries()) {
             const found = results[k];
             if (!found) continue;
-            await new Promise((resolve) => setTimeout(resolve));
-            if (shown !== mine) return;
             // lignes calées au bord du masque, sur la voisine recalée (ou brute) ; à défaut, écarts restants des blocs
-            const lines = lineField(main, other, raster, readRaster({ ...other, fix: found.fix }, mine.terrain, main.pose, true, LINE_REACH), ax);
-            found.bend = lines || (rests[k] ? bendField(rests[k]) : null);
+            const { gray, safe } = readRasterRaw({ ...other, fix: found.fix }, mine.terrain, main.pose, true, LINE_REACH);
+            const { bend, lines } = await runCv("lineOrBend", {
+              main: { pose: main.pose }, other: { at: other.at, pose: other.pose }, gray, safe, ax, rest: rests[k],
+            }, [gray.buffer, safe.buffer]);
+            if (shown !== mine) return;
+            if (bend && lines) bend.lines = lines;
+            found.bend = bend;
           }
         }
       }
@@ -2259,7 +718,7 @@ const Dessus = (() => {
    * avec le terrain LiDAR HD de cette portée : 1,5 à 2 fois plus stable que sur 10 m (A38 : -0,36 ± 0,09° contre
    * -0,50 ± 0,16°, raccords -0,3 à -0,4° ; RD 1074 : +0,15 ± 0,09° contre +0,17 ± 0,14° ; petite RD : +0,5 ± 0,37°, raccords
    * +0,5°) ; sur sol plat au-delà de 15 m, décalé de +0,3 à +0,4° (pente lointaine). Sinon sur 10 m. */
-  function learnLines() {
+  async function learnLines() {
     const mine = shown, [main] = readyLayers(), alone = { ...main, fix: null, bend: null };
     if (onLidar(mine) && mine.wideTerrain === undefined) {  // terrain sur ±LINES_WIDE m lu d'abord (une fois par photo)
       mine.wideTerrain = "reading";
@@ -2271,17 +730,26 @@ const Dessus = (() => {
       });
       return;
     }
-    if (mine.wideTerrain === "reading") return;
+    if (mine.wideTerrain === "reading" || mine.learningLines) return;
+    mine.learningLines = true;
     mine.linesAt = pitchOffset;  // lecture faite avec ce tangage
     let found = null, wideRead = false;
-    if (Array.isArray(mine.wideTerrain)) {
-      const wide = readView(alone, mine.wideTerrain, main.pose, LINES_WIDE, 2048);
-      found = linesPitch(wide, roadHeading(wide, main.pose.heading), main.pose.height, LINES_WIDE);
-      wideRead = Boolean(found);
-    }
-    if (!found) {  // sans LiDAR, ou rien de lu sur 25 m (route sinueuse) : sur 10 m, avec le terrain de la vue
-      const view = readView(alone, mine.terrain, main.pose);
-      found = linesPitch(view, roadHeading(view, main.pose.heading), main.pose.height);
+    try {
+      if (Array.isArray(mine.wideTerrain)) {
+        const wide = readViewRaw(alone, mine.wideTerrain, main.pose, LINES_WIDE, 2048);
+        found = await runCv("linesPitch", { ...wide, heading: main.pose.heading, height: main.pose.height, far: LINES_WIDE },
+          [wide.rgba.buffer]);
+        if (shown !== mine) return;
+        wideRead = Boolean(found);
+      }
+      if (!found) {  // sans LiDAR, ou rien de lu sur 25 m (route sinueuse) : sur 10 m, avec le terrain de la vue
+        const v = readViewRaw(alone, mine.terrain, main.pose);
+        found = await runCv("linesPitch", { ...v, heading: main.pose.heading, height: main.pose.height, far: null },
+          [v.rgba.buffer]);
+        if (shown !== mine) return;
+      }
+    } finally {
+      mine.learningLines = false;
     }
     if (found && !flatOption && found.spread >= LINES_SPREAD && Math.abs(pitchOffset + found.pitch) <= PITCH_MAX) {
       const all = readLines(), kept = all[mine.sequence] || {};
@@ -2342,7 +810,6 @@ const Dessus = (() => {
   // Dans la carte d'abord (ses éléments propres : détachée, elle est dans le document d'une autre fenêtre), sinon dans la page : les réglages de
   // Bird Eye et son état sont dans l'onglet Informations de la page, carte attachée ou détachée
   const $ = (selector) => map?.getContainer().querySelector(selector) || document.querySelector(selector);
-  const number = (v, digits) => v.toFixed(digits).replace(".", ",");
   let etat = "", etatResult = null;
   /** Résumé de la fiche (#dessus-resume) : véhicule du profil de campagne (pose.profile.vehicle) et hauteur de caméra appliquée
    * (shown.heightInfo[0]), lus aux variables du calcul, pas dans le texte. Tangage et dévers sont dans « Cette photo ». */
@@ -2385,10 +852,20 @@ const Dessus = (() => {
     if (line?.alert) resume.append(add(line));
     if (hauteurs?.alert) resume.append(add(hauteurs));
   };
+  // Étape en cours -> texte du panneau d'état (say) et libellé de la pastille d'attente (minuscule initiale : Attente la met en
+  // majuscule quand l'étape est la ligne principale). Le contour du véhicule et les photos voisines forment une seule étape de pastille.
+  const PROGRESS_TEXT = {
+    tangage: "tangage en cours", hauteur: "hauteur de caméra en calcul", raccords: "raccords en cours",
+    position: "position en cours", contour: "contour du véhicule en cours", voisines: "photos voisines en cours",
+  };
+  const WAIT_STEPS = {
+    lecture: "lecture de la photo et du terrain", tangage: "tangage", hauteur: "hauteur de caméra", raccords: "assemblage des photos",
+    position: "calage sur l'orthophoto", contour: "masquage du véhicule", voisines: "masquage du véhicule", inclinaison: "inclinaison",
+  };
   // Attente au centre de la carte (Attente, ticket #56), en plus de la barre d'état (bilan, inchangé) : une par vue, du premier calcul (ou du
   // calcul relancé par un réglage : view.waitMessage) jusqu'à ce qu'il ne reste rien en cours (showImage) ; croix si la lecture échoue.
   // Pas d'animation pour le calage seul (view.silent : la vue n'est pas sur la carte ; « Largeur dans la visionneuse » a la sienne).
-  function wait(view, message = "Vue du dessus…") {
+  function wait(view, message = "") {  // sans message : l'étape en cours est la ligne principale de la pastille
     if (view && !view.silent) view.attente ??= Attente.start(map.getContainer(), { icone: Attente.icones.faucon, message });
   }
   /** Fin de l'attente de la vue : ok (vue finie), texte d'échec (croix), ou rien (abandon : vue changée, éteinte). */
@@ -2399,14 +876,14 @@ const Dessus = (() => {
     else view.attente.fin();
     view.attente = null;
   }
-  /** Réglage qui refait l'image : attente nommée d'après lui (« Raccords… », « Haute résolution… »), seulement si la vue est posée. */
+  /** Réglage qui refait l'image : attente nommée d'après lui (« Tangage », « Roulis », « Calage orthophoto »), seulement si la vue est posée. */
   function redo(message) {
     if (!shown?.corners) return;
     shown.waitMessage = message;
     showImage();
   }
 
-  const busy = () => shown.estimating || shown.joining || shown.locating || shown.pose.pending
+  const busy = () => shown.estimating || shown.joining || shown.locating || shown.learningLines || shown.pose.pending
     || (withNeighbours() && (outlines.get(shown.sequence) === "reading" || shown.features === null || shown.loading.size > 0
       || shown.pose.neighbours.some((p) => p.pending)));
   /** Photos prêtes à dessiner, la principale d'abord (seule sans « Véhicule masqué »). */
@@ -2538,21 +1015,21 @@ const Dessus = (() => {
       pitchForced = true;
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
-      redo("Tangage…");
+      redo("Tangage");
     });
     $("#dessus-tangage-force").addEventListener("change", (event) => {
       pitchForced = event.target.checked;
       if (pitchForced && manualPitch === undefined) manualPitch = pitchOffset;  // part du tangage lu
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
-      redo("Tangage…");
+      redo("Tangage");
     });
     pitch.addEventListener("dblclick", () => {  // retour de cette réglette au calcul (lu, sinon profil)
       pitchForced = false;
       manualPitch = undefined;
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
-      redo("Tangage…");
+      redo("Tangage");
     });
     $("#dessus-raz").addEventListener("click", () => {  // tout recaler comme par défaut : tangage et roulis calculés, calage sur l'orthophoto annulé (il ne tient qu'en ces deux réglages)
       pitchForced = false;
@@ -2560,7 +1037,7 @@ const Dessus = (() => {
       rollOffset = DEFAULT_ROLL;
       keepSettings();
       if (shown) applySettings(shown.sequence, shown.pic);
-      redo("Remise à zéro…");
+      redo("Remise à zéro");
     });
     const share = $("#dessus-devers");
     // Molette sur une réglette : un cran = un pas (step), vers le haut = plus ; la vue se refait comme au lâcher d'un glissement
@@ -2592,11 +1069,11 @@ const Dessus = (() => {
       rollOffset = Number(share.value);
       $("#dessus-devers-valeur").textContent = rollShown(rollOffset);
       keepSettings();
-      redo("Roulis…");
+      redo("Roulis");
     });
     $("#dessus-bords").addEventListener("change", (event) => {
       edgesOn = event.target.checked;
-      redo("Bords gardés…");
+      redo("Bords gardés");
     });
     try { zoneOn = localStorage.getItem(ZONE_KEY) === "1"; } catch { /* sans stockage : décoché */ }
     $("#dessus-zone").checked = zoneOn;
@@ -2604,7 +1081,7 @@ const Dessus = (() => {
       zoneOn = event.target.checked;
       try { localStorage.setItem(ZONE_KEY, zoneOn ? "1" : "0"); } catch { /* pour cette page seulement */ }
       cancelStart();  // le départ a été pris sur l'autre image
-      redo("Zone mesurable…");
+      redo("Zone mesurable");
     });
     // « Sol plat » : choix retenu ; la vue est refaite sur le sol plat, ou le relief relu s'il est décoché
     try { flatOption = localStorage.getItem(FLAT_KEY) === "1"; } catch { /* sans stockage : décoché */ }
@@ -2617,9 +1094,9 @@ const Dessus = (() => {
       if (flatGround(shown.pose)) {
         if (shown.terrain === flatDeck) return;
         dropTerrain(shown);
-        redo("Sol plat…");
+        redo("Sol plat");
       } else if (shown.terrain === flatDeck) {
-        shown.waitMessage = "Relief…";
+        shown.waitMessage = "Relief";
         rereadTerrain(shown);
       }
     });
@@ -2642,14 +1119,14 @@ const Dessus = (() => {
     $("#dessus-verticales").addEventListener("change", (event) => {
       verticalsOn = event.target.checked;
       cancelStart();  // le départ a été pris sur l'autre image
-      redo("Verticales…");
+      redo("Verticales");
     });
     $("#dessus-voisines").addEventListener("change", (event) => {
       neighboursOn = event.target.checked;
       if (shown) applySettings(shown.sequence, shown.pic);  // tangage lu sur les raccords : seulement avec les voisines
       if (shown) loadNeighbours(abort.signal);
       cancelStart();  // le départ a été pris sur l'autre image
-      redo("Véhicule masqué…");
+      redo(event.target.checked ? "Masquage du véhicule" : "");
     });
     $("#dessus-sans-cache").addEventListener("change", (event) => {
       noCache = event.target.checked;
@@ -2664,7 +1141,7 @@ const Dessus = (() => {
     });
     $("#dessus-fine").addEventListener("change", (event) => {
       fine = event.target.checked;
-      redo("Haute résolution…");
+      redo("Haute résolution");
     });
     CalageOrtho.setup($("#calage-ortho-barre"), {
       getContext: () => {
@@ -2697,7 +1174,7 @@ const Dessus = (() => {
         keepSettings();
         if (shown) {
           applySettings(shown.sequence, shown.pic);
-          redo("Calage orthophoto…");
+          redo("Calage orthophoto");
         }
       },
       onCancel: (saved) => {
@@ -2781,7 +1258,8 @@ const Dessus = (() => {
   /** Vue jetée : image et photos libérées (mémoire graphique). */
   function forget(view) {
     stopWait(view);
-    view?.panos.forEach((pano) => gl.deleteTexture(pano.texture));
+    if (!view) return;
+    freeViewTextures(view.panos, view.joins?.results);
   }
   // Bird Eye éteinte : la dernière vue gardée (photos, terrain, hauteur, raccords, position) pour la rallumer sur la même
   // photo sans rien refaire, le temps de la session ; jetée dès qu'une autre photo est montrée
@@ -2798,6 +1276,7 @@ const Dessus = (() => {
     } catch { /* sans stockage : rien à vider */ }
     outlines.clear();
     computed.clear();
+    forget(parked);
     parked = null;
   }
   function remember(view) {
@@ -2898,7 +1377,7 @@ const Dessus = (() => {
     const read = withNeighbours() && !pitchManual && terrain ? photoPitch(shown.sequence, main.pic) : undefined;
     const tilt = {
       up: main.groundTilt ? main.up : null, sigma: main.sigma, manual: Boolean(main.groundTilt) && (pitchManual || rollOffset !== DEFAULT_ROLL),
-      height: main.height, height_sigma: main.height_sigma, ground, route,
+      height: main.height, height_sigma: main.height_sigma, ground, flat: flatGround(shown.pose), route,
       route_manual: pitchManual || rollOffset !== DEFAULT_ROLL,
       pitch_read: read === undefined ? null : Math.round(read * 20) / 20,
     };
@@ -2921,7 +1400,7 @@ const Dessus = (() => {
       : render(layers, shown.terrain, layers[0].pose, band, size, 0, null, REACH, zone);
     // Image copiée dans le canevas d'affichage (un seul, réutilisé), source « canvas » de la carte : aucun encodage PNG
     if (displayed.width !== canvas.width || displayed.height !== canvas.height) [displayed.width, displayed.height] = [canvas.width, canvas.height];
-    const g = displayed.getContext("2d", { willReadFrequently: true });
+    const g = displayed.getContext("2d");
     g.clearRect(0, 0, displayed.width, displayed.height);
     g.drawImage(canvas, 0, 0);
   }
@@ -3007,10 +1486,12 @@ const Dessus = (() => {
     const tilt = pose.pending ? "inclinaison en calcul" : layers[0].pose.groundTilt ? roadTiltText(layers[0].pose, auto)
       : `${pose.up ? "inclinaison" : "sans inclinaison,"} ±${number(pose.sigma, 1)}°`;
     const others = shown.terrain || !withNeighbours() ? 0 : pose.neighbours.filter((p) => !p.up && !p.pending).length;
-    const progress = linesPending ? "tangage en cours…" : shown.estimating ? "hauteur de caméra en calcul…"
-      : shown.joining ? "raccords en cours…" : shown.locating ? "position en cours…"
-      : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour du véhicule en cours…"
-      : busy() ? "photos voisines en cours…" : "";
+    // Contour et photos voisines seulement avec « Véhicule masqué » ; l'inclinaison de la photo passe avant les voisines (sans texte
+    // dans le panneau : « inclinaison en calcul » y est déjà en tête)
+    const step = linesPending || shown.learningLines ? "tangage" : shown.estimating ? "hauteur" : shown.joining ? "raccords" : shown.locating ? "position"
+      : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour" : pose.pending ? "inclinaison"
+      : withNeighbours() && busy() ? "voisines" : "";
+    const progress = PROGRESS_TEXT[step] || "";
     const head = `${place}, ${layers.length} photo${layers.length > 1 ? "s" : ""}, ${tilt}`
       + `${others ? ` (${others} voisine${others > 1 ? "s" : ""} sans inclinaison)` : ""}`
       + `, caméra à ${number(layers[0].pose.height, 2)} m`;
@@ -3020,9 +1501,8 @@ const Dessus = (() => {
       say([head, joins, locatedText(), progress].filter(Boolean).join(" ; "),
         { progress });
     }
-    // étape de l'attente : ce qui est encore en cours, dans les mots de la barre d'état (sans « en cours »)
-    if (progress) shown.attente?.etape(progress.replace(/ en (cours|calcul)…$/, ""));
-    else if (pose.pending) shown.attente?.etape("inclinaison");
+    // étape de l'attente : ce qui est encore en cours, avec les libellés de la pastille (WAIT_STEPS)
+    if (step) shown.attente?.etape(WAIT_STEPS[step]);
     // Calage sans affichage : l'inclinaison de la première lecture des lignes suffit à « Largeur dans la visionneuse », qui affiche
     // sa largeur sans attendre le raffinement du tangage (passes suivantes) ; la page est avertie encore à la fin (final)
     if (linesPending && shown.silent && !shown.calage && (shown.linePasses || 0) >= 1 && !pose.pending
@@ -3047,11 +1527,17 @@ const Dessus = (() => {
     const mine = shown, [main] = readyLayers();
     mine.locating = true;
     mine.locatedWith = withNeighbours();
-    say("Position sur l'orthophoto en cours…");
+    say("Position sur l'orthophoto en cours");
     try {
-      const ortho = await readOrtho(mine.pose, abort.signal);
+      const ortho = await readOrthoRaw(mine.pose, abort.signal);
       if (shown !== mine) return;
-      const found = orthoShift(readView(main, mine.terrain, mine.pose), ortho, roadHeading(ortho, mine.pose.heading));
+      const view = readViewRaw(main, mine.terrain, mine.pose);
+      const found = await runCv("locate", {
+        viewRgba: view.rgba, viewSize: view.size, viewReach: view.reach,
+        orthoData: ortho.data, px: ortho.px, x0: ortho.x0, y0: ortho.y0, x1: ortho.x1, y1: ortho.y1,
+        heading: mine.pose.heading,
+      }, [view.rgba.buffer, ortho.data.buffer]);
+      if (shown !== mine) return;
       if (found) mine.shift = [-found.shift * found.us[0], -found.shift * found.us[1]];
       mine.located = found ? Math.abs(found.shift) : null;
     } catch {
@@ -3074,7 +1560,7 @@ const Dessus = (() => {
   async function measureHeight() {
     const mine = shown;
     mine.estimated = mine.estimating = true;
-    say("Hauteur de caméra en calcul…");
+    say("Hauteur de caméra en calcul");
     await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
     if (shown !== mine) return;
     const [main, ...others] = readyLayers(), flat = (l) => ({ ...l, pose: { ...l.pose, groundTilt: false } });
@@ -3110,7 +1596,7 @@ const Dessus = (() => {
           || Math.hypot(...toLocal(pose.lon, pose.lat, mine.pose)) > REACH) continue;
       mine.loading.add(pose.pic);
       const tiles = tilesOf(feature);
-      loadPano(tiles, Math.min(NEAR_LIMIT, context().getParameter(gl.MAX_TEXTURE_SIZE)), signal).then((part) => {
+      loadPano(tiles, Math.min(NEAR_LIMIT, maxTextureSize()), signal).then((part) => {
         if (shown !== mine) { part.canvas.width = 0; return; }
         mine.panos.set(pose.pic, panoTexture(part));
       }).catch((error) => {
@@ -3131,7 +1617,7 @@ const Dessus = (() => {
     try { saved = JSON.parse(localStorage.getItem(OUTLINES_KEY))?.[sequence]; } catch { /* stockage absent ou illisible */ }
     if (saved) { outlines.set(sequence, saved); return; }
     outlines.set(sequence, "reading");
-    readOutline(mine.photo, signal).then((outline) => {
+    readOutline(mine.photo, signal, VEHICLE_OUTLINES[mine.pose.profile?.outline]).then((outline) => {
       outlines.set(sequence, outline);
       if (outline) {
         try {
@@ -3203,54 +1689,6 @@ const Dessus = (() => {
       { terrain: deck(), sigmaGround: FLAT_SIGMA, estimated: false, joins: null, joinText: "", located: undefined, placed: undefined });
   }
 
-  /**
-   * GeoTIFF d'une image pour un SIG : Lambert 93 (EPSG:2154), RVB et transparence, compression deflate (prédicteur
-   * horizontal), un seul bloc. image : ImageData ; corners : [lon, lat] des coins haut gauche, haut droit, bas droit, bas
-   * gauche (comme une source image de MapLibre). Passage pixel -> Lambert 93 affine, exact aux trois premiers coins (sur
-   * 30 m, l'écart de la projection à une transformation affine reste sous le millimètre). Promesse d'un Blob.
-   */
-  async function geotiff(image, corners, description = "") {
-    const { width: w, height: h } = image, data = new Uint8Array(image.data);
-    for (let row = 0; row < h; row++) {  // prédicteur 2 : chaque octet moins celui du pixel à sa gauche
-      for (let k = (row + 1) * w * 4 - 1; k >= row * w * 4 + 4; k--) data[k] -= data[k - 4];
-    }
-    const strip = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
-    const [tl, tr, , bl] = corners.map(([lon, lat]) => Nuage.toL93(lon, lat));
-    const transform = [(tr[0] - tl[0]) / w, (bl[0] - tl[0]) / h, 0, tl[0], (tr[1] - tl[1]) / w, (bl[1] - tl[1]) / h, 0, tl[1],
-      0, 0, 0, 0, 0, 0, 0, 1];
-    const text = [...`${description}\0`].map((c) => (c.charCodeAt(0) < 128 ? c.charCodeAt(0) : 63));  // ASCII seul (« ? » sinon)
-    // [étiquette, type (2 ASCII, 3 SHORT, 4 LONG, 12 DOUBLE), valeurs], par étiquette croissante
-    const tags = [[256, 4, [w]], [257, 4, [h]], [258, 3, [8, 8, 8, 8]], [259, 3, [8]], [262, 3, [2]], [270, 2, text],
-      [273, 4, [0]], [277, 3, [4]], [278, 4, [h]], [279, 4, [strip.length]], [284, 3, [1]], [317, 3, [2]], [338, 3, [2]],
-      [34264, 12, transform],
-      // GeoKeys : modèle projeté, pixel = surface (le coin haut gauche du premier pixel en (0, 0)), Lambert 93
-      [34735, 3, [1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 2154]]];
-    const bytes = { 2: 1, 3: 2, 4: 4, 12: 8 }, put = { 2: "setUint8", 3: "setUint16", 4: "setUint32", 12: "setFloat64" };
-    let end = 8 + 2 + 12 * tags.length + 4;
-    const places = tags.map(([, type, values]) => {
-      const size = bytes[type] * values.length;
-      if (size <= 4) return null;
-      const at = end = Math.ceil(end / 8) * 8;
-      end += size;
-      return at;
-    });
-    const stripAt = Math.ceil(end / 8) * 8;
-    tags.find(([tag]) => tag === 273)[2][0] = stripAt;
-    const out = new Uint8Array(stripAt + strip.length), v = new DataView(out.buffer);
-    out.set([73, 73, 42, 0, 8, 0, 0, 0]);  // « II », petit-boutiste, premier répertoire à l'octet 8
-    v.setUint16(8, tags.length, true);
-    tags.forEach(([tag, type, values], i) => {
-      const entry = 10 + 12 * i, at = places[i] ?? entry + 8;
-      v.setUint16(entry, tag, true);
-      v.setUint16(entry + 2, type, true);
-      v.setUint32(entry + 4, values.length, true);
-      if (places[i] != null) v.setUint32(entry + 8, at, true);
-      values.forEach((x, k) => v[put[type]](at + k * bytes[type], x, true));
-    });
-    out.set(strip, stripAt);  // répertoire suivant : 0 (déjà)
-    return new Blob([out], { type: "image/tiff" });
-  }
-
   /** Vue Bird Eye affichée en GeoTIFF (geotiff) : { blob, name }, ou null sans vue prête. Vue seule, telle que posée sur la
    * carte (position calée comprise), sans fond de carte ni mesures. */
   async function exportView() {
@@ -3279,7 +1717,7 @@ const Dessus = (() => {
     const controller = new AbortController();
     readGrid(pose, LINES_WIDE).catch(() => {});
     const tiles = tilesOf(photo);
-    const part = loadPano(tiles, context().getParameter(gl.MAX_TEXTURE_SIZE), controller.signal);
+    const part = loadPano(tiles, maxTextureSize(), controller.signal);
     part.catch(() => {});
     prefetched = { pic: photo.id, part, abort: controller };
   }
@@ -3357,9 +1795,9 @@ const Dessus = (() => {
       });
     }
     if (!silent) {
-      say("Lecture de la photo et du terrain…");
+      say("Lecture de la photo et du terrain");
       wait(mine);
-      mine.attente?.etape("lecture de la photo et du terrain");
+      mine.attente?.etape(WAIT_STEPS.lecture);
     }
     try {
       const tiles = tilesOf(photo);
@@ -3372,7 +1810,7 @@ const Dessus = (() => {
           mine.terrainFailed = true;
           return null;
         }),
-        pre ? pre.part : loadPano(tiles, context().getParameter(gl.MAX_TEXTURE_SIZE), signal)]);
+        pre ? pre.part : loadPano(tiles, maxTextureSize(), signal)]);
       if (shown !== mine) { part.canvas.width = 0; return; }
       mine.terrain = flatGround(mine.pose) ? deck() : terrain;  // pont signalé ou option cochée pendant la lecture
       if (!flatGround(mine.pose) && terrain === flatDeck) {  // option décochée pendant la lecture : relief à lire
@@ -3388,9 +1826,9 @@ const Dessus = (() => {
       await showImage();
     } catch (error) {
       if (!signal.aborted) {
-        console.error(error);
-        say(`Bird Eye impossible : ${error.message}`);
-        stopWait(mine, `Bird Eye impossible : ${error.message}`, true);
+        const message = echec("Bird Eye impossible", error, "Bird Eye :");
+        say(message);
+        stopWait(mine, message, true);
         mine.calage = { ok: false };
         calageListener?.(mine.pic, false, true);
       }

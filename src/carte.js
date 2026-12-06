@@ -5,6 +5,7 @@
 // curseur de vue, photo la plus proche d'un clic, filtre des photos, instance Panoramax.
 
 import { Couche } from "./couche.js";
+import { ErreurClaire } from "./erreurs.js";
 
 const Carte = (() => {
   const META_API = "https://api.panoramax.xyz/api";
@@ -727,6 +728,7 @@ const Carte = (() => {
       } catch (error) {
         console.warn(`Fond vectoriel ${key} indisponible :`, error);
         base.loading = null;  // nouvel essai au prochain choix du fond
+        map.fire("fondindisponible");  // l'application prévient l'utilisateur (une fois par échec : un seul chargement à la fois)
       }
     })();
   }
@@ -769,6 +771,7 @@ const Carte = (() => {
       } catch (error) {
         console.warn("Noms du Plan IGN indisponibles :", error);
         namesLoading = null;  // nouvel essai au prochain choix du fond
+        map.fire("fondindisponible");
       }
     })();
   }
@@ -889,20 +892,20 @@ const Carte = (() => {
 
   /**
    * Identifiant de séquence (UUID, lien Panoramax le contenant, ou UUID d'une photo : sa séquence est lue dans sa fiche)
-   * et emprise de la séquence ([ouest, sud, est, nord] ou null) ; lève une Error au message lisible sinon.
+   * et emprise de la séquence ([ouest, sud, est, nord] ou null) ; lève une ErreurClaire (message lisible) si la séquence est introuvable.
    */
   async function resolveSequence(text) {
     const found = String(text || "").match(UUID);
-    if (!found) throw new Error("Identifiant de séquence invalide : collez un UUID (ou un lien Panoramax qui en contient un).");
+    if (!found) throw new ErreurClaire("Identifiant de séquence invalide : collez un UUID (ou un lien Panoramax qui en contient un).");
     let id = found[0].toLowerCase();
     const get = async (url) => {
-      try { return await fetch(url); } catch { throw new Error("Instance Panoramax injoignable."); }
+      try { return await fetch(url); } catch { throw new ErreurClaire("Instance Panoramax injoignable."); }
     };
     let response = await get(`${apiUrl}/collections/${id}`);
     if (!response.ok) {  // peut-être une photo : sa fiche donne la séquence (collection)
       const search = await get(`${apiUrl}/search?ids=${id}`);
       const collection = search.ok ? (await search.json()).features?.[0]?.collection : null;
-      if (!collection) throw new Error("Séquence introuvable sur l'instance choisie (Filtre › Instance).");
+      if (!collection) throw new ErreurClaire("Séquence introuvable sur l'instance choisie (Filtre › Instance).");
       id = collection;
       response = await get(`${apiUrl}/collections/${id}`);
     }
@@ -929,6 +932,7 @@ const Carte = (() => {
    * la zone vue (élargie) est demandée au WFS si aucune zone déjà chargée ne la contient ;
    * entités gardées par jeu de données (petite échelle ou précis) et par identifiant. */
   const adminCache = new Map();  // "jeu:couche" -> { boxes: [[o, s, e, n]], features: Map }
+  const ADMIN_BOXES_MAX = 64, ADMIN_FEATURES_MAX = 4000;
   let adminNames = false, adminTimer = null;  // adminNames : fond « orthophoto avec noms » (limites des communes)
 
   function showAdmin(map) {
@@ -975,6 +979,7 @@ const Carte = (() => {
       const w = view[2] - view[0], h = view[3] - view[1];
       const box = [view[0] - w / 2, view[1] - h / 2, view[2] + w / 2, view[3] + h / 2];
       entry.boxes.push(box);
+      if (entry.boxes.length > ADMIN_BOXES_MAX) entry.boxes.shift();
       const params = new URLSearchParams({
         SERVICE: "WFS", VERSION: "2.0.0", REQUEST: "GetFeature", TYPENAMES: key,
         OUTPUTFORMAT: "application/json", SRSNAME: "EPSG:4326", COUNT: "1000", PROPERTYNAME: properties,
@@ -986,7 +991,14 @@ const Carte = (() => {
           return response.json();
         })
         .then((data) => {
-          for (const f of data.features || []) entry.features.set(f.properties?.cleabs ?? f.id, f);
+          for (const f of data.features || []) {
+            const id = f.properties?.cleabs ?? f.id;
+            entry.features.delete(id);
+            entry.features.set(id, f);
+          }
+          while (entry.features.size > ADMIN_FEATURES_MAX) {
+            entry.features.delete(entry.features.keys().next().value);
+          }
           all();
         })
         .catch((error) => {
@@ -1409,12 +1421,19 @@ const Carte = (() => {
    * OVERLAY_MAX_LIFT fois sa hauteur (comme dans la visionneuse, voir mesure.js declutterLabels). */
   function declutterOverlayLabels(map) {
     const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom + 2 && a.bottom + 2 > b.top;
-    const placed = labels.map((m) => m.getElement().getBoundingClientRect()).filter((r) => r.width);
+    // Écritures groupées avant les lectures pour éviter les recalculs de mise en page en boucle
     for (const marker of overlayLabels) {
       const label = marker.getElement().firstChild;
       label.style.transform = "";
       label.style.visibility = "";
-      const rect = label.getBoundingClientRect(), limit = OVERLAY_MAX_LIFT * rect.height;
+    }
+    const placed = labels.map((m) => m.getElement().getBoundingClientRect()).filter((r) => r.width);
+    const rects = overlayLabels.map((m) => {
+      const label = m.getElement().firstChild;
+      return { label, rect: label.getBoundingClientRect() };
+    });
+    for (const { label, rect } of rects) {
+      const limit = OVERLAY_MAX_LIFT * rect.height;
       let shift = 0, r = rect;
       for (let other = placed.find((p) => hit(r, p)); other && -shift <= limit; other = placed.find((p) => hit(r, p))) {
         shift -= r.bottom + 2 - other.top;
@@ -1650,17 +1669,19 @@ const Carte = (() => {
   const labelOffset = (element) => [0, labelSide(element) * LABEL_OFFSET];
 
   function declutter() {
+    const items = stacked.map((marker) => ({ marker, element: marker.getElement(), ...besideLine(marker) }));
+    for (const item of items) item.marker.setOffset([item.dir[0] * item.gap, item.dir[1] * item.gap]);
+    for (const item of items) item.rect = item.element.getBoundingClientRect();
     const placed = [];
-    for (const marker of stacked) {
-      const element = marker.getElement();
-      const { dir, gap } = besideLine(marker);
-      marker.setOffset([dir[0] * gap, dir[1] * gap]);
-      let rect = element.getBoundingClientRect();
-      for (let k = 1; k <= 10 && placed.some((p) => overlaps(p, rect)); k++) {
-        const d = gap + k * (rect.height + 2);
-        marker.setOffset([dir[0] * d, dir[1] * d]);
-        rect = element.getBoundingClientRect();
+    for (const { marker, dir, gap, rect: base } of items) {
+      let rect = base, d = gap, k = 0;
+      for (let step = 1; step <= 10 && placed.some((p) => overlaps(p, rect)); step++) {
+        k = step;
+        d = gap + step * (base.height + 2);
+        const dx = dir[0] * (d - gap), dy = dir[1] * (d - gap);
+        rect = { left: base.left + dx, right: base.right + dx, top: base.top + dy, bottom: base.bottom + dy, height: base.height };
       }
+      if (k > 0) marker.setOffset([dir[0] * d, dir[1] * d]);
       placed.push(rect);
     }
   }
@@ -1675,14 +1696,16 @@ const Carte = (() => {
   let sublabelsBound = false;
 
   function placeSublabels(map) {
-    for (const { marker, text, a, b } of sublabels) {
+    const items = sublabels.map(({ marker, text, a, b }) => {
       const pa = map.project(a), pb = map.project(b);
       let angle = Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180 / Math.PI;
       if (angle > 90) angle -= 180;
       if (angle < -90) angle += 180;
+      return { marker, text, angle, length: Math.hypot(pb.x - pa.x, pb.y - pa.y), width: text.offsetWidth };
+    });
+    for (const { marker, text, angle, length, width } of items) {
       marker.setRotation(angle);
-      const length = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-      text.style.visibility = length >= 2 * text.offsetWidth ? "visible" : "hidden";
+      text.style.visibility = length >= 2 * width ? "visible" : "hidden";
     }
   }
 
@@ -1991,19 +2014,20 @@ const Carte = (() => {
     return req;
   }
 
-  const ESSAIS_PHOTO_ALEATOIRE = 6;  // tirages de séquence avant de renoncer (un tirage tombe souvent hors filtre)
+  const ESSAIS_PHOTO_ALEATOIRE = 10;  // tirages avant de renoncer (un tirage tombe souvent hors filtre)
 
   /**
    * Photo (fiche STAC) tirée au hasard sur l'instance courante, parmi celles qui passent le filtre `accept`
-   * (fiche -> booléen). Par essai (`ESSAIS_PHOTO_ALEATOIRE` au plus, 2 requêtes chacun) : une séquence au hasard (date de création tirée
-   * entre `since` ou 2022 et maintenant, première séquence créée ensuite, du producteur `producer` si donné),
-   * puis un instant au hasard dans sa durée et 20 photos à partir de lui, dont une est tirée parmi celles qui
-   * passent `accept`. Séquences et instants ne sont pas équiprobables (une séquence isolée dans le temps est plus
-   * souvent tirée) ; rend null si aucun essai n'aboutit.
+   * (fiche -> booléen). Respecte le filtre par séquence (`sequence`, sinon `sequenceFilter` actif sur la carte),
+   * la date minimale (`since`), le type (`kind`), la précision GPS (`maxGps`) et le producteur (`producer`).
+   * Par essai (`ESSAIS_PHOTO_ALEATOIRE` au plus) : sélection d'une séquence dans l'intervalle réel des dates de
+   * création (ou de la séquence imposée), puis d'un instant au hasard dans sa durée, puis d'une photo parmi
+   * celles retournées qui passent `accept` ; rend null si aucun essai n'aboutit.
    */
-  async function randomPhoto(accept, { since = null, producer = null } = {}) {
-    const get = async (path, params) => {
-      const response = await fetch(`${apiUrl}/${path}?${new URLSearchParams(params)}`);
+  async function randomPhoto(accept, { since = null, kind = null, maxGps = null, producer = null, sequence = sequenceFilter } = {}) {
+    const get = async (path, params = {}) => {
+      const qs = Object.keys(params).length ? `?${new URLSearchParams(params)}` : "";
+      const response = await fetch(`${apiUrl}/${path}${qs}`);
       if (!response.ok) {
         // Détail donné par l'API (« message »), s'il y en a un
         let detail = "";
@@ -2012,24 +2036,81 @@ const Carte = (() => {
       }
       return response.json();
     };
-    const start = since ? Date.parse(since) : Date.UTC(2022, 0, 1);
-    // Producteur : ses séquences sont les « enfants » de sa collection d'utilisateur (le méta-catalogue n'en a pas :
-    // le filtre `accept` seul s'applique alors). Sinon : toutes les séquences de l'instance.
-    const byProducer = producer && apiUrl !== META_API;
-    for (let attempt = 0; attempt < ESSAIS_PHOTO_ALEATOIRE; attempt++) {
-      const created = new Date(start + Math.random() * Math.max(0, Date.now() - start)).toISOString();
-      const params = { limit: 1, sortby: "+created", filter: `created > '${created}'` };
-      const collection = byProducer
-        ? ((await get(`users/${encodeURIComponent(producer)}/collection`, params)).links || []).find((l) => l.rel === "child")
-        : ((await get("collections", params)).collections || [])[0];
+    const sinceMs = since ? Date.parse(since) : null;
+    const temporalBounds = (collection) => {
       const [from, to] = ((collection?.extent?.temporal?.interval || [])[0] || []).map((d) => Date.parse(d));
-      if (!collection || !(to >= from)) continue;
-      const at = new Date(from + Math.random() * (to - from)).toISOString();
+      if (!(to >= from)) return null;
+      if (sinceMs != null && to < sinceMs) return null;
+      return [from, to];
+    };
+    const pickInCollection = async (collectionId, [from, to], limit = 20, atStart = false) => {
+      const lo = sinceMs != null ? Math.max(from, sinceMs) : from;
+      const at = atStart ? lo : lo + Math.random() * (to - lo);
       const features = (await get("search", {
-        collections: JSON.stringify([collection.id]), datetime: `${at}/..`, sortby: "+ts", limit: 20,
+        collections: collectionId, datetime: `${new Date(at).toISOString()}/..`, sortby: "+ts", limit,
       })).features || [];
       const accepted = features.filter((f) => accept(f));
-      if (accepted.length) return accepted[Math.floor(Math.random() * accepted.length)];
+      return accepted.length ? accepted[Math.floor(Math.random() * accepted.length)] : null;
+    };
+
+    // Cas 1 : filtre par séquence actif sur la carte
+    if (sequence) {
+      const collection = await get(`collections/${encodeURIComponent(sequence)}`);
+      const bounds = temporalBounds(collection);
+      if (!bounds) return null;
+      for (let attempt = 0; attempt < ESSAIS_PHOTO_ALEATOIRE; attempt++) {
+        const lastAttempt = attempt === ESSAIS_PHOTO_ALEATOIRE - 1;
+        const feature = await pickInCollection(sequence, bounds, lastAttempt ? 100 : 20, lastAttempt);
+        if (feature) return feature;
+      }
+      return null;
+    }
+
+    // Cas 2 : tirage sur l'instance (avec ou sans producteur)
+    const listCollections = async (extra) => {
+      if (producer && apiUrl !== META_API) {
+        const data = await get(`users/${encodeURIComponent(producer)}/collection`, extra);
+        return (data.links || []).filter((l) => l.rel === "child");
+      }
+      const params = { ...extra };
+      if (producer) {
+        const byProvider = `provider_id = '${producer}'`;
+        params.filter = params.filter ? `${byProvider} AND ${params.filter}` : byProvider;
+      }
+      return (await get("collections", params)).collections || [];
+    };
+    const [first, last] = await Promise.all([
+      listCollections({
+        limit: 1, sortby: "+created",
+        ...(sinceMs != null ? { filter: `created > '${new Date(sinceMs - 1000).toISOString()}'` } : {}),
+      }),
+      listCollections({ limit: 1, sortby: "-created" }),
+    ]);
+    if (!first[0] || !last[0]) return null;
+    const start = Date.parse(first[0].created);
+    const end = Date.parse(last[0].created);
+    if (!(end >= start)) return null;
+
+    const matchesKindSummary = (collection) => {
+      if (!kind) return true;
+      const list = collection.summaries?.["pers:interior_orientation"];
+      if (!Array.isArray(list) || !list.length) return true;  // inconnu au niveau séquence : tranché photo par photo
+      return list.some((o) => ((Number(o?.field_of_view) || 0) >= 360) === (kind === "360"));
+    };
+
+    for (let attempt = 0; attempt < ESSAIS_PHOTO_ALEATOIRE; attempt++) {
+      const created = new Date(start - 1000 + Math.random() * (end - start + 1000)).toISOString();
+      const candidates = (await listCollections({
+        limit: 10, sortby: "+created", filter: `created > '${created}'`,
+      })).filter((c) => temporalBounds(c) && matchesKindSummary(c));
+      if (!candidates.length) continue;
+      const gpsCandidates = maxGps != null
+        ? candidates.filter((c) => c["quality:horizontal_accuracy"] != null && Number(c["quality:horizontal_accuracy"]) <= maxGps)
+        : [];
+      const pool = gpsCandidates.length ? gpsCandidates : candidates;
+      const collection = pool[Math.floor(Math.random() * pool.length)];
+      const feature = await pickInCollection(collection.id, temporalBounds(collection));
+      if (feature) return feature;
     }
     return null;
   }

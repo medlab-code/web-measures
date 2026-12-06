@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Services que l'application hôte fournit au cœur de calcul (voir install).
@@ -41,7 +40,7 @@ def decode_band(data, width, elev_min, elev_max):
 def run_task(function, args, done):
     try:
         result = function(*args)
-    except Exception:  # calcul raté : même effet qu'un résultat vide
+    except Exception:  # noqa: BLE001 — calcul raté : même effet qu'un résultat vide
         result = None
     done(result)
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Précision de la position GPS des photos, vérifiée d'après leurs métadonnées.
@@ -30,7 +29,7 @@ import math
 import statistics
 from urllib.parse import urlencode
 
-from . import host, metadata
+from . import host, metadata, triangulation
 
 PRECISE_ACCURACY = 0.20  # m : précision déclarée suffisante pour la hauteur de caméra par l'altitude
 VERIFIED_ACCURACY = 0.10  # m : précision retenue pour une séquence vérifiée
@@ -63,8 +62,8 @@ TIMEOUT_MS = 5000  # délai de réponse du service d'altimétrie
 def lidar_url(points, resource=LIDAR_RESOURCE):
     """URL des altitudes du sol (MNT LiDAR HD, ou resource) sous des points [(lon, lat)]."""
     return ELEVATION_URL + "?" + urlencode({
-        "lon": "|".join("{:.7f}".format(lon) for lon, _ in points),
-        "lat": "|".join("{:.7f}".format(lat) for _, lat in points),
+        "lon": "|".join(f"{lon:.7f}" for lon, _ in points),
+        "lat": "|".join(f"{lat:.7f}" for _, lat in points),
         "resource": resource, "zonly": "true"}, safe="|")
 
 
@@ -139,31 +138,31 @@ def camera_suggestion(res):
         how = "médiane de {} photos de la séquence, écart-type {:.0f} cm".format(res["count"], res["spread"] * 100)
     else:
         how = "photo de précision déclarée ±{:.0f} cm".format(res["accuracy"] * 100)
-    return res["height"], ("Écart RTK − sol : altitude GPS de la caméra (NGF) moins le sol {} ({}). C'est une borne qui dépend "
+    return res["height"], (f"Écart RTK − sol : altitude GPS de la caméra (NGF) moins le sol {terrain_name(res)} ({how}). C'est une borne qui dépend "
                            "du point de référence de l'antenne, pas une hauteur de caméra mesurée. Cliquer pour la reprendre "
-                           "dans le réglage « Hauteur de caméra ».".format(terrain_name(res), how))
+                           "dans le réglage « Hauteur de caméra ».")
 
 
 def computed_text(res):
     """Précision GPS calculée, à côté de celle annoncée par la photo : résultat de la vérification
     (hauteur de caméra constante au-dessus du sol LiDAR HD ou RGE ALTI), ou pourquoi elle manque."""
     def cm(value):
-        return "{:.0f}".format(value * 100)
+        return f"{value * 100:.0f}"
 
     if not res:
-        return "en cours…"
+        return "en cours"
     if res["precise"]:
         accuracy = "±{} m".format("{:.2f}".format(res["accuracy"]).replace(".", ","))
         if res.get("count"):
             return "{} (écart RTK − sol constant à {} cm, {})".format(accuracy, cm(res["spread"]), terrain_name(res))
-        return "{} (précision déclarée dans la photo)".format(accuracy)
+        return f"{accuracy} (précision déclarée dans la photo)"
     if res["lidar"] is False:
         return "impossible (pas de LiDAR HD ni de RGE ALTI)"
     if res["lidar"] is None:
         return "impossible pour l'instant (service d'altimétrie indisponible)"
     reason = res.get("reason") or ""
     prefix = "position non vérifiée : "
-    return "non vérifiée ({})".format(reason[len(prefix):] if reason.startswith(prefix) else reason)
+    return f"non vérifiée ({reason.removeprefix(prefix)})"
 
 
 def state_text(res, accuracy=None, tilt=None):
@@ -171,13 +170,13 @@ def state_text(res, accuracy=None, tilt=None):
     `tilt` (texte, manquante) est donné, inclinaison de la photo."""
     tilt_text, tilt_missing = tilt or ("", False)
     if not res:
-        text = "Position GPS et LiDAR HD : vérification en cours…"
-        return "⚠ {} · {}".format(text, tilt_text) if tilt_missing else (
-            "{} · {}".format(text, tilt_text) if tilt_text else text)
+        text = "Position GPS et LiDAR HD : vérification en cours"
+        return f"⚠ {text} · {tilt_text}" if tilt_missing else (
+            f"{text} · {tilt_text}" if tilt_text else text)
     if res["precise"]:
         position = "Position GPS vérifiée (±{} m)".format("{:.2f}".format(res["accuracy"]).replace(".", ","))
     elif accuracy is not None:
-        position = "Position GPS non vérifiée (±{} m annoncés)".format("{:g}".format(accuracy).replace(".", ","))
+        position = "Position GPS non vérifiée (±{} m annoncés)".format(f"{accuracy:g}".replace(".", ","))
     else:
         position = "Position GPS non vérifiée"
     lidar = {True: terrain_name(res), False: "pas de modèle de terrain", None: "terrain non vérifié"}[res["lidar"]]
@@ -203,12 +202,11 @@ def verify_heights(pts):
     mad = 1.4826 * statistics.median(abs(h - median) for h in heights)
     kept = [p for p in pts if abs(p[2] - median) <= OUTLIER * max(mad, MIN_MAD)]
     if len(kept) < MIN_PHOTOS:
-        return result(False, lidar=True, reason="écart RTK − sol trop dispersé ({} photos sur {})".format(
-            len(kept), len(pts)))
+        return result(False, lidar=True, reason=f"écart RTK − sol trop dispersé ({len(kept)} photos sur {len(pts)})")
     spread, height = statistics.pstdev([h for _, _, h in kept]), statistics.median([h for _, _, h in kept])
     # Deux moitiés le long de la trajectoire (axe principal des positions)
     lon0, lat0 = kept[0][0], kept[0][1]
-    xy = [((lon - lon0) * 111320.0 * math.cos(math.radians(lat0)), (lat - lat0) * 111320.0) for lon, lat, _ in kept]
+    xy = [triangulation.local(lon, lat, lon0, lat0) for lon, lat, _ in kept]
     mx, my = sum(x for x, _ in xy) / len(xy), sum(y for _, y in xy) / len(xy)
     sxx = sum((x - mx) ** 2 for x, _ in xy)
     syy = sum((y - my) ** 2 for _, y in xy)
@@ -222,14 +220,11 @@ def verify_heights(pts):
     dropped = len(pts) - len(kept)
     note = " ({} écartée{})".format(dropped, "s" if dropped > 1 else "") if dropped else ""
     if precise:
-        reason = "position vérifiée : écart RTK − sol constant à {:.0f} cm près sur {} photos{}".format(
-            spread * 100, len(kept), note)
+        reason = f"position vérifiée : écart RTK − sol constant à {spread * 100:.0f} cm près sur {len(kept)} photos{note}"
     elif drift > MAX_DRIFT and spread <= MAX_SPREAD:
-        reason = "position non vérifiée : écart RTK − sol qui dérive de {:.0f} cm le long de la séquence".format(
-            drift * 100)
+        reason = f"position non vérifiée : écart RTK − sol qui dérive de {drift * 100:.0f} cm le long de la séquence"
     else:
-        reason = "position non vérifiée : écart RTK − sol variable de {:.0f} cm sur {} photos".format(
-            spread * 100, len(kept))
+        reason = f"position non vérifiée : écart RTK − sol variable de {spread * 100:.0f} cm sur {len(kept)} photos"
     return result(precise, VERIFIED_ACCURACY if precise else None, True, reason, len(kept), spread, height)
 
 
@@ -298,11 +293,11 @@ class PrecisionChecker:
         _other_portions) : une seule vérifiée suffit pour toute la séquence."""
         def first(kind, value):
             if kind == "photos":
-                self._check_lidar(lon, lat, done, "photos voisines indisponibles ({})".format(value), transient=True)
+                self._check_lidar(lon, lat, done, f"photos voisines indisponibles ({value})", transient=True)
             elif kind == "few":
-                self._check_lidar(lon, lat, done, "altitude GPS inexploitable ({} photos voisines)".format(value))
+                self._check_lidar(lon, lat, done, f"altitude GPS inexploitable ({value} photos voisines)")
             elif kind == "ground":
-                done(result(False, reason="service d'altimétrie IGN indisponible ({})".format(value), transient=True))
+                done(result(False, reason=f"service d'altimétrie IGN indisponible ({value})", transient=True))
             elif value["precise"] or value["lidar"] is not True:
                 done(value)  # vérifiée, ou pas de modèle de terrain ici : rien à chercher ailleurs
             else:
@@ -402,5 +397,4 @@ class PrecisionChecker:
 
 def _metres(a, b):
     """Distance (m) entre deux (lon, lat) proches."""
-    dx = (b[0] - a[0]) * 111320.0 * math.cos(math.radians((a[1] + b[1]) / 2))
-    return math.hypot(dx, (b[1] - a[1]) * 111320.0)
+    return math.hypot(*triangulation.local(b[0], b[1], a[0], a[1]))

@@ -8,6 +8,7 @@
 import { Attente } from "./attente.js";
 import { Carte } from "./carte.js";
 import { Lieu } from "./lieu.js";
+import { echec } from "./erreurs.js";
 
 const Favoris = {
   /** Branche la fiche photo, l'accès par identifiant et les favoris sur la page ; host : etat (état partagé),
@@ -30,7 +31,7 @@ const Favoris = {
       }
       // Photo changée (quel qu'en soit le moyen) : la saisie de « Aller à une photo » et son message sont effacés
       $("#id-photo").value = "";
-      $("#aller-photo button").disabled = true;
+      $("#aller-photo button[type=submit]").disabled = true;
       $("#aller-photo .aide").hidden = true;
       const p = feature.properties || {};
       // En-tête : date de prise de vue, producteur et caméra
@@ -62,7 +63,7 @@ const Favoris = {
 
     // Aller à une photo par son identifiant (ou un lien Panoramax qui le contient)
     $("#id-photo").addEventListener("input", () => {
-      $("#aller-photo button").disabled = !$("#id-photo").value.trim();  // champ vide : sans effet
+      $("#aller-photo button[type=submit]").disabled = !$("#id-photo").value.trim();  // champ vide : sans effet
       $("#aller-photo .aide").hidden = true;  // message périmé dès qu'on retape
     });
     $("#aller-photo").addEventListener("submit", async (event) => {
@@ -74,7 +75,7 @@ const Favoris = {
         help.textContent = "Identifiant non reconnu : collez l'identifiant de la photo (8-4-4-4-12 caractères).";
         return;
       }
-      help.textContent = "Recherche de la photo…";
+      help.textContent = "Recherche de la photo";
       try {
         const feature = await Carte.photoById(match[0].toLowerCase());
         if (!feature) {
@@ -86,19 +87,21 @@ const Favoris = {
         openPhoto(feature);
         map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
       } catch (error) {
-        help.textContent = `Recherche impossible : ${error.message}`;
+        help.textContent = echec("Recherche impossible", error, "Recherche d'une photo par identifiant :");
       }
     });
-    // Photo aléatoire : tirée parmi celles qui passent le filtre (instance, producteur, date, type, précision GPS)
+    // Photo aléatoire : tirée parmi celles qui passent le filtre (instance, producteur, date, type, précision GPS, séquence)
     $("#photo-aleatoire").addEventListener("click", async () => {
       const button = $("#photo-aleatoire");
-      const help = $("#photo-hasard .aide");
+      const help = $("#aller-photo .aide");
       button.disabled = true;  // grisé pendant le tirage
       help.hidden = true;
-      const attente = Attente.start($("#vue"), { icone: Attente.icones.de, message: "Tirage d'une photo…" });  // au centre de la visionneuse
+      const attente = Attente.start($("#vue"), { icone: Attente.icones.de, message: "" });  // au centre de la visionneuse
       try {
-        const { since, producer } = currentFilter();
-        const feature = await Carte.randomPhoto(passesFilter, { since, producer: producer ? producer[0] : null });
+        const { since, kind, max_gps, producer } = currentFilter();
+        const feature = await Carte.randomPhoto(passesFilter, {
+          since, kind, maxGps: max_gps, producer: producer ? producer[0] : null,
+        });
         if (!feature) {
           help.hidden = false;
           help.textContent = "Aucune photo ne correspond aux filtres (réessayez, ou élargissez le filtre).";
@@ -110,7 +113,7 @@ const Favoris = {
         attente.ok();
       } catch (error) {
         help.hidden = false;
-        help.textContent = `Tirage impossible : ${error.message}`;
+        help.textContent = echec("Tirage impossible", error, "Photo aléatoire :");
         attente.echec("Tirage impossible");
       } finally {
         button.disabled = false;
@@ -257,7 +260,7 @@ const Favoris = {
             if (Number.isFinite(f.cap)) lookWhenLoaded(feature, f.cap);
             map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
           } catch (error) {
-            notice(`Favori : recherche impossible (${error.message})`);
+            notice(echec("Favori : recherche impossible", error, "Favori :"));
           }
         });
         const remove = Object.assign(document.createElement("button"), {

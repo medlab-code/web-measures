@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Altitude NGF-IGN69 dans le navigateur : grille RAF20 de l'IGN (ondulation du géoïde),

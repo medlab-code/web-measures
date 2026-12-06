@@ -5,8 +5,10 @@
 // l'action en jaune, deux ondes qui s'étendent et s'effacent, une étiquette avec un court message et, dessous, l'étape en cours.
 // À la fin, une coche verte (succès) ou une croix rouge et un message court (échec, 6 s), puis fondu.
 //
-//   const a = Attente.start(zone, { icone: Attente.icones.equerre, message: "Chargement du calcul…" });   // delai : 300 ms par défaut
-//   a.etape("photos voisines");      // sous-ligne, « … » ajouté ; texte libre sinon (« 40 % »)
+//   const a = Attente.start(zone, { icone: Attente.icones.equerre, message: "Inclinaison de la photo" });   // delai : 300 ms par défaut
+//   a.etape("photos voisines");      // sous-ligne, texte libre, sans « … » (ni dans les titres) ; vide si l'étape répète le titre (sans tenir compte de la casse)
+//   Sans message (message: ""), pas de titre : l'étape est la ligne principale, avec une majuscule initiale (vue du dessus, fiche PDF,
+//   largeur). Sans message ni étape : l'icône seule, sans étiquette (le titre ne doit pas répéter le bouton qu'on vient de cliquer).
 //   a.ok();  a.ok("Vue du dessus prête");   // coche tracée, puis fondu (message facultatif)
 //   a.echec("Bird Eye impossible : terrain injoignable");   // croix et message, 6 s
 //   a.fin();                         // disparition sans coche (annulation)
@@ -61,7 +63,7 @@ const Attente = (() => {
       + `<span class="fin ok">${COCHE}</span><span class="fin ko">${CROIX}</span></span></span>`
       + '<span class="etiq" role="status" aria-live="polite"><span class="txt"></span><span class="sub"></span>'
       + '<span class="msg-ok"></span><span class="msg-echec"></span></span></div>';
-    racine.querySelector(".txt").textContent = a.message;
+    racine.querySelector(".txt").textContent = a.message || a.principale;
     racine.querySelector(".sub").textContent = a.sousLigne;
     zone.append(racine);
     void racine.offsetWidth;  // état de départ pris en compte : le fondu d'entrée part de là
@@ -86,8 +88,8 @@ const Attente = (() => {
 
   /** Commence une attente au centre de `zone` (élément conteneur, qui doit être positionné). Montrée après 300 ms seulement (`delai` : autre délai en ms,
    *  0 pour un calcul qui va bloquer la page, que le délai laisserait sans retour). */
-  function start(zone, { icone = icones.neutre, message = "Calcul en cours…", delai = DELAI } = {}) {
-    const a = { icone, message, sousLigne: "", etat: "cours", element: null, delai: null, sortie: null };
+  function start(zone, { icone = icones.neutre, message = "Calcul en cours", delai = DELAI } = {}) {
+    const a = { icone, message, sousLigne: "", principale: "", etat: "cours", element: null, delai: null, sortie: null };
     zones.set(zone, [...(zones.get(zone) || []), a]);
     const afficher = () => {
       if (a.etat !== "cours") return;
@@ -112,10 +114,16 @@ const Attente = (() => {
       montrer(zone);  // la plus récente : sa fin passe devant les attentes dessous
     };
     return {
-      /** Étape en cours, sous le message (« … » ajouté sauf si le texte finit déjà par une ponctuation ou « % »). */
+      /** Étape en cours, sous le message (telle quelle ; rien si elle répète le titre, sans tenir compte de la casse). */
       etape(texte) {
-        a.sousLigne = !texte || /[….%)]$/.test(texte) ? texte || "" : `${texte}…`;
-        if (a.element) a.element.querySelector(".sub").textContent = a.sousLigne;
+        const t = texte || "";
+        if (a.message) {
+          a.sousLigne = t.toLowerCase() === a.message.toLowerCase() ? "" : t;
+          if (a.element) a.element.querySelector(".sub").textContent = a.sousLigne;
+        } else {
+          a.principale = t.charAt(0).toUpperCase() + t.slice(1);
+          if (a.element) a.element.querySelector(".txt").textContent = a.principale;
+        }
       },
       ok: (texte) => finir("succes", DUREE_COCHE, texte),
       echec: (texte) => finir("echec", DUREE_ECHEC, texte),

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Application de mesure dans le navigateur : la session de mesure du cœur
@@ -9,18 +8,30 @@ navigateur, exports CSV et GeoJSON, capture Full HD. Quand une lecture réseau o
 aboutit après coup, la session appelle notify() pour que la page se redessine.
 """
 
+import itertools
 import json
 import math
 from datetime import datetime
+from typing import ClassVar
 
 import web_host
-from web_chutes import Chutes, _WAY_KINDS, _deck_at, platform_slope  # noqa: F401 (essais)
+from core import (
+    autotilt,
+    calibration,
+    capture,
+    filters,
+    host,
+    measures,
+    metadata,
+    precision,
+    session,
+    tools,
+    triangulation,
+)
+from core.session import GROUND_MODES, MODES  # noqa: F401 (modes de la page)
+from web_chutes import _WAY_KINDS, Chutes, _deck_at, platform_slope  # noqa: F401 (essais)
 from web_nez import Nez
 from web_pose import Pose, roulis_vehicule_depuis_camera
-from core import (autotilt, calibration, capture, filters, host, measures, metadata, precision, session, tools,
-                  triangulation)
-from core.session import GROUND_MODES, MODES  # noqa: F401 (modes de la page)
-
 
 # Relevé : objet posé sur une seule photo (App.releve_single), si la visée descend assez sous l'horizon
 SINGLE_MIN_ELEV = 2.0  # degrés : objet à 70 m au plus pour une caméra à 2,5 m
@@ -33,12 +44,13 @@ EPIPOLAR_START = 2.0  # m depuis la caméra de la visée
 EPIPOLAR_NEAR = 3.0  # m au moins de la caméra de la photo affichée
 def _length_text(value, sigma):
     """« 7,60 m ± 0,38 m », ou « 7,60 m hors vue » (longueur sur le fond de carte seul, voir App.add_map_length)."""
-    return "{} m {}".format(measures._num(value, 2), "hors vue" if sigma is None else "± {} m".format(measures._num(sigma, 2)))
+    suffix = "hors vue" if sigma is None else f"± {measures._num(sigma, 2)} m"
+    return f"{measures._num(value, 2)} m {suffix}"
 
 
 def _area_text(area):
     """« 123,4 m² » (surface sur la carte, voir App.add_map_area)."""
-    return "{} m²".format(measures._num(area, 1))
+    return f"{measures._num(area, 1)} m²"
 
 
 def _segment_gap(x, y, x1, y1, x2, y2):
@@ -148,7 +160,7 @@ class RankPrecisionChecker(precision.PrecisionChecker):
         next_portion()
 
 
-class App(Pose, Chutes, Nez, session.Session):
+class App(session.Session):
     def __init__(self, notify, remote=None, api_url=web_host.API_URL):
         web_host.install(remote, api_url)
         if remote is not None:
@@ -168,24 +180,6 @@ class App(Pose, Chutes, Nez, session.Session):
         # Panneau « Calage manuel » (src/calage.js) : ouvert (verticales de la photo tracées, numérotées), verticale choisie
         # ou survolée dans sa liste (numéros à partir de 0, de la photo calage_pic)
         self.calage_open, self.calage_pic, self.calage_sel, self.calage_hover = False, None, None, None
-        self.fall_cells = {}  # maille -> tronçons BD TOPO avec leur largeur (hauteur de chute, voir fall)
-        self.falls = {}  # (séquence, pont) -> hauteur de chute calculée (dict text, title) ou en cours
-        self.lidar_falls = {}  # tronçon du pont -> réponse du nuage LiDAR (use_bridge_lidar)
-        self.edges = {}  # (photo, largeur examinée, caméra, coupes retenues) -> chute et dévers des bords de route (voir _edges)
-        self.edges_redo = {}  # repère du profil -> (clé de self.edges, calcul à refaire sans relire le terrain)
-        self.manual = {}  # repère du profil -> bords recalés à la main (use_manual_edges), par côté, m depuis l'origine
-        self.shoulders = {}  # repère du profil -> largeur des accotements recalés à la main (use_manual_shoulders), par côté, m depuis le bord
-        self.taluses = {}  # repère du profil -> talus recalés à la main (use_manual_talus), par côté, (haut, pied) en m depuis le bord
-        self.edges_asked = {}  # photo -> (largeur examinée, coupes retenues) au dernier appui sur « Profils »
-        self.long_rtk = {}  # photo -> [(x, y, altitude NGF)] des photos de sa séquence alentour (_track_line)
-        self.long_tracks = {}  # photo -> trajectoire de la caméra autour d'elle (_track_line), None pendant la lecture
-        self.edge_zone = self.EDGE_ZONE
-        self.edge_bridges = False  # profil autorisé sur les ponts (options avancées du profil, set_edge_bridges)
-        self.edge_along = self.EDGE_ALONG  # coupes retenues (options avancées du profil, set_edge_along)
-        self.bdtopo = {}  # (couche BD TOPO, maille) -> objets lus (voir _bdtopo)
-        self.fall_error = {}  # maille -> raison du dernier échec de lecture des tronçons (dite dans le message)
-        self.fall_retry = {}  # maille -> instant du nouvel essai après un échec de lecture des tronçons
-        self.bdtopo_retry = {}  # (couche BD TOPO, maille) -> instant du nouvel essai après un échec
         # Longueurs mesurées sur la vue du dessus (src/dessus.js), mode « carte » : rien à viser dans la photo
         # Longueurs et surfaces de la carte : {"ends": [[lon, lat], …] (2 points ; une surface : son contour ouvert),
         # "valeur_m" (une surface : son périmètre), "incert_m", "photos", "commentaire", "surface_m2" (surfaces seules)}
@@ -197,33 +191,9 @@ class App(Pose, Chutes, Nez, session.Session):
         self.overlay_ground = {}  # (lon, lat) -> altitude LiDAR HD ou None (absente), sommets et caméras (_overlay_ground)
         self.overlay_asked = set()  # (lon, lat) dont l'altitude est en cours de lecture
         self.point_ground = {}  # (lon, lat caméra, lon, lat point) -> (z caméra, z point) ou None (_point_ground)
-        self.nose_ground = {}  # (lon, lat, axe, direction, d) -> (source, sigma, [(décalage, dz)]), {} en lecture, None indisponible (_nose_ground)
-        self.nose_ground_last = None  # (caméra et distance, relief) du dernier relief lu : sert pendant le glissement de la rotation
-        self.tilt_reasons = {}  # photo -> raison de l'échec de l'inclinaison automatique (ticket #29)
-        self.birdeye_loose = {}  # photo -> verticales refusées pour les mesures, gardées pour la vue du dessus (web_tilt.LOOSE_SIGMA)
-        self.birdeye_ground = {}  # photo -> ce que la vue du dessus applique : {up, sigma, manual, height, height_sigma, ground} (birdeye_tilt_set)
-        self.tilts.run = self._run_tilt
-        # Inclinaison par le terrain hors agglomération, expérimentale (option, voir web_terrain)
-        self.terrain_relay = False
-        self.relay_tilts = {}  # photo -> inclinaison par le terrain (dict comme Calibration.auto_tilt)
-        self.birdeye_items, self.birdeye_checks = [], (autotilt.TiltChecker(), autotilt.TiltChecker())  # voir birdeye_neighbours
-        for checker in (self.tilts, *self.birdeye_checks):
-            checker.relief = autotilt.fetch_relief  # diagnostic du relief devant la caméra (rang 6 « route », core/relief.py)
-        for checker in self.birdeye_checks:
-            checker.roads = self.roads  # LiDAR sous l'emprise d'un pont voisin écarté
-        self.birdeye_pitch = {}  # photo -> tangage lu sur ses raccords par la vue du dessus, relatif à la route, en degrés (birdeye_tilt_set ; 60 au plus)
-        self.birdeye_far_items = []  # voir birdeye_far
-        self.relay_pending = {}  # photo -> étape du calcul en cours
-        self.relay_failed = {}  # photo -> raison de l'échec
-        self.relay_models = {}  # séquence -> références, modèle (web_terrain.model), raison d'un échec
-        self._core_auto_tilt = self.calibration.auto_tilt
-        self.calibration.auto_tilt = self._auto_tilt
-        # Sources d'inclinaison de l'hôte, rangées par Calibration.tilt (ordre unique : voir sa docstring)
-        self.calibration.ground_tilt = self._ground_tilt
-        self.calibration.seam_tilt = self._seam_tilt
-        self.calibration.loose_tilt = self._loose_tilt
-        self.calibration.route_tilt = self._route_tilt
-        self.calibration.campaign_tilt = self._campaign_tilt
+        self.nez = Nez(self)
+        self.pose = Pose(self)
+        self.chutes = Chutes(self)
         # Relevé d'objets (mode "releve" de la page) : le mode « tri » du cœur (points gardés), chacun gardé avec les champs saisis par l'utilisateur (values["releve"])
         self.releve = False
 
@@ -259,7 +229,7 @@ class App(Pose, Chutes, Nez, session.Session):
         placed = self._tilt_pending() and len(self.tilt_clicks) == 2
         # tilt_placed : pied et sommet placés (bouton montré) ; tilt_ready : et l'objet serait accepté (bouton actif)
         out = dict(super().state(), tilt_placed=placed, tilt_ready=placed and self._tilt_problem() is None)
-        out["tilt_reason"] = self._tilt_reason()
+        out["tilt_reason"] = self.pose._tilt_reason()
         out["height"] = self._height_card()
         # Effacer, Refaire, Tout effacer : grisés quand ils n'auraient pas d'effet
         single = self.releve_single()  # relevé : objet sur cette seule photo, à proposer avec sa précision
@@ -267,12 +237,75 @@ class App(Pose, Chutes, Nez, session.Session):
         out.update(can_undo=self._can_undo(), can_redo=bool(self.redo_stack) and self._redo_state() == self.redo_key,
                    can_clear=self._can_clear())
         if self.item:  # inclinaison de la ligne d'état : textes du web (_tilt_line), pas ceux du cœur
-            text, alert = self._tilt_line()
+            text, alert = self.pose._tilt_line()
             quality = precision.state_text(self.quality, metadata.item_accuracy(self.item), (text, False))
             out["quality"] = "⚠ " + quality if alert and not quality.startswith("⚠") else quality
             out["quality"] = self._bridge_note(out["quality"])
-            out["camera_used"] = self._camera_used(self.item)
+            out["camera_used"] = self.pose._camera_used(self.item)
         return json.dumps(out)
+
+    def _lights(self, pic):
+        return self.pose._lights(pic, super()._lights(pic))
+
+    def _mount_height(self, item):
+        return self.pose._mount_height(item)
+
+    def set_terrain_relay(self, on):
+        return self.pose.set_terrain_relay(on)
+
+    def birdeye_request(self):
+        return self.pose.birdeye_request()
+
+    def birdeye_neighbours(self, items_json):
+        return self.pose.birdeye_neighbours(items_json)
+
+    def birdeye_far(self, items_json):
+        return self.pose.birdeye_far(items_json)
+
+    def birdeye_impossible(self, pic):
+        return self.pose.birdeye_impossible(pic)
+
+    def birdeye_pose(self):
+        return self.pose.birdeye_pose()
+
+    def tilt_confidence_of(self, pic, item=None):
+        return self.pose.tilt_confidence_of(pic, item)
+
+    def fall(self):
+        return self.chutes.fall()
+
+    def fall_json(self):
+        return self.chutes.fall_json()
+
+    def use_bridge_lidar(self, key, answer):
+        return self.chutes.use_bridge_lidar(key, answer)
+
+    def use_fall_setting(self):
+        return self.chutes.use_fall_setting()
+
+    def set_edge_zone(self, metres):
+        return self.chutes.set_edge_zone(metres)
+
+    def set_edge_along(self, alongs):
+        return self.chutes.set_edge_along(alongs)
+
+    def set_edge_bridges(self, allowed):
+        return self.chutes.set_edge_bridges(allowed)
+
+    def request_edges(self):
+        return self.chutes.request_edges()
+
+    def edges_ready(self):
+        return self.chutes.edges_ready()
+
+    def use_manual_edges(self, frame, edges):
+        return self.chutes.use_manual_edges(frame, edges)
+
+    def use_manual_shoulders(self, frame, widths):
+        return self.chutes.use_manual_shoulders(frame, widths)
+
+    def use_manual_talus(self, frame, taluses):
+        return self.chutes.use_manual_talus(frame, taluses)
 
     def _bridge_note(self, quality):
         """Ligne « Position » + « sur un pont (détecté) » quand le mode « sur un pont » est actif (activé tout seul d'après la BD TOPO,
@@ -280,8 +313,8 @@ class App(Pose, Chutes, Nez, session.Session):
         return quality + " · sur un pont (détecté)" if self.bridge else quality
 
     # Confiance de l'inclinaison des mesures (Calibration.confidence) : état de la photo du premier clic, gardé sur la mesure
-    CONFIDENCE_TEXT = {"confirmee": "inclinaison confirmée", "desaccord": "inclinaison en désaccord",
-                       "non_verifiable": "inclinaison non vérifiable", "pont": "pont : inclinaison non vérifiable"}
+    CONFIDENCE_TEXT: ClassVar[dict] = {"confirmee": "inclinaison confirmée", "desaccord": "inclinaison en désaccord",
+                                       "non_verifiable": "inclinaison non vérifiable", "pont": "pont : inclinaison non vérifiable"}
 
     def _recompute(self, pics=None, force_reference=False):
         super()._recompute(pics, force_reference)
@@ -338,7 +371,7 @@ class App(Pose, Chutes, Nez, session.Session):
         lon, lat, values = self.points[k]
         if "releve" in values and self.item:
             camera = [float(v) for v in self.item["geometry"]["coordinates"][:2]]
-            x, y = triangulation._local(lon, lat, *camera)
+            x, y = triangulation.local(lon, lat, *camera)
             if math.hypot(x, y) <= self.OVERLAY_REACH:
                 view = self.point_views.get(values["nom"], {}).get(self._here())
                 alt = (host.ngf_altitude(*camera, metadata.item_altitude(self.item))
@@ -430,7 +463,7 @@ class App(Pose, Chutes, Nez, session.Session):
         la caméra affichée (caméras à la hauteur de celle-ci, au-dessus d'un sol plat)."""
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         height = self._camera_height()
-        sx, sy = triangulation._local(s["lon"], s["lat"], lon, lat)
+        sx, sy = triangulation.local(s["lon"], s["lat"], lon, lat)
         a, e = math.radians(s["heading"]), math.radians(s.get("elev") or 0.0)
         reach = 80.0 if e >= -0.002 else min(80.0, height / -math.tan(e) * 1.2 + 1.0)
         reach = max(reach, EPIPOLAR_START * 1.5)
@@ -559,17 +592,17 @@ class App(Pose, Chutes, Nez, session.Session):
             if "releve" in values:  # objet relevé : son nom, sa précision et son premier champ
                 first = next((v for v in values["releve"].values() if v not in (None, "")), None)
                 where = "sur la carte" if values["nb_visees"] == 0 else measures.pm(values["incert_m"])
-                r = dict(r, releve=True, lonlat=[lon, lat], text="Objet {} {}{}".format(
-                    name, where, "" if first is None else " — {}".format(_field_text(first))))
+                suffix = "" if first is None else f" — {_field_text(first)}"
+                r = dict(r, releve=True, lonlat=[lon, lat], text=f"Objet {name} {where}{suffix}")
                 out.append(r)
             elif name in under or name == current:
                 out += [r] + under.pop(name, [])
         for subs in under.values():
             orphans += [dict(r, sous=False) for r in subs]
         lengths = [{"id": k, "kind": "longueur",
-                    "text": ("▱ {} (carte)".format(_area_text(v["surface_m2"])) if "surface_m2" in v
-                             else "↔ {} ({})".format(_length_text(v["valeur_m"], v["incert_m"]),
-                                                     "visionneuse" if v.get("origine") == "visionneuse" else "carte")),
+                    "text": (f"▱ {_area_text(v['surface_m2'])} (carte)" if "surface_m2" in v
+                             else f"↔ {_length_text(v['valeur_m'], v['incert_m'])} "
+                                  f"({'visionneuse' if v.get('origine') == 'visionneuse' else 'carte'})"),
                     "comment": v["commentaire"]} for k, v in enumerate(self.map_lengths)]
         return json.dumps(out + orphans + lengths)
 
@@ -590,7 +623,7 @@ class App(Pose, Chutes, Nez, session.Session):
         # Le point de référence (triangulé), puis pour chaque mesure son sommet (cliqué sur la photo)
         # et, dessous, la mesure elle-même
         rows = [{"kind": "point", "point": name, "mesure": "Point de référence, triangulé", "valeur": "",
-                 "incert": "" if values["incert_m"] is None else "± {} m".format(measures._num(values["incert_m"], 2)),
+                 "incert": "" if values["incert_m"] is None else f"± {measures._num(values['incert_m'], 2)} m",
                  "commentaire": values.get("commentaire", "")}]
         texts, lonlats = [], [(lon, lat)]
         for m in found:
@@ -598,9 +631,9 @@ class App(Pose, Chutes, Nez, session.Session):
             end_name = end["name"] if end else "?"
             rows.append({"kind": "point", "point": end_name, "valeur": "", "incert": "", "commentaire": "",
                          "mesure": "Sommet, cliqué sur la photo"})
-            rows.append({"kind": "mesure", "point": "{} ↕ {}".format(name, end_name),
-                         "mesure": "Hauteur entre {} et {}".format(name, end_name),
-                         "valeur": "{} m".format(measures._num(r["value"], 2)),
+            rows.append({"kind": "mesure", "point": f"{name} ↕ {end_name}",
+                         "mesure": f"Hauteur entre {name} et {end_name}",
+                         "valeur": f"{measures._num(r['value'], 2)} m",
                          "incert": "non calculable" if r["uncertainty"] is None else f"± {measures._num(r['uncertainty'], 2)} m",
                          "commentaire": getattr(m, "comment", "")})
             texts.append(self._fiche_note(m, rows[-1]["point"]))
@@ -624,7 +657,7 @@ class App(Pose, Chutes, Nez, session.Session):
         item = self.photo_items.get(m.clicks[0].get("pic"))
         height, source, _ = self.camera_of(item, self.precision.known(item)) if item else (self.tool.camera_height, None, 0)
         parts = ["objet à {} m de la photo".format(measures._num(m.result["ranges"][0], 1)),
-                 "caméra à {} m ({})".format(measures._num(height, 2), self.CAMERA_LABELS.get(source, "réglage"))]
+                 "caméra à {} m ({})".format(measures._num(height, 2), Pose.CAMERA_LABELS.get(source, "réglage"))]
         return label, parts
 
     def fiche_frame(self, k):
@@ -802,7 +835,7 @@ class App(Pose, Chutes, Nez, session.Session):
 
     # Panneau « Calage manuel » : jugement des verticales de la photo (calibration.vertical_report) --------------------
     CALAGE_PICK = 1.5  # degrés : clic dans la photo à moins de cette distance d'une verticale = la choisir dans le panneau
-    CALAGE_COLORS = {"bon": "#8ee8ff", "douteux": "#ffb74d", "aberrante": "#ff5252", None: "#8ee8ff"}
+    CALAGE_COLORS: ClassVar[dict] = {"bon": "#8ee8ff", "douteux": "#ffb74d", "aberrante": "#ff5252", None: "#8ee8ff"}
 
     def _calage_pic(self):
         return (self.item or {}).get("id")
@@ -819,7 +852,7 @@ class App(Pose, Chutes, Nez, session.Session):
         loose, et sa propre inclinaison : pitch, roll, sigma, segments, et les indicateurs de qualité edges, gap, sigma_pitch, sigma_roll, fragile, fragile_reason : null sur les anciennes entrées) et confidence (confiance de l'inclinaison retenue, voir
         tilt_confidence_of ; null sans inclinaison), roll_label et profile (profil de campagne de la photo affichée : id, label, first, end, method, provenance ; null sans profil)."""
         pic = self._calage_pic()
-        out = {"manual": None, "retained": None, "confidence": None, "roll_label": self._roll_label(self.item), "pitch_label": self._pitch_label(self.item), "profile": self._profile_info(self.item), "auto": {"available": False, "off": False, "count": None, "loose": False}}
+        out = {"manual": None, "retained": None, "confidence": None, "roll_label": self.pose._roll_label(self.item), "pitch_label": self.pose._pitch_label(self.item), "profile": self.pose._profile_info(self.item), "auto": {"available": False, "off": False, "count": None, "loose": False}}
         if not pic:
             return json.dumps(out)
         report = self._calage_report()
@@ -838,7 +871,7 @@ class App(Pose, Chutes, Nez, session.Session):
         out["confidence"] = self.tilt_confidence_of(pic, self.item)  # indicateur de confiance (Calibration.confidence)
         entry = self.calibration.auto.get(pic) or {}
         found = entry.get("verticals")
-        loose = self.birdeye_loose.get(pic)
+        loose = self.pose.birdeye_loose.get(pic)
         out["auto"] = {"available": bool(found or loose), "off": pic in self.calibration.auto_off,
                        "count": found["count"] if found else None, "loose": not found and bool(loose)}
         own = found or loose  # sa propre inclinaison, retenue ou non
@@ -873,7 +906,7 @@ class App(Pose, Chutes, Nez, session.Session):
         photo) à CALAGE_PICK° au plus, sinon -1."""
         best, here = -1, math.inf
         for k, points in enumerate(self._calage_lines()):
-            for (y1, p1), (y2, p2) in zip(points, points[1:]):
+            for (y1, p1), (y2, p2) in itertools.pairwise(points):
                 d = _segment_gap(math.degrees(yaw), math.degrees(pitch), math.degrees(y1), math.degrees(p1),
                                  math.degrees(y2), math.degrees(p2))
                 if d < here:
@@ -882,7 +915,7 @@ class App(Pose, Chutes, Nez, session.Session):
 
     def calage_remove(self, index):
         """Retire la verticale n° index de la photo : inclinaison et ce qui en dépend recalculés."""
-        return self._calage_remove([int(index)], "Verticale {} retirée.".format(int(index) + 1))
+        return self._calage_remove([int(index)], f"Verticale {int(index) + 1} retirée.")
 
     def calage_drop_outliers(self):
         """Retire les verticales jugées aberrantes de la photo."""
@@ -914,7 +947,7 @@ class App(Pose, Chutes, Nez, session.Session):
         try:
             self.calibration.remove_verticals(pic, indices)
         except calibration.CalibrationError as exc:
-            self.message = "Verticale non retirée : {}".format(exc)
+            self.message = f"Verticale non retirée : {exc}"
             return self.status()
         self.calage_sel = self.calage_hover = None
         self._calibration_changed({pic})
@@ -1016,7 +1049,7 @@ class App(Pose, Chutes, Nez, session.Session):
             return "null"
         here_lon, here_lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         lon, lat = float(lon), float(lat)
-        x, y = triangulation._local(lon, lat, here_lon, here_lat)
+        x, y = triangulation.local(lon, lat, here_lon, here_lat)
         ground = self._point_ground(here_lon, here_lat, lon, lat)  # (sol caméra, sol du point) ou None
         drop = self._camera_height() - float(up) + (ground[0] - ground[1] if ground else 0.0)
         v = self._view_of(math.degrees(math.atan2(x, y)), -math.degrees(math.atan2(drop, max(math.hypot(x, y), 0.5))))
@@ -1048,13 +1081,14 @@ class App(Pose, Chutes, Nez, session.Session):
             return "[]"
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         k = math.cos(math.radians(lat))
-        reach = self.OVERLAY_REACH / 111320.0
+        reach = self.OVERLAY_REACH / triangulation.METERS_PER_DEG
         near = [(i, kind, pts) for i, kind, pts in self.overlay
                 if any(abs(p[1] - lat) < reach and abs(p[0] - lon) * k < reach for p in pts)]
         ground = self._overlay_ground(lon, lat, near)  # {(lon, lat): z}, sol sous la caméra en (lon, lat)
         if (lon, lat) not in ground:  # sol de la caméra en cours de lecture : rien, plutôt qu'à plat puis un saut
             return "[]"
         height, base = self._camera_height(), ground[(lon, lat)]
+        project = self._view_projector()
         out = []
         for i, kind, pts in near:
             if any((p[0], p[1]) in self.overlay_asked for p in pts):  # sommet en cours de lecture : dessiné à son arrivée
@@ -1062,10 +1096,10 @@ class App(Pose, Chutes, Nez, session.Session):
             views, dist = [], None
             for plon, plat, z in pts:
                 z = z if z is not None else ground.get((plon, plat))
-                x, y = triangulation._local(plon, plat, lon, lat)
+                x, y = triangulation.local(plon, plat, lon, lat)
                 drop = height + base - z if base is not None and z is not None else height  # sinon : à plat
-                v = self._view_of(math.degrees(math.atan2(x, y)), -math.degrees(math.atan2(drop, max(math.hypot(x, y), 0.5))))
-                views.append([v["yaw"], v["pitch"]])
+                yaw, pitch = project(math.degrees(math.atan2(x, y)), -math.degrees(math.atan2(drop, max(math.hypot(x, y), 0.5))))
+                views.append([yaw, pitch])
                 dist = math.hypot(x, y) if dist is None else min(dist, math.hypot(x, y))
             out.append({"id": i, "kind": kind, "points": views, "dist": round(dist, 1)})
         out.sort(key=lambda o: o["dist"])
@@ -1075,7 +1109,7 @@ class App(Pose, Chutes, Nez, session.Session):
         """Altitudes LiDAR HD sous la caméra et sous les sommets proches sans z (à une fois et demie OVERLAY_REACH) :
         {(lon, lat): z}, gardées pour toute la couche (les objets ne bougent pas : photo suivante de la séquence sans
         relecture) ; seuls les points pas encore lus sont demandés, OVERLAY_MAX au plus par photo. Absente : None."""
-        k, reach = math.cos(math.radians(lat)), 1.5 * self.OVERLAY_REACH / 111320.0
+        k, reach = math.cos(math.radians(lat)), 1.5 * self.OVERLAY_REACH / triangulation.METERS_PER_DEG
         known, asked = self.overlay_ground, self.overlay_asked
         points = [p for p in dict.fromkeys([(lon, lat)] + [
             (p[0], p[1]) for _, _, pts in near for p in pts
@@ -1198,16 +1232,15 @@ class App(Pose, Chutes, Nez, session.Session):
             return super()._calibration_text()
         n = len(self.calibration.verticals.get(self.item.get("id"), [])) + 1
         if self.tilt_sel is not None:
-            return "{} de l'objet {} sélectionné : cliquez sa position exacte.".format(
-                "Pied" if self.tilt_sel == 0 else "Sommet", n)
+            return f"{'Pied' if self.tilt_sel == 0 else 'Sommet'} de l'objet {n} sélectionné : cliquez sa position exacte."
         if len(self.tilt_clicks) == 1:
-            return ("Calage de l'inclinaison, objet {} : cliquez maintenant son sommet, le plus haut possible sur "
-                    "la même verticale (zoomez pour être précis).").format(n)
+            return (f"Calage de l'inclinaison, objet {n} : cliquez maintenant son sommet, le plus haut possible sur "
+                    "la même verticale (zoomez pour être précis).")
         problem = self._tilt_problem()
         if problem:
-            return "Objet {} : {}".format(n, problem)
-        return ("Objet {} : pied et sommet placés. Pour en déplacer un, cliquez sa croix puis sa position exacte ; "
-                "sinon « ✔ Valider l'objet vertical ».").format(n)
+            return f"Objet {n} : {problem}"
+        return (f"Objet {n} : pied et sommet placés. Pour en déplacer un, cliquez sa croix puis sa position exacte ; "
+                "sinon « ✔ Valider l'objet vertical ».")
 
     # État remis par Ctrl+Y : listes copiées (les objets gardés tels quels : « Effacer » ne fait que
     # les retirer), sauf le calage du cap et de la position (CalibrationTool), non rétabli
@@ -1337,13 +1370,21 @@ class App(Pose, Chutes, Nez, session.Session):
         self.map_lengths.append({"ends": [[lon1, lat1], [lon2, lat2]], "valeur_m": float(value), "incert_m": sigma,
                                  "photos": photos, "commentaire": "",
                                  "date_mesure": datetime.now().isoformat(timespec="seconds")})
-        self.message = "Longueur sur la carte : {}.".format(_length_text(value, sigma))
+        self.message = f"Longueur sur la carte : {_length_text(value, sigma)}."
         return self.status()
 
     def set_nose_tool(self, on):
         """Largeur de la visionneuse activée ou non (src/nez.js) : « Annuler » en retire alors la dernière largeur validée."""
         self.nose_tool = bool(on)
         return self.status()
+
+    def birdeye_tilt_set(self, pic, tilt_json):
+        """Façade vers Nez.birdeye_tilt_set (appelée par src/dessus.js)."""
+        return self.nez.birdeye_tilt_set(pic, tilt_json)
+
+    def nose_line(self, distance=None, rotation=0.0, relief=True):
+        """Façade vers Nez.nose_line (appelée par src/nez.js)."""
+        return self.nez.nose_line(distance, rotation, relief)
 
     def nose_widths(self):
         """Nombre de largeurs de la visionneuse gardées (src/nez.js : « Valider la mesure » redevient actif si elle est retirée)."""
@@ -1364,20 +1405,20 @@ class App(Pose, Chutes, Nez, session.Session):
                                  "incert_m": float(sigma), "photos": photo, "commentaire": "", "origine": "visionneuse",
                                  "inclinaison_source": tilt_source or None,
                                  "date_mesure": datetime.now().isoformat(timespec="seconds")})
-        self.message = "Largeur gardée : {}.".format(_length_text(value, float(sigma)))
+        self.message = f"Largeur gardée : {_length_text(value, float(sigma))}."
         return self.status()
 
     def add_map_area(self, ring):
         """Surface tracée sur la carte (≥ 3 sommets, texte JSON [[lon, lat], …], contour ouvert) : aire (m²) et périmètre (m)
         sur le plan local du premier sommet. Pas d'incertitude (fond de carte ou image du dessus, sans calcul d'erreur)."""
         pts = json.loads(ring)
-        local = [triangulation._local(lon, lat, *pts[0]) for lon, lat in pts]
+        local = [triangulation.local(lon, lat, *pts[0]) for lon, lat in pts]
         pairs = list(zip(local, local[1:] + local[:1]))
         area = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairs)) / 2
         self.map_lengths.append({"ends": pts, "valeur_m": sum(math.hypot(x2 - x1, y2 - y1) for (x1, y1), (x2, y2) in pairs),
                                  "incert_m": None, "photos": "", "commentaire": "", "surface_m2": area,
                                  "date_mesure": datetime.now().isoformat(timespec="seconds")})
-        self.message = "Surface sur la carte : {}.".format(_area_text(area))
+        self.message = f"Surface sur la carte : {_area_text(area)}."
         return self.status()
 
     def delete_result(self, kind, ident):
@@ -1450,7 +1491,7 @@ class App(Pose, Chutes, Nez, session.Session):
         for choice in guide["choices"]:
             if choice["lon"] is None:
                 continue
-            x, y = triangulation._local(lon, lat, choice["lon"], choice["lat"])
+            x, y = triangulation.local(lon, lat, choice["lon"], choice["lat"])
             dist = math.hypot(x, y)
             alt = base.get("alt")
             sim = dict(base, pic=choice["id"], lon=choice["lon"], lat=choice["lat"],
@@ -1588,7 +1629,7 @@ class App(Pose, Chutes, Nez, session.Session):
                 "horiz_m": num(d["horizontal"]), "vert_m": num(d["vertical"]),
                 "long_route_m": num(d["along"]), "travers_m": num(d["across"]),
                 "dist_photo_m": num(max(r["ranges"]), 1), "camera_m": num(height, 2),
-                "camera_calee": self.CAMERA_CODES.get(source, 0),
+                "camera_calee": Pose.CAMERA_CODES.get(source, 0),
                 "recales": len(m.overrides),
                 "photos": ",".join(dict.fromkeys(c.get("pic") or "" for c in m.clicks)),
                 "date_mesure": m.date_mesure,
@@ -1601,7 +1642,7 @@ class App(Pose, Chutes, Nez, session.Session):
                 "confiance_inclinaison": (getattr(m, "confiance", None) or {}).get("etat"),
                 "ecart_tangage": num((getattr(m, "confiance", None) or {}).get("ecart_tangage"), 2),
                 "ecart_roulis": num((getattr(m, "confiance", None) or {}).get("ecart_roulis"), 2),
-                "profil": (self._profile(item) or {}).get("id") if item else None,  # profil de campagne de la photo (web_profils), en dernier
+                "profil": (self.pose._profile(item) or {}).get("id") if item else None,  # profil de campagne de la photo (web_profils), en dernier
             }))
         for lon, lat, values in self.points:
             if "releve" not in values:  # objets relevés : export à part, gardés à part dans le navigateur
@@ -1753,8 +1794,8 @@ def _densified(pts, step):
     """Ligne [(lon, lat, z ou None)] redécoupée tous les step m au plus (z interpolé s'il est connu aux
     deux bouts) : elle suit le terrain entre ses sommets."""
     out = [pts[0]]
-    for (lon1, lat1, z1), (lon2, lat2, z2) in zip(pts, pts[1:]):
-        x, y = triangulation._local(lon2, lat2, lon1, lat1)
+    for (lon1, lat1, z1), (lon2, lat2, z2) in itertools.pairwise(pts):
+        x, y = triangulation.local(lon2, lat2, lon1, lat1)
         n = min(200, int(math.hypot(x, y) // step))
         for j in range(1, n + 1):
             t = j / (n + 1)

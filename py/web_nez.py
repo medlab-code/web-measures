@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """« Largeur dans la visionneuse » (expérimental, piste P22 de docs/analyses/pistes-profil.md) : droite tracée au sol juste devant le
-nez du véhicule, perpendiculaire à la trajectoire de la séquence, vue dans la photo affichée (src/nez.js). Nez est une base de
-web_app.App : ses méthodes lisent l'état de l'application (self)."""
+nez du véhicule, perpendiculaire à la trajectoire de la séquence, vue dans la photo affichée (src/nez.js). Nez est un composant de
+web_app.App (self.nez) : ses méthodes lisent l'état de l'application (self.app)."""
 
 import json
 import math
@@ -23,7 +23,14 @@ NOSE_FLAT = "plat (relief indisponible)"  # source du sol quand le MNT manque ou
 
 
 class Nez:
-    """Droite au sol devant le véhicule (voir web_app.App)."""
+    """Droite au sol devant le véhicule (composant de web_app.App)."""
+
+    def __init__(self, app=None):
+        self.app = app
+        self.nose_ground = {}  # (lon, lat, axe, direction, d) -> (source, sigma, [(décalage, dz)]), {} en lecture, None indisponible (_nose_ground)
+        self.nose_ground_last = None  # (caméra et distance, relief) du dernier relief lu : sert pendant le glissement de la rotation
+        self.birdeye_ground = {}  # photo -> ce que la vue du dessus applique : {up, sigma, manual, height, height_sigma, ground} (birdeye_tilt_set)
+        self.birdeye_pitch = {}  # photo -> tangage lu sur ses raccords par la vue du dessus, relatif à la route, en degrés (birdeye_tilt_set ; 60 au plus)
 
     def _nose_tilt(self):
         """(source, incertitude en degrés ou None) de l'inclinaison de la photo affichée : celle de Calibration.tilt, l'ordre
@@ -31,7 +38,7 @@ class Nez:
         élargi, roulis par défaut de la campagne seul) ; « aucune » sans inclinaison. La droite est projetée avec elle (_view_of), comme les
         mesures. Les verticales sont lancées par birdeye_request (calcul en arrière-plan, le même que pour la vue du dessus,
         gardé par photo dans Calibration.auto)."""
-        tilt = self.calibration.tilt(self.item.get("id"))
+        tilt = self.app.calibration.tilt(self.app.item.get("id"))
         return (tilt["source"], tilt["sigma"]) if tilt else ("aucune", None)
 
     def birdeye_tilt_set(self, pic, tilt_json):
@@ -64,7 +71,8 @@ class Nez:
             tilt = {"up": [round(float(v), 6) for v in tilt["up"]] if tilt.get("up") else None,
                     "sigma": round(float(tilt.get("sigma") or 0.0), 2), "manual": bool(tilt.get("manual")),
                     "height": round(float(height), 3) if height else None,
-                    "height_sigma": round(float(tilt.get("height_sigma") or 0.0), 3), "ground": ground}
+                    "height_sigma": round(float(tilt.get("height_sigma") or 0.0), 3), "ground": ground,
+                    "flat": bool(tilt.get("flat"))}
             changed = self._set_pitch_read(pic, tilt_pitch)
             old = self.birdeye_ground.get(pic)
             changed = changed or {k: v for k, v in (old or {}).items() if k != "route"} != tilt
@@ -74,11 +82,11 @@ class Nez:
                 while len(self.birdeye_ground) > 20:
                     del self.birdeye_ground[next(iter(self.birdeye_ground))]
                 if not changed:  # seule la route de la confiance a changé : ni mesures ni droite à refaire, seulement leur confiance
-                    self._stamp_confidence({pic})
-                    self.notify()
+                    self.app._stamp_confidence({pic})
+                    self.app.notify()
         if changed:
-            self._recompute({pic})
-            self.notify()
+            self.app._recompute({pic})
+            self.app.notify()
         return changed
 
     def _set_pitch_read(self, pic, read):
@@ -109,7 +117,7 @@ class Nez:
             return None
         n, step = g["n"], g["step"]
         radius = (n - 1) * step / 2
-        ox, oy = triangulation._local(lon, lat, g["lon"], g["lat"])  # caméra dans le repère du centre du maillage
+        ox, oy = triangulation.local(lon, lat, g["lon"], g["lat"])  # caméra dans le repère du centre du maillage
         a, b = math.radians(axis), math.radians(along)
         half = int(NOSE_REACH / NOSE_GROUND_STEP)
         out = []
@@ -134,12 +142,12 @@ class Nez:
         bird = self.birdeye_ground.get((item or {}).get("id"))
         if bird and bird.get("height"):
             return bird["height"], "vue du dessus", bird["height_sigma"] or web_profils.HEIGHT_SIGMA_DEFAULT
-        return self.camera_of(item, self.quality)
+        return self.app.camera_of(item, self.app.quality)
 
     def _nose_axis(self):
         """Axe de la séquence (cap en degrés) à la photo affichée : entre ses voisines, sinon le cap de la photo."""
-        axis = self._axis(self.item)
-        return axis if axis is not None else self._heading()
+        axis = self.app._axis(self.app.item)
+        return axis if axis is not None else self.app._heading()
 
     def _nose_axis_at(self, d):
         """(cap en degrés, écart au cap de la photo) de la trajectoire à `d` m devant la caméra, là où est tracée la droite :
@@ -150,8 +158,8 @@ class Nez:
         θ0), c = cap de la corde (écarts ramenés à ±180°), |θ1 - θ0| borné à 45°. Pas besoin de la suivante de la suivante.
         Axe de la photo si la suivante manque ou est à moins de 1 m ou à plus de 20 m."""
         axis = self._nose_axis()
-        item = self.item
-        following = self.neighbours.get(metadata.id_from_href(metadata.item_link(item, "next")))
+        item = self.app.item
+        following = self.app.neighbours.get(metadata.id_from_href(metadata.item_link(item, "next")))
         if not following:
             return axis, 0.0
         try:
@@ -159,8 +167,7 @@ class Nez:
             there = [float(v) for v in following["geometry"]["coordinates"][:2]]
         except (KeyError, TypeError, ValueError):
             return axis, 0.0
-        east = (there[0] - here[0]) * math.cos(math.radians(here[1])) * 111320.0
-        north = (there[1] - here[1]) * 111320.0
+        east, north = triangulation.local(there[0], there[1], here[0], here[1])
         gap = math.hypot(east, north)
         if not 1.0 <= gap <= 20.0:
             return axis, 0.0
@@ -181,11 +188,16 @@ class Nez:
             ground = self.nose_ground[key]
             if ground:
                 self.nose_ground_last = (base, ground)
-            return (ground or None), ground == {}
+                return ground, False
+            if ground == {}:
+                last = self.nose_ground_last
+                if last and last[0][:3] == base[:3]:
+                    return last[1], True
+            return None, ground == {}
         if not read:
             # glissement de la rotation : pas de nouvelle lecture, relief déjà lu pour cette caméra à l'angle précédent
             # (ou à la distance précédente : glissement de la droite en profondeur, relief approché en attendant)
-            last = getattr(self, "nose_ground_last", None)
+            last = self.nose_ground_last
             if last and last[0][:3] == base[:3]:
                 return last[1], False
             ground = self.nose_ground.get(key)
@@ -210,13 +222,18 @@ class Nez:
         ground = self.nose_ground.get(key)
         if ground:
             self.nose_ground_last = (base, ground)
-        return (ground or None), ground == {}
+            return ground, False
+        if ground == {}:
+            last = self.nose_ground_last
+            if last and last[0][:3] == base[:3]:
+                return last[1], True
+        return None, ground == {}
 
     def _neighbours_here(self):
         """Vrai si la précédente et la suivante de la photo affichée (celles qui existent) sont chargées : l'axe est alors définitif."""
         for rel in ("prev", "next"):
-            nid = metadata.id_from_href(metadata.item_link(self.item, rel))
-            if nid and nid not in self.neighbours:
+            nid = metadata.id_from_href(metadata.item_link(self.app.item, rel))
+            if nid and nid not in self.app.neighbours:
                 return False
         return True
 
@@ -224,11 +241,11 @@ class Nez:
         """Écart (m) entre la photo `item` (par défaut l'affichée) et la suivante de la séquence, d'après leurs positions ; None si la
         suivante n'est pas connue (pas chargée, absente) ou si l'écart est hors de 1 à 20 m (même garde que _nose_axis_at). Pour une
         autre photo que l'affichée (voisine de la vue du dessus), la suivante peut être l'affichée ou une voisine de la vue du dessus."""
-        item = item or self.item
+        item = item or self.app.item
         following_id = metadata.id_from_href(metadata.item_link(item, "next"))
-        following = self.neighbours.get(following_id)
-        if not following and item is not self.item:  # voisine de la vue du dessus : sa suivante est l'affichée ou une autre voisine
-            following = next((i for i in [self.item, *self.birdeye_items, *self.birdeye_far_items] if i and i.get("id") == following_id), None)
+        following = self.app.neighbours.get(following_id)
+        if not following and item is not self.app.item:  # voisine de la vue du dessus : sa suivante est l'affichée ou une autre voisine
+            following = next((i for i in [self.app.item, *self.app.pose.birdeye_items, *self.app.pose.birdeye_far_items] if i and i.get("id") == following_id), None)
         if not following:
             return None
         try:
@@ -236,7 +253,7 @@ class Nez:
             there = [float(v) for v in following["geometry"]["coordinates"][:2]]
         except (KeyError, TypeError, ValueError):
             return None
-        gap = math.hypot((there[0] - here[0]) * math.cos(math.radians(here[1])) * 111320.0, (there[1] - here[1]) * 111320.0)
+        gap = math.hypot(*triangulation.local(there[0], there[1], here[0], here[1]))
         return gap if 1.0 <= gap <= 20.0 else None
 
     def _nose_range(self, mount, item=None):
@@ -251,7 +268,7 @@ class Nez:
     def _nose_confidence(self, item):
         """Confiance de l'inclinaison de la photo (Calibration.confidence) pour l'encart de la droite : {etat, ecart_tangage,
         ecart_roulis} (écarts en degrés, arrondis) ou None sans inclinaison."""
-        got = self.tilt_confidence_of(item.get("id"), item)
+        got = self.app.pose.tilt_confidence_of(item.get("id"), item)
         if not got:
             return None
         return {"etat": got["state"], "ecart_tangage": None if got["d_pitch"] is None else round(got["d_pitch"], 2),
@@ -271,16 +288,16 @@ class Nez:
         avance vers l'avant) tourne la droite autour de son point au droit de la caméra (x = 0), dans le plan du sol : direction
         = direction perpendiculaire à l'axe du trajet tournée de `rotation`. Le relief est lu pour l'angle arrondi à 0,5° ; avec
         `relief` faux (glissement), aucune lecture n'est lancée : le relief déjà lu à l'angle précédent sert en attendant."""
-        item = self.item
+        item = self.app.item
         if not item:
             return json.dumps({"error": "Aucune photo affichée."})
         if not autotilt.is_360(item):
             return json.dumps({"error": "Photo non 360° : la droite au sol n'est tracée que sur les photos 360°."})
         height, source, sigma = self._nose_height(item)
-        mount = self._fleet_mount(item)
+        mount = self.app.pose._fleet_mount(item)
         d_min, d_max = self._nose_range(mount)
         d = min(max(float(distance), d_min), d_max) if distance else d_min
-        roll = round(self._roll_default(item, item.get("id")), 2)  # roulis par défaut du véhicule (positif : à droite)
+        roll = round(self.app.pose._roll_default(item, item.get("id")), 2)  # roulis par défaut du véhicule (positif : à droite)
         tilt_source, tilt_sigma = self._nose_tilt()
         axis = self._nose_axis()  # cap de la caméra : le centre de la droite est à d devant
         along, turn = self._nose_axis_at(d)  # direction de la droite : perpendiculaire à celle-ci
@@ -288,15 +305,20 @@ class Nez:
         along -= rot  # direction de la droite tournée (cap de sa perpendiculaire, rotation positive = sens trigonométrique)
         gap = math.radians(turn - rot)
         lon, lat = (float(v) for v in item["geometry"]["coordinates"][:2])
-        fixed = self.calibration.position(item.get("collection"), lon, lat)  # position recalée de la séquence, si elle l'est
+        fixed = self.app.calibration.position(item.get("collection"), lon, lat)  # position recalée de la séquence, si elle l'est
         if fixed:
             lon, lat = fixed[0], fixed[1]
+        bird = self.birdeye_ground.get(item.get("id"))
+        flat_bird = bool(bird and bird.get("flat"))
         smooth = self._birdeye_ground_dz(item.get("id"), lon, lat, axis, along, d)
         if smooth:  # terrain lissé de la vue du dessus : sans lecture, sans attente
             ground, reading = ("LiDAR HD (vue du dessus)", triangulation.LIDAR_ERROR, smooth), False
+        elif flat_bird:
+            ground, reading = None, False
         else:
             ground, reading = self._nose_ground(lon, lat, axis, along + rot - round(rot * 2) / 2, d, relief)
         dzs = ground[2] if ground else None
+        project = self.app._view_projector()
         points = []
         for k in range(-int(NOSE_REACH / NOSE_STEP), int(NOSE_REACH / NOSE_STEP) + 1):
             x = k * NOSE_STEP
@@ -306,19 +328,19 @@ class Nez:
                 f = min(max((x + NOSE_REACH) / NOSE_GROUND_STEP, 0.0), len(dzs) - 1.0)
                 i = min(int(f), len(dzs) - 2)
                 dz = dzs[i][1] + (f - i) * (dzs[i + 1][1] - dzs[i][1])
-            v = self._view_of(axis + math.degrees(math.atan2(right, forward)),
-                              -math.degrees(math.atan2(height - dz, math.hypot(right, forward))))
-            points.append([round(x, 2), round(v["yaw"], 6), round(v["pitch"], 6)])
+            yaw, pitch = project(axis + math.degrees(math.atan2(right, forward)),
+                                 -math.degrees(math.atan2(height - dz, math.hypot(right, forward))))
+            points.append([round(x, 2), round(yaw, 6), round(pitch, 6)])
         a, b = math.radians(axis), math.radians(along)
         ends = []  # extrémités (-NOSE_REACH, +NOSE_REACH) de la droite sur la carte : une droite, le reste s'interpole
         for x in (-NOSE_REACH, NOSE_REACH):
             east, north = d * math.sin(a) + x * math.cos(b), d * math.cos(a) - x * math.sin(b)
             ends.append([round(v, 7) for v in triangulation._geographic(east, north, lon, lat)])
         out = {"d": d, "d_min": d_min, "d_max": d_max, "hauteur": height, "hauteur_source": source, "sigma_h": sigma,
-               "roulis_campagne": roll, "roulis_libelle": self._roll_label(item), "tangage_libelle": self._pitch_label(item), "inclinaison_source": tilt_source, "inclinaison_sigma": tilt_sigma,
+               "roulis_campagne": roll, "roulis_libelle": self.app.pose._roll_label(item), "tangage_libelle": self.app.pose._pitch_label(item), "inclinaison_source": tilt_source, "inclinaison_sigma": tilt_sigma,
                "inclinaison_confiance": self._nose_confidence(item),
-               "inclinaison_en_calcul": self.tilts.pending(item.get("id")), "points": points, "lonlat": ends, "reach": NOSE_REACH,
-               "voisines": self._neighbours_here(), "sol": ground[0] if ground else NOSE_FLAT,
+               "inclinaison_en_calcul": self.app.tilts.pending(item.get("id")), "points": points, "lonlat": ends, "reach": NOSE_REACH,
+               "voisines": self._neighbours_here(), "sol": ground[0] if ground else ("plat (vue du dessus)" if flat_bird else NOSE_FLAT),
                "sol_sigma": ground[1] if ground else None, "sol_en_lecture": reading}
         if ground:
             out["sol_dz"] = [[x, round(z, 3)] for x, z in ground[2]]

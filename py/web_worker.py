@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Calculs lourds de la page, dans un second Pyodide en arrière-plan (Web Worker, voir
@@ -12,7 +11,6 @@ Les photos sont décodées par Pillow : réduites dès le décodage (mise à l'�
 comme QImageReader dans le plugin.
 """
 
-import base64
 import importlib
 import io
 import json
@@ -47,7 +45,7 @@ def decode_band(data, width, elev_min, elev_max):
 
     try:
         img = _open(data, width, gray=True)
-    except Exception:
+    except Exception:  # noqa: BLE001 — image illisible ou corrompue
         return None
     full_w, full_h = img.size
     if full_w < 2 * full_h - 2:
@@ -88,18 +86,17 @@ def call(module, name, args):
 
 
 def capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up):
-    """Capture HD de la vue (voir core/capture.py) : JPEG en base64, ou "" si la photo est
+    """Capture HD de la vue (voir core/capture.py) : octets JPEG, ou b"" si la photo est
     illisible. Les cartouches (attribution, localisation) sont ajoutés par la page, avec les
     polices du navigateur (accents compris)."""
     import numpy as np
-    from PIL import Image
-
     from core import capture as calc
+    from PIL import Image
 
     try:
         img = _open(data, CAPTURE_WIDTH).convert("RGB")
-    except Exception:
-        return ""
+    except Exception:  # noqa: BLE001 — photo illisible : retour b"" documenté
+        return b""
     is360 = bool(is360) or img.size[0] >= 1.9 * img.size[1]
     up = list(_python(up)) if up else None
     out = calc.render_view(np.asarray(img), azimuth, is360, heading, pitch, vfov,
@@ -107,7 +104,7 @@ def capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up):
     view = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
     buf = io.BytesIO()
     view.save(buf, "JPEG", quality=92)
-    return base64.b64encode(buf.getvalue()).decode("ascii")
+    return buf.getvalue()
 
 
 host.install(decode_band=decode_band)

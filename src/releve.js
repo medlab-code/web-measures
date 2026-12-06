@@ -8,6 +8,7 @@
 import { Carte } from "./carte.js";
 import { Couche } from "./couche.js";
 import { Lieu } from "./lieu.js";
+import { echec } from "./erreurs.js";
 
 const Releve = {
   /** Branche le relevé et le dossier de travail sur la page ; host : etat (état partagé) et fonctions de la page.
@@ -68,7 +69,7 @@ const Releve = {
       try {
         n = loadOverlay(name, Couche.read(JSON.stringify(data)), "", "", true);
       } catch (error) {  // par ex. aucun objet avec une géométrie : rien n'est changé
-        notice(`Relevé non envoyé dans la couche : ${error.message}`);
+        notice(echec("Relevé non envoyé dans la couche", error, "Relevé envoyé dans la couche :"));
         return;
       }
       setOverlayFile(null);

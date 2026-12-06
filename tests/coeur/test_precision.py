@@ -265,7 +265,7 @@ class Check(unittest.TestCase):
 
 class Texts(unittest.TestCase):
     def test_computed(self):
-        self.assertEqual(precision.computed_text(None), "en cours…")
+        self.assertEqual(precision.computed_text(None), "en cours")
         res = precision.result(True, 0.1, True, "vérifiée", count=20, spread=0.06, height=2.0, terrain="RGE ALTI")
         self.assertEqual(precision.computed_text(res), "±0,10 m (écart RTK − sol constant à 6 cm, RGE ALTI)")
         res = precision.result(True, 0.05, True, "précision déclarée")
@@ -303,7 +303,7 @@ class Texts(unittest.TestCase):
         self.assertTrue(precision.state_text(degraded, 4.0, ("inclinaison non calée", True)).endswith(
             "inclinaison non calée : mode de mesure dégradé"))
         self.assertEqual(precision.state_text(None, tilt=("inclinaison non calée", True)),
-                         "⚠ Position GPS et LiDAR HD : vérification en cours… · inclinaison non calée")
+                         "⚠ Position GPS et LiDAR HD : vérification en cours · inclinaison non calée")
 
 if __name__ == "__main__":
     unittest.main()

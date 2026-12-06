@@ -9,7 +9,7 @@
 // la droite et ses deux bords sont aussi tracés sur la carte (Carte.showNez) pour juger qu'elle est perpendiculaire à la route.
 // Dès l'ouverture, la photo est calée comme le fait la vue Bird Eye (inclinaison tirée de la route, verticales,
 // tangage lu sur les lignes ; Dessus.update en mode silencieux, sans rien afficher sur la carte) : tant que le calage n'est pas fait,
-// l'encart dit « Calage Bird Eye en cours… », aucune largeur n'est affichée et la droite n'est pas tracée (seule l'animation d'attente « Calage de la largeur… »
+// l'encart dit « Calage Bird Eye en cours… », aucune largeur n'est affichée et la droite n'est pas tracée (seule l'animation d'attente, sans titre
 // est montrée au centre de la visionneuse, Attente ; poignées sans effet, aucun geste) ; le calage part dès l'ouverture de l'outil et à chaque nouvelle photo, sans attendre un déplacement ; une fois fait, la largeur est recalculée sur
 // la photo calée (les poignées gardent leur place dans l'image, pas leur distance en mètres) ; le calage est gardé par photo, partagé
 // avec la vue Bird Eye (rallumée sur la photo, elle est prête plus vite).
@@ -121,12 +121,12 @@ const Nez = {
     const ROTATION_MAX = 45;  // degrés : rotation de la droite autour du droit de la caméra, de part et d'autre de la perpendiculaire au trajet (comme NOSE_ROTATION_MAX en Python)
     const ROTATION_RATE = 0.1;  // degrés par px de glissement horizontal (Alt tenu pendant le glissement : 10 fois moins), précision de 0,1°
     const CALAGE_MAX = 90000;  // ms : attente au plus du calage Bird Eye, puis largeur sans calage
-    const CALAGE_WAIT = "Calage Bird Eye en cours…";
+    const CALAGE_WAIT = "Calage Bird Eye en cours";
     const DOUBLE_MS = 400, TAP_PX = 5;  // double clic sur la droite : délai entre les deux appuis ; déplacement (px) en deçà duquel un appui reste un simple clic
     const toRad = Math.PI / 180;
     const LOUPE_PX = 180, LOUPE_ZOOM = 3;  // px : diamètre de la pastille de la loupe (les autres tailles en dérivent) ; agrandissement maximal de la photo (plafond)
     const LOUPE_TEXEL_MAX = 1.5;  // agrandissement d'un texel natif de la photo au plus dans la loupe : au-delà, l'image serait pixellisée (la photo n'a pas plus de détail), l'agrandissement est réduit (plancher ×1)
-    const LOUPE_WAIT = "chargement…";  // pastille tant que la tuile pleine résolution de la zone n'est pas arrivée (sinon, l'aperçu flou de la base)
+    const LOUPE_WAIT = "chargement";  // pastille tant que la tuile pleine résolution de la zone n'est pas arrivée (sinon, l'aperçu flou de la base)
     const LOUPE_W = LOUPE_PX + 30, LOUPE_H = LOUPE_PX + 26;  // px : encombrement de la loupe, légende comprise (marge de 15 px de part et d'autre ; légende de 22 px sous la pastille, écart de 4 px)
     const LOUPE_GAP_PX = 9;  // px (dans la loupe) : rayon du vide autour du point visé de chaque poignée agrandie ; ni la tige rouge ni la droite verte n'y entrent
     const LOUPE_DOT_PX = 1.5;  // px (dans la loupe) : rayon du point blanc de visée au centre de chaque poignée agrandie
@@ -282,7 +282,7 @@ const Nez = {
 
     /** Droite de la photo affichée (nose_line) : garde la réponse ; null et message d'erreur sans photo 360°. */
     function load(relief = true) {
-      const text = etat.app ? etat.app.nose_line(depth ?? 0, rotation, relief) : JSON.stringify({ error: "Calcul en chargement…" });
+      const text = etat.app ? etat.app.nose_line(depth ?? 0, rotation, relief) : JSON.stringify({ error: "Calcul en chargement" });
       if (text === raw) return false;
       raw = text;
       line = JSON.parse(text);
@@ -389,7 +389,7 @@ const Nez = {
 
     /** Source du sol et écart de sol aux deux poignées (« sol LiDAR HD : −8 cm à gauche, +3 cm à droite »). */
     function groundText() {
-      if (line.sol_en_lecture) return rotation === 0 ? "sol plat (relief non arrivé)" : "relief en lecture…";
+      if (line.sol_en_lecture) return line.sol_dz || rotation !== 0 ? "relief en lecture" : "sol plat (relief non arrivé)";
       if (!line.sol_dz) return `sol ${line.sol}`;
       return `sol ${line.sol} : ${signed(groundAt(handles.gauche) * 100)} à gauche, ${signed(groundAt(handles.droit) * 100)} à droite`;
     }
@@ -447,7 +447,7 @@ const Nez = {
         return;
       }
       if (!shown()) {
-        text.textContent = "Calcul de la droite…";  // position pas encore définitive : seule l'animation d'attente est montrée
+        text.textContent = "Calcul de la droite";  // position pas encore définitive : seule l'animation d'attente est montrée
         readout.title = "";
         return;
       }
@@ -494,8 +494,8 @@ const Nez = {
     function syncWaiting() {
       const waitingNow = active && Boolean(line) && !line.error && !usable();
       if (waitingNow) {
-        waitAnimation ??= Attente.start($("#vue"), { icone: Attente.icones.largeur, message: "Calage de la largeur…" });
-        waitAnimation.etape(!shown() ? "position de la droite" : "calage Bird Eye");
+        waitAnimation ??= Attente.start($("#vue"), { icone: Attente.icones.largeur, message: "" });
+        waitAnimation.etape(!shown() ? "Ligne de mesure" : "Calage sur la vue du dessus");
       } else if (waitAnimation) {
         if (!active || !line || line.error) waitAnimation.fin();
         else if (calage.pic === photoId && calage.state === "impossible") waitAnimation.echec("Calage impossible");
@@ -811,17 +811,20 @@ const Nez = {
     /** Photo agrandie de la loupe : la scène de la visionneuse redessinée en plein format sur le seul carré (LOUPE_PX / agrandissement effectif px de l'écran) autour du
      * point, par un décalage de vue de la caméra et un cadre réduit, puis relue ; à appeler pendant l'événement « render » (le tampon WebGL est vidé ensuite).
      * Repli (texture moins fine) : le carré de la vue déjà dessinée, agrandi. La vue normale est redessinée dans tous les cas. */
-    function paintLoupePhoto(point, box, zoom) {
+    function paintLoupePhoto(point, box, zoom, view = null) {
       const rend = etat.psv.renderer, renderer = rend.renderer, camera = rend.camera, element = renderer.domElement;
-      const ratio = renderer.getPixelRatio(), size = LOUPE_PX, view = element.getBoundingClientRect();
+      const ratio = renderer.getPixelRatio(), size = LOUPE_PX;
+      view ??= element.getBoundingClientRect();
       const cx = point.x - (view.left - box.left), cy = point.y - (view.top - box.top), half = size / zoom / 2;
       const target = loupe.photo, pixels = target.canvas.width;
       const saved = { copy(v) { Object.assign(this, { x: v.x, y: v.y, z: v.z, w: v.w }); return this; } };
+      let touched = false;
       target.imageSmoothingQuality = "high";
       target.clearRect(0, 0, pixels, pixels);
       try {
         if (rend.customRenderer) throw new Error("rendu personnalisé");
         renderer.getViewport(saved);
+        touched = true;
         camera.setViewOffset(element.clientWidth, element.clientHeight, cx - half, cy - half, 2 * half, 2 * half);
         renderer.setViewport(0, 0, size, size);
         renderer.render(rend.scene, camera);
@@ -830,9 +833,11 @@ const Nez = {
         const s = 2 * half * ratio;
         target.drawImage(element, cx * ratio - s / 2, cy * ratio - s / 2, s, s, 0, 0, pixels, pixels);
       } finally {
-        if (camera.view) camera.clearViewOffset();
-        if ("x" in saved) renderer.setViewport(saved.x, saved.y, saved.z, saved.w);
-        (rend.customRenderer || renderer).render(rend.scene, camera);
+        if (touched) {
+          if (camera.view) camera.clearViewOffset();
+          if ("x" in saved) renderer.setViewport(saved.x, saved.y, saved.z, saved.w);
+          (rend.customRenderer || renderer).render(rend.scene, camera);
+        }
       }
     }
 
@@ -998,7 +1003,7 @@ const Nez = {
       const [ox, oy] = [point.x - (view.left - box.left), point.y - (view.top - box.top)];
       const ready = tilesReady([[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dy]) => ({ x: ox + dx * half, y: oy + dy * half })));
       if (ready) {
-        paintLoupePhoto(point, box, zoom);
+        paintLoupePhoto(point, box, zoom, view);
         // échelle locale au sol : écart à l'écran de deux points de la droite à ±5 cm du bord
         const a = screenOf(...locate(o - 0.05)), b = screenOf(...locate(o + 0.05));
         paintLoupeOverlay(point, a && b ? zoom * Math.hypot(b.x - a.x, b.y - a.y) / 0.1 : 0, zoom);
@@ -1008,7 +1013,7 @@ const Nez = {
         paintLoupeWaiting();
       }
       const wrong = side === "gauche" ? o > 0 : o < 0;  // poignée passée de l'autre côté de la caméra
-      loupe.legend.textContent = calageWaiting() ? "calage en cours…"
+      loupe.legend.textContent = calageWaiting() ? "calage en cours"
         : `bord ${side} : ${Math.abs(o) < 0.005 ? "au droit" : `${metres(Math.abs(o))}${wrong ? ` à ${o < 0 ? "gauche" : "droite"}` : ""}`}`;
       const size = { w: LOUPE_W, h: LOUPE_H }, bounds = { w: box.width, h: box.height }, margin = 14;
       // Molette : loupe figée à sa place tant que le point visé reste hors d'elle (marge comprise) ; glissement : même côté, qui suit le point

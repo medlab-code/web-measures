@@ -6,6 +6,8 @@
 // numérique) et étiquette d'une colonne. Dessinée sur la mini-carte (Carte.showOverlay) et dans la visionneuse, à son
 // altitude ou posée sur le sol LiDAR HD (web_app.App.overlay_marks).
 
+import { ErreurClaire } from "./erreurs.js";
+
 const Couche = (() => {
   const SINGLE = "#66cc66";  // couleur unique : vert clair
   const EMPTY = "#9e9e9e";  // valeur vide, ou au-delà des valeurs distinctes
@@ -42,7 +44,7 @@ const Couche = (() => {
       // Sans déclaration, des coordonnées en mètres de la France métropolitaine : Lambert 93
       if (first[0] > 0 && first[0] < 1.3e6 && first[1] > 6e6 && first[1] < 7.2e6) return "lambert93";
     }
-    throw new Error(`système de coordonnées non pris en charge (${name || "coordonnées en mètres inconnues"}) : WGS 84 ou Lambert 93`);
+    throw new ErreurClaire(`système de coordonnées non pris en charge (${name || "coordonnées en mètres inconnues"}) : WGS 84 ou Lambert 93`);
   }
 
   /** Coordonnées d'une géométrie converties par f (positions imbriquées à toute profondeur). */
@@ -75,7 +77,7 @@ const Couche = (() => {
     const data = JSON.parse(text);
     const all = data.type === "FeatureCollection" ? data.features || [] : data.type === "Feature" ? [data] : [];
     const features = all.filter((f) => f?.geometry?.coordinates && f.geometry.type !== "GeometryCollection");
-    if (!features.length) throw new Error("aucun objet avec une géométrie");
+    if (!features.length) throw new ErreurClaire("aucun objet avec une géométrie");
     const firstOf = (c) => (typeof c[0] === "number" ? c : firstOf(c[0]));
     const first = firstOf(features[0].geometry.coordinates);
     const crs = crsOf(data, first);
@@ -193,7 +195,8 @@ const Couche = (() => {
     if (!loaded.has(url)) {
       loaded.set(url, new Promise((resolve, reject) => {
         const el = Object.assign(document.createElement("script"), { src: url, onload: resolve });
-        el.onerror = () => { loaded.delete(url); reject(new Error(`bibliothèque non chargée (${url})`)); };
+        el.onerror = () => { loaded.delete(url); console.warn("Bibliothèque non chargée :", url);
+          reject(new ErreurClaire("bibliothèque de lecture non chargée (réseau ?)")); };
         document.head.append(el);
       }));
     }
@@ -215,7 +218,7 @@ const Couche = (() => {
       if (byExt.has("zip")) {
         data = await shp(await byExt.get("zip").arrayBuffer());
       } else {
-        if (!byExt.has("dbf")) throw new Error("choisir le .shp avec son .dbf (et son .prj)");
+        if (!byExt.has("dbf")) throw new ErreurClaire("choisir le .shp avec son .dbf (et son .prj)");
         const text = async (ext) => (byExt.has(ext) ? byExt.get(ext).text() : undefined);
         data = shp.combine([await shp.parseShp(await byExt.get("shp").arrayBuffer(), await text("prj")),
           await shp.parseDbf(await byExt.get("dbf").arrayBuffer(), await text("cpg"))]);
@@ -297,12 +300,12 @@ const Couche = (() => {
    */
   function csvLayer(text) {
     const [header, ...lines] = csvRows(text);
-    if (!header || !lines.length) throw new Error("CSV vide");
+    if (!header || !lines.length) throw new ErreurClaire("CSV vide");
     const names = header.map((h) => h.trim());
     const key = (h) => h.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const find = (list) => names.findIndex((h) => list.includes(key(h)));
     const w = find(WKT_NAMES), x = find(X_NAMES), y = find(Y_NAMES);
-    if (w < 0 && (x < 0 || y < 0)) throw new Error("colonnes de position introuvables : X et Y, lon et lat, ou wkt");
+    if (w < 0 && (x < 0 || y < 0)) throw new ErreurClaire("colonnes de position introuvables : X et Y, lon et lat, ou wkt");
     const number = (v) => (/^\s*[-+]?\d+([.,]\d+)?\s*$/.test(v) ? Number(v.replace(",", ".")) : NaN);
     // Attribut : nombre s'il en a la forme, sauf un code commençant par 0 (INSEE, PR « 012 ») ; vide : null
     const value = (v) => {
@@ -332,10 +335,10 @@ const Couche = (() => {
       };
       const tables = rows("SELECT g.table_name, g.column_name, g.srs_id, s.organization, s.organization_coordsys_id "
         + "FROM gpkg_geometry_columns g LEFT JOIN gpkg_spatial_ref_sys s ON s.srs_id = g.srs_id");
-      if (!tables.length) throw new Error("aucune table de géométries dans ce GeoPackage");
+      if (!tables.length) throw new ErreurClaire("aucune table de géométries dans ce GeoPackage");
       const name = chooseTable(tables.map((t) => t.table_name));
       const table = tables.find((t) => t.table_name === name);
-      if (!table) throw new Error("aucune table choisie");
+      if (!table) throw new ErreurClaire("aucune table choisie");
       const epsg = String(table.organization || "").toUpperCase() === "EPSG" ? table.organization_coordsys_id : table.srs_id;
       const quote = (id) => `"${String(id).replace(/"/g, '""')}"`;
       const features = rows(`SELECT * FROM ${quote(table.table_name)}`).map((row) => {
@@ -387,7 +390,7 @@ const Couche = (() => {
     const sub = () => { const r = wkb(view, pos); pos = r.end; return r.geometry.coordinates; };
     const types = { 1: ["Point", point], 2: ["LineString", () => many(point)], 3: ["Polygon", () => many(() => many(point))],
       4: ["MultiPoint", () => many(sub)], 5: ["MultiLineString", () => many(sub)], 6: ["MultiPolygon", () => many(sub)] };
-    if (!types[code]) throw new Error(`type de géométrie WKB non pris en charge (${code})`);
+    if (!types[code]) throw new ErreurClaire(`type de géométrie non pris en charge dans le GeoPackage (code ${code})`);
     const [type, f] = types[code];
     const coordinates = f();
     return { geometry: { type, coordinates }, end: pos };

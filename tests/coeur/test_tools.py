@@ -83,7 +83,7 @@ class TiltState(unittest.TestCase):
     def test_states(self):
         cal = calibration.Calibration()
         self.assertEqual(tools.tilt_state(cal, "p1"), ("inclinaison non calée", True))
-        self.assertEqual(tools.tilt_state(cal, "p1", pending=True), ("inclinaison en cours de calcul…", False))
+        self.assertEqual(tools.tilt_state(cal, "p1", pending=True), ("inclinaison en cours de calcul", False))
         self.assertEqual(tools.tilt_state(cal, None), ("inclinaison non calée", True))
 
 

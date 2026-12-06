@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Mesures entre deux points 3D : la hauteur.
@@ -116,7 +115,7 @@ class Measure:
         self.clicks.append(click)
         if anchor:
             lon, lat = anchor[:2]
-            x, y = triangulation._local(lon, lat, click["lon"], click["lat"])
+            x, y = triangulation.local(lon, lat, click["lon"], click["lat"])
             self.overrides[len(self.clicks) - 1] = (lon, lat, math.degrees(math.atan2(x, y)))
         self.compute()
         if self.error:
@@ -134,7 +133,7 @@ class Measure:
         state = dict(self.overrides), set(self.aimed)
         for k, (lon_k, lat_k) in self._moved(index, lon, lat).items():
             c = self.clicks[k]
-            x, y = triangulation._local(lon_k, lat_k, c["lon"], c["lat"])
+            x, y = triangulation.local(lon_k, lat_k, c["lon"], c["lat"])
             self.overrides[k] = (lon_k, lat_k, math.degrees(math.atan2(x, y)))
             self.aimed.discard(k)  # le point est là où on l'a lâché
         self.compute()
@@ -172,7 +171,7 @@ class Measure:
             pts, _, origin, _ = self.points()
         except ERRORS:
             return {index: (lon, lat)}
-        x, y = triangulation._local(lon, lat, origin[0], origin[1])
+        x, y = triangulation.local(lon, lat, origin[0], origin[1])
         dx, dy = x - pts[index][0], y - pts[index][1]
         return {k: geometry.to_geographic((p[0] + dx, p[1] + dy, 0.0), origin)[:2] for k, p in enumerate(pts)}
 
@@ -227,15 +226,15 @@ class Measure:
         # Plan calé de la mesure, défini par les points glissés sur la carte : vertical, passant
         # par les deux premiers (le mur tracé sur la carte), ou par le seul glissé, face à la
         # photo qui l'avait visé
-        anchors = {k: triangulation._local(v[0], v[1], origin[0], origin[1]) + (v[2],)
+        anchors = {k: triangulation.local(v[0], v[1], origin[0], origin[1]) + (v[2],)
                    for k, v in overrides.items()}
         anchored = None
         if len(anchors) >= 2:
-            (k1, a1), (k2, a2) = sorted(anchors.items())[:2]
+            (_, a1), (_, a2) = sorted(anchors.items())[:2]
             if math.hypot(a2[0] - a1[0], a2[1] - a1[1]) >= 0.2:
                 anchored = geometry.vertical_plane((a1[0], a1[1], 0.0), (a2[0], a2[1], 0.0))
         if anchored is None and anchors:
-            x, y, azimuth = sorted(anchors.items())[0][1]
+            x, y, azimuth = min(anchors.items())[1]
             a = math.radians(azimuth)
             anchored = ((x, y, 0.0), (math.sin(a), math.cos(a), 0.0))
 
@@ -400,7 +399,7 @@ class Measure:
                 lonlat = [geometry.to_geographic(p, origin)[:2] for p in pts]
                 ranges = []
                 for p, c in zip(pts, sources):
-                    cx, cy = triangulation._local(c["lon"], c["lat"], origin[0], origin[1])
+                    cx, cy = triangulation.local(c["lon"], c["lat"], origin[0], origin[1])
                     ranges.append(math.hypot(p[0] - cx, p[1] - cy))
                 self.result = {"value": value, "decomposition": d, "uncertainty": uncertainty,
                                "ranges": ranges, "points": lonlat, "extra": None, "picks": lonlat,
@@ -507,18 +506,17 @@ class Measure:
         moved = {k: dz for k, dz in self.lifts.items() if abs(dz) >= 0.005}
         if moved:
             text += " · " + ", ".join("{} {} de {} cm".format(
-                "pied" if self.kind == "height" and k == 0 else "sommet" if self.kind == "height" else "point {}".format(k + 1),
+                "pied" if self.kind == "height" and k == 0 else "sommet" if self.kind == "height" else f"point {k + 1}",
                 "monté" if dz > 0 else "descendu", _num(abs(dz) * 100, 0)) for k, dz in sorted(moved.items())) + " au clavier"
         if self.incidence is not None and self.incidence < geometry.GRAZING:
-            text += ". Visée rasante sur le plan ({}°) : mesure imprécise, prenez une photo plus en face".format(
-                _num(self.incidence, 0))
+            text += f". Visée rasante sur le plan ({_num(self.incidence, 0)}°) : mesure imprécise, prenez une photo plus en face"
         if self.reference is not None and not self.aimed and len(self.overrides) == len(self.clicks):
             return text + ". Profondeur du point triangulé : terrain et hauteur de caméra sans effet."
         height, source = self.tool.camera_info(self.clicks[0])
         text += ". Terrain : {}, caméra à {} m{}.".format(ground.FLAT, _num(height, 2),
-                                                        " ({})".format(CAMERA_TEXTS.get(source, source)))
+                                                        f" ({CAMERA_TEXTS.get(source, source)})")
         if self.notice:
-            text += " ({}.)".format(self.notice)
+            text += f" ({self.notice}.)"
         return text + " Point mal placé : glissez-le sur la carte."
 
 
@@ -659,9 +657,9 @@ class MeasureTool:
         if self.selected is not None:
             measure, index = self.selected
             where = (" : il sera placé dans le plan calé sur la carte" if measure.overrides else
-                     " : il sera replacé sur la {}".format(SURFACE_NAMES[measure.surface]))
-            return ("Point {} sélectionné{}. Cliquez sa position exacte dans la photo (zoomez pour être précis), "
-                    "ou « Effacer » pour annuler.").format(index + 1, where)
+                     f" : il sera replacé sur la {SURFACE_NAMES[measure.surface]}")
+            return (f"Point {index + 1} sélectionné{where}. Cliquez sa position exacte dans la photo (zoomez pour être précis), "
+                    "ou « Effacer » pour annuler.")
         m = self.current
         if m is not None and m.result:
             return m.status()

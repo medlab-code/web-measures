@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Inclinaison d'une photo 360° calculée d'après ses verticales, sans clic.
@@ -57,7 +56,7 @@ def segments(band, row0, height, width, azimuth):
     import numpy as np
 
     deg = 180.0 / height
-    rows = max(8, int(round(BAND_DEG / deg)))
+    rows = max(8, round(BAND_DEG / deg))
     gx = np.zeros_like(band)
     gx[:, 1:-1] = band[:, 2:] - band[:, :-2]
     slopes = np.linspace(-SLOPE_RANGE, SLOPE_RANGE, SLOPES)
@@ -173,7 +172,7 @@ def _gap(positions):
     return max(b - a for a, b in zip(positions, positions[1:] + [positions[0] + 360]))
 
 
-def fit(pairs, heading=None):
+def fit(pairs, heading=None, min_segments=None, max_sigma=None, max_tilt=None):
     """Verticale vraie d'après des segments (voir calibration.tilt_from_verticals), avec rejet
     itératif des segments qui s'en écartent. Retourne le dict de tilt_from_verticals
     complété de sigma (incertitude, degrés), segments (retenus), auto=True, ou None si les
@@ -218,7 +217,10 @@ def fit(pairs, heading=None):
         if new == keep:
             break
         keep = new
-    if len(keep) < MIN_SEGMENTS:
+    min_seg = MIN_SEGMENTS if min_segments is None else min_segments
+    lim_sigma = MAX_SIGMA if max_sigma is None else max_sigma
+    lim_tilt = calibration.MAX_TILT if max_tilt is None else max_tilt
+    if len(keep) < min_seg:
         return None
     # Incertitude : écart-type des segments sur l'information apportée, dans la direction la
     # moins contrainte (segments mal répartis autour de la photo : une composante mal connue)
@@ -227,7 +229,7 @@ def fit(pairs, heading=None):
     lam = (a11 + a22) / 2 - math.sqrt(((a11 - a22) / 2) ** 2 + a12 * a12)
     edges = len({round(yaws[i] / EDGE_BIN) for i in keep})
     sigma_deg = math.degrees(sigma / math.sqrt(max(lam, 1e-12))) * math.sqrt(len(keep) / max(edges, 1))
-    if sigma_deg > MAX_SIGMA:
+    if sigma_deg > lim_sigma:
         return None
     scale = sigma_deg / max(math.degrees(sigma / math.sqrt(max(lam, 1e-12))), 1e-12)  # √(segments/arêtes)
     sigma_pitch = sigma_roll = None
@@ -251,7 +253,7 @@ def fit(pairs, heading=None):
     elif sigma_pitch is not None and max(sigma_pitch, sigma_roll) > FRAGILE_SIGMA:
         reason = "incertitude élevée sur le " + ("tangage" if sigma_pitch >= sigma_roll else "roulis")
     tilt = math.degrees(math.acos(min(1.0, up[2])))
-    if tilt > calibration.MAX_TILT:
+    if tilt > lim_tilt:
         return None
     return {"up": up, "tilt": tilt, "toward": math.degrees(math.atan2(up[0], up[1])) % 360,
             "residual": math.degrees(sigma), "partial": False, "count": len(keep), "sigma": sigma_deg,

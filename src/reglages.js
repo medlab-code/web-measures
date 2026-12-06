@@ -11,6 +11,7 @@ import { Lieu } from "./lieu.js";
 import { Nuage } from "./nuage.js";
 import { Pdf } from "./pdf.js";
 import { Profil } from "./profil.js";
+import { echec } from "./erreurs.js";
 
 const Reglages = {
   /** Branche les réglages et la fenêtre du profil sur la page ; host : etat (état partagé), fonctions de la page,
@@ -236,12 +237,12 @@ const Reglages = {
           etat.app.use_manual_talus(JSON.stringify(profile.repere), JSON.stringify({ [side]: wanted }));
         } catch (error) {  // points hors du terrain lu : rien n'est gardé, le talus calculé revient et le dit
           console.error("Talus recalé :", error);
-          refused = error.message.split("ValueError: ").pop();
+          refused = /ValueError: /.test(error.message) ? error.message.split("ValueError: ").pop().split("\n")[0] : "";  // texte français de nos ValueError seulement, jamais une trace Python
         }
         refresh();
         drawProfile(true);
-        if (refused) {
-          const notice = Object.assign(document.createElement("p"), { className: "erreur-talus", role: "alert", textContent: `Recalage du talus refusé : ${refused}` });
+        if (refused !== null) {
+          const notice = Object.assign(document.createElement("p"), { className: "erreur-talus", role: "alert", textContent: `Recalage du talus refusé${refused ? ` : ${refused}` : ""}` });
           $("#fenetre-profil").querySelector(".legende").prepend(notice);
         }
         $("#fenetre-profil").querySelector(`[data-poignee="${key}"]`)?.focus();
@@ -381,12 +382,12 @@ const Reglages = {
     // Une seule fonction à la fois parmi hauteur, profil en travers et largeur : « outil-visionneuse » annonce celle qui démarre.
     const profileButton = $("#profil-visionneuse"), profileDialog = $("#fenetre-profil");
     let waiting = null, profileCan = false;  // waiting : identifiant de la photo dont le calcul est attendu
-    // Attente au centre de la visionneuse (Attente) pendant le calcul : icône du bouton ; l'étiquette #chute n'affiche plus « Calcul en cours… »
+    // Attente au centre de la visionneuse (Attente) pendant le calcul : icône du bouton ; l'étiquette #chute n'affiche plus « Calcul en cours »
     let waitingAnimation = null;
     function startWaiting(id, delai, zone = $("#vue")) {
       stopWaiting("fin");
       waiting = id;
-      waitingAnimation = Attente.start(zone, { icone: profileButton.querySelector("svg")?.outerHTML, message: "Profil en travers…", delai });
+      waitingAnimation = Attente.start(zone, { icone: profileButton.querySelector("svg")?.outerHTML, message: "", delai });
     }
     /** Fin de l'attente : « ok » (profil rendu), « fin » (abandon, photo changée), ou le texte de l'échec. */
     function stopWaiting(issue) {
@@ -492,7 +493,7 @@ const Reglages = {
         refresh();
       } catch (error) {
         console.error("Recalcul du profil :", error);
-        stopWaiting(`Recalcul impossible : ${error.message}`);
+        stopWaiting("Recalcul impossible");
         showProfileButton();
         return;
       }
@@ -551,20 +552,27 @@ const Reglages = {
         state.textContent = `Nuage LiDAR HD : ${found.points} points du sol, ${found.requetes} requêtes, ${found.secondes} s.`;
         if (nuageKey(etat.edgeProfile?.profile) === nuageKey(profile)) drawProfile();
       } catch (error) {
-        state.textContent = `Analyse fine impossible : ${error.message}`;
+        state.textContent = echec("Analyse fine impossible", error, "Analyse fine du nuage LiDAR :");
       } finally {
         bar.hidden = true;
         nuageReady();
       }
     });
     $("#profil-png").addEventListener("click", async () => {
-      const dialog = $("#fenetre-profil"), title = dialog.querySelector("h2").textContent;
-      const name = await photoFileName("Profil", "png", { road: etat.edgeProfile?.road });
-      const save = await saveAs(name, "image/png");  // au clic
-      if (!save) return;
-      await save(await Profil.png(dialog.querySelector("svg"), title, dialog.querySelector(".legende"),
-        dialog.querySelector("svg.profil-long")));
-      setStatus("Profil enregistré en PNG.");
+      const button = $("#profil-png"), dialog = $("#fenetre-profil"), title = dialog.querySelector("h2").textContent;
+      button.disabled = true;
+      try {
+        const name = await photoFileName("Profil", "png", { road: etat.edgeProfile?.road });
+        const save = await saveAs(name, "image/png");  // au clic
+        if (!save) return;
+        await save(await Profil.png(dialog.querySelector("svg"), title, dialog.querySelector(".legende"),
+          dialog.querySelector("svg.profil-long")));
+        setStatus("Profil enregistré en PNG.");
+      } catch (error) {
+        setStatus(echec("Profil PNG impossible", error, "Export PNG du profil :"), "echec");
+      } finally {
+        button.disabled = false;
+      }
     });
     $("#profil-pdf-long").checked = store.get("profil-pdf-long") === "1";
     $("#profil-pdf-long").addEventListener("change", (event) => store.set("profil-pdf-long", event.target.checked ? "1" : "0"));
@@ -575,7 +583,7 @@ const Reglages = {
         const name = await photoFileName("Profil", "pdf", { road: etat.edgeProfile?.road });
         const save = await saveAs(name, "application/pdf");  // au clic, avant les chargements (boîte « Enregistrer sous »)
         if (!save) return;
-        setStatus("Profil en PDF : préparation…");
+        setStatus("Profil en PDF : préparation");
         // Lieu de la photo comme l'encart de la visionneuse (route, PR, commune ; d'ordinaire déjà lu : sans requête)
         const coords = feature?.geometry?.coordinates;
         const { text, parts } = coords
@@ -590,8 +598,7 @@ const Reglages = {
         await save(blob);
         setStatus(`Profil enregistré en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
       } catch (error) {
-        console.error(error);
-        setStatus(`Profil en PDF impossible : ${error.message}`, "echec");
+        setStatus(echec("Profil en PDF impossible", error, "Profil en PDF :"), "echec");
       } finally {
         button.disabled = false;
       }
@@ -600,6 +607,7 @@ const Reglages = {
     // le scintillement des détails fins vus de loin. Photo Sphere Viewer crée ses textures sans
     // mipmaps, sans lesquels l'anisotropie n'a guère d'effet : on les active (trilinéaire).
     // Chaque texture n'est traitée qu'une fois ; décoché, le filtre d'origine revient.
+    const THREE_LINEAR_FILTER = 1006, THREE_LINEAR_MIPMAP_LINEAR = 1008;
     function anisotropic(on) {
       const r = etat.psv?.renderer;
       if (!r?.scene?.traverse) return;
@@ -614,7 +622,7 @@ const Reglages = {
             t.webAniso = on;
             t.anisotropy = on ? Math.min(16, max) : 1;  // limité par la carte graphique
             t.generateMipmaps = on;
-            t.minFilter = on ? 1008 : 1006;  // THREE.LinearMipmapLinearFilter : THREE.LinearFilter
+            t.minFilter = on ? THREE_LINEAR_MIPMAP_LINEAR : THREE_LINEAR_FILTER;
             t.needsUpdate = true;
             changed = true;
           }
@@ -646,13 +654,18 @@ const Reglages = {
       host.applyMeasureUi();
       host.showParcelMark();
     });
+    let anisoTimer = 0;
+    const syncAnisoTimer = (on) => {
+      clearInterval(anisoTimer);
+      anisoTimer = on ? setInterval(() => anisotropic(true), 1000) : 0;
+    };
     $("#anisotrope").checked = store.get("anisotrope") === "1";
+    syncAnisoTimer($("#anisotrope").checked);
     $("#anisotrope").addEventListener("change", (event) => {
       store.set("anisotrope", event.target.checked ? "1" : "0");
       anisotropic(event.target.checked);
+      syncAnisoTimer(event.target.checked);
     });
-    // Toutes les secondes, pour les tuiles chargées au fil de la navigation
-    setInterval(() => { if ($("#anisotrope").checked) anisotropic(true); }, 1000);
     return { updateProfile };
   },
 };

@@ -52,7 +52,7 @@ const Services = (() => {
         text = ok ? "accessible" : `HTTP ${response.status}`;
       } catch (error) {
         text = error.name === "AbortError" ? "pas de réponse" : "bloqué";
-        title = error.message;
+        console.warn("Service injoignable :", url, error);
       } finally {
         clearTimeout(timer);
       }
@@ -62,7 +62,7 @@ const Services = (() => {
         state.title = title;
         return;
       }
-      state.textContent = `${text}, nouvel essai…`;
+      state.textContent = `${text}, nouvel essai`;
     }
   }
 

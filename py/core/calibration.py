@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Calage des photos : correction d'inclinaison et recalage du cap.
@@ -31,7 +30,9 @@ ce qu'il soit refait ou effacé ; exportable et importable (fichier JSON, dossie
 import math
 
 from . import ground
-from .triangulation import _local, offset
+from .triangulation import inverse3 as _inverse3
+from .triangulation import local as _local
+from .triangulation import offset
 
 OBJECT_ERROR = 0.2  # écart d'un objet vertical cliqué à la verticale vraie (degrés : clics, objet)
 UNCALIBRATED = 2.0  # inclinaison d'une photo non calée (degrés) : 1 à 3° mesurés sur l'imajbox
@@ -113,9 +114,9 @@ def vertical_problem(bottom, top):
     Règle unique : tilt_from_verticals la lève en erreur, la page la dit avant la validation."""
     rise = top[1] - bottom[1]
     if rise < MIN_SPAN:
-        txt = "{:.1f}".format(max(rise, 0.0)).replace(".", ",")
-        return ("Sommet trop proche du pied ({}° ; au moins {:.0f}°) : choisissez un objet plus haut ou plus proche, "
-                "ou déplacez la croix du sommet.".format(txt, MIN_SPAN))
+        txt = f"{max(rise, 0.0):.1f}".replace(".", ",")
+        return (f"Sommet trop proche du pied ({txt}° ; au moins {MIN_SPAN:.0f}°) : choisissez un objet plus haut ou plus proche, "
+                "ou déplacez la croix du sommet.")
     if abs((top[0] - bottom[0] + 540) % 360 - 180) > MAX_LEAN:
         return ("Le pied et le sommet ne semblent pas appartenir au même objet vertical : déplacez la croix du "
                 "sommet au-dessus du pied.")
@@ -168,8 +169,8 @@ def tilt_from_verticals(verticals, prior=None):
     up = _unit((a, b, 1.0))
     tilt = math.degrees(math.acos(min(1.0, up[2])))
     if tilt > MAX_TILT:
-        raise CalibrationError("Inclinaison trouvée de {:.0f}° : objet pas vraiment vertical ou clics "
-                               "imprécis. Recommencez sur un autre objet.".format(tilt))
+        raise CalibrationError(f"Inclinaison trouvée de {tilt:.0f}° : objet pas vraiment vertical ou clics "
+                               "imprécis. Recommencez sur un autre objet.")
     # Partiel si les plans des objets se coupent mal (objets dans la même direction)
     s11, s12, s22 = seen
     partial = prior is None and (len(normals) < 2 or s11 * s22 - s12 * s12 < 0.1 * ((s11 + s22) / 2) ** 2)
@@ -300,11 +301,11 @@ def up_from_components(forward, right, heading):
     return _unit((f * math.sin(h) + r * math.cos(h), f * math.cos(h) - r * math.sin(h), 1.0))
 
 
-def lidar_points(lon, lat, heading):
-    """Points du sol où lire le LiDAR HD : grille LIDAR_GRID (en avant, à droite) autour de
+def lidar_points(lon, lat, heading, grid=LIDAR_GRID):
+    """Points du sol où lire le LiDAR HD : grille `grid` (en avant, à droite) autour de
     la caméra."""
     out = []
-    for along, right in LIDAR_GRID:
+    for along, right in grid:
         p = offset(lon, lat, heading, along) if along else (lon, lat)
         out.append(offset(p[0], p[1], heading + 90, right) if right else p)
     return out
@@ -313,15 +314,15 @@ def lidar_points(lon, lat, heading):
 LIDAR_MIN_KEEP = 10  # points de LIDAR_GRID (sur 15) qui doivent rester quand certains sont écartés (voir lidar_slopes)
 
 
-def lidar_slopes(z):
+def lidar_slopes(z, grid=LIDAR_GRID, min_keep=LIDAR_MIN_KEEP):
     """(pente en long, dévers) en degrés du plan ajusté sur les altitudes des lidar_points
     (grille symétrique : les pentes sont des moyennes pondérées indépendantes). La verticale
     penche vers l'avant en montée, vers la droite quand la droite est plus haute.
     Une altitude None (point écarté : sous l'emprise d'un pont voisin, roads.deck_mask) est laissée de côté, le plan est alors ajusté
-    sur les autres ; None si moins de LIDAR_MIN_KEEP restent ou s'il n'y a pas assez de points de chaque côté pour une pente."""
+    sur les autres ; None si moins de `min_keep` restent ou s'il n'y a pas assez de points de chaque côté pour une pente."""
     if None in z:
-        kept = [(a, c, h) for (a, c), h in zip(LIDAR_GRID, z) if h is not None]
-        if len(kept) < LIDAR_MIN_KEEP:
+        kept = [(a, c, h) for (a, c), h in zip(grid, z) if h is not None]
+        if len(kept) < min_keep:
             return None
         ma, mc, mh = (sum(k[i] for k in kept) / len(kept) for i in range(3))
         saa = sum((a - ma) ** 2 for a, _, _ in kept)
@@ -333,8 +334,8 @@ def lidar_slopes(z):
         if saa <= 0 or scc <= 0 or det <= 1e-9 * saa * scc:
             return None
         return math.degrees(math.atan((sah * scc - sch * sac) / det)), math.degrees(math.atan((sch * saa - sah * sac) / det))
-    sa = sum(a * h for (a, _), h in zip(LIDAR_GRID, z)) / sum(a * a for a, _ in LIDAR_GRID)
-    sc = sum(c * h for (_, c), h in zip(LIDAR_GRID, z)) / sum(c * c for _, c in LIDAR_GRID)
+    sa = sum(a * h for (a, _), h in zip(grid, z)) / sum(a * a for a, _ in grid)
+    sc = sum(c * h for (_, c), h in zip(grid, z)) / sum(c * c for _, c in grid)
     return math.degrees(math.atan(sa)), math.degrees(math.atan(sc))
 
 
@@ -894,10 +895,11 @@ class Calibration:
             for px, py, mx, my, yaw, w in rows:
                 dx, dy = mx - px - p[1], my - py - p[2]
                 r = (math.atan2(dx, dy) - yaw - p[0] + 3 * math.pi) % (2 * math.pi) - math.pi
-                d2 = dx * dx + dy * dy
+                d2 = max(dx * dx + dy * dy, 1e-12)
                 out.append((r, (-1.0, -dy / d2, dx / d2), w))
             return out
 
+        cov = None
         for _ in range(10):
             n = [[prior[i] if i == j else 0.0 for j in range(3)] for i in range(3)]
             g = [-prior[i] * p[i] for i in range(3)]
@@ -907,6 +909,8 @@ class Calibration:
                     for j in range(3):
                         n[i][j] += w * jac[i] * jac[j]
             cov = _inverse3(n)
+            if cov is None:
+                return None
             step = [sum(cov[i][j] * g[j] for j in range(3)) for i in range(3)]
             p = [p[i] + step[i] for i in range(3)]
             if max(abs(step[0]) * 1e3, abs(step[1]), abs(step[2])) < 1e-6:
@@ -934,9 +938,9 @@ class Calibration:
         if not obs:
             return None
         result = self._solve_pose(obs)
-        if lon is not None and lat is not None:
-            if min(math.hypot(*_local(lon, lat, plon, plat)) for plon, plat in result["photos"]) > REACH:
-                return None
+        if lon is not None and lat is not None and min(
+                math.hypot(*_local(lon, lat, plon, plat)) for plon, plat in result["photos"]) > REACH:
+            return None
         return result
 
     # Application -----------------------------------------------------------
@@ -1022,15 +1026,3 @@ def _auto_entry(entry):
         return out
     except (TypeError, ValueError, KeyError, IndexError, AttributeError, ZeroDivisionError):
         return None
-
-
-def _inverse3(m):
-    """Inverse d'une matrice 3×3 (symétrique définie positive ici)."""
-    a, b, c = m[0]
-    d, e, f = m[1]
-    g, h, i = m[2]
-    co = [[e * i - f * h, -(d * i - f * g), d * h - e * g],
-          [-(b * i - c * h), a * i - c * g, -(a * h - b * g)],
-          [b * f - c * e, -(a * f - c * d), a * e - b * d]]
-    det = a * co[0][0] + b * co[0][1] + c * co[0][2]
-    return [[co[j][i] / det for j in range(3)] for i in range(3)]

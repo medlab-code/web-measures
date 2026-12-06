@@ -31,10 +31,11 @@
   <!-- Visionneuse officielle Panoramax : paquet autonome au format CommonJS, dont la dernière
        ligne écrit dans `exports` -->
   <script>window.exports = {};</script>
-  <script>  /* thème choisi (Réglages), posé avant l'affichage : pas d'éclair clair en mode nuit */
+  <script>  /* thème choisi (Réglages) ou thème sombre du système, posé avant l'affichage : pas d'éclair clair en mode nuit */
     try {
       const t = localStorage.getItem("web-measures/theme");
       if (t) document.documentElement.dataset.theme = t;
+      else if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
     } catch { /* sans stockage */ }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@panoramax/web-viewer@5.3.1/build/cjs/index_photoviewer.js" defer></script>
@@ -246,7 +247,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
            (app.js showPane) -->
       <div id="panneau">
         <!-- Ligne d'état cachée (lue par les essais) : les messages s'affichent en bulle passagère (#avis, #avis-carte) -->
-        <p id="statut" class="statut" role="status" hidden>Chargement du calcul (Pyodide)…</p>
+        <p id="statut" class="statut" role="status" hidden>Démarrage</p>
         <nav id="onglets" role="tablist" aria-label="Sections du panneau">
           <button id="onglet-informations" type="button" role="tab" data-panneau="informations"
                   aria-controls="informations">Informations</button>
@@ -364,7 +365,9 @@ enregistrée en PNG et copiée dans le presse-papiers">
             <!-- Photo sur un pont : son nom et la hauteur de chute ; ailleurs, chute et dévers des bords après « Profils » (voir App.fall) ; survol : explication -->
             <div id="fiche-chute" class="fiche-couche large chute-fiche">
               <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h20M4 9v10M20 9v10M4 15c4-5 12-5 16 0"/></svg></span>
-              <div class="nom-couche"><p id="chute" hidden></p></div>
+              <div class="nom-couche"><p id="chute" hidden></p>
+                <p id="chute-progres" hidden><progress id="chute-barre" max="1" aria-label="Avancement du calcul de la hauteur de chute"></progress>
+                  <span id="chute-progres-texte" aria-live="polite"></span></p></div>
             </div>
             <!-- Inclinaison retenue pour la photo (src/calage.js) et rappel quand elle n'est pas calée ; un clic ouvre le panneau du calage -->
             <div id="calcul-inclinaison" class="fiche-couche large" role="button" tabindex="0" aria-controls="calage-panneau"
@@ -382,6 +385,11 @@ enregistrée en PNG et copiée dans le presse-papiers">
             </div>
             <!-- Services sans réponse (src/app.js, showLights) -->
             <ul id="voyants" hidden></ul>
+          </div>
+          <!-- Build de l'application (rempli par tools/construire.sh à la mise en ligne : numéro de build, date et heure françaises) -->
+          <div id="fiche-build" class="fiche-couche">
+            <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></svg></span>
+            <div class="nom-couche"><p id="info-build">Build local</p><p id="info-build-date">développement local</p></div>
           </div>
         </section>
         <section id="resultats" role="tabpanel" aria-labelledby="onglet-resultats">
@@ -461,22 +469,17 @@ enregistrée en PNG et copiée dans le presse-papiers">
           <ul id="qualite" class="etats"></ul>
           <h3>Détails</h3>
           <div id="fiche"><p class="aide">Aucune photo choisie.</p></div>
-          <!-- Photo tirée au hasard parmi celles qui passent le filtre (src/favoris.js, Carte.randomPhoto) -->
-          <div id="photo-hasard" class="encart-calage">
-            <h3>Photo au hasard</h3>
-            <div class="boutons">
-              <button id="photo-aleatoire" type="button"
-                      title="Ouvrir une photo tirée au hasard de l'instance choisie, selon le filtre (producteur, date, type, précision GPS)">Photo aléatoire</button>
-            </div>
-            <p class="aide" hidden></p>
-          </div>
-          <!-- Photo retrouvée par son identifiant (collé d'un collègue, d'un lien Panoramax) -->
+          <!-- Photo retrouvée par son identifiant (collé d'un collègue, d'un lien Panoramax) ou tirée au hasard selon le filtre (src/favoris.js, Carte.randomPhoto) -->
           <form id="aller-photo" class="encart-calage">
             <h3><label for="id-photo">Aller à une photo</label></h3>
             <div class="ligne-aller">
               <input id="id-photo" type="text" autocomplete="off" spellcheck="false"
                      placeholder="Identifiant ou lien Panoramax">
               <button type="submit" disabled>Aller</button>
+            </div>
+            <div class="boutons">
+              <button id="photo-aleatoire" type="button"
+                      title="Ouvrir une photo tirée au hasard de l'instance choisie, selon le filtre (producteur, date, type, précision GPS)">Photo aléatoire</button>
             </div>
             <p class="aide" hidden></p>
           </form>
@@ -798,7 +801,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
                     r="1.5"/></svg></span>
             <div class="nom-couche">
               <p id="reseau-titre">Accès aux services</p>
-              <p id="reseau-infos">Vérification en cours…</p>
+              <p id="reseau-infos">Vérification en cours</p>
             </div>
           </div>
           <p class="aide">Vérifiés depuis ce navigateur, proxy et pare-feu du poste compris.</p>
@@ -1151,7 +1154,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
       <li>modèle de terrain de l'IGN : LiDAR HD, ou RGE ALTI là où il n'est pas encore publié.</li>
     </ul>
     <p>Vous pouvez changer ces réglages par le bouton <strong>Filtre</strong> (instance comprise), en bas du
-      panneau de droite.</p>
+      panneau des onglets.</p>
     <form method="dialog">
       <button value="ok" class="oui">J'ai compris</button>
     </form>

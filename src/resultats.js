@@ -8,6 +8,7 @@
 import { Attente } from "./attente.js";
 import { Carte } from "./carte.js";
 import { Dessus } from "./dessus.js";
+import { echec } from "./erreurs.js";
 
 const Resultats = {
   /** Branche les résultats et les boutons de la carte sur la page ; host : etat (état partagé), fonctions de la
@@ -169,7 +170,7 @@ const Resultats = {
           etat.app.birdeye_far(JSON.stringify(far));
           etat.app.birdeye_neighbours(JSON.stringify(near));
           updateBirdeye();
-        });
+        }).catch((error) => console.warn("Voisines vue du dessus :", error));
       }
       Dessus.update(on || silent ? etat.photo : null, on || silent ? JSON.parse(etat.app.birdeye_pose()) : null, birdeyeNear, silent);
     }
@@ -238,7 +239,7 @@ const Resultats = {
       // carte en grand ou détachée : mesure et Bird Eye d'un clic
       measureButton.hidden = exportButton.hidden = !on && !etat.mapWindow;  // faucon et capture : toujours là (showMapMeasureButton)
       showMapMeasureButton();  // outil de la mesure : avec le bouton
-      swapButton.title = on ? "Remettre la carte et la visionneuse à leur place" : "Échanger la carte et la visionneuse (place et taille)";
+      swapLabel();
       if (on) {
         setColumnFolded(false);
         setFolded(false);
@@ -258,12 +259,37 @@ const Resultats = {
         window.dispatchEvent(new Event("resize"));
       }
     }
-    const wantSwap = () => setSwapped(!document.fullscreenElement && (userSwap || measureSwap));
+    // Téléphone en portrait (mêmes conditions que style.css) : pas de carte en grand ; le bouton ne fait que permuter haut et bas (classe
+    // « vues-permutees », mise en page dans style.css), la carte et la visionneuse gardent leurs outils
+    const portraitSwap = window.matchMedia("(orientation: portrait) and (max-width: 900px)");
+    const wantSwap = () => setSwapped(!document.fullscreenElement && !portraitSwap.matches && (userSwap || measureSwap));
     const swapButton = Object.assign(document.createElement("button"), { type: "button", className: "echanger-vues",
       innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>', ariaLabel: "Échanger la carte et la visionneuse" });
     swapButton.setAttribute("aria-pressed", "false");
-    swapButton.title = "Échanger la carte et la visionneuse (place et taille)";
+    // Portrait : infobulle et aria-label disent l'action
+    const permuted = () => document.body.classList.contains("vues-permutees");
+    function swapLabel() {
+      const on = portraitSwap.matches ? permuted() : etat.swapped;
+      swapButton.title = portraitSwap.matches ? (on ? "Visionneuse en haut, carte en bas" : "Carte en haut, visionneuse en bas")
+        : on ? "Remettre la carte et la visionneuse à leur place" : "Échanger la carte et la visionneuse (place et taille)";
+      swapButton.setAttribute("aria-label", portraitSwap.matches ? swapButton.title : "Échanger la carte et la visionneuse");
+    }
+    portraitSwap.addEventListener("change", () => {
+      if (portraitSwap.matches) userSwap = false;  // carte en grand quittée en entrant dans le mode mobile
+      wantSwap();
+      swapButton.setAttribute("aria-pressed", String(portraitSwap.matches ? permuted() : etat.swapped));
+      swapLabel();
+    });
+    swapLabel();
     swapButton.addEventListener("click", () => {
+      if (portraitSwap.matches) {
+        document.body.classList.toggle("vues-permutees");
+        swapButton.setAttribute("aria-pressed", String(permuted()));
+        swapLabel();
+        map.resize();
+        window.dispatchEvent(new Event("resize"));  // visionneuse à sa nouvelle place
+        return;
+      }
       userSwap = !etat.swapped;
       if (!userSwap) measureSwap = false;  // remis en place à la main, même pendant la mesure
       wantSwap();
@@ -324,13 +350,12 @@ const Resultats = {
       try {
         const save = await saveAs(await photoFileName("Carte", "png"), "image/png");  // au clic
         if (!save) return;
-        attente = Attente.start(map.getContainer(), { icone: Attente.icones.appareil, message: "Capture de la carte…" });
+        attente = Attente.start(map.getContainer(), { icone: Attente.icones.appareil, message: "" });
         const blob = await Carte.capture(map, { nue: true });
         await save(blob);
         attente.ok();
       } catch (error) {
-        console.warn("Capture de la carte :", error);
-        notice(`Capture de la carte impossible : ${error.message}`);
+        notice(echec("Capture de la carte impossible", error, "Capture de la carte :"));
         attente?.echec("Capture impossible");
       } finally {
         captureButton.disabled = false;
@@ -351,7 +376,7 @@ const Resultats = {
       try {
         const save = await saveAs(await photoFileName("Dessus", "tif"), "image/tiff");  // au clic
         if (!save) return;
-        attente = Attente.start(map.getContainer(), { icone: Attente.icones.tif, message: "Export GeoTIFF…" });
+        attente = Attente.start(map.getContainer(), { icone: Attente.icones.tif, message: "" });
         const file = await Dessus.exportView();
         if (!file) {
           notice("Vue Bird Eye pas encore prête : export géoréférencé impossible pour l'instant.");
@@ -361,8 +386,7 @@ const Resultats = {
         await save(file.blob);
         attente.ok();
       } catch (error) {
-        console.warn("Export géoréférencé :", error);
-        notice(`Export géoréférencé impossible : ${error.message}`);
+        notice(echec("Export géoréférencé impossible", error, "Export géoréférencé :"));
         attente?.echec("Export impossible");
       } finally {
         showMapMeasureButton();
@@ -417,29 +441,38 @@ const Resultats = {
       measureLabel.classList.remove("deux-lignes");
       placeBar.style.maxWidth = placeBar.style.top = "";
       const box = placeBar.getBoundingClientRect(), left = box.left, scale = box.width / (placeBar.offsetWidth || 1) || 1;
+      const containerRect = container.getBoundingClientRect();
       const searchLeft = search.getBoundingClientRect().left, margin = 8 * scale;
-      const markLeft = searchLeft - (mark ? mark.getBoundingClientRect().width + 6 * scale : 0);
+      const markRect = mark ? mark.getBoundingClientRect() : null;
+      const markLeft = searchLeft - (markRect ? markRect.width + 6 * scale : 0);
       const one = measureLabel.getBoundingClientRect().width;
-      measureLabel.classList.add("deux-lignes");
-      const two = measureLabel.getBoundingClientRect().width;
-      measureLabel.classList.remove("deux-lignes");
       // [filigrane dessous, largeur libre, ligne sous le requêteur] par configuration, dans l'ordre de préférence
       const configs = [[false, markLeft - left - margin, false], [true, searchLeft - left - margin, false],
-        [true, container.getBoundingClientRect().right - left - 10 * scale, true]];
-      let choice = configs.find(([, width]) => one <= width) || configs.find(([, width]) => two <= width) || configs[2];
+        [true, containerRect.right - left - 10 * scale, true]];
+      let choice = configs.find(([, width]) => one <= width);
+      if (!choice) {
+        measureLabel.classList.add("deux-lignes");
+        const two = measureLabel.getBoundingClientRect().width;
+        measureLabel.classList.remove("deux-lignes");
+        choice = configs.find(([, width]) => two <= width) || configs[2];
+      }
       const [below, width, under] = choice;
       container.classList.toggle("filigrane-dessous", below);
       measureLabel.classList.toggle("deux-lignes", one > width);
       if (under) {
-        const bottom = Math.max(request.getBoundingClientRect().bottom, mark ? mark.getBoundingClientRect().bottom : 0);
-        placeBar.style.top = `${(bottom + 4 * scale - placeBar.getBoundingClientRect().top) / scale}px`;
+        const bottom = Math.max(request.getBoundingClientRect().bottom, markRect ? markRect.bottom : 0);
+        placeBar.style.top = `${(bottom + 4 * scale - box.top) / scale}px`;
       }
       placeBar.style.maxWidth = `${Math.max(width, 0) / scale}px`;
     }
-    new ResizeObserver(placeMesure).observe(map.getContainer());
-    new ResizeObserver(placeMesure).observe(measureLabel);
-    new ResizeObserver(placeMesure).observe(birdeyeButton);
-    window.addEventListener("resize", placeMesure);
+    let placeRaf = 0;
+    const schedulePlaceMesure = () => {
+      if (!placeRaf) placeRaf = requestAnimationFrame(() => { placeRaf = 0; placeMesure(); });
+    };
+    new ResizeObserver(schedulePlaceMesure).observe(map.getContainer());
+    new ResizeObserver(schedulePlaceMesure).observe(measureLabel);
+    new ResizeObserver(schedulePlaceMesure).observe(birdeyeButton);
+    window.addEventListener("resize", schedulePlaceMesure);
 
     /** Bouton de la carte en grand : enfoncé pendant la mesure, grisé sans photo 360° (pas de vue du dessus). */
     function showMapMeasureButton() {

@@ -7,8 +7,11 @@
 // du retour laser des points du sol, si : enrobé sombre, lignes blanches très claires, herbe, gravillons et béton
 // clairs. D'où les lignes blanches, l'herbe et le séparateur de chaussée (bande non
 // revêtue entre les deux chaussées, glissières comprises). Lecteur repris de l'essai de faisabilité du
-// 2026-10-27 (tests/essai-lidar.html, retiré) ; décompression par laz-perf, chargé au premier usage. Le même lecteur
-// donne la hauteur de chute d'un pont (bridgeFall) : points classés pont (17), sol (2) et eau (9).
+// 2026-10-27 (tests/essai-lidar.html, retiré) ; décompression par laz-perf en arrière-plan (src/worker-nuage.js),
+// chargé au premier usage. Le même lecteur donne la hauteur de chute d'un pont (bridgeFall) : points classés pont (17),
+// sol (2) et eau (9).
+
+import { ErreurClaire } from "./erreurs.js";
 
 const Nuage = (() => {
   const WFS = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&OUTPUTFORMAT=application/json"
@@ -27,12 +30,12 @@ const Nuage = (() => {
         if (!response.ok) { problem = `HTTP ${response.status}`; continue; }
         const text = await response.text();
         try { return JSON.parse(text).features || []; } catch { problem = "réponse illisible"; }
-      } catch (error) { problem = error.message; }
+      } catch (error) { problem = `${error.name} : ${error.message}`; }
     }
-    throw new Error(`nuage LiDAR : le service de l'IGN qui situe les dalles ne répond pas correctement (${problem}, 3 essais) ;`
+    console.warn(`nuage LiDAR : service des dalles, 3 essais, dernier échec : ${problem}`);
+    throw new ErreurClaire("nuage LiDAR : le service de l'IGN qui situe les dalles ne répond pas correctement ;"
       + " panne passagère en général, réessayer dans un moment");
   }
-  const LAZ = "https://cdn.jsdelivr.net/npm/laz-perf@0.0.7/lib/web/laz-perf.js";
   const HALF = 32, STRIP = 1.0, BIN = 0.25;  // m : ±HALF en travers, ±STRIP le long de la route, cases de BIN m
   const ROAD = 1.6;  // intensité de l'enrobé : sous ROAD fois celle sous l'origine
   const PAINT = 3.0, PAINT_WIDTH = 0.75;  // ligne blanche : au moins PAINT fois l'enrobé, PAINT_WIDTH m de large au plus
@@ -100,9 +103,9 @@ const Nuage = (() => {
   }
   async function download(url, start, length) {
     for (let attempt = 0; ; attempt++) {
-      const wait = last + 1100 - Date.now();
-      if (wait > 0) await sleep(wait);
-      last = Date.now();
+      const now = Date.now(), slot = Math.max(now, last + 1100);
+      last = slot;
+      if (slot > now) await sleep(slot - now);
       count.requests++;
       const r = await fetch(url, { headers: { Range: `bytes=${start}-${start + length - 1}` } });
       if (r.status === 429 && attempt < 5) { await sleep(2000); continue; }
@@ -114,19 +117,33 @@ const Nuage = (() => {
   }
 
   // Lecteur COPC minimal : en-tête LAS 1.4, VLR « copc » (info), pages de la hiérarchie, morceaux LAZ
-  const tiles = new Map();
+  const LAS_HEADER_VLR_COPC_BYTES = 589;  // en-tête LAS 1.4 (375) + en-tête VLR (54) + info COPC (160)
+  const LAS_POINT_FORMAT_OFF = 104, LAS_POINT_LENGTH_OFF = 105;
+  const LAS_SCALE_OFFS = [131, 139, 147], LAS_OFFSET_OFFS = [155, 163, 171];
+  const COPC_VLR_USER_OFF = 377, COPC_VLR_USER_LEN = 16;
+  const COPC_CENTER_OFFS = [429, 437, 445], COPC_HALF_OFF = 453, COPC_ROOT_OFFS = [469, 477];
+  const COPC_ENTRY_BYTES = 32, COPC_ENTRY_AT_OFF = 16, COPC_ENTRY_LEN_OFF = 24, COPC_ENTRY_COUNT_OFF = 28;
+  const PT_STRIDE = 6, GROUND_CLASSES = [2, 3, 4, 5, 9], BRIDGE_CLASSES = [2, 9, 17];
+
+  const tiles = new Map(), TILES_MAX = 24;
   async function openTile(url) {
-    if (tiles.has(url)) return tiles.get(url);
-    const h = await range(url, 0, 589);  // en-tête (375 octets), en-tête de VLR (54), info COPC (160)
+    if (tiles.has(url)) {
+      const tile = tiles.get(url);
+      tiles.delete(url);
+      tiles.set(url, tile);
+      return tile;
+    }
+    const h = await range(url, 0, LAS_HEADER_VLR_COPC_BYTES);
     const f64 = (o) => h.getFloat64(o, true), u64 = (o) => Number(h.getBigUint64(o, true));
-    const user = new TextDecoder().decode(new Uint8Array(h.buffer, 377, 16)).replace(/\0.*/, "");
+    const user = new TextDecoder().decode(new Uint8Array(h.buffer, COPC_VLR_USER_OFF, COPC_VLR_USER_LEN)).replace(/\0.*/, "");
     if (user !== "copc") throw new Error("nuage LiDAR : dalle illisible (pas au format COPC)");
     const tile = {
-      url, format: h.getUint8(104) & 0x3f, length: h.getUint16(105, true),
-      scale: [f64(131), f64(139), f64(147)], offset: [f64(155), f64(163), f64(171)],
-      center: [f64(429), f64(437), f64(445)], half: f64(453), root: [u64(469), u64(477)], pages: new Map(),
+      url, format: h.getUint8(LAS_POINT_FORMAT_OFF) & 0x3f, length: h.getUint16(LAS_POINT_LENGTH_OFF, true),
+      scale: LAS_SCALE_OFFS.map(f64), offset: LAS_OFFSET_OFFS.map(f64),
+      center: COPC_CENTER_OFFS.map(f64), half: f64(COPC_HALF_OFF), root: COPC_ROOT_OFFS.map(u64), pages: new Map(),
     };
     tiles.set(url, tile);
+    if (tiles.size > TILES_MAX) tiles.delete(tiles.keys().next().value);
     return tile;
   }
 
@@ -142,9 +159,10 @@ const Nuage = (() => {
       const key = offset + ":" + size;
       if (!tile.pages.has(key)) tile.pages.set(key, await range(tile.url, offset, size));
       const v = tile.pages.get(key);
-      for (let o = 0; o < v.byteLength; o += 32) {
+      for (let o = 0; o < v.byteLength; o += COPC_ENTRY_BYTES) {
         const [d, x, y, z] = [0, 4, 8, 12].map((k) => v.getInt32(o + k, true));
-        const at = Number(v.getBigUint64(o + 16, true)), length = v.getInt32(o + 24, true), n = v.getInt32(o + 28, true);
+        const at = Number(v.getBigUint64(o + COPC_ENTRY_AT_OFF, true));
+        const length = v.getInt32(o + COPC_ENTRY_LEN_OFF, true), n = v.getInt32(o + COPC_ENTRY_COUNT_OFF, true);
         if (!touches(d, x, y)) continue;
         if (n === -1) await page(at, length);  // page de hiérarchie fille
         else if (n > 0) out.push({ d, x, y, z, at, length, count: n });
@@ -162,46 +180,63 @@ const Nuage = (() => {
       && Math.abs(cy * ux - cx * uy) <= along + half * (Math.abs(ux) + Math.abs(uy));
   };
 
-  let lazPerf = null;
-  async function laz() {
-    if (lazPerf) return lazPerf;
-    if (typeof createLazPerf === "undefined") {
-      await new Promise((resolve, reject) => document.head.append(Object.assign(document.createElement("script"),
-        { src: LAZ, onload: resolve, onerror: () => reject(new Error("nuage LiDAR : décodeur laz-perf injoignable")) })));
-    }
-    lazPerf = await createLazPerf();  // eslint-disable-line no-undef
-    return lazPerf;
+  function workerUrl() {
+    const v = document.querySelector('meta[name="version-fichiers"]')?.content;
+    const suffix = v ? `?v=${encodeURIComponent(v)}` : "";
+    return new URL(`./worker-nuage.js${suffix}`, import.meta.url);
   }
 
-  /** Points du sol (classe 2), de la végétation (3 basse, 4 moyenne, 5 haute) et de l'eau (9) d'un nœud : [x, y, z, intensité, classe, nombre de retours]
-   * (Lambert 93, altitude IGN69 comme le terrain du calcul) ; keep : autres classes à garder. */
-  async function ground(tile, node, keep = (cls) => (cls >= 2 && cls <= 5) || cls === 9) {
-    const lib = await laz();
-    const data = await range(tile.url, node.at, node.length);
-    const input = lib._malloc(node.length), output = lib._malloc(tile.length);
-    const decoder = new lib.ChunkDecoder();
-    const out = [];
-    try {
-      lib.HEAPU8.set(new Uint8Array(data.buffer), input);
-      decoder.open(tile.format, tile.length, input);
-      const [sx, sy, sz] = tile.scale, [ox, oy, oz] = tile.offset;
-      for (let i = 0; i < node.count; i++) {
-        decoder.getPoint(output);
-        const v = new DataView(lib.HEAPU8.buffer, output, tile.length);  // HEAPU8 peut changer en grandissant
-        const cls = tile.format >= 6 ? v.getUint8(16) : v.getUint8(15) & 31;
-        // nombre de retours du pulse : octet 14, bits 4-7 (formats 6 et plus) ou 3-5 (formats 0 à 5)
-        const returns = tile.format >= 6 ? v.getUint8(14) >> 4 : (v.getUint8(14) >> 3) & 7;
-        if (keep(cls)) {
-          out.push([v.getInt32(0, true) * sx + ox, v.getInt32(4, true) * sy + oy, v.getInt32(8, true) * sz + oz,
-            v.getUint16(12, true), cls, returns]);
-        }
-      }
-    } finally {
-      decoder.delete();
-      lib._free(input);
-      lib._free(output);
+  let worker = null, nextId = 1;
+  const waiting = new Map();
+
+  function ensureWorker() {
+    if (!worker) {
+      worker = new Worker(workerUrl());
+      const fail = (error) => {
+        console.error("Décodeur LiDAR d'arrière-plan :", error);
+        for (const request of waiting.values()) request.reject(new Error(String(error)));
+        waiting.clear();
+        worker?.terminate();
+        worker = null;
+      };
+      worker.onerror = (event) => fail(event.message || "arrêt du décodeur LiDAR");
+      worker.onmessage = (event) => {
+        const { id, points, error, claire } = event.data;
+        const request = waiting.get(id);
+        waiting.delete(id);
+        if (!request) return;
+        if (error) request.reject(claire ? new ErreurClaire(error) : new Error(error));
+        else request.resolve(points);
+      };
     }
-    return out;
+    return worker;
+  }
+
+  function decodeInWorker(buffer, tile, count, classes) {
+    const id = nextId++;
+    const w = ensureWorker();
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      try {
+        w.postMessage({
+          id, buffer, format: tile.format, length: tile.length, count,
+          scale: tile.scale, offset: tile.offset, classes,
+        }, [buffer]);
+      } catch (error) {
+        waiting.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  /** Points du sol (classe 2), de la végétation (3 basse, 4 moyenne, 5 haute) et de l'eau (9) d'un nœud :
+   * Float64Array plat de pas PT_STRIDE [x, y, z, intensité, classe, nombre de retours, ...]
+   * (Lambert 93, altitude IGN69 comme le terrain du calcul) ; classes : classes LAS à garder. */
+  async function ground(tile, node, classes = GROUND_CLASSES) {
+    const data = await range(tile.url, node.at, node.length);
+    const buffer = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+      ? data.buffer : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    return decodeInWorker(buffer, tile, node.count, classes);
   }
 
   /** Herbe au sol : intervalles [début, fin] (m) des bandes « autre » (cases kind, i, tot : points, veg : points de végétation) d'au
@@ -279,9 +314,9 @@ const Nuage = (() => {
     // de 68 m de côté n'était lu que pour rien (une requête de plus par bloc, une seconde chacune : voir download)
     const box = [o[0] - HALF - 2, o[1] - HALF - 2, o[0] + HALF + 2, o[1] + HALF + 2];
     const strip = stripTest(o, [ux, uy], HALF + 2, STRIP + Math.max(...SECTION_STEPS) + 1);
-    progress("Recherche des dalles du nuage LiDAR HD…");
+    progress("Recherche des dalles du nuage LiDAR HD");
     const meta = await tilesAround(lon, lat, 0.0005);
-    if (!meta.length) throw new Error("pas de nuage LiDAR HD ici");
+    if (!meta.length) throw new ErreurClaire("pas de nuage LiDAR HD ici");
     // case -> intensités du sol ; altitude la plus haute de la végétation ; altitudes des points d'eau
     const bins = new Map(), mix = new Map(), plants = new Map(), water = new Map(), soil = [];
     let points = 0;
@@ -294,9 +329,12 @@ const Nuage = (() => {
       todo.push(...nodes.filter((n) => n.d >= deepest - 1).map((n) => [tile, n]));
     }
     for (const [done, [tile, n]] of todo.entries()) {
-      progress(`Lecture du nuage LiDAR HD… ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
+      progress(`Lecture du nuage LiDAR HD ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
         done / todo.length);
-      for (const [x, y, z, intensity, cls, returns] of await ground(tile, n)) {
+      const pts = await ground(tile, n);
+      for (let p = 0; p < pts.length; p += PT_STRIDE) {
+        const x = pts[p], y = pts[p + 1], z = pts[p + 2];
+        const intensity = pts[p + 3], cls = pts[p + 4], returns = pts[p + 5];
         const ex = x - o[0], ey = y - o[1], across = ex * ux + ey * uy, along = ey * ux - ex * uy;
         // sol des travers voisins seulement (SECTION_STEPS, ±STRIP chacun) : le reste des blocs lus n'y sert pas
         if (cls === 2 && Math.abs(across) <= HALF && Math.abs(along) <= SOIL_ALONG) soil.push([along, across, intensity]);
@@ -327,7 +365,7 @@ const Nuage = (() => {
       c.veg = pts.filter((q) => q[2] > 1 || (q[1] >= 3 && q[1] <= 5 && q[0] - soil2 <= GRASS_NEAR)).length;
     }
     const ref = median(cells.filter((c) => Math.abs(c.x) <= (profile.origine === "caméra" ? 1.5 : 3)).map((c) => c.i));
-    if (!ref) throw new Error("nuage LiDAR : pas de points du sol sous l'origine");
+    if (!ref) throw new ErreurClaire("nuage LiDAR : pas de points du sol sous l'origine");
     // Nature du sol : enrobé, peinture (bande claire étroite), autre (herbe, gravillons, béton)
     for (const c of cells) c.kind = c.i < ROAD * ref ? "enrobé" : "autre";
     const lines = [];  // milieux des lignes blanches
@@ -400,17 +438,20 @@ const Nuage = (() => {
     return out;
   }
 
-  /** Tablier le plus proche de o [x, y] et sa hauteur de chute, d'après points [x, y, z, intensité, classe] (Lambert 93) :
+  /** Tablier le plus proche de o [x, y] et sa hauteur de chute, d'après des blocs Float64Array [x, y, z, intensité, classe, retours…] (Lambert 93) :
    * cases du tablier reliées à DECK_JOIN m près (altitude : médiane des points classés pont), sans leur rangée de bord
    * (parapets, flancs) ; dessous : sol (deuxième point le plus bas de la case : pas un point aberrant) ou eau (médiane)
    * à DECK_REACH m au plus du tablier ; hauteur : la plus grande différence sur tout le tablier, qui suit ainsi un pont
    * bombé. { height, below, keys }, sans height si rien n'est lu dessous ; null sans tablier près de o. */
-  function bridgeHeight(points, o) {
+  function bridgeHeight(chunks, o) {
     const key = (i, j) => `${i},${j}`, cell = (v) => Math.floor(v / DECK_CELL);
     const decks = new Map(), soils = new Map(), waters = new Map();
     const add = (map, k, z) => { if (map.has(k)) map.get(k).push(z); else map.set(k, [z]); };
-    for (const [x, y, z, , cls] of points) {
-      add(cls === 17 ? decks : cls === 9 ? waters : soils, key(cell(x), cell(y)), z);
+    for (const pts of chunks) {
+      for (let p = 0; p < pts.length; p += PT_STRIDE) {
+        const cls = pts[p + 4];
+        add(cls === 17 ? decks : cls === 9 ? waters : soils, key(cell(pts[p]), cell(pts[p + 1])), pts[p + 2]);
+      }
     }
     const heights = new Map([...decks].filter(([, z]) => z.length >= DECK_POINTS).map(([k, z]) => [k, median(z)]));
     const at = (k) => k.split(",").map(Number), centre = (i) => (i + 0.5) * DECK_CELL;
@@ -451,12 +492,13 @@ const Nuage = (() => {
     return { ...best, keys };
   }
 
-  const bridges = [], reads = new Map();  // ponts déjà calculés ; points des nœuds déjà lus (dalle:adresse)
+  const bridges = [], reads = new Map(), READS_MAX = 200, BRIDGES_MAX = 100;  // ponts déjà calculés ; points des nœuds déjà lus (dalle:adresse)
   /** Hauteur de chute du pont sous la photo (lon, lat), tronçon BD TOPO chain [[lon, lat]…] : { height, below } (m ; « sol »
    * ou « eau »), une fois par pont : même réponse sur toutes ses photos, quel que soit le tronçon ; null sans points classés
-   * pont ici (la hauteur se calcule alors autrement). */
-  async function bridgeFall(lon, lat, chain) {
-    const o = toL93(lon, lat);
+   * pont ici (la hauteur se calcule alors autrement). progress(texte, part) suit la lecture comme dans analyse(). */
+  async function bridgeFall(lon, lat, chain, progress = () => {}) {
+    const b0 = count.bytes, o = toL93(lon, lat);
+    progress("Recherche des dalles du nuage LiDAR HD");
     // Le long du tablier : nœuds proches de ce qu'on en connaît, jusqu'à n'en plus trouver de nouveau (pont plus long que son
     // tronçon BD TOPO ; bien moins de nœuds qu'un carré autour d'un long pont)
     let seeds = [o, ...chain.map((p) => toL93(...p))], found = null;
@@ -465,7 +507,7 @@ const Nuage = (() => {
       const room = DECK_REACH + 2 * DECK_CELL, xs = seeds.map((p) => p[0]), ys = seeds.map((p) => p[1]);
       const box = [Math.min(...xs) - room, Math.min(...ys) - room, Math.max(...xs) + room, Math.max(...ys) + room];
       const d = Math.max(box[2] - o[0], o[0] - box[0], box[3] - o[1], o[1] - box[1]) / 70000;  // degrés : large partout en métropole
-      const points = [];
+      const chunks = [], todo = [];
       for (const m of await tilesAround(lon, lat, d)) {
         const tile = await openTile(m.properties.url_npl), nodes = await nodesIn(tile, box);
         const deepest = Math.max(...nodes.map((n) => n.d));
@@ -474,20 +516,39 @@ const Nuage = (() => {
           const size = 2 * tile.half / 2 ** n.d, x0 = tile.center[0] - tile.half + n.x * size, y0 = tile.center[1] - tile.half + n.y * size;
           const near = seeds.some(([x, y]) => Math.hypot(Math.max(x0 - x, 0, x - x0 - size), Math.max(y0 - y, 0, y - y0 - size)) <= room);
           const id = `${tile.url}:${n.at}`;
-          if (near && !reads.has(id)) {
-            reads.set(id, await ground(tile, n, (cls) => cls === 2 || cls === 9 || cls === 17));
-            added = true;
+          if (near && !reads.has(id)) todo.push([tile, n, id]);
+          else if (reads.has(id)) {
+            const pts = reads.get(id);
+            reads.delete(id);
+            reads.set(id, pts);
+            chunks.push(pts);
           }
-          if (reads.has(id)) points.push(...reads.get(id));
         }
       }
-      found = bridgeHeight(points, o);
+      for (const [done, [tile, n, id]] of todo.entries()) {
+        if (reads.has(id)) {
+          chunks.push(reads.get(id));
+          continue;
+        }
+        progress(`Lecture du nuage LiDAR HD ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
+          done / todo.length);
+        const pts = await ground(tile, n, BRIDGE_CLASSES);
+        reads.set(id, pts);
+        if (reads.size > READS_MAX) reads.delete(reads.keys().next().value);
+        chunks.push(pts);
+        added = true;
+      }
+      if (todo.length > 0) {
+        progress(`Lecture du nuage LiDAR HD 100 % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`, 1);
+      }
+      found = bridgeHeight(chunks, o);
       if (!found) return null;
       seeds = [...found.keys].map((k) => k.split(",").map((v) => (Number(v) + 0.5) * DECK_CELL));
     }
     const same = bridges.find((b) => [...found.keys].some((k) => b.keys.has(k)));
     if (same) return { height: same.height, below: same.below };
     bridges.push(found);
+    if (bridges.length > BRIDGES_MAX) bridges.shift();
     return { height: found.height, below: found.below };
   }
 

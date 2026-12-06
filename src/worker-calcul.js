@@ -39,9 +39,16 @@ self.onmessage = async (event) => {
         args.destroy();
       }
     } else {
-      result = worker.capture(...msg.args);
+      const raw = worker.capture(...msg.args);
+      try {
+        result = raw?.toJs ? raw.toJs({ create_proxies: false }) : raw;
+      } finally {
+        raw?.destroy?.();
+      }
     }
-    self.postMessage({ id: msg.id, result });
+    const transfer = result instanceof Uint8Array && result.byteOffset === 0 && result.byteLength === result.buffer.byteLength
+      ? [result.buffer] : [];
+    self.postMessage({ id: msg.id, result }, transfer);
   } catch (error) {
     self.postMessage({ id: msg.id, error: String(error) });
   }

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Session de mesure, indépendante de l'affichage : ce que la page (py/web_app.App, qui en hérite)
@@ -26,7 +25,18 @@ au constructeur).
 import math
 import traceback
 
-from . import autotilt, calibration, geometry, host, measures, metadata, precision, roads, tools, triangulation
+from . import (
+    autotilt,
+    calibration,
+    geometry,
+    host,
+    measures,
+    metadata,
+    precision,
+    roads,
+    tools,
+    triangulation,
+)
 
 GROUND_MODES = ("height",)  # mesures appuyées sur un point de référence
 CALIBRATION_MODES = ("tilt",)  # calage du cap (« heading ») : plus d'entrée dans la page depuis le 16/10/2026
@@ -206,7 +216,7 @@ class Session:
             return pics is None or pic in pics
 
         try:
-            if any([self._resight(s) for s in self.triangulator.sightings if touched(s["pic"])]):
+            if sum(self._resight(s) for s in self.triangulator.sightings if touched(s["pic"])):
                 self.triangulator.recompute()
             clicked = self._reclick(touched)
             moved = self._recompute_reference(touched, force_reference)
@@ -222,7 +232,7 @@ class Session:
                         m.compute()
             if moved is not None and not force_reference:
                 self._ref_ground()  # altitude LiDAR à relire si le point s'est éloigné
-        except Exception:
+        except Exception:  # noqa: BLE001 — recalcul global : erreur tracée sans casser la session
             traceback.print_exc()
 
     def _resight(self, s):
@@ -270,7 +280,7 @@ class Session:
         ref = self.ref_point
         if not ref or ref.get("moved"):
             return None
-        if not any([self._resight(s) for s in ref.get("sightings", []) if touched(s["pic"])]) and not force:
+        if not sum(self._resight(s) for s in ref.get("sightings", []) if touched(s["pic"])) and not force:
             return None
         try:
             r = tools.solve_on_ground(ref["sightings"], True, self._lidar_z(ref))
@@ -370,7 +380,7 @@ class Session:
         for rel in ("prev", "next"):  # voisines : axe de la séquence
             nid = metadata.id_from_href(metadata.item_link(item, rel))
             if nid and nid not in self.neighbours:
-                host.fetch_json("{}/search?ids={}".format(host.api_url, nid),
+                host.fetch_json(f"{host.api_url}/search?ids={nid}",
                                     lambda data, error, nid=nid: self._on_neighbour(nid, data))
         return self.status()
 
@@ -557,7 +567,7 @@ class Session:
     def _mount_height(self, item):
         """Monture connue du véhicule de la photo : (hauteur en m, incertitude en m), ou None (la page la connaît
         pour le CD21 : web_app.App._mount_height)."""
-        return None
+        return
 
     def _click_camera(self, click):
         """Hauteur de caméra de la photo d'un clic (camera_of), pour MeasureTool.camera_full ; None si la photo n'est plus connue
@@ -579,12 +589,48 @@ class Session:
         return {"yaw": math.radians((yaw - self._heading() + 540) % 360 - 180), "pitch": math.radians(pitch),
                 "abs_yaw": yaw % 360, "elev": pitch}
 
+    def _view_projector(self):
+        """Projette (cap, élévation en degrés) -> (yaw, pitch en radians dans la photo),
+        en ne résolvant qu'une fois la pose, l'inclinaison et le cap de la photo affichée."""
+        lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
+        pic, seq = self.item.get("id"), self.item.get("collection")
+        pose = self.calibration.pose(seq, lon, lat)
+        offset = pose["offset"] if pose else 0.0
+        heading = self._heading()
+        t = self.calibration.tilt(pic)
+        if t:
+            up = t["up"]
+            kx, ky = up[1], -up[0]
+            s = math.hypot(kx, ky)
+            if s >= 1e-12:
+                kx, ky, c, sn = kx / s, ky / s, up[2], -s
+                one_c = 1.0 - c
+
+                def project(bearing, elev):
+                    v = calibration.vector((bearing - offset) % 360, elev)
+                    kxv = (ky * v[2], -kx * v[2], kx * v[1] - ky * v[0])
+                    kv = kx * v[0] + ky * v[1]
+                    yaw, pitch = calibration.angles((
+                        v[0] * c + kxv[0] * sn + kx * kv * one_c,
+                        v[1] * c + kxv[1] * sn + ky * kv * one_c,
+                        v[2] * c + kxv[2] * sn,
+                    ))
+                    return math.radians((yaw - heading + 540) % 360 - 180), math.radians(pitch)
+
+                return project
+
+        def project_flat(bearing, elev):
+            yaw = (bearing - offset) % 360
+            return math.radians((yaw - heading + 540) % 360 - 180), math.radians(elev)
+
+        return project_flat
+
     def _project(self, plon, plat, height=None):
         """Repère dans la photo affichée d'un point de la carte, au sol supposé plat (hauteur de
         caméra height, sinon celle de la photo, voir _camera_height), calage de la photo compris :
         {yaw, pitch (radians, repère de la photo), abs_yaw, elev (degrés)}."""
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
-        x, y = triangulation._local(plon, plat, lon, lat)
+        x, y = triangulation.local(plon, plat, lon, lat)
         bearing = math.degrees(math.atan2(x, y))
         height = self._camera_height() if height is None else height
         elev = -math.degrees(math.atan2(height, max(math.hypot(x, y), 0.5)))
@@ -640,7 +686,7 @@ class Session:
         z0 = measures._ground_z(m.clicks)[c0.get("pic")]
         cam_z = geometry.camera(c0, self.tool.camera_for(c0), origin, z0)[0][2]
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
-        cx, cy = triangulation._local(lon, lat, *origin)
+        cx, cy = triangulation.local(lon, lat, *origin)
         heading, out = self._heading(), []
         for x, y, z in pts:
             bearing = math.degrees(math.atan2(x - cx, y - cy))
@@ -753,7 +799,7 @@ class Session:
     def _ref_distance(self):
         """Distance horizontale (m) de la photo affichée au point de référence."""
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
-        return max(math.hypot(*triangulation._local(self.ref_point["lon"], self.ref_point["lat"], lon, lat)), 0.5)
+        return max(math.hypot(*triangulation.local(self.ref_point["lon"], self.ref_point["lat"], lon, lat)), 0.5)
 
     def _recale_ref_foot(self, pitch):
         """Hauteur : pied au point de référence recalé sur la photo affichée, à l'élévation pitch
@@ -817,7 +863,7 @@ class Session:
     def _foot_anchor(c, ref):
         """(lon, lat, incertitude, nom) du pied de clic c calé sur le point de référence ref :
         sur la visée du pied, à la profondeur du point triangulé."""
-        x, y = triangulation._local(ref["lon"], ref["lat"], c["lon"], c["lat"])
+        x, y = triangulation.local(ref["lon"], ref["lat"], c["lon"], c["lat"])
         a = math.radians(c["yaw"])
         t = x * math.sin(a) + y * math.cos(a)  # profondeur du point le long de la visée du pied
         lon, lat = (ref["lon"], ref["lat"]) if t < 0.5 else \
@@ -896,7 +942,7 @@ class Session:
             return self.status()
         try:
             self.message = self.tool.move_handle(self._handles[index], float(lon), float(lat))
-        except Exception:
+        except Exception:  # noqa: BLE001 — échec du déplacement de poignée : erreur tracée et message affiché
             traceback.print_exc()
             self.message = "Recalage impossible."
         return self.status()
@@ -1105,8 +1151,8 @@ class Session:
         waiting = len(tool.clicks)
         done = len(self.calibration.verticals.get(pic, []))
         if waiting:
-            return prefix + ("Calage de l'inclinaison, objet {} : cliquez maintenant son sommet, le plus haut "
-                             "possible sur la même verticale (zoomez pour être précis).").format(done + 1)
+            return prefix + (f"Calage de l'inclinaison, objet {done + 1} : cliquez maintenant son sommet, le plus haut "
+                             "possible sur la même verticale (zoomez pour être précis).")
         if done == 0:
             return prefix + ("Calage de l'inclinaison, objet 1 sur 2 : cliquez le pied d'un objet bien vertical "
                              "(poteau, angle de façade, montant de panneau), au ras du sol, puis son sommet.")
@@ -1116,8 +1162,8 @@ class Session:
                              "photo (sur le côté si le premier est devant).")
         tilt = self.calibration.tilt(pic, photo_only=True) or {}  # le calage fait à la main, pas la vue du dessus
         sigma = " (±{}°)".format(measures._num(tilt["sigma"], 2)) if tilt.get("sigma") is not None else ""
-        return prefix + ("Inclinaison calée sur {} objets{} : c'est fait pour cette photo. Un objet de plus "
-                         "l'affine ; sinon, passez à un mode de mesure.").format(done, sigma)
+        return prefix + (f"Inclinaison calée sur {done} objets{sigma} : c'est fait pour cette photo. Un objet de plus "
+                         "l'affine ; sinon, passez à un mode de mesure.")
 
     def _rtk_warning(self, sequences):
         """RTK_WARNING si l'une des séquences n'a pas de position RTK vérifiée (vérification
@@ -1354,7 +1400,7 @@ class Session:
         touche (80 m au plus). L'objet visé est sur ce trait."""
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         height = self._camera_height()
-        sx, sy = triangulation._local(s["lon"], s["lat"], lon, lat)
+        sx, sy = triangulation.local(s["lon"], s["lat"], lon, lat)
         a, e = math.radians(s["heading"]), math.radians(s.get("elev") or 0.0)
         reach = 80.0 if e >= -0.002 else min(80.0, height / -math.tan(e) * 1.2 + 1.0)
         points = []
@@ -1404,7 +1450,7 @@ class Session:
         elif kind == "point" and 0 <= ident < len(self.points):
             name = self.points[ident][2]["nom"]
             del self.points[ident]
-            self.message = "Point {} effacé.".format(name)
+            self.message = f"Point {name} effacé."
         return self.status()
 
     def take_rtk_alert(self):

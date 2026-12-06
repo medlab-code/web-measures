@@ -7,6 +7,8 @@
 // Les mesures de mise en page sont en millimètres ; les tailles de police, en pixels CSS (px) comme dans la page.
 // L'enregistrement du fichier (boîte « Enregistrer sous » ou téléchargement) est celui de la page (saveAs d'app.js).
 
+import { ErreurClaire } from "./erreurs.js";
+
 const Pdf = (() => {
   const CDN = "https://cdn.jsdelivr.net/npm/";
   const LIBRARIES = [`${CDN}jspdf@4.2.1/dist/jspdf.umd.min.js`, `${CDN}svg2pdf.js@2.9.0/dist/svg2pdf.umd.min.js`];
@@ -60,7 +62,8 @@ const Pdf = (() => {
       return { fonts };
     })().catch((error) => {
       loading = null;
-      throw new Error(`Bibliothèques du PDF non chargées (réseau ?) : ${error.message}`);
+      console.warn("Bibliothèques du PDF :", error);
+      throw new ErreurClaire("bibliothèques du PDF non chargées (réseau ?)");
     });
     return loading;
   }

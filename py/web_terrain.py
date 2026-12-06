@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Inclinaison par le terrain hors agglomération, expérimentale (ticket #29), sans toucher au cœur.
@@ -26,18 +25,14 @@ from core import calibration
 
 GRID_ALONG = [k * 0.5 for k in range(-5, 6)]  # m en avant de la caméra : −2,5 à +2,5
 GRID_ACROSS = [-1.5, -0.8, 0.0, 0.8, 1.5]  # m à droite
+GRID = [(a, c) for a in GRID_ALONG for c in GRID_ACROSS]
 MIN_REFS = 3  # photos de référence calées pour apprendre le décalage
 SIGMA_MIN = 0.6  # degrés : incertitude au moins égale à l'écart mesuré sur les témoins (dévers)
 
 
 def grid_points(lon, lat, heading):
     """Points du sol où lire le LiDAR HD : grille GRID_ALONG × GRID_ACROSS (en avant, à droite)."""
-    out = []
-    for along in GRID_ALONG:
-        p = calibration.offset(lon, lat, heading, along) if along else (lon, lat)
-        for right in GRID_ACROSS:
-            out.append(calibration.offset(p[0], p[1], heading + 90, right) if right else p)
-    return out
+    return calibration.lidar_points(lon, lat, heading, GRID)
 
 
 MIN_KEEP = 0.7  # part des points de la grille qui doit rester quand certains sont écartés (sous l'emprise d'un pont, voir slopes)
@@ -48,22 +43,7 @@ def slopes(z):
     symétrique : moyennes pondérées indépendantes ; mêmes signes que calibration.lidar_slopes).
     Une altitude None (point écarté : sous l'emprise d'un pont voisin, roads.deck_mask) est laissée de côté, le plan est alors ajusté
     sur les autres ; None s'il en reste moins de MIN_KEEP ou trop peu de chaque côté."""
-    cells = [(a, c) for a in GRID_ALONG for c in GRID_ACROSS]
-    if None in z:
-        kept = [(a, c, h) for (a, c), h in zip(cells, z) if h is not None]
-        if len(kept) < MIN_KEEP * len(cells):
-            return None
-        ma, mc, mh = (sum(k[i] for k in kept) / len(kept) for i in range(3))
-        saa, scc = sum((a - ma) ** 2 for a, _, _ in kept), sum((c - mc) ** 2 for _, c, _ in kept)
-        sac = sum((a - ma) * (c - mc) for a, c, _ in kept)
-        sah, sch = sum((a - ma) * (h - mh) for a, _, h in kept), sum((c - mc) * (h - mh) for _, c, h in kept)
-        det = saa * scc - sac ** 2
-        if saa <= 0 or scc <= 0 or det <= 1e-9 * saa * scc:
-            return None
-        return math.degrees(math.atan((sah * scc - sch * sac) / det)), math.degrees(math.atan((sch * saa - sah * sac) / det))
-    sa = sum(a * h for (a, _), h in zip(cells, z)) / sum(a * a for a, _ in cells)
-    sc = sum(c * h for (_, c), h in zip(cells, z)) / sum(c * c for _, c in cells)
-    return math.degrees(math.atan(sa)), math.degrees(math.atan(sc))
+    return calibration.lidar_slopes(z, GRID, MIN_KEEP * len(GRID))
 
 
 def residual(entry):

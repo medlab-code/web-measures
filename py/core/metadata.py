@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Fiches des photos Panoramax (STAC) : cap, précision et altitude GPS, liens, recherche.
@@ -7,17 +6,18 @@ Sans réseau : les fiches sont lues par la page (host.fetch_json)."""
 import math
 from urllib.parse import urlencode, urlsplit
 
+from . import triangulation
+
 
 def search_url(lon, lat, radius_m=25, limit=20, collection=None, api_url="https://api.panoramax.xyz/api"):
     """URL de recherche STAC des photos autour d'un point (bbox carrée), éventuellement d'une
     seule séquence."""
-    dlat = radius_m / 111320.0
-    dlon = radius_m / (111320.0 * max(math.cos(math.radians(lat)), 0.01))
-    bbox = "{:.7f},{:.7f},{:.7f},{:.7f}".format(lon - dlon, lat - dlat, lon + dlon, lat + dlat)
+    dlon, dlat = triangulation.deg_box(lat, radius_m)
+    bbox = f"{lon - dlon:.7f},{lat - dlat:.7f},{lon + dlon:.7f},{lat + dlat:.7f}"
     params = {"bbox": bbox, "limit": limit}
     if collection:
         params["collections"] = collection
-    return "{}/search?{}".format(api_url, urlencode(params))
+    return f"{api_url}/search?{urlencode(params)}"
 
 
 def item_heading(item):
@@ -128,6 +128,6 @@ def sequence_axis(item, prev_item, next_item):
         return None
     dx = (b[0] - a[0]) * math.cos(math.radians((a[1] + b[1]) / 2))
     dy = b[1] - a[1]
-    if math.hypot(dx, dy) * 111320.0 < 0.5:  # photos quasi confondues (arrêt) : direction peu fiable
+    if math.hypot(dx, dy) * triangulation.METERS_PER_DEG < 0.5:  # photos quasi confondues (arrêt) : direction peu fiable
         return None
     return math.degrees(math.atan2(dx, dy)) % 360

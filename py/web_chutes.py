@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Hauteurs de chute et dévers, sortis de web_app.py : sur un pont (ticket #15) et sur les bords de route hors pont
 (ticket #31), avec leurs utilitaires (ponts de la BD TOPO, profil de la plateforme, noms des voies et de l'eau).
-Chutes est une base de web_app.App : ses méthodes lisent l'état de l'application (self)."""
+Composant de web_app.App (self.chutes)."""
 
 import itertools
 import json
@@ -11,7 +11,6 @@ import re
 import time
 
 from core import host, measures, metadata, precision, roads, tools, triangulation
-
 
 # Mots laissés en minuscules dans un nom remis en forme (sauf au début) : « Pont de France »
 _SMALL_WORDS = {"de", "du", "des", "la", "le", "les", "et", "en", "sur", "sous", "aux", "à"}
@@ -207,7 +206,7 @@ def _deck_at(decks, x, y):
     if len(path) == 1:
         return path[0][2]
     best = None
-    for a, b in zip(path, path[1:]):
+    for a, b in itertools.pairwise(path):
         dx, dy = b[0] - a[0], b[1] - a[1]
         u = max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / ((dx * dx + dy * dy) or 1.0)))
         d = math.hypot(a[0] + u * dx - x, a[1] + u * dy - y)
@@ -232,7 +231,7 @@ def _nearest_name(bridges, lon, lat, reach):
     """Nom du pont le plus proche de (lon, lat), à reach m au plus de sa ligne, ou None."""
     best = None
     for line, name in bridges or []:
-        pts = [triangulation._local(p[0], p[1], lon, lat) for p in line]
+        pts = [triangulation.local(p[0], p[1], lon, lat) for p in line]
         for (ax, ay), (bx, by) in zip(pts, pts[1:] or pts):  # distance du point (0, 0) au segment
             t = max(0.0, min(1.0, -(ax * (bx - ax) + ay * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 or 1.0)))
             d = math.hypot(ax + t * (bx - ax), ay + t * (by - ay))
@@ -242,7 +241,29 @@ def _nearest_name(bridges, lon, lat, reach):
 
 
 class Chutes:
-    """Chutes sur un pont et bords de route (voir web_app.App)."""
+    """Chutes sur un pont et bords de route, détenue par web_app.App (self.chutes)."""
+
+    def __init__(self, app=None):
+        self.app = app
+        self.fall_cells = {}  # maille -> tronçons BD TOPO avec leur largeur (hauteur de chute, voir fall)
+        self.falls = {}  # (séquence, pont) -> hauteur de chute calculée (dict text, title) ou en cours
+        self.lidar_falls = {}  # tronçon du pont -> réponse du nuage LiDAR (use_bridge_lidar)
+        self.edges = {}  # (photo, largeur examinée, caméra, coupes retenues) -> chute et dévers des bords de route (voir _edges)
+        self.edges_redo = {}  # repère du profil -> (clé de self.edges, calcul à refaire sans relire le terrain)
+        self.manual = {}  # repère du profil -> bords recalés à la main (use_manual_edges), par côté, m depuis l'origine
+        self.shoulders = {}  # repère du profil -> largeur des accotements recalés à la main (use_manual_shoulders), par côté, m depuis le bord
+        self.taluses = {}  # repère du profil -> talus recalés à la main (use_manual_talus), par côté, (haut, pied) en m depuis le bord
+        self.edges_asked = {}  # photo -> (largeur examinée, coupes retenues) au dernier appui sur « Profils »
+        self.long_rtk = {}  # photo -> [(x, y, altitude NGF)] des photos de sa séquence alentour (_track_line)
+        self.long_tracks = {}  # photo -> trajectoire de la caméra autour d'elle (_track_line), None pendant la lecture
+        self.edge_zone = self.EDGE_ZONE
+        self.edge_bridges = False  # profil autorisé sur les ponts (options avancées du profil, set_edge_bridges)
+        self.edge_along = self.EDGE_ALONG  # coupes retenues (options avancées du profil, set_edge_along)
+        self.bdtopo = {}  # (couche BD TOPO, maille) -> objets lus (voir _bdtopo)
+        self.fall_error = {}  # maille -> raison du dernier échec de lecture des tronçons (dite dans le message)
+        self.fall_retry = {}  # maille -> instant du nouvel essai après un échec de lecture des tronçons
+        self.bdtopo_retry = {}  # (couche BD TOPO, maille) -> instant du nouvel essai après un échec
+        self.fall_setting = False  # l'utilisateur accepte le réglage « Hauteur de caméra » pour la hauteur de chute
 
     # Hauteur de chute sur un pont (ticket #15) ---------------------------------------------
     # m au-delà du bord de la chaussée, de chaque côté : du pied du garde-corps jusqu'au fond, à
@@ -277,7 +298,7 @@ class Chutes:
         celui-ci est interpolé à sa hauteur). Option « Autoriser le profil sur les ponts » (set_edge_bridges), pont ou abords
         (roads.flat_ground) : décochée, ni lecture de terrain ni profil, seulement profil_bloque (le bouton ouvre la fenêtre, qui dit
         pourquoi et propose la case) ; cochée, le profil des bords (_edges) une fois demandé, sinon ce qui précède avec profil_possible."""
-        item = self.item or {}
+        item = self.app.item or {}
         try:
             lon, lat = (float(v) for v in item["geometry"]["coordinates"][:2])
         except (KeyError, TypeError, ValueError):
@@ -289,7 +310,7 @@ class Chutes:
                     "title": "", "edges": True}
         if not sections or sections is roads.PENDING:
             return None
-        axis = self._axis(item)
+        axis = self.app._axis(item)
         sec = roads.on_bridge(sections, lon, lat, metadata.item_heading(item) if axis is None else axis)
         near = sec is not None or roads.flat_ground(sections, lon, lat)  # sur un pont, ou à ses abords (BRIDGE_FLAT_RADIUS)
         if not near:
@@ -312,28 +333,28 @@ class Chutes:
         name = next((c["bridge_name"] for c in chain if c.get("bridge_name")), None) or self._named_bridge(lon, lat)
         road = next((_numero(c["name"]) for c in chain if re.match(r"[A-Z]+\d", c.get("name") or "")), None)
         of_road = road and ("Pont de l'" if road[0] in "AEIOUY" else "Pont de la ") + road
-        bridge = "{} ({})".format(name, road) if name and road else name or of_road or "Pont"
+        bridge = f"{name} ({road})" if name and road else name or of_road or "Pont"
         over = self._crossed(chain, sections, lon, lat)  # « Au-dessus de l'Armançon », sous le nom
         bridge += "\n" + over if over else ""
         lidar_key = "{:.6f},{:.6f}".format(*min(p for c in chain for p in c["line"]))
         lidar = self.lidar_falls.get(lidar_key)
         if lidar is None or time.monotonic() >= lidar.get("retry_at", float("inf")):
-            return {"text": bridge + "\nHauteur de chute : lecture du nuage LiDAR HD…", "title": "",
+            return {"text": bridge + "\nHauteur de chute : lecture du nuage LiDAR HD", "title": "",
                     "lidar": {"key": lidar_key, "lon": lon, "lat": lat, "chain": [list(p[:2]) for c in chain for p in c["line"]]}}
         if "text" in lidar:
             return {"text": bridge + "\n" + lidar["text"], "title": lidar["title"]}
-        if self.quality is None:
-            return {"text": bridge + "\nHauteur de chute : vérification de la position GPS en cours…", "title": ""}
-        if not self.quality.get("precise"):
+        if self.app.quality is None:
+            return {"text": bridge + "\nHauteur de chute : vérification de la position GPS en cours", "title": ""}
+        if not self.app.quality.get("precise"):
             return {"text": bridge + "\n" + self.FALL_NO_RTK, "title": ""}
         camera = self._fall_camera()
         if camera is None:  # ni mesurée ni calée : le réglage, seulement si l'utilisateur l'accepte
             return {"text": bridge + "\nHauteur de chute : hauteur de caméra inconnue sur ce pont", "title": self.FALL_ASK,
-                    "ask": "Calculer avec « Hauteur de caméra » ({} m, réglage)".format(measures._num(self.tool.camera_height, 2))}
+                    "ask": f"Calculer avec « Hauteur de caméra » ({measures._num(self.app.tool.camera_height, 2)} m, réglage)"}
         key = (item.get("collection"), min(p for c in chain for p in c["line"]), camera)
         res = self.falls.get(key)
         if res is None or time.monotonic() >= res.get("retry_at", float("inf")):
-            res = self.falls[key] = {"text": "Hauteur de chute : calcul en cours…", "title": ""}
+            res = self._cache_put(self.falls, key, {"text": "Hauteur de chute : calcul en cours", "title": ""}, self.FALLS_MAX)
             self._compute_fall(key, chain, item, lon, lat)
         return {"text": bridge + "\n" + res["text"], "title": res["title"]}
 
@@ -356,7 +377,7 @@ class Chutes:
                           "ou à côté, jusqu'à {} m du tablier ; même valeur sur tout le pont. Au-dessus de l'eau : niveau "
                           "au relevé, pas le fond.").format("l'eau" if found["below"] == "eau" else "le sol",
                                                            measures._num(self.FALL_LIDAR_REACH, 0))}
-        return self.status()
+        return self.app.status()
 
     # Hauteur de caméra du tablier : calée pour la séquence, sinon monture du CD21 d'après la date, sinon mesurée sur la séquence
     # vérifiée (médiane de l'altitude RTK moins le sol LiDAR, photos du pont écartées ; borne, voir camera_of). Une photo de précision déclarée n'a que sa propre hauteur, altitude moins
@@ -365,13 +386,12 @@ class Chutes:
     FALL_ASK = ("La hauteur de caméra n'est ni calée, ni celle d'une monture connue, ni mesurée sur la séquence (précision "
                 "déclarée dans la photo : sa hauteur est prise au-dessus du sol sous elle, ici le fond franchi). Le calcul peut utiliser le réglage "
                 "« Hauteur de caméra » (réglage) : la hauteur de chute en dépend directement.")
-    fall_setting = False  # l'utilisateur accepte le réglage « Hauteur de caméra » pour la hauteur de chute
 
     def _fall_camera(self):
         """(hauteur de caméra en m, sa source, son incertitude en m) pour le tablier, ou None (à demander) :
         calée, monture du CD21 d'après la date, puis écart RTK − sol sur la séquence (même ordre que camera_of) ; sinon le
         réglage, si l'utilisateur l'accepte."""
-        h, source, sigma = self.camera_of(self.item, self.quality, sequence_only=True)
+        h, source, sigma = self.app.camera_of(self.app.item, self.app.quality, sequence_only=True)
         if source is None and not self.fall_setting:
             return None
         return round(h, 3), {"altitude GPS": "séquence", None: "réglage"}.get(source, source), sigma
@@ -379,7 +399,7 @@ class Chutes:
     def use_fall_setting(self):
         """Bouton de l'encadré du pont : la hauteur de chute utilise le réglage « Hauteur de caméra » (pour la session)."""
         self.fall_setting = True
-        return self.status()
+        return self.app.status()
 
     def _fall_sections(self, lon, lat):
         """Tronçons BD TOPO de la maille du point, avec leur importance et leur nature (la largeur BD TOPO n'est plus lue :
@@ -389,7 +409,7 @@ class Chutes:
         cell = roads._cell(lon, lat)
         if cell in self.fall_cells and time.monotonic() < self.fall_retry.get(cell, float("inf")):
             return self.fall_cells[cell]
-        self.fall_cells[cell] = roads.PENDING
+        self._cache_put(self.fall_cells, cell, roads.PENDING, self.FALL_CELLS_MAX)
         self.fall_retry.pop(cell, None)
 
         def done(data, error):
@@ -401,11 +421,11 @@ class Chutes:
                     out += [dict(sec, importance=str(props.get("importance") or ""), nature=props.get("nature"),
                                  bridge_name=_bridge_name(props.get("nom_collaboratif_gauche")))
                             for sec in roads.parse_sections({"features": [feat]})]
-            self.fall_cells[cell] = out
+            self._cache_put(self.fall_cells, cell, out, self.FALL_CELLS_MAX)
             if error:
                 self.fall_retry[cell] = time.monotonic() + self.FALL_RETRY
                 self.fall_error[cell] = str(error)
-            self.notify()
+            self.app.notify()
 
         host.fetch_json(roads.wfs_url(cell), done, timeout_ms=15000)
         return self.fall_cells[cell]
@@ -425,15 +445,16 @@ class Chutes:
         tronçons : liste, None pendant la lecture, [] si la BD TOPO n'a pas répondu (nouvel essai FALL_RETRY s après)."""
         key = (layer, cell)
         if key not in self.bdtopo or time.monotonic() >= self.bdtopo_retry.get(key, float("inf")):
-            self.bdtopo[key] = None
+            self._cache_put(self.bdtopo, key, None, self.BDTOPO_MAX)
             self.bdtopo_retry.pop(key, None)
 
             def done(data, error):
-                self.bdtopo[key] = [] if error else (data or {}).get("features") or []
+                features = [] if error else (data or {}).get("features") or []
+                self._cache_put(self.bdtopo, key, features, self.BDTOPO_MAX)
                 if error:
                     self.bdtopo_retry[key] = time.monotonic() + self.FALL_RETRY
-                if self.bdtopo[key]:
-                    self.notify()
+                if features:
+                    self.app.notify()
 
             host.fetch_json(roads.wfs_url(cell).replace("troncon_de_route", layer), done, timeout_ms=15000)
         return self.bdtopo[key]
@@ -444,15 +465,15 @@ class Chutes:
         ferrée et de la D905 », « Au-dessus du canal de Bourgogne, de l'Armançon et de la Brenne » (cours d'eau sans nom omis
         s'il y en a des nommés, doublons retirés), ou None (rien trouvé, ou lecture en cours)."""
         cell, level = roads._cell(lon, lat), max(c["level"] for c in chain)
-        deck = [[triangulation._local(p[0], p[1], lon, lat) for p in c["line"]] for c in chain]
+        deck = [[triangulation.local(p[0], p[1], lon, lat) for p in c["line"]] for c in chain]
         ends = [p for seg in deck for p in (seg[0], seg[-1])]
         ends = [p for p in ends if sum(math.hypot(p[0] - q[0], p[1] - q[1]) < self.FALL_TOUCH for q in ends) == 1]
 
         def crosses(line):  # contact avec le pont ailleurs qu'à ses bouts (routes qui s'y raccordent)
-            pts = [triangulation._local(p[0], p[1], lon, lat) for p in line]
+            pts = [triangulation.local(p[0], p[1], lon, lat) for p in line]
             for seg in deck:
-                for a, b in zip(seg, seg[1:]):
-                    for c, d in zip(pts, pts[1:]):
+                for a, b in itertools.pairwise(seg):
+                    for c, d in itertools.pairwise(pts):
                         x = _crossing(a, b, c, d)
                         if x and all(math.hypot(x[0] - e[0], x[1] - e[1]) > self.CROSS_END for e in ends):
                             return True
@@ -506,8 +527,8 @@ class Chutes:
         """Calcul de la hauteur de chute du pont (chain), rangé dans self.falls[key], puis notify() ; key[2] : hauteur de
         caméra (_fall_camera)."""
         camera, camera_source, camera_error = key[2]
-        lines = [[triangulation._local(p[0], p[1], lon, lat) for p in c["line"]] for c in chain]
-        total = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for line in lines for a, b in zip(line, line[1:]))
+        lines = [[triangulation.local(p[0], p[1], lon, lat) for p in c["line"]] for c in chain]
+        total = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for line in lines for a, b in itertools.pairwise(line))
         # Coupes en travers du pont, de l'axe BD TOPO vers chaque côté, un point tous les EDGE_STEP m : bord du tablier cherché
         # dans le relief jusqu'à la demi-largeur type + EDGE_SEARCH m, dessous lu jusqu'à FALL_SIDES[-1] m au-delà
         cuts = []  # (largeur type / 2, distances, points (x, y) en m depuis la photo), une coupe par côté et par station
@@ -516,7 +537,7 @@ class Chutes:
         offsets = [k * self.EDGE_STEP for k in range(int(far / self.EDGE_STEP) + 1)]
         step = max(self.FALL_STEP, 2 * len(offsets) * total / (self.FALL_REQUESTS * self.FALL_POINTS))
         for half, line in zip(widths, lines):
-            length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line, line[1:]))
+            length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in itertools.pairwise(line))
             n = max(1, round(length / step))
             for k in range(n + 1):
                 s = k * length / n
@@ -528,9 +549,10 @@ class Chutes:
         reach = max(math.hypot(x, y) for x, y in samples) + 10.0
 
         def failed(reason="service injoignable", retry=True):
-            self.falls[key] = {"text": "Hauteur de chute : calcul impossible ({})".format(reason), "title": "",
-                               "retry_at": time.monotonic() + self.FALL_RETRY if retry else float("inf")}
-            self.notify()
+            self._cache_put(self.falls, key, {
+                "text": f"Hauteur de chute : calcul impossible ({reason})", "title": "",
+                "retry_at": time.monotonic() + self.FALL_RETRY if retry else float("inf")}, self.FALLS_MAX)
+            self.app.notify()
 
         def got_photos(data, error):
             if error:
@@ -546,7 +568,7 @@ class Chutes:
                         roads.on_bridge(chain, plon, plat) is None:
                     continue
                 rank = (feat.get("properties") or {}).get("geovisio:rank_in_collection")
-                decks.append(triangulation._local(plon, plat, lon, lat) + (ngf - camera, rank if isinstance(rank, int) else 0))
+                decks.append(triangulation.local(plon, plat, lon, lat) + (ngf - camera, rank if isinstance(rank, int) else 0))
             if not decks:
                 return failed("pas d'altitude GPS de la séquence sur le pont")  # grille du géoïde pas encore lue ?
             self._terrain([triangulation._geographic(x, y, lon, lat) for x, y in samples],
@@ -578,9 +600,10 @@ class Chutes:
             if best is None:
                 return failed("pas de modèle de terrain sous le pont", retry=False)
             if best[0] < self.FALL_MIN:
-                self.falls[key] = {"text": "Hauteur de chute non mesurée : le terrain sous le pont ne se distingue "
-                                           "pas du tablier (végétation, buse ?)", "title": ""}
-                return self.notify()
+                self._cache_put(self.falls, key, {
+                    "text": "Hauteur de chute non mesurée : le terrain sous le pont ne se distingue "
+                            "pas du tablier (végétation, buse ?)", "title": ""}, self.FALLS_MAX)
+                return self.app.notify()
             terrain = triangulation.RGE_ALTI_ERROR if source == "RGE ALTI" else triangulation.LIDAR_ERROR
             # Mesurée sur la séquence : tablier = altitude RTK moins (altitude RTK moins sol LiDAR) des photos voisines, le
             # biais vertical du GPS s'annule ; restent la dispersion de cette hauteur et le sol sous ces photos. Calée ou
@@ -589,8 +612,8 @@ class Chutes:
                 sigma = math.hypot(camera_error, triangulation.LIDAR_ERROR, terrain)
             else:
                 sigma = math.hypot(precision.VERIFIED_ACCURACY, camera_error, terrain)
-            self.falls[key] = {
-                "text": "Hauteur de chute max : {} m (±{} m), RTK".format(measures._num(best[0], 1), measures._num(sigma, 1)),
+            self._cache_put(self.falls, key, {
+                "text": f"Hauteur de chute max : {measures._num(best[0], 1)} m (±{measures._num(sigma, 1)} m), RTK",
                 "title": ("Plus grande hauteur entre le tablier (altitude GPS RTK moins hauteur de caméra) et le "
                           "terrain sous le pont ({}), le long des deux bords jusqu'à {} m de la chaussée, à {} m de la photo. Bords "
                           "du tablier : {}. Au-dessus de l'eau : niveau au relevé, pas le fond. Hauteur de caméra : {} m ({}).").format(
@@ -599,8 +622,9 @@ class Chutes:
                     if relief else "demi-largeur type de la route de part et d'autre de l'axe BD TOPO (tablier absent du modèle "
                     "de terrain)", measures._num(camera, 2),
                     {"séquence": "écart RTK − sol LiDAR, médiane de la séquence", "calée": "calée pour la séquence",
-                     "monture": "véhicule du CD21 d'après la date", "réglage": "réglage « Hauteur de caméra »"}[camera_source])}
-            self.notify()
+                     "monture": "véhicule du CD21 d'après la date", "réglage": "réglage « Hauteur de caméra »"}[camera_source])},
+                self.FALLS_MAX)
+            self.app.notify()
 
         host.fetch_json(metadata.search_url(lon, lat, reach, 100, item.get("collection"), host.api_url), got_photos)
 
@@ -633,6 +657,21 @@ class Chutes:
     EDGE_HOLD = 3  # pas consécutifs où l'écart doit tenir : un seul pas de 1 m tient du bruit du MNT (±5 cm)
     EDGE_NEAR = 1.5  # m : pas de bord plus près de l'origine (le véhicule occupe sa voie ; demi-voie sur l'axe)
     EDGES_REDO_MAX = 50  # profils gardés avec leur terrain, pour use_manual_edges sans relecture
+    FALL_CELLS_MAX = 200
+    BDTOPO_MAX = 300
+    EDGES_MAX = 100
+    FALLS_MAX = 200
+    LONG_TRACKS_MAX = 200
+    LONG_RTK_MAX = 200
+
+    @staticmethod
+    def _cache_put(cache, key, value, limit):
+        """Range value dans cache sous key en évitant le dépassement de limit (ordre LRU/FIFO)."""
+        cache.pop(key, None)
+        cache[key] = value
+        while len(cache) > limit:
+            cache.pop(next(iter(cache)))
+        return value
     EDGE_RISE = 1.0  # m : terrain remonté d'autant au-dessus du bord (talus, butte) : lecture arrêtée, derrière n'est pas une chute
     # Dévers du talus au-delà (56°) : paroi quasi verticale (mur, enrochement), écrite sans pourcentage. Le MNT adoucit les
     # parois (un mur de 2 m y fait 100 à 200 %) et le pas de 0,5 m plafonne à 400 % : le chiffre serait une fausse précision
@@ -685,7 +724,7 @@ class Chutes:
         """Réglette du bouton « Profils » : distance (m) examinée de part et d'autre du milieu de la chaussée au prochain appui
         (le résultat déjà affiché reste celui de sa largeur)."""
         self.edge_zone = float(metres)
-        self.notify()
+        self.app.notify()
 
     def set_edge_along(self, alongs):
         """Options avancées du profil : coupes retenues (JSON : liste de distances le long de la route, parmi EDGE_ALONG), au
@@ -696,24 +735,24 @@ class Chutes:
         if wanted - set(self.EDGE_ALONG):
             raise ValueError(f"coupe inconnue : {sorted(wanted - set(self.EDGE_ALONG))}")
         self.edge_along = tuple(a for a in self.EDGE_ALONG if a == 0.0 or a in wanted)
-        self.notify()
+        self.app.notify()
 
     def set_edge_bridges(self, allowed):
         """Option « Autoriser le profil sur les ponts » (décochée par défaut) : sur un pont (tronçon BD TOPO en pont à roads.BRIDGE_REACH m, dans
         le sens de la séquence) et à ses abords (roads.BRIDGE_FLAT_RADIUS m, roads.flat_ground), le profil des bords n'est calculé que si elle est
         cochée, comme ailleurs ; le résultat porte alors profile["pont"] (avertissement du graphique)."""
         self.edge_bridges = bool(allowed)
-        self.notify()
+        self.app.notify()
 
     def request_edges(self):
         """Bouton « Profils » : calcul pour la photo affichée, la largeur de la réglette et les coupes retenues (voir _edges)."""
-        if self.item:
-            self.edges_asked[self.item.get("id")] = (self.edge_zone, self.edge_along)
-            self.notify()
+        if self.app.item:
+            self.edges_asked[self.app.item.get("id")] = (self.edge_zone, self.edge_along)
+            self.app.notify()
 
     def edges_ready(self):
         """Le bouton « Profils » aurait un effet : photo affichée, pas déjà calculée à cette largeur et avec ces coupes."""
-        return bool(self.item) and self.edges_asked.get(self.item.get("id")) != (self.edge_zone, self.edge_along)
+        return bool(self.app.item) and self.edges_asked.get(self.app.item.get("id")) != (self.edge_zone, self.edge_along)
 
     def _edges(self, item, sections, lon, lat, deck=None):
         """Photo hors pont (ou sur le pont deck, option « Autoriser le profil sur les ponts », set_edge_bridges) où le bouton « Profils » a été pressé : chute et dévers des deux bords de la route
@@ -730,13 +769,13 @@ class Chutes:
         # Tronçons des mailles voisines aussi (±LONG_REACH m et plus) : la route prolongée (_chained) sort de la maille de la
         # photo ; doublons (un tronçon lu dans deux mailles) fusionnés
         reach = self.LONG_REACH + 10.0
-        dlat, dlon = reach / 111320.0, reach / (111320.0 * math.cos(math.radians(lat)))
+        dlon, dlat = triangulation.deg_box(lat, reach)
         merged, seen = [], set()
         for cell in {roads._cell(lon + i * dlon, lat + j * dlat) for i in (-1, 0, 1) for j in (-1, 0, 1)}:
             corner = (cell[0] * roads.CELL + 1e-9, cell[1] * roads.CELL + 1e-9)
             more = sections if cell == roads._cell(lon, lat) else self._fall_sections(*corner)
             if more is roads.PENDING:
-                return told("Calcul en cours…")
+                return told("Calcul en cours")
             for sec in more or []:
                 tag = (sec.get("name"), sec.get("level"), tuple(sec["line"][0]), tuple(sec["line"][-1]))
                 if tag not in seen:
@@ -759,8 +798,8 @@ class Chutes:
             is_deck = bool(deck) and (sec.get("name"), sec.get("level"), tuple(sec["line"][0]), tuple(sec["line"][-1])) == deck_tag
             if sec.get("level", 0) != 0 and not is_deck:
                 continue  # pont ou tunnel (sauf celui de la photo, quand le profil sur les ponts est autorisé)
-            line = [triangulation._local(p[0], p[1], lon, lat) for p in sec["line"]]
-            d, s = roads._project(line, 0.0, 0.0)
+            line = [triangulation.local(p[0], p[1], lon, lat) for p in sec["line"]]
+            d, s = roads.project(line, 0.0, 0.0)
             if d > roads.MAX_DISTANCE:
                 continue
             a, b = roads._at(line, s - roads.TANGENT), roads._at(line, s + roads.TANGENT)
@@ -773,37 +812,36 @@ class Chutes:
                 aligned = (d, s, line, sec)
         near = on_deck or aligned or near  # sur un pont, la route est le pont, pas la voie franchie dessous
         if near is None:
-            return told("Pas de route de la BD TOPO à moins de {} m de la photo".format(
-                measures._num(roads.MAX_DISTANCE, 0)))
+            return told(f"Pas de route de la BD TOPO à moins de {measures._num(roads.MAX_DISTANCE, 0)} m de la photo")
         _, s, line, sec = near
         deck_line = line
         line, ends, works = self._chained(line, sec, sections, lon, lat)  # prolongé par les tronçons voisins de la même route
         if on_deck:
             works.append((sec["level"], deck_line[0], deck_line[-1]))  # le pont de la photo est un ouvrage de la route (tablier du profil en long)
-        s = roads._project(line, 0.0, 0.0)[1]
+        s = roads.project(line, 0.0, 0.0)[1]
         # Autres chaussées possibles (voir TWIN_REACH) : [(tronçon en mètres locaux, largeur)], vérifiées travers par
         # travers (_compute_edges) : un tronçon voisin de la même chaussée, dans son prolongement, n'en est pas une
         twin = []
         for other in sections:
             if other is sec or other.get("level", 0) != 0 or not sec.get("name") or other.get("name") != sec.get("name"):
                 continue
-            other_line = [triangulation._local(p[0], p[1], lon, lat) for p in other["line"]]
-            if roads._project(other_line, 0.0, 0.0)[0] <= self.TWIN_REACH:
+            other_line = [triangulation.local(p[0], p[1], lon, lat) for p in other["line"]]
+            if roads.project(other_line, 0.0, 0.0)[0] <= self.TWIN_REACH:
                 twin.append((other_line, self._road_width(other)))
-        camera = bool(self.quality and self.quality.get("precise"))  # position RTK : profils depuis la caméra
+        camera = bool(self.app.quality and self.app.quality.get("precise"))  # position RTK : profils depuis la caméra
         key = (item.get("id"), zone, camera, along)
         res = self.edges.get(key)
         if res is None or time.monotonic() >= res.get("retry_at", float("inf")):
             track = self._track_line(item, lon, lat)  # profil en long le long de la trajectoire de la caméra
             if track is None:
-                return told("Calcul en cours…")
+                return told("Calcul en cours")
             if track is False:  # pas de repli silencieux sur l'axe BD TOPO : nouvel essai plus tard
-                res = self.edges[key] = {"text": "Calcul impossible (service injoignable)", "title": "",
-                                         "retry_at": time.monotonic() + self.FALL_RETRY}
+                res = self._cache_put(self.edges, key, {"text": "Calcul impossible (service injoignable)", "title": "",
+                                                        "retry_at": time.monotonic() + self.FALL_RETRY}, self.EDGES_MAX)
             else:
-                res = self.edges[key] = {"text": "Calcul en cours…", "title": ""}
+                res = self._cache_put(self.edges, key, {"text": "Calcul en cours", "title": ""}, self.EDGES_MAX)
                 self._compute_edges(key, line, s, self._road_width(sec), metadata.item_heading(item), lon, lat, twin, track,
-                                    (ends, sec.get("name"), works), getattr(self, "long_rtk", {}).get(item.get("id"), []))
+                                    (ends, sec.get("name"), works), self.long_rtk.get(item.get("id"), []))
         road = sec.get("name") if re.match(r"[A-Z]+\d", sec.get("name") or "") else None
         profile = res.get("profile")
         if profile:  # eau de la BD TOPO sur le travers de la photo (lue à part : None pendant la lecture)
@@ -813,7 +851,7 @@ class Chutes:
                 profile["en_long"] = dict(profile["en_long"], ouvrages=[
                     dict(o, fond=self._bottom_under(line, s, profile["avant"], o["de"], o["a"], lon, lat)) if o.get("relief") else o
                     for o in profile["en_long"]["ouvrages"]])
-        return {"text": "Bords de route" + (" ({})".format(road) if road else "") + "\n" + res["text"],
+        return {"text": "Bords de route" + (f" ({road})" if road else "") + "\n" + res["text"],
                 "title": res["title"], "edges": True, "profile": profile, "road": road}
 
     def _road_width(self, sec):
@@ -934,8 +972,9 @@ class Chutes:
             deep = max(range(core, k), key=lambda m: lift[m])
             a, b = top[deep][1]
             # appuis rapprochés tant que le point suivant est sur la corde (à DIP_TOL près) : la route, pas encore le creux
-            on = lambda m, a, b: out[m][1] >= (out[a][1] + (out[b][1] - out[a][1]) * (out[m][0] - out[a][0])
-                                               / (out[b][0] - out[a][0])) - self.DIP_TOL
+            def on(m, a, b, pts=out):
+                return pts[m][1] >= (pts[a][1] + (pts[b][1] - pts[a][1]) * (pts[m][0] - pts[a][0])
+                                      / (pts[b][0] - pts[a][0])) - self.DIP_TOL
             while a + 1 < deep and on(a + 1, a, b):
                 a += 1
             while b - 1 > deep and on(b - 1, a, b):
@@ -982,11 +1021,11 @@ class Chutes:
         touch = lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1]) <= self.CHAIN_TOUCH
         if not sec.get("name"):
             return line, [], []
-        others = [[triangulation._local(p[0], p[1], lon, lat) for p in o["line"]] for o in sections
+        others = [[triangulation.local(p[0], p[1], lon, lat) for p in o["line"]] for o in sections
                   if o is not sec and o.get("name") == sec["name"]]
         levels = [o.get("level", 0) for o in sections if o is not sec and o.get("name") == sec["name"]]
         works = []  # ouvrages de la route : (niveau, bout, bout)
-        foreign = [(o.get("name") or "", [triangulation._local(p[0], p[1], lon, lat) for p in (o["line"][0], o["line"][-1])])
+        foreign = [(o.get("name") or "", [triangulation.local(p[0], p[1], lon, lat) for p in (o["line"][0], o["line"][-1])])
                    for o in sections if o.get("level", 0) == 0 and o.get("name") != sec["name"] and o.get("drivable")]
         joints = [line[0], line[-1]]  # bouts des tronçons de la route mis bout à bout
         out = list(line)
@@ -1053,7 +1092,7 @@ class Chutes:
             rings = ([coords] if kind == "LineString" else coords if kind in ("MultiLineString", "Polygon")
                      else [r for poly in coords for r in poly] if kind == "MultiPolygon" else [])
             for ring in rings:
-                pts = [triangulation._local(q[0], q[1], lon, lat) for q in ring]
+                pts = [triangulation.local(q[0], q[1], lon, lat) for q in ring]
                 if any(_crossing(a, b, c, d) for a, b in itertools.pairwise(road) for c, d in itertools.pairwise(pts)):
                     return "eau"
         return "sec"
@@ -1074,13 +1113,13 @@ class Chutes:
         kept = self._water_kept
 
         def cuts(ring):  # abscisses où le travers coupe la ligne (ou l'anneau) ring, en lon, lat
-            pts = [triangulation._local(q[0], q[1], lon, lat) for q in ring]
-            return [across(x) for c, d in zip(pts, pts[1:]) for x in [_crossing(a, b, c, d)] if x]
+            pts = [triangulation.local(q[0], q[1], lon, lat) for q in ring]
+            return [across(x) for c, d in itertools.pairwise(pts) for x in [_crossing(a, b, c, d)] if x]
 
         def inside(p, rings):  # point p (mètres locaux) dans la surface, anneaux en lon, lat (règle pair-impair)
             odd = False
             for ring in rings:
-                pts = [triangulation._local(q[0], q[1], lon, lat) for q in ring]
+                pts = [triangulation.local(q[0], q[1], lon, lat) for q in ring]
                 for c, d in itertools.pairwise(pts):
                     if (c[1] > p[1]) != (d[1] > p[1]) and p[0] < c[0] + (p[1] - c[1]) / (d[1] - c[1]) * (d[0] - c[0]):
                         odd = not odd
@@ -1119,7 +1158,7 @@ class Chutes:
         key = item.get("id")
         if self.long_tracks.get(key, False) is not False:
             return self.long_tracks[key]
-        self.long_tracks[key] = None
+        self._cache_put(self.long_tracks, key, None, self.LONG_TRACKS_MAX)
         seq, rank0 = item.get("collection"), (item.get("properties") or {}).get("geovisio:rank_in_collection")
 
         def done(data, error):
@@ -1132,17 +1171,17 @@ class Chutes:
                             plon, plat = (float(v) for v in feat["geometry"]["coordinates"][:2])
                             ngf = host.ngf_altitude(plon, plat, metadata.item_altitude(feat))
                             if ngf is not None:
-                                found[feat.get("id")] = (*triangulation._local(plon, plat, lon, lat), ngf)
+                                found[feat.get("id")] = (*triangulation.local(plon, plat, lon, lat), ngf)
                     except (KeyError, TypeError, ValueError):
                         continue
-                self.long_rtk[key] = list(found.values())
+                self._cache_put(self.long_rtk, key, list(found.values()), self.LONG_RTK_MAX)
             if not error and seq is not None and isinstance(rank0, int):
                 at = {rank0: (0.0, 0.0)}
                 for feat in (data or {}).get("features") or []:
                     rank = (feat.get("properties") or {}).get("geovisio:rank_in_collection")
                     try:
                         if feat.get("collection") == seq and isinstance(rank, int) and rank != rank0:
-                            at[rank] = triangulation._local(*(float(v) for v in feat["geometry"]["coordinates"][:2]), lon, lat)
+                            at[rank] = triangulation.local(*(float(v) for v in feat["geometry"]["coordinates"][:2]), lon, lat)
                     except (KeyError, TypeError, ValueError):
                         continue
                 ranks = [rank0]
@@ -1162,17 +1201,19 @@ class Chutes:
                         out = out[::-1]  # dans le sens de la photo
                 else:
                     out = []
-            self.long_tracks[key] = False if error else out
-            self.notify()
+            self._cache_put(self.long_tracks, key, False if error else out, self.LONG_TRACKS_MAX)
+            self.app.notify()
 
         host.fetch_json(metadata.search_url(lon, lat, self.LONG_REACH + 15, 100, seq, host.api_url), done)
         return None
 
-    def _compute_edges(self, key, line, s, width, heading, lon, lat, twin=None, track=None, ends=([], None, []), rtk=()):
+    def _compute_edges(self, key, line, s, width, heading, lon, lat, twin=None, track=None, ends=None, rtk=()):
         """Calcul des bords (voir _edges), rangé dans self.edges[key], puis notify() ; twin : autre chaussée
         (tronçon, largeur) d'une route à chaussées séparées, ou None ; rtk : [(x, y, altitude NGF)] des photos de la séquence
         (_track_line), dont l'altitude RTK donne le tablier des ponts (_deck). Étapes : travers à lire (_edge_profiles), profil en
         long (_long_samples), puis, le terrain lu, bords et séparateurs (_edge_reads) et chutes et dévers (_edge_falls)."""
+        if ends is None:
+            ends = ([], None, [])
         _, zone, camera, *kept = key  # clé de _edges ; sans 4e élément (appel direct), toutes les coupes
         along = kept[0] if kept else tuple(self.EDGE_ALONG)  # coupes retenues (set_edge_along)
         x, y, nx, ny = self._line_frame(line, s)
@@ -1192,7 +1233,7 @@ class Chutes:
         samples += long_samples
 
         def along_of(p):  # distance d'une fin de tronçon le long de la route BD TOPO (la caméra a pu couper le carrefour)
-            return (1 if forward else -1) * (roads._project(line, p[0], p[1])[1] - s)
+            return (1 if forward else -1) * (roads.project(line, p[0], p[1])[1] - s)
 
         # Terrain aux bouts des ponts, hors de la fenêtre (le pont peut être plus long qu'elle), lu à la suite du profil en long
         ahead, length = (1 if forward else -1), sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in itertools.pairwise(line))
@@ -1201,25 +1242,24 @@ class Chutes:
             px, py, qx, qy = self._line_frame(line, s + ahead * d)
             samples.append((px + shift * qx, py + shift * qy))
         # Photos de la séquence sur la route : altitude du sol sous elles (RTK moins l'écart RTK − sol de la séquence), si vérifiée
-        quality = getattr(self, "quality", None) or {}
+        quality = getattr(self.app, "quality", None) or {}
         gap = quality["height"] if quality.get("precise") and quality.get("lidar") is True and quality.get("height") is not None else None
-        on_road = [(along_of((x, y)), z - gap) for x, y, z in rtk if gap is not None and roads._project(line, x, y)[0] <= self.RTK_LATERAL]
+        on_road = [(along_of((x, y)), z - gap) for x, y, z in rtk if gap is not None and roads.project(line, x, y)[0] <= self.RTK_LATERAL]
 
         def got_ground(ground, source, error):
-            if getattr(self, "edges_asked", {}).get(key[0], (zone, along)) != (zone, along):  # réglette ou coupes changées depuis : lecture périmée, jetée (refaite si le choix revient)
+            if self.edges_asked.get(key[0], (zone, along)) != (zone, along):  # réglette ou coupes changées depuis : lecture périmée, jetée (refaite si le choix revient)
                 self.edges.pop(key, None)
-                return self.notify()
+                return self.app.notify()
             if error or not source:
-                self.edges[key] = {"text": "Calcul impossible ({})".format(
+                self._cache_put(self.edges, key, {"text": "Calcul impossible ({})".format(
                     "service injoignable" if error else "pas de modèle de terrain ici"), "title": "",
-                    "retry_at": time.monotonic() + self.FALL_RETRY if error else float("inf")}
-                return self.notify()
-            if len(self.edges_redo) >= self.EDGES_REDO_MAX:
-                self.edges_redo.clear()
-            self.edges_redo[frame_key] = (key, lambda: got_ground(ground, source, None))
-            manual = getattr(self, "manual", {}).get(frame_key, {})  # bords recalés à la main (use_manual_edges) : priment
-            shoulders = {side: {"largeur": getattr(self, "shoulders", {}).get(frame_key, {}).get(side, self.SHOULDER_DEFAULT),
-                                "manuel": side in getattr(self, "shoulders", {}).get(frame_key, {})} for side in ("gauche", "droit")}
+                    "retry_at": time.monotonic() + self.FALL_RETRY if error else float("inf")}, self.EDGES_MAX)
+                return self.app.notify()
+            self._cache_put(self.edges_redo, frame_key, (key, lambda: got_ground(ground, source, None)),
+                            self.EDGES_REDO_MAX)
+            manual = self.manual.get(frame_key, {})  # bords recalés à la main (use_manual_edges) : priment
+            shoulders = {side: {"largeur": self.shoulders.get(frame_key, {}).get(side, self.SHOULDER_DEFAULT),
+                                "manuel": side in self.shoulders.get(frame_key, {})} for side in ("gauche", "droit")}
             # Profil en long (derniers points lus) : pente moyenne, montée > 0 dans le sens de la photo, et la plus forte
             tail = len(ground) - len(reads)  # le terrain des bouts de ponts est lu après le profil en long
             pts = [(d, v) for d, v in zip(lengthwise, ground[tail - len(lengthwise):tail]) if v is not None] if lengthwise else []
@@ -1231,7 +1271,7 @@ class Chutes:
                 for r in read:
                     if r[1] not in manual:
                         r[5], r[10] = None, False
-            found, borders, stops, drawn = self._edge_falls(read, sides, manual, zone, getattr(self, "taluses", {}).get(frame_key, {}))
+            found, borders, stops, drawn = self._edge_falls(read, sides, manual, zone, self.taluses.get(frame_key, {}))
             if deck:
                 found, stops = {name: [None, None] for name in found}, {name: [] for name in stops}
                 for entry in drawn:
@@ -1241,7 +1281,7 @@ class Chutes:
             origin = "la caméra" if camera else "l'axe BD TOPO"
             lines, seen, shown = self._edges_sides(sides, borders, found, stops, drawn, twins, sigma, origin)
             junction = self._junction_near(ends, along_of)
-            self.edges[key] = {
+            self._cache_put(self.edges, key, {
                 "frame": across0,
                 "profile": {"origine": "caméra" if camera else "axe", "source": source, "erreur": round(sigma, 2),
                             "repere": [[round(v, 8) for v in p] for p in frame0],
@@ -1252,17 +1292,16 @@ class Chutes:
                             **({"tablier": deck} if deck else {}),
                             "manuel": sorted(manual),  # côtés dont le bord a été recalé à la main
                             "accotements": shoulders,  # largeur depuis le bord de chaussée (repère dessiné, sans effet sur les mesures)
-                            "talus_manuels": sorted(getattr(self, "taluses", {}).get(frame_key, {})),  # côtés dont le talus a été recalé (use_manual_talus)
+                            "talus_manuels": sorted(self.taluses.get(frame_key, {})),  # côtés dont le talus a été recalé (use_manual_talus)
                             "resultats": shown, "arrets": {name: sorted(v)[len(v) // 2] for name, v in stops.items() if v},
                             "en_long": grade, "carrefour": junction},
-                "text": (self._junction_text(junction) + "\n" if junction else "") + (self.DECK_TEXT if deck else "\n".join(lines) or "Aucun bord ne descend de {} m ou plus jusqu'à {} m du milieu de la chaussée".format(
-                    measures._num(self.FALL_MIN, 1), measures._num(zone, 0))) + ("\nPente en long : {} de {} % sur {} m{}".format(
+                "text": (self._junction_text(junction) + "\n" if junction else "") + (self.DECK_TEXT if deck else "\n".join(lines) or f"Aucun bord ne descend de {measures._num(self.FALL_MIN, 1)} m ou plus jusqu'à {measures._num(zone, 0)} m du milieu de la chaussée") + ("\nPente en long : {} de {} % sur {} m{}".format(
                         "montée" if grade["pente"] >= 0 else "descente", measures._num(abs(grade["pente"]), 1),
                         measures._num(grade["points"][-1][0] - grade["points"][0][0], 0),
                         ", jusqu'à {} % sur {} m".format(measures._num(abs(grade["max"][0]), 1), self.LONG_WINDOW)
                         if grade["max"] else "") if grade else ""),
-                "title": self._edges_title(source, origin, zone, seen, along)}
-            self.notify()
+                "title": self._edges_title(source, origin, zone, seen, along)}, self.EDGES_MAX)
+            self.app.notify()
 
         self._terrain([triangulation._geographic(x, y, lon, lat) for x, y in samples], got_ground)
 
@@ -1300,7 +1339,7 @@ class Chutes:
         trop près ou trop loin)."""
         best = None
         for other, other_width in twin or []:
-            _, s2 = roads._project(other, x, y)
+            _, s2 = roads.project(other, x, y)
             (qx, qy), p, q = roads._at(other, s2), roads._at(other, s2 - 1.0), roads._at(other, s2 + 1.0)
             t = math.hypot(q[0] - p[0], q[1] - p[1]) or 1.0
             cos = abs(((q[0] - p[0]) * along_x + (q[1] - p[1]) * along_y) / t)
@@ -1354,7 +1393,7 @@ class Chutes:
         if track and len(track) >= 3:
             k0 = track.index((0.0, 0.0))
             cum = [0.0]
-            for p, q in zip(track, track[1:]):
+            for p, q in itertools.pairwise(track):
                 cum.append(cum[-1] + math.hypot(q[0] - p[0], q[1] - p[1]))
             cum = [c - cum[k0] for c in cum]
             lengthwise = [d for d in range(-self.LONG_REACH, self.LONG_REACH + 1, self.LONG_STEP) if cum[0] <= d <= cum[-1]]
@@ -1365,7 +1404,7 @@ class Chutes:
                 samples.append((x0 + t * (x1 - x0), y0 + t * (y1 - y0)))
             return lengthwise, samples, "trajectoire de la caméra"
         ahead = 1 if forward else -1
-        length = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(line, line[1:]))
+        length = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in itertools.pairwise(line))
         lengthwise = [d for d in range(-self.LONG_REACH, self.LONG_REACH + 1, self.LONG_STEP) if 0 <= s + ahead * d <= length]
         for d in lengthwise:
             px, py, qx, qy = self._line_frame(line, s + ahead * d)
@@ -1488,7 +1527,7 @@ class Chutes:
             elif k:
                 steps[-1] = steps[-1][:2] + (offsets[i],)
         mid, best = (between[0] + between[1]) / 2, None
-        for (a, ka, _), (b, kb, _) in zip(steps, steps[1:]):
+        for (a, ka, _), (b, kb, _) in itertools.pairwise(steps):
             if ka == kb or not self.SEPARATOR_WIDTH[0] <= b - a <= self.SEPARATOR_WIDTH[1]:
                 continue
             gap = abs((a + b) / 2 - mid)
@@ -1645,7 +1684,7 @@ class Chutes:
                 by_others = sum(m for _, _, m in borders[name])  # ramenés à la médiane des autres travers
                 seen.append("côté {} à {} m de {} ({}{}{})".format(
                     name, measures._num(sorted(o for o, _, _ in borders[name])[len(borders[name]) // 2], 1), origin,
-                    "relief sur {} travers sur {}".format(by_relief, len(borders[name])) if by_relief
+                    f"relief sur {by_relief} travers sur {len(borders[name])}" if by_relief
                     else "largeur type", f", {by_others} d'après les travers voisins" if by_others else "",
                     ", au-delà du séparateur de chaussée ({}) et de l'autre chaussée".format(
                         "trouvé dans le relief" if any(e.get("separateur_relief") for e in drawn if e["cote"] == name)
@@ -1654,8 +1693,7 @@ class Chutes:
             stop = sorted(stops[name])[len(stops[name]) // 2] if stops[name] else None
             if fall is None or fall[0] < self.FALL_MIN:
                 if stop is not None:
-                    lines.append("Côté {} : pas de chute avant le terrain qui remonte de {} m, à {} m du bord".format(
-                        name, measures._num(self.EDGE_RISE, 0), _distance(stop)))
+                    lines.append(f"Côté {name} : pas de chute avant le terrain qui remonte de {measures._num(self.EDGE_RISE, 0)} m, à {_distance(stop)} m du bord")
                 continue
             beyond = fall[1] >= fall[2] - 1e-6  # le plus bas au bout du profil : le terrain descend encore
             text = "Côté {} : chute {}{} m (±{} m) {} {} m du bord".format(
@@ -1667,10 +1705,10 @@ class Chutes:
             if parts:  # deux pentes nettes : « talus 45 % sur 7 m de haut, puis paroi 121 % sur 3 m de haut »
                 text += ", " + ", puis ".join("{}{} sur {} m de haut".format(
                     "paroi quasi verticale (mur, enrochement)" if q[4] else "{} {} %".format("paroi" if q[5] else "talus",
-                    measures._num(100 * q[0], 0)), "" if q[4] else " ({}°)".format(measures._num(math.degrees(math.atan(q[0])), 0)),
+                    measures._num(100 * q[0], 0)), "" if q[4] else f" ({measures._num(math.degrees(math.atan(q[0])), 0)}°)",
                     measures._num(q[3], 1)) for q in parts)
             elif wall:
-                text += ", paroi quasi verticale (mur, enrochement) sur {} m de haut".format(measures._num(slope_max[4], 1))
+                text += f", paroi quasi verticale (mur, enrochement) sur {measures._num(slope_max[4], 1)} m de haut"
             elif slope_max and slope_max[0] > 0:
                 text += ", dévers du talus{} {} % ({}°) sur {} m de haut".format(
                     " recalé" if len(slope_max) > 8 else "",
@@ -1723,7 +1761,7 @@ class Chutes:
         where = ("au droit de la photo" if abs(junction["d"]) < 1 else "{} m {}".format(
             measures._num(abs(junction["d"]), 0), "devant" if junction["d"] > 0 else "derrière"))
         names = _enumerate(_road_label(n) for n in junction["avec"]) or "une autre voie"
-        return "Carrefour avec {} {} : bords peu sûrs (la chaussée s'y élargit, pas de bord continu)".format(names, where)
+        return f"Carrefour avec {names} {where} : bords peu sûrs (la chaussée s'y élargit, pas de bord continu)"
 
     def _long_profile(self, pts, ends, along_of, followed, extra=None, rtk=None):
         """Profil en long de la route sous la photo (pts : [(d en m dans le sens de la photo, altitude)]) : fins de la route
@@ -1917,14 +1955,12 @@ class Chutes:
             raise ValueError("bord à distance négative de l'origine")
         if len(wanted) == 2 and sum(wanted.values()) < self.MANUAL_GAP - 1e-9:
             raise ValueError(f"bords à moins de {self.MANUAL_GAP} m l'un de l'autre")
-        if not hasattr(self, "manual"):
-            self.manual = {}
         if wanted:
             self.manual[frame] = wanted
         else:
             self.manual.pop(frame, None)
-            getattr(self, "shoulders", {}).pop(frame, None)  # bords automatiques : accotements remis à SHOULDER_DEFAULT aussi
-            getattr(self, "taluses", {}).pop(frame, None)  # et talus recalés remis au calcul
+            self.shoulders.pop(frame, None)  # bords automatiques : accotements remis à SHOULDER_DEFAULT aussi
+            self.taluses.pop(frame, None)  # et talus recalés remis au calcul
         self._redo_edges(frame)
 
     SHOULDER_DEFAULT = 3.0  # m : largeur de l'accotement par défaut, depuis le bord de chaussée (vers l'extérieur)
@@ -1940,8 +1976,6 @@ class Chutes:
         wanted = {side: float(v) for side, v in json.loads(widths).items() if side in ("gauche", "droit")}
         if any(v < self.SHOULDER_MIN - 1e-9 for v in wanted.values()):
             raise ValueError(f"accotement de moins de {self.SHOULDER_MIN} m")
-        if not hasattr(self, "shoulders"):
-            self.shoulders = {}
         if wanted:
             self.shoulders[frame] = {**self.shoulders.get(frame, {}), **wanted}
         else:
@@ -1966,8 +2000,6 @@ class Chutes:
                 raise ValueError(f"talus de moins de {self.TALUS_MANUAL_MIN} m ou haut avant le bord")
             if zone is not None and foot > zone + 1e-9:
                 raise ValueError("pied du talus au-delà de la portée lue")
-        if not hasattr(self, "taluses"):
-            self.taluses = {}
         before = self.taluses.get(frame)
         if wanted:
             self.taluses[frame] = {**(before or {}), **wanted}

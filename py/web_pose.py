@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Pose de la caméra, sortie de web_app.py : inclinaison automatique (raison d'un échec, ticket #29), inclinaison par le
 terrain hors agglomération (expérimentale, web_terrain), monture et défaut de roulis du producteur, pose de la vue du
-dessus (src/dessus.js : photo affichée, voisines, photos à deux pas). Pose est une base de web_app.App : ses méthodes
-lisent l'état de l'application (self)."""
+dessus (src/dessus.js : photo affichée, voisines, photos à deux pas). Composant de web_app.App (self.pose)."""
 
 import json
 import math
+from typing import ClassVar
 from urllib.parse import urlencode
 
 import web_host
@@ -14,7 +14,16 @@ import web_nez
 import web_profils
 import web_terrain
 import web_tilt
-from core import autotilt, calibration, host, measures, metadata, precision, roads
+from core import (
+    autotilt,
+    calibration,
+    host,
+    measures,
+    metadata,
+    precision,
+    roads,
+    triangulation,
+)
 
 
 def _inside(point, ring):
@@ -42,13 +51,40 @@ def roulis_vehicule_depuis_camera(roll):
 
 
 class Pose:
-    """Inclinaison et pose de la caméra (voir web_app.App)."""
+    """Inclinaison et pose de la caméra, détenue par web_app.App (self.pose)."""
+
+    def __init__(self, app=None):
+        self.app = app
+        self.tilt_reasons = {}  # photo -> raison de l'échec de l'inclinaison automatique (web_tilt)
+        self.terrain_relay = False  # option « Inclinaison par le terrain hors agglomération »
+        self.relay_tilts = {}  # photo -> inclinaison estimée par le terrain (web_terrain)
+        self.relay_pending = {}  # photo -> étape en cours de l'estimation par le terrain
+        self.relay_failed = {}  # photo -> raison de l'échec de l'estimation par le terrain
+        self.relay_models = {}  # séquence -> état ou modèle appris pour le relais terrain
+        self.birdeye_items = []  # voisines de la vue du dessus (fiches STAC)
+        self.birdeye_far_items = []  # photos à deux pas de la vue du dessus (fiches STAC)
+        self.birdeye_loose = {}  # photo -> verticales à seuil élargi pour la vue du dessus (ou None en cours)
+        self.birdeye_checks = (autotilt.TiltChecker(), autotilt.TiltChecker())
+        self._core_auto_tilt = None
+        if app is not None:
+            app.tilts.run = self._run_tilt
+            for checker in (app.tilts, *self.birdeye_checks):
+                checker.relief = autotilt.fetch_relief
+            for checker in self.birdeye_checks:
+                checker.roads = app.roads
+            self._core_auto_tilt = app.calibration.auto_tilt
+            app.calibration.auto_tilt = self._auto_tilt
+            app.calibration.ground_tilt = self._ground_tilt
+            app.calibration.seam_tilt = self._seam_tilt
+            app.calibration.loose_tilt = self._loose_tilt
+            app.calibration.route_tilt = self._route_tilt
+            app.calibration.campaign_tilt = self._campaign_tilt
 
     # Inclinaison automatique : raison d'un échec (ticket #29) -----------------------------------
     def _run_tilt(self, function, args, done):
         """Calcul des verticales demandé par autotilt.TiltChecker (à la place de autotilt.estimate) :
         web_tilt.estimate, dont la raison d'un échec est gardée pour la photo analysée."""
-        pic = self.tilts.current
+        pic = self.app.tilts.current
 
         def got(res):
             if res and res.get("loose"):
@@ -57,45 +93,45 @@ class Pose:
                 self.tilt_reasons[pic] = (res or {}).get("reason", "calcul des verticales indisponible")
                 res = None
             done(res)
-            if res is None and self.terrain_relay and (self.item or {}).get("id") == pic:
-                self._relay(self.item)
+            if res is None and self.terrain_relay and (self.app.item or {}).get("id") == pic:
+                self._relay(self.app.item)
 
         web_host.run_task(web_tilt.estimate, args, got)
 
     def _tilt_tried(self, pic):
         """Inclinaison automatique de la photo déjà calculée (ou abandonnée), dans cette session ou
         une précédente (calage conservé) ? Le cœur ne la lance qu'au premier clic (_check_tilt)."""
-        return pic in self.calibration.auto or pic in self.tilt_reasons
+        return pic in self.app.calibration.auto or pic in self.tilt_reasons
 
     def _tilt_final(self):
         """Photo affichée sans inclinaison automatique à attendre : calcul fait, impossible, ou non lancé dans ce mode (_no_auto_tilt)."""
-        return (self._tilt_tried((self.item or {}).get("id")) or not autotilt.is_360(self.item or {})
-                or self._no_auto_tilt())
+        return (self._tilt_tried((self.app.item or {}).get("id")) or not autotilt.is_360(self.app.item or {})
+                or self.app._no_auto_tilt())
 
-    def _lights(self, pic):
+    def _lights(self, pic, base):
         """Voyants du cœur ; inclinaison pas encore calculée : « avant » (jaune), pas « non » (rouge,
         pris pour un échec) ; calcul par le terrain en cours : « attente »."""
         def light_of(name, light):
             if name != "Inclinaison" or light != "non":
                 return light
             return "attente" if pic in self.relay_pending else "non" if self._tilt_final() else "avant"
-        return [(name, light_of(name, light)) for name, light in super()._lights(pic)]
+        return [(name, light_of(name, light)) for name, light in base]
 
     def _tilt_reason(self):
         """Pourquoi la photo affichée n'a pas d'inclinaison, ou None (calée, en cours) : raison de
         l'échec, ou moment du calcul s'il n'est pas encore fait (voir _tilt_final)."""
-        item, pic = self.item or {}, (self.item or {}).get("id")
-        tilt = self.calibration.tilt(pic) if pic else None
-        if not pic or (tilt and not tilt.get("fallback")) or self.tilts.pending(pic):
+        item, pic = self.app.item or {}, (self.app.item or {}).get("id")
+        tilt = self.app.calibration.tilt(pic) if pic else None
+        if not pic or (tilt and not tilt.get("fallback")) or self.app.tilts.pending(pic):
             return None
         if not autotilt.is_360(item):
             return "photo non 360°"
         if not self._tilt_tried(pic):
-            if self._no_auto_tilt():
+            if self.app._no_auto_tilt():
                 return "calcul automatique non lancé en hauteur et en relevé (mode « Calage vertical » pour le lancer)"
-            if self.mode == "tri":
+            if self.app.mode == "tri":
                 return "pas calculée dans ce mode"
-            return "calculée au premier clic sur la photo" if self.active else "calculée à l'activation de la mesure"
+            return "calculée au premier clic sur la photo" if self.app.active else "calculée à l'activation de la mesure"
         reason = self.tilt_reasons.get(pic, web_tilt.FEW_EDGES)
         if self.terrain_relay and pic in self.relay_failed:
             reason += " ; par le terrain : " + self.relay_failed[pic]
@@ -103,15 +139,15 @@ class Pose:
 
     def _verticals_fragile(self, pic):
         """Raison courte si les verticales automatiques de la photo sont fragiles (autotilt.fit), sinon None."""
-        v = (self.calibration.auto.get(pic) or {}).get("verticals")
+        v = (self.app.calibration.auto.get(pic) or {}).get("verticals")
         return (v or {}).get("fragile_reason") if (v or {}).get("fragile") else None
 
     def _tilt_line(self):
         """(texte, alerte) de l'inclinaison dans la ligne d'état. Un seul vocabulaire (ticket #29) :
         « calée » (par les verticales de la photo, par le terrain, à la main) ou « non calée », avec
         l'incertitude ; « calcul » pour ce qui est en cours ou à venir."""
-        pic = (self.item or {}).get("id")
-        tilt = self.calibration.tilt(pic) if pic else None
+        pic = (self.app.item or {}).get("id")
+        tilt = self.app.calibration.tilt(pic) if pic else None
         if tilt and tilt.get("fallback"):
             fallback, tilt = tilt, None
         else:
@@ -126,7 +162,7 @@ class Pose:
             elif source == "clics":
                 how = "à la main ({} objet{}, {})".format(tilt["count"], "s" if tilt["count"] > 1 else "", sigma)
             elif source == "clics + roulis de campagne":
-                how = f"à la main, avec le {self._roll_label(self.item)} ({sigma})"
+                how = f"à la main, avec le {self._roll_label(self.app.item)} ({sigma})"
             elif source in ("clics + " + self.ROUTE_SOURCE, "clics + " + self.SEAM_SOURCE):
                 how = f"à la main, avec {source[8:]} ({sigma})"
             elif source == self.SEAM_SOURCE:
@@ -135,28 +171,27 @@ class Pose:
                 how = "à la main et par {} ({})".format(
                     "les verticales de la photo" if source.endswith("verticales") else "le terrain", sigma)
             elif source == "terrain web":
-                how = "par le terrain, expérimental ({})".format(sigma)
+                how = f"par le terrain, expérimental ({sigma})"
             else:
                 how = "par {} ({})".format("les verticales de la photo" if source == "verticales" else "le terrain", sigma)
                 if source == "verticales" and self._verticals_fragile(pic):
                     how += ", fragile : " + self._verticals_fragile(pic)
             return "inclinaison calée " + how, False
-        if pic and self.tilts.pending(pic):
-            return "inclinaison : calcul en cours…", False
+        if pic and self.app.tilts.pending(pic):
+            return "inclinaison : calcul en cours", False
         if pic in self.relay_pending:
-            return "inclinaison : calcul par le terrain en cours ({})…".format(self.relay_pending[pic]), False
+            return f"inclinaison : calcul par le terrain en cours ({self.relay_pending[pic]})", False
         if fallback and not self._tilt_final():  # verticales pas encore cherchées : pas « non calée »
-            return "inclinaison " + self._tilt_reason() + " ; " + self._roll_label(self.item) + self._pitch_known(self.item) + " en attendant", False
+            return "inclinaison " + self._tilt_reason() + " ; " + self._roll_label(self.app.item) + self._pitch_known(self.app.item) + " en attendant", False
         if fallback and fallback["source"] == self.ROUTE_SOURCE:  # calcul fait sans résultat : la route (LiDAR HD) et le profil
             return (f"inclinaison non calée : {self.ROUTE_SOURCE}, tangage {_signed(fallback['pitch'], 1)}°, "
                     f"roulis {_signed(fallback['roll'], 1)}° (±{measures._num(fallback['sigma'], 1)}°)"), True
         if fallback:  # calcul fait sans résultat : le roulis par défaut de la campagne seul, tangage inconnu
-            return f"inclinaison non calée : {self._roll_label(self.item)}{self._roll_why(self.item)}, {self._pitch_label(self.item)} (±{measures._num(fallback['sigma'], 1)}°)", True
+            return f"inclinaison non calée : {self._roll_label(self.app.item)}{self._roll_why(self.app.item)}, {self._pitch_label(self.app.item)} (±{measures._num(fallback['sigma'], 1)}°)", True
         reason = self._tilt_reason()
         if not self._tilt_final():
             return "inclinaison " + reason, False
-        return "inclinaison non calée (±{}°) : {}".format(
-            measures._num(calibration.UNCALIBRATED, 0), reason), True
+        return f"inclinaison non calée (±{measures._num(calibration.UNCALIBRATED, 0)}°) : {reason}", True
 
     # Inclinaison par le terrain hors agglomération, expérimentale (ticket #29) -------------------
     # Option de la page, décochée par défaut. Quand les verticales de la photo manquent : terrain
@@ -172,17 +207,17 @@ class Pose:
         """Option « Inclinaison par le terrain hors agglomération » : cochée, calcul lancé pour la photo
         affichée si ses verticales ont déjà échoué ; mesures recalculées dans les deux sens."""
         self.terrain_relay = bool(on)
-        if self.terrain_relay and self.item and self.item.get("id") in self.tilt_reasons:
-            self._relay(self.item)
-        self._calibration_changed()
-        self.notify()
-        return self.status()
+        if self.terrain_relay and self.app.item and self.app.item.get("id") in self.tilt_reasons:
+            self._relay(self.app.item)
+        self.app._calibration_changed()
+        self.app.notify()
+        return self.app.status()
 
     def _auto_tilt(self, pic):
         """Calibration.auto_tilt : celle du cœur (verticales, modèle LiDAR du cœur), sinon, l'option
         cochée, l'inclinaison par le terrain de la page (jamais sur un pont : LiDAR du sol sous l'ouvrage)."""
         tilt = self._core_auto_tilt(pic)
-        if tilt is None and self.terrain_relay and pic not in self.calibration.bridge_pics:
+        if tilt is None and self.terrain_relay and pic not in self.app.calibration.bridge_pics:
             tilt = self.relay_tilts.get(pic)
         return tilt
 
@@ -198,13 +233,13 @@ class Pose:
         def failed(reason):
             self.relay_pending.pop(pic, None)
             self.relay_failed[pic] = reason
-            self.notify()
+            self.app.notify()
 
         def got_own(entry, reason):
             if entry is None:
                 return failed(reason)
             self.relay_pending[pic] = "photos de référence de la séquence"
-            self.notify()
+            self.app.notify()
             self._sequence_model(item, lambda m, why: got_model(entry, m, why))
 
         def got_model(entry, m, reason):
@@ -212,11 +247,11 @@ class Pose:
                 return failed(reason)
             self.relay_pending.pop(pic, None)
             self.relay_tilts[pic] = web_terrain.predict(m, entry["slopes"], entry["heading"])
-            self._calibration_changed({pic})
-            self.notify()
+            self.app._calibration_changed({pic})
+            self.app.notify()
 
         self._terrain_of(item, got_own)
-        self.notify()
+        self.app.notify()
 
     @staticmethod
     def _heading_of(item):
@@ -226,17 +261,17 @@ class Pose:
     def birdeye_request(self):
         """Vue du dessus demandée sur la photo affichée : son inclinaison automatique est lancée
         (une fois par photo : Calibration.auto la garde, sinon ce sont les clics qui la relancent)."""
-        if self.item and autotilt.is_360(self.item):
-            pic = self.item.get("id")
-            before = self.calibration.auto.get(pic)
-            self.tilts.check(self.item, self.calibration, lambda: self._birdeye_tilt_done(pic, before))
-            self._birdeye_relook(self.item)
+        if self.app.item and autotilt.is_360(self.app.item):
+            pic = self.app.item.get("id")
+            before = self.app.calibration.auto.get(pic)
+            self.app.tilts.check(self.app.item, self.app.calibration, lambda: self._birdeye_tilt_done(pic, before))
+            self._birdeye_relook(self.app.item)
 
     def _birdeye_relook(self, item):
         """Photo déjà analysée sans verticales retenues (calage gardé d'une séance précédente : l'analyse
         n'est pas refaite) : refaite une fois pour la vue du dessus, pour ses verticales moins sûres
         (web_tilt.LOOSE_SIGMA)."""
-        pic, entry = item.get("id"), self.calibration.auto.get(item.get("id"))
+        pic, entry = item.get("id"), self.app.calibration.auto.get(item.get("id"))
         href = ((item.get("assets") or {}).get("hd") or {}).get("href")
         if not href or entry is None or entry.get("verticals") is not None or pic in self.birdeye_loose:
             return
@@ -247,7 +282,7 @@ class Pose:
         def got_estimate(res):
             if res and res.get("loose"):
                 self._set_loose(pic, res["loose"])
-                self.notify()
+                self.app.notify()
 
         def got_image(data, error):
             if not error and data and heading is not None:
@@ -259,10 +294,10 @@ class Pose:
         """Analyse d'une photo de la vue du dessus finie : la page est prévenue même sans inclinaison
         nouvelle (_on_tilt se tait alors : verticales et LiDAR en échec), sinon elle attend la photo
         sans fin."""
-        if self.calibration.auto.get(pic) == before:
-            self.notify()
+        if self.app.calibration.auto.get(pic) == before:
+            self.app.notify()
         else:
-            self._on_tilt(pic, before)
+            self.app._on_tilt(pic, before)
 
     def birdeye_neighbours(self, items_json):
         """Photos voisines de la vue du dessus (fiches STAC, photo précédente puis suivante) : leur
@@ -279,8 +314,8 @@ class Pose:
         for item, checker in zip(self.birdeye_items, self.birdeye_checks):
             pic = item.get("id")
             checker.run = runner(pic)
-            before = self.calibration.auto.get(pic)
-            checker.check(item, self.calibration, lambda pic=pic, before=before: self._birdeye_tilt_done(pic, before))
+            before = self.app.calibration.auto.get(pic)
+            checker.check(item, self.app.calibration, lambda pic=pic, before=before: self._birdeye_tilt_done(pic, before))
             self._birdeye_relook(item)
 
     def birdeye_far(self, items_json):
@@ -299,7 +334,7 @@ class Pose:
             lon, lat = (float(v) for v in item["geometry"]["coordinates"][:2])
         except (KeyError, TypeError, ValueError):
             return None
-        pic, sequence, cal, q = item.get("id"), item.get("collection"), self.calibration, self.quality or {}
+        pic, sequence, cal, q = item.get("id"), item.get("collection"), self.app.calibration, self.app.quality or {}
         # Ce que la photo donne elle-même (photo_only) : ni le réglage de la vue du dessus, ni le roulis par défaut de la campagne, qu'elle ajoute
         # elle-même (groundUp, src/dessus.js) ; les verticales à seuil élargi sont choisies ci-dessous
         fixed, pose, cam = cal.position(sequence, lon, lat), cal.pose(sequence, lon, lat), cal.camera(sequence)
@@ -308,7 +343,7 @@ class Pose:
         if loose and (not tilt or loose["sigma"] < tilt["sigma"]):  # terrain (±0,5°, sans le véhicule penché en virage)
             tilt = loose
         verified = q.get("precise") and q.get("lidar") is True
-        height, source, _ = self.camera_of(item, self.quality, mount=False)  # sans monture : la page la lit dans pose.mount (profil)
+        height, source, _ = self.app.camera_of(item, self.app.quality, mount=False)  # sans monture : la page la lit dans pose.mount (profil)
         rtk = q.get("height") if verified and q.get("height") is not None \
             and measures.CAMERA_RANGE[0] <= q["height"] <= measures.CAMERA_RANGE[1] else None  # écart RTK − sol de la photo (borne)
         return {"pic": pic, "lon": fixed[0] if fixed else lon, "lat": fixed[1] if fixed else lat,
@@ -322,14 +357,14 @@ class Pose:
                 "roll_defect": self._roll_defect(item), "roll_share": self.ROLL_SHARE,
                 "pitch_default": self._pitch_default(item)[0], "pitch_default_sigma": self._pitch_default(item)[1], "mount": self._fleet_mount(item),
                 "width_reach": web_nez.NOSE_REACH,  # m : portée latérale de la droite de largeur (même source)
-                "width_depth": round(self._nose_range(self._fleet_mount(item), item)[1], 2),  # m : butée lointaine de la droite de largeur (zone mesurable, option « Limiter à la zone mesurable »)
+                "width_depth": round(self.app.nez._nose_range(self._fleet_mount(item), item)[1], 2),  # m : butée lointaine de la droite de largeur (zone mesurable, option « Limiter à la zone mesurable »)
                 "mounts": sorted({p["height"] for p in web_profils.producer_profiles(self.FLEET_PRODUCER)}),  # hauteurs possibles du CD21 (hors campagne connue)
                 "mount_sigma": (self._mount_height(item) or (None, web_profils.fleet_height_sigma(self.FLEET_PRODUCER)))[1], "profile": self._profile_info(item)}
 
     def birdeye_impossible(self, pic):
         """Vrai si la photo affichée est `pic` et n'a pas de pose Bird Eye possible (pas 360°, ni cap, ni position) : le calage
         de la largeur n'a alors rien à attendre (src/resultats.js). Faux si une autre photo est affichée (pas encore prête)."""
-        return bool(self.item and self.item.get("id") == pic and self._birdeye_of(self.item, lambda _pic: False) is None)
+        return bool(self.app.item and self.app.item.get("id") == pic and self._birdeye_of(self.app.item, lambda _pic: False) is None)
 
     def birdeye_pose(self):
         """Pose de la photo affichée pour la vue du dessus (src/dessus.js), en JSON : position
@@ -341,13 +376,13 @@ class Pose:
         LiDAR (tablier supposé plat). Chaque photo marquée (voisines comprises) a une hauteur de caméra sans le sol LiDAR. Photo non
         marquée (remblai, approche) : terrain LiDAR gardé, sauf sous l'emprise d'un pont voisin (deck : axes en mètres autour de
         la photo, deck_half : demi-largeur, roads.DECK_HALF_WIDTH). null si la photo ne convient pas."""
-        pose = self._birdeye_of(self.item, self.tilts.pending) if self.item else None
+        pose = self._birdeye_of(self.app.item, self.app.tilts.pending) if self.app.item else None
         if pose is None:
             return "null"
         poses = [(self._birdeye_of(item, checker.pending), item) for item, checker in zip(self.birdeye_items, self.birdeye_checks)]
         near = [self._deck_height(p, item) for p, item in poses if p]
-        bridge = self.mark_bridge(self.item)  # marquage de la photo par le cœur (BD TOPO) : seul le tablier est supposé plan
-        pose = self._deck_height(pose, self.item)
+        bridge = self.app.mark_bridge(self.app.item)  # marquage de la photo par le cœur (BD TOPO) : seul le tablier est supposé plan
+        pose = self._deck_height(pose, self.app.item)
         poses = [(self._birdeye_of(item, lambda pic: False), item) for item in self.birdeye_far_items]
         far = [self._deck_height(p, item) for p, item in poses if p]
         flat = self._flat_ground(pose) if bridge is False else bridge
@@ -358,7 +393,7 @@ class Pose:
         """Sol supposé plat sous la photo (pont à roads.BRIDGE_FLAT_RADIUS m ou moins, avant, sur ou après l'ouvrage : le relief
         y donne le fond de la vallée, pas le tablier) : vrai ou faux ; None pendant la lecture des tronçons ou BD TOPO injoignable
         (vue refaite à leur arrivée, comme le marquage « sur un pont »)."""
-        sections = self.roads.sections(pose["lon"], pose["lat"])
+        sections = self.app.roads.sections(pose["lon"], pose["lat"])
         if sections is roads.PENDING or sections is None:
             return None
         return roads.flat_ground(sections, pose["lon"], pose["lat"])
@@ -366,12 +401,12 @@ class Pose:
     def _deck_height(self, pose, item):
         """Pose d'une photo marquée sur un pont (mark_bridge) : hauteur de caméra sans le sol LiDAR (altitude RTK moins le sol
         sous le pont, ou la brèche sous la photo)."""
-        if not self.mark_bridge(item):
+        if not self.app.mark_bridge(item):
             return pose
-        cam, mount = self.calibration.camera(item.get("collection")), self._fleet_mount(item)
+        cam, mount = self.app.calibration.camera(item.get("collection")), self._fleet_mount(item)
         return dict(pose, **({"height": cam["height"], "height_sigma": cam["sigma"]} if cam
                              else {"height": mount, "height_sigma": self._mount_height(item)[1]} if mount
-                             else {"height": self.tool.camera_height, "height_sigma": 0.3}))
+                             else {"height": self.app.tool.camera_height, "height_sigma": 0.3}))
 
     BIRDEYE_DECK_SCAN = 40.0  # m : emprises de pont transmises à la vue (±25 m de terrain lu sur les lignes, soit 35 m dans les coins)
 
@@ -379,7 +414,7 @@ class Pose:
         """Emprises des ponts voisins d'une photo non marquée (remblai, approche) : axes en mètres (est, nord) autour de la
         photo, dans le sens de sa séquence (roads.deck_lines). La vue de dessus en écarte les points du terrain LiDAR (sol sous
         l'ouvrage) ; liste vide si la BD TOPO n'a pas répondu."""
-        sections = self.roads.sections(pose["lon"], pose["lat"])
+        sections = self.app.roads.sections(pose["lon"], pose["lat"])
         if not sections or sections is roads.PENDING:
             return []
         return [[list(p) for p in line] for line in roads.deck_lines(sections, pose["lon"], pose["lat"], pose["heading"],
@@ -388,16 +423,16 @@ class Pose:
     # Producteur et profils de campagne datés (hauteur de caméra par véhicule, défaut de roulis : py/web_profils.py, CAMPAIGN_PROFILES)
     FLEET_PRODUCER = web_profils.FLEET_PRODUCER  # CD21 : imajbox sur Renault Clio 5 puis Renault Captur, deux hauteurs (pose « mounts », src/dessus.js)
     # Colonne camera_calee de l'export des mesures : 0 réglage, 1 calée, 2 altitude GPS (measures.CAMERA_SOURCES), 3 monture
-    CAMERA_CODES = {**measures.CAMERA_SOURCES, "monture": 3}
+    CAMERA_CODES: ClassVar[dict] = {**measures.CAMERA_SOURCES, "monture": 3}
     # Provenance de la hauteur de caméra dans les textes (camera_of) : l'altitude GPS est un écart RTK − sol LiDAR, pas une mesure
-    CAMERA_LABELS = {"altitude GPS": "écart RTK − sol LiDAR", "calée": "calée", "monture": "véhicule du CD21 d'après la date", None: "réglage"}
+    CAMERA_LABELS: ClassVar[dict] = {"altitude GPS": "écart RTK − sol LiDAR", "calée": "calée", "monture": "véhicule du CD21 d'après la date", None: "réglage"}
 
     def _camera_used(self, item):
         """Hauteur de caméra retenue pour la photo (camera_of) à donner à la page : { height, source, text }. Le texte est l'infobulle du
         réglage « Hauteur de caméra » (#59) : d'où vient la hauteur. Le champ n'est actif que si la source est le réglage (None) : tout
         le reste de l'application (mesures de la séquence, profil en long, repères, export) prend cette même hauteur, le réglage
         seulement en dernier rang (et pour la chute sur un pont sans hauteur connue, « Calculer avec le réglage »)."""
-        height, source, _ = self.camera_of(item, self.quality)
+        height, source, _ = self.app.camera_of(item, self.app.quality)
         profile = self._profile(item) if source == "monture" else None
         origin = {"monture": "profil {}".format(profile["label"]) if profile else "monture", "calée": "calée pour la séquence",
                   "altitude GPS": "écart RTK − sol LiDAR, une borne", None: "réglage"}[source]
@@ -459,7 +494,7 @@ class Pose:
         """(dévers du LiDAR HD sous la photo en degrés, positif : droite plus haute, ou None ; raison si None). Écarté : pas d'entrée
         automatique, pas de LiDAR, terrain RGE ALTI ou d'origine inconnue (entrée d'une version précédente), photo sur un pont (le sol
         sous l'ouvrage n'est pas la route : Calibration.bridge_pics, case « Sur un pont »)."""
-        cal = self.calibration
+        cal = self.app.calibration
         entry = cal.auto.get(pic)
         if pic in cal.bridge_pics or not cal.lidar:
             return None, "photo sur un pont"
@@ -507,14 +542,14 @@ class Pose:
     # Sources d'inclinaison de l'hôte, rangées par Calibration.tilt (ordre unique des mesures et de la largeur dans la visionneuse)
     def _item_of(self, pic):
         """Fiche de la photo pic : affichée, déjà visée ou cliquée, voisine ou de la vue du dessus ; None sinon."""
-        if (self.item or {}).get("id") == pic:
-            return self.item
-        found = self.photo_items.get(pic) or self.neighbours.get(pic)
+        if (self.app.item or {}).get("id") == pic:
+            return self.app.item
+        found = self.app.photo_items.get(pic) or self.app.neighbours.get(pic)
         return found or next((i for i in self.birdeye_items + self.birdeye_far_items if i.get("id") == pic), None)
 
     def _ground_tilt(self, pic):
         """Rang 1 : inclinaison que la vue du dessus applique à la photo (birdeye_tilt_set), roulis par défaut de la campagne compris."""
-        ground = self.birdeye_ground.get(pic)
+        ground = self.app.nez.birdeye_ground.get(pic)
         if not ground or not ground.get("up"):  # sans « up » : la vue du dessus lit les verticales, seuls hauteur et sol sont gardés
             return None
         return calibration.tilt_entry(ground["up"], ground["sigma"],
@@ -523,7 +558,7 @@ class Pose:
     def _route_tilt(self, pic):
         """Route de la vue du dessus pour la photo, annoncée même quand les verticales priment (birdeye_tilt_set, champ route) :
         témoin du terrain pour la confiance de l'inclinaison (Calibration.tilt_sources), jamais retenue par tilt."""
-        route = (self.birdeye_ground.get(pic) or {}).get("route")
+        route = (self.app.nez.birdeye_ground.get(pic) or {}).get("route")
         if not route:
             return None
         return calibration.tilt_entry(route["up"], route["sigma"],
@@ -539,7 +574,7 @@ class Pose:
         heading = self._heading_of(item) if item else None
         if heading is None:
             return None
-        got = self.calibration.confidence(pic, heading)
+        got = self.app.calibration.confidence(pic, heading)
         if got:  # roulis du cœur -> véhicule (écart témoin - retenue : même changement de signe)
             got = {**got, "d_roll": roulis_vehicule_depuis_camera(got.get("d_roll"))}
             if got.get("retained"):
@@ -569,7 +604,7 @@ class Pose:
         cross, why = self._cross_slope(pic)
         if cross is None:
             return None, None, why
-        entry = self.calibration.auto[pic]
+        entry = self.app.calibration.auto[pic]
         diagnosis = entry.get("relief")
         if not diagnosis:
             return None, None, "relief non diagnostiqué"
@@ -588,7 +623,7 @@ class Pose:
         """Inclinaison tirée de la route (tilt_entry, repérée « fallback ») : tangage = pente LiDAR HD + `pitch` (tangentes ajoutées, comme
         groundUp de src/dessus.js), roulis = défaut du profil + part du dévers (_roll_default)."""
         roll = self._roll_default(item, pic)
-        axis = self._axis(item)
+        axis = self.app._axis(item)
         axis = self._heading_of(item) if axis is None else axis
         forward = math.degrees(math.atan(math.tan(math.radians(slope)) + math.tan(math.radians(pitch))))
         return calibration.tilt_entry(calibration.up_from_components(forward, roulis_vehicule_depuis_camera(roll), axis or 0.0),
@@ -616,7 +651,7 @@ class Pose:
         if not defect and share is None and not pitch:
             return None
         roll = defect + (share or 0.0)
-        axis = self._axis(item)
+        axis = self.app._axis(item)
         axis = self._heading_of(item) if axis is None else axis
         return calibration.tilt_entry(calibration.up_from_components(pitch, roulis_vehicule_depuis_camera(roll), axis or 0.0),
                                       max(calibration.UNCALIBRATED, profile["roll_sigma"] if profile else web_profils.ROLL_SIGMA_DEFAULT, pitch_sigma or 0.0),
@@ -627,7 +662,7 @@ class Pose:
         à la route : pente LiDAR HD sous la caméra ajoutée (comme groundUp), sans le tangage du profil (la lecture est absolue). Roulis : celui
         de la route (défaut du profil + part du dévers). Seulement si la route est lisible (_route_ground : mêmes conditions que le rang 6) ;
         incertitude RACCORD_PITCH_SIGMA en tangage. None sans lecture."""
-        read = self.birdeye_pitch.get(pic)
+        read = self.app.nez.birdeye_pitch.get(pic)
         if read is None:
             return None
         slope, _, _ = self._route_ground(pic)
@@ -640,7 +675,7 @@ class Pose:
         """Verticales à seuil élargi de la photo arrivées : mesures et visées qui en dépendent recalculées (rang 5)."""
         if self.birdeye_loose.get(pic) != loose:
             self.birdeye_loose[pic] = loose
-            self._recompute({pic})
+            self.app._recompute({pic})
 
     def _terrain_of(self, item, done):
         """Terrain sous la photo item : done({slopes, heading}, None), ou done(None, raison). Grille
@@ -658,9 +693,9 @@ class Pose:
             z = precision._ground(data)
             if not z or len(z) != len(points) or None in z:
                 return done(None, "pas de LiDAR HD sous la photo")
-            sections = self.roads.sections(lon, lat)
+            sections = self.app.roads.sections(lon, lat)
             if sections is roads.PENDING:  # tronçons en lecture : l'emprise d'un pont voisin n'est pas encore connue
-                return self.roads.when_ready(lambda: got_ground(data, error))
+                return self.app.roads.when_ready(lambda: got_ground(data, error))
             if sections:  # points sous l'emprise d'un pont voisin écartés (le terrain y est le sol sous l'ouvrage)
                 z = [None if m else h for m, h in zip(roads.deck_mask(sections, lon, lat, heading, points), z)]
             found = web_terrain.slopes(z)
@@ -695,7 +730,7 @@ class Pose:
                 len(s["refs"]), "s" if len(s["refs"]) > 1 else "", s["tried"], "s" if s["tried"] > 1 else "")
             for p in self.relay_pending:
                 self.relay_pending[p] = text
-            self.notify()
+            self.app.notify()
 
         def finish(reason):
             s["model"] = web_terrain.model(s["refs"])
@@ -773,10 +808,9 @@ class Pose:
             s["zones"] = zones
             next_zone()
 
-        dlat = self.RELAY_RADIUS / 111320.0
-        dlon = dlat / max(math.cos(math.radians(lat)), 0.01)
+        dlon, dlat = triangulation.deg_box(lat, self.RELAY_RADIUS)
         url = roads.WFS_URL + "?" + urlencode({
             "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": "BDTOPO_V3:zone_d_habitation",
             "OUTPUTFORMAT": "application/json", "SRSNAME": "EPSG:4326", "COUNT": 500,
-            "BBOX": "{},{},{},{},urn:ogc:def:crs:EPSG::4326".format(lat - dlat, lon - dlon, lat + dlat, lon + dlon)})
+            "BBOX": f"{lat - dlat},{lon - dlon},{lat + dlat},{lon + dlon},urn:ogc:def:crs:EPSG::4326"})
         host.fetch_json(url, got_zones, timeout_ms=20000)

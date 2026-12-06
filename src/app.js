@@ -5,6 +5,7 @@
 // de calcul Python (py/, exécuté par Pyodide, voir calcul.js) fait les mesures et les calages.
 
 import { Attente } from "./attente.js";
+import { Bus, createHub } from "./bus.js";
 import { Calage } from "./calage.js";
 import { Calcul } from "./calcul.js";
 import { Carte } from "./carte.js";
@@ -12,6 +13,7 @@ import { Choix } from "./choix.js";
 import { Couche } from "./couche.js";
 import { Dessus } from "./dessus.js";
 import { Disposition } from "./disposition.js";
+import { echec } from "./erreurs.js";
 import { Favoris } from "./favoris.js";
 import { Fiche } from "./fiche.js";
 import { FichePdf } from "./fiche-pdf.js";
@@ -31,9 +33,13 @@ import { Services } from "./services.js";
 import { Traits } from "./traits.js";
 import { Vignette } from "./vignette.js";
 import { Visionneuse } from "./visionneuse.js";
+import { pourUtilisateur } from "./erreurs.js";
 
 (() => {
   const $ = (selector) => document.querySelector(selector);
+  // Démarrage : site interactif tout de suite = aucune animation (la pastille n'apparaît qu'après 300 ms) ; sinon « Démarrage » jusqu'à ce que la
+  // carte soit chargée (fin ci-dessous, une fois l'interface initialisée). Le chargement du calcul (Pyodide, en arrière-plan) ne compte pas.
+  const attenteDemarrage = Attente.start($("#vue"), { icone: Attente.icones.equerre, message: "Démarrage" });
   // Éléments du cadre de la carte (#avis-carte, #fond, #filigrane-carte…) : cherchés dans la carte, là où elle se trouve (détachée, elle est dans le
   // document de la fenêtre à part, que `document.querySelector` ne voit pas)
   const $carte = (selector) => map.getContainer().querySelector(selector);
@@ -227,32 +233,31 @@ import { Visionneuse } from "./visionneuse.js";
     }
     return `${a.toString(16)}${b.toString(16)}-${text.length}`;
   }
-  function emptyAnswer(text) {  // rien à cet endroit : pas de tronçon, de commune ni d'altitude
+  function parseJson(text) {
     try {
-      const data = JSON.parse(text);
-      if (Array.isArray(data)) return !data.length;
-      if (Array.isArray(data.features)) return !data.features.length;
-      if (Array.isArray(data.elevations)) return data.elevations.every((z) => !(Number(z?.z ?? z) > -9999));
-    } catch { /* pas du JSON */ }
+      return { ok: true, data: JSON.parse(text) };
+    } catch {
+      return { ok: false, data: null };
+    }
+  }
+  function emptyData(data) {  // rien à cet endroit : pas de tronçon, de commune ni d'altitude
+    if (Array.isArray(data)) return !data.length;
+    if (data && Array.isArray(data.features)) return !data.features.length;
+    if (data && Array.isArray(data.elevations)) return data.elevations.every((z) => !(Number(z?.z ?? z) > -9999));
     return false;
   }
   /** Réponse JSON lisible : les services gardés n'en rendent pas d'autre. La Géoplateforme renvoie parfois, avec un statut 200,
    * sa page de statistiques (« # HELP jmx… », 20/11/2026) : gardée 90 jours, elle était resservie à chaque essai
    * (« Analyse fine impossible : Unexpected token '#' », 5331221f-7a1f-4ace-b4de-9cf94a57e4d2). */
-  function readable(text) {
-    try {
-      JSON.parse(text);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  async function storeGeo(cache, url, response) {
-    const text = await response.text();
-    if (!readable(text)) return;  // pas gardée : le prochain appel redemande au service
+  const readable = (text) => parseJson(text).ok;
+  const geoParsed = new WeakMap();  // Response -> { text, data } déjà analysé par geoFetch (évite de relire/parser)
+  async function storeGeo(cache, url, response, parsed = geoParsed.get(response)) {
+    const text = parsed ? parsed.text : await response.text();
+    const checked = parsed ? { ok: true, data: parsed.data } : parseJson(text);
+    if (!checked.ok) return;  // pas gardée : le prochain appel redemande au service
     const headers = new Headers(response.headers);
     headers.set("x-mis-en-cache", String(Date.now()));
-    headers.set("x-vide", emptyAnswer(text) ? "1" : "0");
+    headers.set("x-vide", emptyData(checked.data) ? "1" : "0");
     headers.set("x-taille", String(new Blob([text]).size));
     headers.set("x-json-ok", "1");
     await cache.put(url, new Response(text, { status: response.status, statusText: response.statusText, headers }));
@@ -310,8 +315,20 @@ import { Visionneuse } from "./visionneuse.js";
    * (storeGeo ne la garde pas). */
   async function geoFetch(input, init) {
     const response = await trackedFetch(input, init);
-    if (!response.ok || readable(await response.clone().text().catch(() => ""))) return response;
-    return trackedFetch(input, { ...init, cache: "reload" });
+    if (!response.ok) return response;
+    const text = await response.clone().text().catch(() => "");
+    const parsed = parseJson(text);
+    if (parsed.ok) {
+      geoParsed.set(response, { text, data: parsed.data });
+      return response;
+    }
+    const retried = await trackedFetch(input, { ...init, cache: "reload" });
+    if (retried.ok) {
+      const retriedText = await retried.clone().text().catch(() => "");
+      const retriedParsed = parseJson(retriedText);
+      if (retriedParsed.ok) geoParsed.set(retried, { text: retriedText, data: retriedParsed.data });
+    }
+    return retried;
   }
   window.fetch = async (input, init) => {
     const url = input?.url ?? String(input);
@@ -327,7 +344,10 @@ import { Visionneuse } from "./visionneuse.js";
     if (hit && age < (hit.headers.get("x-vide") === "1" ? CACHE_EMPTY_LIFE : CACHE_LIFE)) return hit;
     try {
       const response = await geoFetch(input, init);
-      if (response.ok) storeGeo(cache, key, response.clone()).catch((error) => console.warn("Cache :", error));
+      if (response.ok) {
+        const parsed = geoParsed.get(response);
+        storeGeo(cache, key, parsed ? response : response.clone(), parsed).catch((error) => console.warn("Cache :", error));
+      }
       return !response.ok && hit ? hit : response;  // refus ou erreur : la réponse plus ancienne
     } catch (error) {
       if (hit && error?.name !== "AbortError") return hit;  // service muet ou en panne : idem
@@ -373,6 +393,8 @@ import { Visionneuse } from "./visionneuse.js";
   Recherche.attach(map);
   Requeteur.attach(map, (...args) => openNearest(...args));  // choix de la photo : déclaré plus bas
   Carte.showMilestones(map);
+  // Style vectoriel du fond (ou des noms) non téléchargé : bulle de la carte (celle de la carte détachée aussi : même carte)
+  map.on("fondindisponible", () => setStatus("Fond de carte indisponible", "echec"));
 
   // Services : bilan dans la section, point rouge sur son bouton du pied s'il en manque ; vérifiés une fois le calcul
   // prêt (ou en échec) : leurs requêtes ne retardent pas Pyodide
@@ -643,11 +665,21 @@ import { Visionneuse } from "./visionneuse.js";
 
   // Thème : comme le système (prefers-color-scheme), ou jour / nuit forcé (data-theme, posé dès le
   // <head> pour éviter un éclair)
+  const darkScheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+  function applyTheme() {
+    const chosen = $("#theme").value;
+    if (chosen) document.documentElement.dataset.theme = chosen;
+    else if (darkScheme?.matches) document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+  }
   $("#theme").value = store.get("theme", "");
+  applyTheme();
   $("#theme").addEventListener("change", () => {
     store.set("theme", $("#theme").value);
-    if ($("#theme").value) document.documentElement.dataset.theme = $("#theme").value;
-    else delete document.documentElement.dataset.theme;
+    applyTheme();
+  });
+  darkScheme?.addEventListener("change", () => {
+    if (!$("#theme").value) applyTheme();
   });
 
   // Taille des boutons et étiquettes au style commun (variable CSS --echelle-ui, lue par style.css : 1, 1,25 ou 1,5) ; gardée, effet immédiat
@@ -672,8 +704,8 @@ import { Visionneuse } from "./visionneuse.js";
     $("#calage-purger-tout").disabled = !Object.keys(c.verticals || {}).length;  // rien à purger sans verticale gardée
   }
 
-  const attenteCalcul = Attente.start($("#vue"), { icone: Attente.icones.equerre, message: "Chargement du calcul…" });
-  Calcul.startCalcul(() => refresh(), etat.apiUrl, (etape) => attenteCalcul.etape(etape)).then((created) => {
+  // Le calcul se charge en arrière-plan, sans pastille ni blocage : la carte reste libre, les outils de mesure sont grisés (infobulle « Démarrage ») jusqu'à ce qu'il soit prêt
+  Calcul.startCalcul(() => refresh(), etat.apiUrl).then((created) => {
     etat.app = created;
     // Relevé gardé : relu avant tout rafraîchissement, qui écrirait par-dessus un relevé vide
     try { etat.app.load_releve(store.get("releve") || ""); } catch (error) { console.warn("Relevé gardé illisible :", error); }
@@ -695,11 +727,10 @@ import { Visionneuse } from "./visionneuse.js";
     restoreOverlay();  // couche importée gardée de la session précédente
     showModeOptions();
     refresh();
-    attenteCalcul.ok();
   }).catch((error) => {
     console.error(error);
-    attenteCalcul.echec("Calcul indisponible");
-    setStatus(`Calcul indisponible : ${error.message}`, "echec");
+    $("#mesure").dataset.echec = "1";  // infobulle des outils grisés : « Mesure indisponible » (src/mesure.js)
+    setStatus("Calcul indisponible", "echec");  // détail dans la console (console.error ci-dessus)
   }).finally(checkServices);
 
   /** Services sans réponse (fiche « Cette photo »), et message d'inclinaison de la fiche d'inclinaison. Les voyants RTK, sol (LiDAR HD ou RGE ALTI)
@@ -735,7 +766,7 @@ import { Visionneuse } from "./visionneuse.js";
     // Calcul en cours : animation d'attente au centre de la visionneuse (Attente) ; coche s'il aboutit, croix s'il ne donne rien
     const waitingTilt = shown && tilt === "attente";
     if (waitingTilt && !etat.tiltAnimation) {
-      etat.tiltAnimation = Attente.start($("#vue"), { icone: Attente.icones.niveau, message: "Calcul de l'inclinaison…" });
+      etat.tiltAnimation = Attente.start($("#vue"), { icone: Attente.icones.niveau, message: "Inclinaison de la photo" });
     } else if (!waitingTilt && etat.tiltAnimation) {
       if (tilt === "ok") etat.tiltAnimation.ok();
       else if (tilt === "non") etat.tiltAnimation.echec("Inclinaison non calée");
@@ -834,18 +865,35 @@ import { Visionneuse } from "./visionneuse.js";
 
   /** Redessine tout : texte de la mesure, état de la photo, repères, carte, résultats. */
   /** Hauteur de chute d'un pont demandée par App.fall : nuage LiDAR lu une fois par demande, réponse rendue au calcul. */
-  let bridgeReading = null;
+  let bridgeReading = null, bridgeProgress = null;
+  function updateBridgeProgress(fall) {
+    const wrap = $("#chute-progres"), bar = $("#chute-barre"), label = $("#chute-progres-texte");
+    const lidar = Boolean(fall?.lidar && bridgeReading === fall.lidar.key);
+    const rtkWaiting = Boolean(fall && !fall.edges && !fall.abords && !fall.lidar && /en cours\s*$/.test(fall.text || ""));
+    const active = lidar || rtkWaiting;
+    wrap.hidden = !active;
+    if (!active) return;
+    if (lidar && bridgeProgress?.key === fall.lidar.key && bridgeProgress.part !== undefined) bar.value = bridgeProgress.part;
+    else bar.removeAttribute("value");
+    label.textContent = (lidar && bridgeProgress?.key === fall.lidar.key && bridgeProgress.text) || "";
+  }
   async function readBridgeFall(ask) {
     if (bridgeReading === ask.key) return;
     bridgeReading = ask.key;
+    bridgeProgress = { key: ask.key, text: "", part: undefined };
+    updateBridgeProgress(etat.fallNow);
     let answer;
     try {
-      answer = await Nuage.bridgeFall(ask.lon, ask.lat, ask.chain) || { none: true };
+      answer = await Nuage.bridgeFall(ask.lon, ask.lat, ask.chain, (text, part) => {
+        bridgeProgress = { key: ask.key, text, part };
+        updateBridgeProgress(etat.fallNow);
+      }) || { none: true };
     } catch (error) {
       console.warn("Hauteur de chute : nuage LiDAR illisible", error);
       answer = { error: true };
     }
     bridgeReading = null;
+    bridgeProgress = null;
     refresh(etat.app.use_bridge_lidar(ask.key, JSON.stringify(answer)));
   }
 
@@ -872,7 +920,7 @@ import { Visionneuse } from "./visionneuse.js";
     $("#refaire").disabled = !state.can_redo;
     $("#tout-effacer").disabled = !state.can_clear;
     const computed = $("#fiche .precision-calculee");
-    if (computed) computed.textContent = state.computed || "en cours…";
+    if (computed) computed.textContent = state.computed || "en cours";
     showPosition(state.quality, state.calibration);
     // Réglage « Hauteur de caméra » (#59) : une seule hauteur par photo (App._camera_used : calée, monture, écart RTK − sol, réglage en
     // dernier rang), prise par toutes les mesures et le profil en long. Le champ n'est actif que si elle vient du réglage (source null),
@@ -896,12 +944,13 @@ import { Visionneuse } from "./visionneuse.js";
     const fall = playing() ? null : JSON.parse(etat.app.fall_json());
     const [bridge, ...rest] = (fall?.text || "").split("\n");
     // Bords de route : l'étiquette ne sert qu'à l'attente du calcul et à ses échecs ; le graphique du profil (fall.profile) porte le résultat
-    // et, tant que le calcul est en cours, l'attente au centre de la visionneuse (Attente, src/reglages.js) remplace son texte « Calcul en cours… »
-    const edgesWaiting = Boolean(fall?.edges && !fall.profile && /Calcul en cours…\s*$/.test(fall.text));
+    // et, tant que le calcul est en cours, l'attente au centre de la visionneuse (Attente, src/reglages.js) remplace son texte « Calcul en cours »
+    const edgesWaiting = Boolean(fall?.edges && !fall.profile && /Calcul en cours\s*$/.test(fall.text));
     Object.assign($("#chute"), { hidden: !fall || Boolean(fall.edges && fall.profile) || edgesWaiting || Boolean(fall.abords), title: fall?.title || "" });
     etat.edgeProfile = fall?.profile ? fall : null;
     etat.fallNow = fall;
     if (fall?.lidar) readBridgeFall(fall.lidar);
+    updateBridgeProgress(fall);
     reglages.updateProfile(fall, playing());  // bouton « Profil en travers » : grisé en lecture et sur un pont ; fenêtre du profil à l'arrivée du calcul
     // Nom du pont en vert, « Au-dessus de … » en bleu, puis la hauteur
     const chuteKey = JSON.stringify([bridge, rest, fall?.ask || ""]);
@@ -983,94 +1032,55 @@ import { Visionneuse } from "./visionneuse.js";
     map.fitBounds(bounds, { padding: 40, maxZoom: 20, duration: 400 });
   }
 
+  // Bus d'événements transversaux et hub partagé entre modules (src/bus.js)
+  Bus.on("notice", ({ text, options } = {}) => notice(text, options));
+  Bus.on("status", ({ text, kind } = {}) => setStatus(text, kind));
+  Bus.on("refresh", (state) => refresh(state));
+
+  const hub = createHub({
+    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, nez,
+    setStatus, refresh, notice, showOverViewer, askFiche, saveAs, download, exportName,
+    photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
+    showPlace, passesFilter, filterActive, currentFilter, remindZoom,
+  });
+
   // Résultats, carte et visionneuse échangées, boutons de la carte (Bird Eye, capture, export) : src/resultats.js
   const {
-    setSwapped, wantSwap, updateBirdeye, showResults, swapButton, measureButton, birdeyeButton,
-    captureButton, exportButton, showMapMeasureButton, syncMapMeasure, showResultsInfo,
-  } = Resultats.init({
-    etat, refresh, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, notice, nez, saveAs, photoFileName,
-    get coneHeading() { return coneHeading; }, get viewCross() { return viewCross; }, get editReleve() { return editReleve; },
-    get saveResults() { return saveResults; }, get viewFov() { return viewFov; }, get applyMeasureUi() { return applyMeasureUi; },
-  });
+    setSwapped, wantSwap, updateBirdeye, showResults, showResultsInfo,
+  } = hub.provide(Resultats.init(hub));
 
   // Choix de la photo sur la carte, carte détachée, tracés et recalages au clavier : src/choix.js
   const {
-    openNearest, checkPhoto, openPhoto, overlayObjectName, overlayFicheData, overlayEnds,
-    proposeRecaledPhoto, reviewMeasure, endMoving, moveOverlayObject, placeOverlayObject, setPhoto, follow,
-    overlayPoints, setPlacing, echelleFenetreCarte,
-  } = Choix.init({
-    map, setStatus, etat, refresh, passesFilter, filterActive, viewer, notice, showOverViewer,
-    setSwapped, mapBox, setFolded, grip, swapButton, measureButton, birdeyeButton, captureButton,
-    exportButton, store, photoProducer, updateProducers, showPlace, nez, showMapMeasureButton,
+    openNearest, checkPhoto, openPhoto, overlayEnds, echelleFenetreCarte,
+  } = hub.provide(Choix.init(hub.extend({
     // favoris et fiche photo : déclarés plus bas (Favoris.init)
-    showPhotoInfo: (...args) => showPhotoInfo(...args), showFavorites: (...args) => showFavorites(...args),
-    get addObjectAt() { return addObjectAt; },
-    get applyMeasureUi() { return applyMeasureUi; }, get attachViewer() { return attachViewer; },
-    get coneHeading() { return coneHeading; }, get viewCross() { return viewCross; }, get drawViewerMarks() { return drawViewerMarks; },
-    get editReleve() { return editReleve; }, get frameView() { return frameView; }, get movingId() { return movingId; },
-    get openPhotoReady() { return openPhotoReady; }, get overlayAt() { return overlayAt; },
-    get overlayLabels() { return overlayLabels; }, get overlayProperties() { return overlayProperties; },
-    get playing() { return playing; }, get saveOverlay() { return saveOverlay; },
-    get setAddingObject() { return setAddingObject; }, get setOverlayChanged() { return setOverlayChanged; },
-    get showModeOptions() { return showModeOptions; },
-    get showObjectState() { return showObjectState; }, get showOverlayInfo() { return showOverlayInfo; },
-    get updatePlayer() { return updatePlayer; }, get viewFov() { return viewFov; }, get viewHeading() { return viewHeading; },
-  });
+    showPhotoInfo: (...args) => hub.showPhotoInfo(...args),
+    showFavorites: (...args) => hub.showFavorites(...args),
+  })));
 
   // Fiche photo, aller à une photo, favoris : src/favoris.js
-  const {
-    showPhotoInfo, showFavorites, favorites, importFavorites,
-  } = Favoris.init({
-    etat, photoProducer, openPhoto, map, store, notice, download, exportName,
-    passesFilter, currentFilter, get viewHeading() { return viewHeading; },
-  });
+  hub.provide(Favoris.init(hub));
 
   // Couche importée dans la page (filtre, tableau des objets, recalages, ajout) et import commun : src/objets.js
-  const {
-    restoreOverlay, addObjectAt, setAddingObject, overlayAt, overlayProperties, overlayLabels, showObjectState,
-    setOverlayChanged, saveOverlay, showOverlayInfo, movingId, fileInput, overlayHiddenTest,
-    exportOverlay, loadOverlay, setOverlayFile, overlaySaved, applySavedOverlay, UUID, importOverlay,
-    fileStore,
-  } = Objets.init({
-    etat, setStatus, map, refresh, overlayObjectName, overlayFicheData, overlayEnds, notice, proposeRecaledPhoto, store,
-    reviewMeasure, download, showOverViewer, askFiche, importFavorites,
-    get DOSSIER_FORMAT() { return DOSSIER_FORMAT; }, get MODELES_FORMAT() { return MODELES_FORMAT; },
-    get fieldsError() { return fieldsError; }, get frameView() { return frameView; },
-    get importCalibration() { return importCalibration; }, get importFolder() { return importFolder; },
-    get importModels() { return importModels; },
-    get openPhotoReady() { return openPhotoReady; }, get overlayFields() { return overlayFields; },
-  });
+  const { restoreOverlay, importOverlay, fileStore } = hub.provide(Objets.init(hub));
 
   // Visionneuse (cap, champ, chargement des photos, flèches, clics) : src/visionneuse.js
-  const {
-    slideOnGuide, coneHeading, viewCross, viewFov, attachViewer, viewHeading,
-  } = Visionneuse.init({
-    etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, refresh, remindZoom,
-    passesFilter, setPhoto, notice, setStatus, get LOADING() { return LOADING; }, get applyMeasureUi() { return applyMeasureUi; },
-    get attachPlayer() { return attachPlayer; }, get onArrow() { return onArrow; },
-    get photoReady() { return photoReady; }, get reticleColor() { return reticleColor; },
-    get scheduleDeclutter() { return scheduleDeclutter; }, get showGuide() { return showGuide; },
-    get stopPlayer() { return stopPlayer; }, get waitParcelTiles() { return waitParcelTiles; },
-  });
+  const { slideOnGuide, viewFov } = hub.provide(Visionneuse.init(hub));
 
   // Lecture de la séquence : src/parcours.js
-  const { updatePlayer, stopPlayer, playing, attachPlayer, loadRanks } = Parcours.init({
-    get psv() { return etat.psv; }, get photo() { return etat.photo; },
+  const { playing } = hub.provide(Parcours.init(hub.extend({
+    get psv() { return etat.psv; },
+    get photo() { return etat.photo; },
     get measuring() { return etat.measuring && $("#mode").value !== "carte"; },  // mesure de la visionneuse (la mesure sur la carte ne bloque pas le lecteur)
-    viewer, follow, refresh, notice,
-  });
+  })));
 
   // Commande « Mesure », visées guidées, mode et réglages de la mesure : src/mesure.js
   const {
     applyMeasureUi, showParcelMark, showModeOptions, showGuide, photoReady, frameView, drawViewerMarks,
-    openPhotoReady, reticleColor, onArrow, LOADING, scheduleDeclutter, waitParcelTiles, goToPhoto,
-  } = Mesure.init({
-    etat, showMapMeasureButton, viewer, stopPlayer, syncMapMeasure, updatePlayer, refresh, overlayAt, overlayHiddenTest,
-    movingId, overlayPoints, viewHeading, openPhoto, notice, setPlacing, store, setStatus,
-    escapeHtml, showPane,
-    editReleve: (k, fresh) => editReleve(k, fresh),  // relevé : déclaré plus bas (Releve.init)
-  });
-  Calage.init({ etat, refresh, showOverViewer, drawViewerMarks });  // voyant et panneau du calage manuel, « Purger tout »
+  } = hub.provide(Mesure.init(hub.extend({
+    editReleve: (k, fresh) => hub.editReleve(k, fresh),  // relevé : déclaré plus bas (Releve.init)
+  })));
+  Calage.init(hub);  // voyant et panneau du calage manuel, « Purger tout »
 
   // Filtre des photos -----------------------------------------------------------------------
 
@@ -1088,9 +1098,25 @@ import { Visionneuse } from "./visionneuse.js";
     return Object.values(currentFilter()).some((v) => v != null);
   }
 
-  /** La photo (fiche STAC) passe-t-elle le filtre ? Tant que le calcul se charge, un filtre actif refuse tout. */
+  /** La photo (fiche STAC) passe-t-elle le filtre ? Repli en JS tant que le calcul (Pyodide) se charge. */
   function passesFilter(feature) {
-    return etat.app ? etat.app.filter_matches(JSON.stringify(feature)) : !filterActive();
+    if (etat.app) return etat.app.filter_matches(JSON.stringify(feature));
+    const f = currentFilter();
+    const p = feature?.properties || {};
+    if (f.since && String(p.datetime || "").slice(0, 10) < f.since) return false;
+    if (f.kind) {
+      const fov = Number(p["pers:interior_orientation"]?.field_of_view) || 0;
+      if ((fov >= 360) !== (f.kind === "360")) return false;
+    }
+    if (f.max_gps != null) {
+      const gps = p["quality:horizontal_accuracy"];
+      if (gps == null || Number(gps) > f.max_gps) return false;
+    }
+    if (f.producer) {
+      const ids = new Set((feature?.providers || p.providers || []).map((x) => x?.id));
+      if (!ids.has(f.producer[0])) return false;
+    }
+    return true;
   }
 
   function applyFilter(save = true) {
@@ -1174,7 +1200,7 @@ import { Visionneuse } from "./visionneuse.js";
   }
   async function applySequence() {
     sequenceBox.apply.disabled = true;
-    sequenceMessage("Recherche de la séquence…");
+    sequenceMessage("Recherche de la séquence");
     try {
       const { id, bbox } = await Carte.resolveSequence(sequenceBox.input.value);
       sequenceActive = id;
@@ -1183,7 +1209,7 @@ import { Visionneuse } from "./visionneuse.js";
       sequenceMessage(bbox ? `Séquence ${id} seule affichée.` : `Séquence ${id} seule affichée (emprise inconnue : carte non cadrée).`);
       if (bbox) map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 40, maxZoom: 19 });
     } catch (error) {
-      sequenceMessage(error.message);
+      sequenceMessage(pourUtilisateur(error, "Recherche de la séquence :") || "Recherche de la séquence impossible.");
     }
     sequenceButtons();
   }
@@ -1202,27 +1228,28 @@ import { Visionneuse } from "./visionneuse.js";
 
 
   $("#csv").addEventListener("click", async () => {
-    const geojson = etat.app.export_geojson();
-    if (await download("\ufeff" + etat.app.export_csv(), await exportName("mesures", "csv", true), "text/csv")) etat.exported = geojson;
-    saveResults();
-    showResultsInfo();
+    try {
+      const geojson = etat.app.export_geojson();
+      if (await download("\ufeff" + etat.app.export_csv(), await exportName("mesures", "csv", true), "text/csv")) etat.exported = geojson;
+      saveResults();
+      showResultsInfo();
+    } catch (error) {
+      setStatus(echec("Export CSV impossible", error, "Export CSV :"), "echec");
+    }
   });
   $("#geojson").addEventListener("click", async () => {
-    const geojson = etat.app.export_geojson();
-    if (await download(geojson, await exportName("mesures", "geojson", true), "application/geo+json")) etat.exported = geojson;
-    saveResults();
-    showResultsInfo();
+    try {
+      const geojson = etat.app.export_geojson();
+      if (await download(geojson, await exportName("mesures", "geojson", true), "application/geo+json")) etat.exported = geojson;
+      saveResults();
+      showResultsInfo();
+    } catch (error) {
+      setStatus(echec("Export GeoJSON impossible", error, "Export GeoJSON :"), "echec");
+    }
   });
 
   // Relevé d'objets, dossier de travail, modèles de champs, import des calages : src/releve.js
-  const {
-    showFolderExport, saveResults, saveReleve, editReleve, fieldsError, overlayFields, importModels, importCalibration,
-    importFolder, DOSSIER_FORMAT, MODELES_FORMAT,
-  } = Releve.init({
-    store, etat, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
-    setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map,
-    favorites, overlaySaved, notice, applySavedOverlay, importFavorites, UUID, goToPhoto,
-  });
+  const { showFolderExport, saveResults, saveReleve } = hub.provide(Releve.init(hub));
 
   // Enregistrement des fichiers ---------------------------------------------------------------
 
@@ -1319,17 +1346,31 @@ import { Visionneuse } from "./visionneuse.js";
   });
 
   // Captures et fiches PDF : src/fiche.js (Fiche)
-  Fiche.init({
-    get app() { return etat.app; }, get photo() { return etat.photo; }, get psv() { return etat.psv; },
+  Fiche.init(hub.extend({
+    get app() { return etat.app; },
+    get photo() { return etat.photo; },
+    get psv() { return etat.psv; },
     get overlay() { return etat.overlay; },
-    map, mapBox, setStatus, notice, escapeHtml, placeMarkup, saveAs, photoFileName, viewFov, viewHeading, frameView,
-    showOverViewer, openPhotoReady, loadRanks, overlayObjectName, overlayFicheData, overlayHiddenTest, overlayEnds,
-    overlayPoints, saveOverlay,
-  });
+  }));
 
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
-    Attente, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+    Attente, Bus, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+
+  // Interface initialisée (écouteurs posés) : la pastille « Démarrage » disparaît dès que la carte est chargée
+  // Le style de départ de la carte est inclus dans le code (baseStyle) : « load » arrive même si des tuiles échouent.
+  // Seule une erreur du style lui-même (sans source ni tuile en cause, style pas chargé) avant « load » met la pastille
+  // en échec ; une tuile ou une couche secondaire (cadastre, superpositions) en échec ne la touche pas. Une seule fois.
+  const erreurStyle = (e) => {
+    if (e.sourceId || e.tile || map.isStyleLoaded()) return;
+    map.off("error", erreurStyle);
+    attenteDemarrage.echec("Fond de carte indisponible");
+  };
+  map.on("error", erreurStyle);
+  map.once("load", () => {
+    map.off("error", erreurStyle);
+    attenteDemarrage.fin();  // sans effet si l'échec a déjà été signalé (attente.js : fin() ne fait rien hors de l'état « cours »)
+  });
 
   // Pour les essais depuis la console : window.mesures.app.click(yaw, pitch)
   window.mesures = {

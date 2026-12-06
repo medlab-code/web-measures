@@ -10,6 +10,7 @@ import { Attente } from "./attente.js";
 import { Carte } from "./carte.js";
 import { MOVING_MSG } from "./choix.js";
 import { Couche } from "./couche.js";
+import { echec } from "./erreurs.js";
 
 const Objets = {
   /** Branche la couche importée et l'import commun sur la page ; host : etat (état partagé), fonctions de la page,
@@ -70,10 +71,17 @@ const Objets = {
       showOverlayStyle();
       saveOverlay();
     }
+    const debounce = (fn, ms = 180) => {
+      let timer = 0;
+      return (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn(...args), ms);
+      };
+    };
     const readFilter = () => ({ colonne: $("#couche-filtre").value, op: $("#couche-filtre-op").value,
       valeur: $("#couche-filtre-valeur").value });
     for (const id of ["#couche-filtre", "#couche-filtre-op"]) $(id).addEventListener("change", () => setOverlayFilter(readFilter()));
-    $("#couche-filtre-valeur").addEventListener("input", () => setOverlayFilter(readFilter()));  // à chaque lettre
+    $("#couche-filtre-valeur").addEventListener("input", debounce(() => setOverlayFilter(readFilter())));
     $("#couche-filtre-effacer").addEventListener("click", () => setOverlayFilter({}));
 
     const EYE_OPEN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
@@ -369,7 +377,7 @@ const Objets = {
           etat.psv.animate({ yaw: bearing - azimuth * Math.PI / 180, pitch: 0, speed: 1200 });
         }
       } catch (error) {
-        notice(`Objet ${overlayObjectName(i)} : ${error.message}`);
+        notice(echec(`Objet ${overlayObjectName(i)} : photo non ouverte`, error, "Revue d'un objet :"));
       }
     }
 
@@ -584,9 +592,9 @@ const Objets = {
     async function importOverlay(files, handles = []) {
       if (!files.length || !etat.app) return;
       // Attente au centre de la carte qui montre la couche (petite, en grand ou détachée : son conteneur, Attente)
-      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.couches, message: "Lecture de la couche…" });
+      const attente = Attente.start(map.getContainer(), { icone: Attente.icones.couches, message: "Lecture de la couche" });
       try {
-        setStatus("Lecture de la couche…");
+        setStatus("Lecture de la couche");
         // GeoPackage de plusieurs tables : celle à afficher, par son numéro
         const choose = (names) => (names.length < 2 ? names[0]
           : names[Number(prompt(`Tables du GeoPackage :\n${names.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n\n`
@@ -605,15 +613,17 @@ const Objets = {
         attente.ok();
         if (review >= 0) reviewMeasure(review);
       } catch (error) {
-        setStatus(`Couche non importée : ${error.message}`, "echec");
-        attente.echec(`Couche non importée : ${error.message}`);
+        setStatus(echec("Couche non importée", error, "Import de la couche :"), "echec");
+        attente.echec("Couche non importée");
       }
     }
-    // à chaque lettre : étiquettes à jour en tapant
-    for (const id of ["#couche-suffixe", "#couche-suffixe2"]) $(id).addEventListener("input", () => {
-      showOverlayStyle();
-      saveOverlay();
-    });
+    // étiquettes à jour en tapant (regroupé sur la frappe)
+    for (const id of ["#couche-suffixe", "#couche-suffixe2"]) {
+      $(id).addEventListener("input", debounce(() => {
+        showOverlayStyle();
+        saveOverlay();
+      }));
+    }
     for (const id of ["#couche-couleur", "#couche-etiquette", "#couche-etiquette2", "#couche-etiquette-carte", "#couche-intitule",
       "#couche-intitule2", "#couche-visible"]) {
       $(id).addEventListener("change", () => {
@@ -639,7 +649,7 @@ const Objets = {
       try {
         return await download(content, `${overlayBaseName()}-recale.geojson`, "application/geo+json");
       } catch (error) {
-        notice(`Couche non exportée : ${error.message}`);
+        notice(echec("Couche non exportée", error, "Export de la couche :"));
         return false;
       }
     }
@@ -648,16 +658,31 @@ const Objets = {
     // « Enregistrer » : recalages réécrits dans le fichier importé (poignée gardée dans le navigateur, IndexedDB,
     // pour l'ouverture suivante) ; sans fichier modifiable (Firefox, Shapefile, GeoPackage, relevé), « Enregistrer
     // sous » en GeoJSON, puis ce fichier-là. Grisé tant que rien n'a changé depuis.
-    const fileStore = (mode, write) => new Promise((resolve, reject) => {
-      const open = indexedDB.open("web-measures", 1);
-      open.onupgradeneeded = () => open.result.createObjectStore("fichiers");
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const request = write(open.result.transaction("fichiers", mode).objectStore("fichiers"));
+    let dbPromise = null;
+    const openFileDb = () => {
+      if (!dbPromise) {
+        dbPromise = new Promise((resolve, reject) => {
+          const open = indexedDB.open("web-measures", 1);
+          open.onupgradeneeded = () => open.result.createObjectStore("fichiers");
+          open.onerror = () => { dbPromise = null; reject(open.error); };
+          open.onsuccess = () => {
+            const db = open.result;
+            db.onclose = () => { dbPromise = null; };
+            db.onversionchange = () => { db.close(); dbPromise = null; };
+            resolve(db);
+          };
+        });
+      }
+      return dbPromise;
+    };
+    const fileStore = async (mode, write) => {
+      const db = await openFileDb();
+      return new Promise((resolve, reject) => {
+        const request = write(db.transaction("fichiers", mode).objectStore("fichiers"));
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
-      };
-    });
+      });
+    };
     // date : dernière modification du fichier connue (import, enregistrement), pour voir s'il a changé depuis
     function setOverlayFile(handle, date = null) {
       etat.overlay.fichier = handle;
@@ -711,7 +736,7 @@ const Objets = {
         saveOverlay();
         setStatus(`Couche enregistrée${window.showSaveFilePicker ? ` dans « ${etat.overlay.name} »` : ""}.`);
       } catch (error) {
-        if (error.name !== "AbortError") notice(`Couche non enregistrée : ${error.message}`);
+        if (error.name !== "AbortError") notice(echec("Couche non enregistrée", error, "Enregistrement de la couche :"));
       }
     }
     $("#couche-enregistrer").addEventListener("click", saveOverlayFile);

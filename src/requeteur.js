@@ -337,7 +337,7 @@ const Requeteur = (() => {
     async function go() {
       // PR tapé sans passer par la liste : retenu s'il existe, signalé sinon
       const typed = prInput.value.trim();
-      const attente = typed ? Attente.start(map.getContainer(), { icone: Attente.icones.pr, message: "Recherche du PR…" }) : null;
+      const attente = typed ? Attente.start(map.getContainer(), { icone: Attente.icones.pr, message: "Recherche du PR" }) : null;
       if (!pr || String(pr.n) !== typed) pr = await findPr(typed).catch(() => null);
       prInput.classList.toggle("inconnu", Boolean(typed) && !pr);
       if (!pr) {

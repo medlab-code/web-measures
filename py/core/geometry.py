@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Points 3D à partir des clics, pour les mesures (voir measures.py).
@@ -19,7 +18,7 @@ Module sans dépendance, testé seul (tests/coeur/).
 import math
 
 from . import ground
-from .triangulation import _geographic, _local
+from .triangulation import _local, geographic, local  # noqa: F401 (_local utilisé par les essais)
 
 MAX_RANGE = 100.0  # portée maximale d'un point sur un plan (m)
 GRAZING = 15.0  # en dessous de cet angle d'incidence sur un plan, la mesure devient imprécise
@@ -36,7 +35,7 @@ def direction(yaw, elev):
 
 
 def to_geographic(p, origin):
-    lon, lat = _geographic(p[0], p[1], origin[0], origin[1])
+    lon, lat = geographic(p[0], p[1], origin[0], origin[1])
     return lon, lat, p[2]
 
 
@@ -46,7 +45,7 @@ def camera(click, camera_height, origin, ground_z=None):
     photo (celle du profil du clic dépend de la direction visée)."""
     if ground_z is None:
         ground_z = (click.get("profile") or ground.flat_profile())[0][1]
-    x, y = _local(click["lon"], click["lat"], origin[0], origin[1])
+    x, y = local(click["lon"], click["lat"], origin[0], origin[1])
     return (x, y, ground_z + camera_height), direction(click["yaw"], click["elev"])
 
 
@@ -55,7 +54,7 @@ def on_ground(click, camera_height, origin, ground_z=None):
     sous la photo, la même pour tous ses clics (voir ground.anchored et camera)."""
     profile = ground.anchored(click.get("profile") or ground.flat_profile(), ground_z)
     s, z = ground.intersect(profile, camera_height, click["elev"])
-    x, y = _local(click["lon"], click["lat"], origin[0], origin[1])
+    x, y = local(click["lon"], click["lat"], origin[0], origin[1])
     a = math.radians(click["yaw"])
     return (x + s * math.sin(a), y + s * math.cos(a), z), 90.0
 
@@ -70,7 +69,7 @@ def on_plane(click, camera_height, origin, point, normal, ground_z=None):
     if t <= 0.1:
         raise GeometryError("Le point visé est derrière le plan de mesure : vérifiez la surface choisie.")
     if t * math.hypot(u[0], u[1]) > MAX_RANGE:
-        raise GeometryError("Point à plus de {:.0f} m sur le plan de mesure : visez plus près.".format(MAX_RANGE))
+        raise GeometryError(f"Point à plus de {MAX_RANGE:.0f} m sur le plan de mesure : visez plus près.")
     norm = math.sqrt(sum(n * n for n in normal))
     return tuple(q + t * v for q, v in zip(c, u)), math.degrees(math.asin(min(1.0, abs(nu) / norm)))
 

@@ -161,7 +161,7 @@ const Calcul = (() => {
     });
   }
 
-  /** Capture HD (voir web_worker.capture) : JPEG en base64 ("" si la photo est illisible). */
+  /** Capture HD (voir web_worker.capture) : JPEG en Uint8Array (vide si la photo est illisible). */
   function capture(params, bytes) {
     const p = params;
     return request({
@@ -173,10 +173,9 @@ const Calcul = (() => {
   /**
    * Charge Pyodide, la grille du géoïde et les fichiers Python de la page, puis crée
    * l'application de mesure. notify : appelée quand une lecture réseau ou un calcul fait
-   * avancer une mesure (redessiner). etape : appelée avec l'étape qui commence (animation d'attente, Attente).
+   * avancer une mesure (redessiner).
    */
-  async function startCalcul(notify, apiUrl, etape = () => {}) {
-    etape("moteur de calcul");
+  async function startCalcul(notify, apiUrl) {
     const pyodide = await loadPyodide({ indexURL: PYODIDE });
     const sources = await sourcesPromise;
     // Arrière-plan lancé seulement maintenant : son Pyodide (et numpy, Pillow) ne dispute plus au premier le
@@ -188,9 +187,7 @@ const Calcul = (() => {
       worker = null;
     }
     document.dispatchEvent(new Event("calcul-worker"));  // « Image seule » : le bouton se recalcule (photo ouverte avant)
-    etape("fichiers du calcul");
     install(pyodide, sources);
-    etape("géoïde");
     const geoidData = await geoidPromise;
     await pyodide.pyimport("web_host").load_geoid(GEOID_FILE + versionSuffix(), geoidData ? new Uint8Array(geoidData) : null);
     const webApp = pyodide.pyimport("web_app");
