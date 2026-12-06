@@ -44,7 +44,7 @@ if [ -n "$version" ]; then
   carte=
   for f in dist/src/*.js; do
     nom=$(basename "$f")
-    case "$nom" in app.js|worker-calcul.js|worker-nuage.js) continue ;; esac
+    case "$nom" in app.js|worker-calcul.js|worker-nuage.js|worker-dessus.js) continue ;; esac
     carte="$carte\"./src/$nom\":\"./src/$nom?v=$version\","
   done
   carte=${carte%,}

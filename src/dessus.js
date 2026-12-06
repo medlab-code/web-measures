@@ -14,9 +14,9 @@ import { Services } from "./services.js";
 import { echec } from "./erreurs.js";
 import {
   JOIN_REACH, LINE_REACH, MAX_HEIGHT, MIN_HEIGHT, MIN_NCC,
-  REACH, SIZE, alignJoin, allocSums, bendField, boxBlur, highPass,
-  lineField, linesPitch, median, orthoShift, parallax,
-  prepareRasterSums, roadHeading,
+  REACH, SIZE, boxBlur,
+  linesPitch, median, orthoShift, parallax,
+  roadHeading,
 } from "./dessus-cv.js";
 import {
   EITHER, HEIGHT_ALERT, LOWEST, OUTLINES, STEP,
@@ -359,8 +359,8 @@ const Dessus = (() => {
   // Le roulis n'est pas calé : il se confond avec un écart de largeur (essai du 07/11/2026, docs/CALCULS.md).
   const ORTHO_URL = "https://data.geopf.fr/wms-r/wms", ORTHO_LAYER = "ORTHOIMAGERY.ORTHOPHOTOS";  // 20 cm, la plus récente
 
-  /** Orthophoto autour de la pose : fonction (est, nord en m) -> gris (0-765), ou NaN hors image. */
-  async function readOrtho(pose, signal) {
+  /** Orthophoto autour de la pose : données RGBA brutes et emprise locale, pour le worker ou readOrtho. */
+  async function readOrthoRaw(pose, signal) {
     const [w, s] = toLonLat(-REACH - 1, -REACH - 1, pose), [e, n] = toLonLat(REACH + 1, REACH + 1, pose), px = 640;
     const url = `${ORTHO_URL}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&FORMAT=image/jpeg&CRS=EPSG:4326&LAYERS=${ORTHO_LAYER}`
       + `&WIDTH=${px}&HEIGHT=${px}&BBOX=${s},${w},${n},${e}`;  // WMS 1.3.0 en EPSG:4326 : latitude d'abord
@@ -369,6 +369,12 @@ const Dessus = (() => {
     const bitmap = await createImageBitmap(await response.blob()), canvas = new OffscreenCanvas(px, px), c = canvas.getContext("2d");
     c.drawImage(bitmap, 0, 0, px, px);
     const data = c.getImageData(0, 0, px, px).data, [x0, y0] = toLocal(w, s, pose), [x1, y1] = toLocal(e, n, pose);
+    return { data, px, x0, y0, x1, y1 };
+  }
+
+  /** Orthophoto autour de la pose : fonction (est, nord en m) -> gris (0-765), ou NaN hors image. */
+  async function readOrtho(pose, signal) {
+    const { data, px, x0, y0, x1, y1 } = await readOrthoRaw(pose, signal);
     return (east, north) => {
       const x = (east - x0) / (x1 - x0) * px - 0.5, y = (y1 - north) / (y1 - y0) * px - 0.5;
       if (x < 0 || y < 0 || x >= px - 1 || y >= px - 1) return NaN;
@@ -378,12 +384,17 @@ const Dessus = (() => {
     };
   }
 
-  /** Vue d'une photo seule (réglages en cours), même convention que readOrtho. */
-  function readView(layer, terrain, frame, reach = REACH, size = SIZE) {
+  /** Vue d'une photo seule (réglages en cours) : pixels RGBA bruts, pour le worker ou readView. */
+  function readViewRaw(layer, terrain, frame, reach = REACH, size = SIZE) {
     const g = context(), rgba = new Uint8Array(4 * size * size);
     render([layer], terrain, frame, null, size, 0, null, reach);
     g.readPixels(0, 0, size, size, g.RGBA, g.UNSIGNED_BYTE, rgba);  // lignes du sud au nord
-    const M = 2 * reach / size;
+    return { rgba, size, reach };
+  }
+
+  /** Vue d'une photo seule (réglages en cours), même convention que readOrtho. */
+  function readView(layer, terrain, frame, reach = REACH, size = SIZE) {
+    const { rgba } = readViewRaw(layer, terrain, frame, reach, size), M = 2 * reach / size;
     return (east, north) => {
       const x = (east + reach) / M - 0.5, y = (north + reach) / M - 0.5;
       if (x < 0 || y < 0 || x >= size - 1 || y >= size - 1) return NaN;
@@ -407,12 +418,57 @@ const Dessus = (() => {
   // lacet, échelle) est ajustée hors du raccord, vérifiée au raccord. Essai du 07/11/2026 : écart médian au raccord de
   // 10,8 à 2,9 cm sur 38 raccords de route, de 17,6 à 3,9 cm sur 14 en ville (passages piétons), tous améliorés.
 
-  /** Photo seule dessinée (réglages en cours, sans recalage) : gris (0-255) passe-haut, sûr (0/1), lignes du sud au nord. */
-  function readRaster(layer, terrain, frame, keepFix = false, reach = JOIN_REACH) {
+  function cvWorkerUrl() {
+    const v = document.querySelector('meta[name="version-fichiers"]')?.content;
+    const suffix = v ? `?v=${encodeURIComponent(v)}` : "";
+    return new URL(`./worker-dessus.js${suffix}`, import.meta.url);
+  }
+
+  let cvWorker = null, cvNextId = 1;
+  const cvWaiting = new Map();
+
+  function ensureCvWorker() {
+    if (!cvWorker) {
+      cvWorker = new Worker(cvWorkerUrl(), { type: "module" });
+      const fail = (error) => {
+        console.error("Calcul CV Bird Eye d'arrière-plan :", error);
+        for (const request of cvWaiting.values()) request.reject(new Error(String(error)));
+        cvWaiting.clear();
+        cvWorker?.terminate();
+        cvWorker = null;
+      };
+      cvWorker.onerror = (event) => fail(event.message || "arrêt du worker CV Bird Eye");
+      cvWorker.onmessage = (event) => {
+        const { id, result, error } = event.data;
+        const request = cvWaiting.get(id);
+        cvWaiting.delete(id);
+        if (!request) return;
+        if (error) request.reject(new Error(error));
+        else request.resolve(result);
+      };
+    }
+    return cvWorker;
+  }
+
+  function runCv(op, payload, transfers = []) {
+    const id = cvNextId++;
+    const w = ensureCvWorker();
+    return new Promise((resolve, reject) => {
+      cvWaiting.set(id, { resolve, reject });
+      try {
+        w.postMessage({ id, op, ...payload }, transfers);
+      } catch (error) {
+        cvWaiting.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  /** Photo seule dessinée (réglages en cours, sans recalage) : gris (0-255) et sûr (0/1) transférables au worker. */
+  function readRasterRaw(layer, terrain, frame, keepFix = false, reach = JOIN_REACH) {
     const g = context(), n = SIZE * SIZE;
     rasterRgba ??= new Uint8Array(4 * n);
-    rasterGray ??= new Float32Array(n);
-    const rgba = rasterRgba, gray = rasterGray, safe = new Uint8Array(n);
+    const rgba = rasterRgba, gray = new Float32Array(n), safe = new Uint8Array(n);
     // gris et sol sûr (hors véhicule, à moins de JOIN_REACH m)
     render([{ ...layer, fix: keepFix ? layer.fix : null, bend: null }], terrain, frame, null, SIZE, 4, null, REACH, null, reach);
     g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rgba);
@@ -420,10 +476,8 @@ const Dessus = (() => {
       gray[k] = (rgba[4 * k] + rgba[4 * k + 1] + rgba[4 * k + 2]) / 3;
       safe[k] = rgba[4 * k + 3] > 127 ? 1 : 0;
     }
-    return { high: highPass(gray), safe };
+    return { gray, safe };
   }
-
-  let mainSums = null;
 
   /** Recalage de chaque voisine sur la principale : Map (photo -> fix), et le bilan affiché. */
   async function alignJoins() {
@@ -435,13 +489,14 @@ const Dessus = (() => {
     let pitchChanged = false;
     try {
       if (shown === mine && others.length) {
-        const ax = roadAxis([main, ...others]), raster = readRaster(main, mine.terrain, main.pose);
-        mainSums ??= allocSums();
-        const mainPrep = prepareRasterSums(raster, mainSums);
+        const ax = roadAxis([main, ...others]), mainRaw = readRasterRaw(main, mine.terrain, main.pose);
+        await runCv("setMain", mainRaw, [mainRaw.gray.buffer, mainRaw.safe.buffer]);
+        if (shown !== mine) return;
         for (const other of others) {
-          await new Promise((resolve) => setTimeout(resolve));
+          const otherRaw = readRasterRaw(other, mine.terrain, main.pose);
+          const found = await runCv("alignJoin", { other: { at: other.at, pose: other.pose }, ax, ...otherRaw },
+            [otherRaw.gray.buffer, otherRaw.safe.buffer]);
           if (shown !== mine) return;
-          const found = alignJoin(main, other, [raster, readRaster(other, mine.terrain, main.pose)], ax, mainPrep);
           if (found?.fix) joins.set(other.pose.pic, found.fix);
           rests.push(found?.rest || null);
           if (found) delete found.rest;
@@ -449,9 +504,11 @@ const Dessus = (() => {
         }
         if (main.pose.groundTilt) {
           for (const other of readyFar()) {  // à deux pas : raccord lu pour le tangage seulement (inutile hors route)
-            await new Promise((resolve) => setTimeout(resolve));
+            const otherRaw = readRasterRaw(other, mine.terrain, main.pose);
+            const r = await runCv("alignJoin", { other: { at: other.at, pose: other.pose }, ax, ...otherRaw },
+              [otherRaw.gray.buffer, otherRaw.safe.buffer]);
             if (shown !== mine) return;
-            farResults.push({ other, r: alignJoin(main, other, [raster, readRaster(other, mine.terrain, main.pose)], ax, mainPrep) });
+            farResults.push({ other, r });
           }
         }
         pitchChanged = learnPitch(main, [...others.map((other, k) => ({ other, r: results[k] })), ...farResults]);
@@ -459,11 +516,14 @@ const Dessus = (() => {
           for (const [k, other] of others.entries()) {
             const found = results[k];
             if (!found) continue;
-            await new Promise((resolve) => setTimeout(resolve));
-            if (shown !== mine) return;
             // lignes calées au bord du masque, sur la voisine recalée (ou brute) ; à défaut, écarts restants des blocs
-            const lines = lineField(main, other, raster, readRaster({ ...other, fix: found.fix }, mine.terrain, main.pose, true, LINE_REACH), ax, hidden);
-            found.bend = lines || (rests[k] ? bendField(rests[k]) : null);
+            const { gray, safe } = readRasterRaw({ ...other, fix: found.fix }, mine.terrain, main.pose, true, LINE_REACH);
+            const { bend, lines } = await runCv("lineOrBend", {
+              main: { pose: main.pose }, other: { at: other.at, pose: other.pose }, gray, safe, ax, rest: rests[k],
+            }, [gray.buffer, safe.buffer]);
+            if (shown !== mine) return;
+            if (bend && lines) bend.lines = lines;
+            found.bend = bend;
           }
         }
       }
@@ -658,7 +718,7 @@ const Dessus = (() => {
    * avec le terrain LiDAR HD de cette portée : 1,5 à 2 fois plus stable que sur 10 m (A38 : -0,36 ± 0,09° contre
    * -0,50 ± 0,16°, raccords -0,3 à -0,4° ; RD 1074 : +0,15 ± 0,09° contre +0,17 ± 0,14° ; petite RD : +0,5 ± 0,37°, raccords
    * +0,5°) ; sur sol plat au-delà de 15 m, décalé de +0,3 à +0,4° (pente lointaine). Sinon sur 10 m. */
-  function learnLines() {
+  async function learnLines() {
     const mine = shown, [main] = readyLayers(), alone = { ...main, fix: null, bend: null };
     if (onLidar(mine) && mine.wideTerrain === undefined) {  // terrain sur ±LINES_WIDE m lu d'abord (une fois par photo)
       mine.wideTerrain = "reading";
@@ -670,17 +730,26 @@ const Dessus = (() => {
       });
       return;
     }
-    if (mine.wideTerrain === "reading") return;
+    if (mine.wideTerrain === "reading" || mine.learningLines) return;
+    mine.learningLines = true;
     mine.linesAt = pitchOffset;  // lecture faite avec ce tangage
     let found = null, wideRead = false;
-    if (Array.isArray(mine.wideTerrain)) {
-      const wide = readView(alone, mine.wideTerrain, main.pose, LINES_WIDE, 2048);
-      found = linesPitch(wide, roadHeading(wide, main.pose.heading), main.pose.height, LINES_WIDE);
-      wideRead = Boolean(found);
-    }
-    if (!found) {  // sans LiDAR, ou rien de lu sur 25 m (route sinueuse) : sur 10 m, avec le terrain de la vue
-      const view = readView(alone, mine.terrain, main.pose);
-      found = linesPitch(view, roadHeading(view, main.pose.heading), main.pose.height);
+    try {
+      if (Array.isArray(mine.wideTerrain)) {
+        const wide = readViewRaw(alone, mine.wideTerrain, main.pose, LINES_WIDE, 2048);
+        found = await runCv("linesPitch", { ...wide, heading: main.pose.heading, height: main.pose.height, far: LINES_WIDE },
+          [wide.rgba.buffer]);
+        if (shown !== mine) return;
+        wideRead = Boolean(found);
+      }
+      if (!found) {  // sans LiDAR, ou rien de lu sur 25 m (route sinueuse) : sur 10 m, avec le terrain de la vue
+        const v = readViewRaw(alone, mine.terrain, main.pose);
+        found = await runCv("linesPitch", { ...v, heading: main.pose.heading, height: main.pose.height, far: null },
+          [v.rgba.buffer]);
+        if (shown !== mine) return;
+      }
+    } finally {
+      mine.learningLines = false;
     }
     if (found && !flatOption && found.spread >= LINES_SPREAD && Math.abs(pitchOffset + found.pitch) <= PITCH_MAX) {
       const all = readLines(), kept = all[mine.sequence] || {};
@@ -814,7 +883,7 @@ const Dessus = (() => {
     showImage();
   }
 
-  const busy = () => shown.estimating || shown.joining || shown.locating || shown.pose.pending
+  const busy = () => shown.estimating || shown.joining || shown.locating || shown.learningLines || shown.pose.pending
     || (withNeighbours() && (outlines.get(shown.sequence) === "reading" || shown.features === null || shown.loading.size > 0
       || shown.pose.neighbours.some((p) => p.pending)));
   /** Photos prêtes à dessiner, la principale d'abord (seule sans « Véhicule masqué »). */
@@ -1419,7 +1488,7 @@ const Dessus = (() => {
     const others = shown.terrain || !withNeighbours() ? 0 : pose.neighbours.filter((p) => !p.up && !p.pending).length;
     // Contour et photos voisines seulement avec « Véhicule masqué » ; l'inclinaison de la photo passe avant les voisines (sans texte
     // dans le panneau : « inclinaison en calcul » y est déjà en tête)
-    const step = linesPending ? "tangage" : shown.estimating ? "hauteur" : shown.joining ? "raccords" : shown.locating ? "position"
+    const step = linesPending || shown.learningLines ? "tangage" : shown.estimating ? "hauteur" : shown.joining ? "raccords" : shown.locating ? "position"
       : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour" : pose.pending ? "inclinaison"
       : withNeighbours() && busy() ? "voisines" : "";
     const progress = PROGRESS_TEXT[step] || "";
@@ -1460,9 +1529,15 @@ const Dessus = (() => {
     mine.locatedWith = withNeighbours();
     say("Position sur l'orthophoto en cours");
     try {
-      const ortho = await readOrtho(mine.pose, abort.signal);
+      const ortho = await readOrthoRaw(mine.pose, abort.signal);
       if (shown !== mine) return;
-      const found = orthoShift(readView(main, mine.terrain, mine.pose), ortho, roadHeading(ortho, mine.pose.heading));
+      const view = readViewRaw(main, mine.terrain, mine.pose);
+      const found = await runCv("locate", {
+        viewRgba: view.rgba, viewSize: view.size, viewReach: view.reach,
+        orthoData: ortho.data, px: ortho.px, x0: ortho.x0, y0: ortho.y0, x1: ortho.x1, y1: ortho.y1,
+        heading: mine.pose.heading,
+      }, [view.rgba.buffer, ortho.data.buffer]);
+      if (shown !== mine) return;
       if (found) mine.shift = [-found.shift * found.us[0], -found.shift * found.us[1]];
       mine.located = found ? Math.abs(found.shift) : null;
     } catch {
