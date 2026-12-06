@@ -2049,7 +2049,7 @@ const Carte = (() => {
       if (!collection || !(to >= from)) continue;
       const at = new Date(from + Math.random() * (to - from)).toISOString();
       const features = (await get("search", {
-        collections: JSON.stringify([collection.id]), datetime: `${at}/..`, sortby: "+ts", limit: 20,
+        collections: collection.id, datetime: `${at}/..`, sortby: "+ts", limit: 20,
       })).features || [];
       const accepted = features.filter((f) => accept(f));
       if (accepted.length) return accepted[Math.floor(Math.random() * accepted.length)];
