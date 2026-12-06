@@ -157,6 +157,7 @@ class VueDessus(unittest.TestCase):
         a.roads, a.neighbours, a._bridge_waiting_items = roads.RoadAxisProvider(), {}, {}
         a.roads._sections[roads._cell(5.0, 47.0)] = []  # tronçons BD TOPO de la maille : aucun
         a.birdeye_loose, a.birdeye_far_items = {}, []
+        a.nez = web_nez.Nez(a)
         return a
 
     def test_defaut_de_roulis(self):
@@ -259,7 +260,7 @@ class VueDessus(unittest.TestCase):
         a = self.app_on(360)
         pose = json.loads(a.birdeye_pose())
         self.assertEqual(pose["width_depth"], round(web_nez.NOSE_DISTANCE_DEFAULT + web_nez.NOSE_FAR_DEFAULT, 2))
-        self.assertEqual(pose["width_depth"], round(a._nose_range(a._fleet_mount(a.item))[1], 2))
+        self.assertEqual(pose["width_depth"], round(a.nez._nose_range(a._fleet_mount(a.item))[1], 2))
         self.assertEqual([n["width_depth"] for n in pose["neighbours"]], [pose["width_depth"]])
         self.assertEqual(pose["width_reach"], web_nez.NOSE_REACH)  # portée latérale de la droite, même source
         a.item["providers"] = [{"id": App.FLEET_PRODUCER, "roles": ["producer"]}]
@@ -1991,7 +1992,7 @@ class Parcours(unittest.TestCase):
         b = triangulation._local(*line["lonlat"][1], *here)
         self.assertAlmostEqual(math.hypot(*a), math.hypot(12.0, 5.0), delta=0.02)
         self.assertAlmostEqual(math.hypot(*b), math.hypot(12.0, 5.0), delta=0.02)
-        axis = math.radians(self.app._nose_axis())
+        axis = math.radians(self.app.nez._nose_axis())
         along = (b[0] - a[0]) * math.sin(axis) + (b[1] - a[1]) * math.cos(axis)  # droite perpendiculaire à l'axe
         self.assertLess(abs(math.degrees(math.asin(along / math.hypot(b[0] - a[0], b[1] - a[1])))), 1.0)
         self.assertGreater(next(p[1] for p in line["points"] if p[0] == 3.0), 0)  # à droite : cap relatif positif
@@ -2017,7 +2018,7 @@ class Parcours(unittest.TestCase):
         here = self.app.item["geometry"]["coordinates"][:2]
         a = triangulation._local(*turned["lonlat"][0], *here)
         b = triangulation._local(*turned["lonlat"][1], *here)
-        axis = math.radians(self.app._nose_axis())
+        axis = math.radians(self.app.nez._nose_axis())
         along = (b[0] - a[0]) * math.sin(axis) + (b[1] - a[1]) * math.cos(axis)  # avancée du côté droit, vers l'avant
         self.assertAlmostEqual(math.degrees(math.asin(along / math.hypot(b[0] - a[0], b[1] - a[1]))), 30.0, delta=1.0)
         self.assertEqual(json.loads(self.app.nose_line(5.0, 90.0))["points"], json.loads(self.app.nose_line(5.0, 45.0))["points"])
@@ -2041,7 +2042,7 @@ class Parcours(unittest.TestCase):
 
         web_app.precision.fetch_terrain = terrain
         try:
-            self.app.nose_ground.clear()
+            self.app.nez.nose_ground.clear()
             first = json.loads(self.app.nose_line(5.0))
             self.assertTrue(first["sol_en_lecture"])
             self.assertEqual(first["points"], flat["points"])  # en attendant : sol plat
@@ -2126,13 +2127,13 @@ class Parcours(unittest.TestCase):
         self.assertEqual(line["sol"], "LiDAR HD (vue du dessus)")
         self.assertFalse(line["sol_en_lecture"])
         dz = {x: v for x, v in line["sol_dz"]}
-        self.assertAlmostEqual(dz[3.0] - dz[-3.0], 0.12 * abs(math.sin(math.radians(self.app._nose_axis() + 90))), delta=0.02)
+        self.assertAlmostEqual(dz[3.0] - dz[-3.0], 0.12 * abs(math.sin(math.radians(self.app.nez._nose_axis() + 90))), delta=0.02)
         self.assertEqual(json.loads(self.app.nose_line(5.0))["inclinaison_source"], before["inclinaison_source"])  # up absent : pas de route
         called = []
         old_fetch = web_app.precision.fetch_terrain
         web_app.precision.fetch_terrain = lambda *args: called.append(args)
         try:
-            self.app.nose_ground.clear()
+            self.app.nez.nose_ground.clear()
             flat_tilt = {"up": None, "sigma": 0.5, "manual": False, "height": 1.93, "height_sigma": 0.04, "ground": None, "flat": True}
             self.assertTrue(self.app.birdeye_tilt_set("p1", json.dumps(flat_tilt)))
             flat_line = json.loads(self.app.nose_line(5.0))
@@ -2593,7 +2594,7 @@ class Parcours(unittest.TestCase):
         self.app.set_active(True)
         line = json.loads(self.app.nose_line())
         d = line["d"]
-        theta0 = self.app._nose_axis()
+        theta0 = self.app.nez._nose_axis()
         self.assertAlmostEqual(theta0, 0.0, delta=0.5)
         here = self.app.item["geometry"]["coordinates"][:2]
         a = triangulation._local(*line["lonlat"][0], *here)

@@ -160,7 +160,7 @@ class RankPrecisionChecker(precision.PrecisionChecker):
         next_portion()
 
 
-class App(Pose, Chutes, Nez, session.Session):
+class App(Pose, Chutes, session.Session):
     def __init__(self, notify, remote=None, api_url=web_host.API_URL):
         web_host.install(remote, api_url)
         if remote is not None:
@@ -209,11 +209,9 @@ class App(Pose, Chutes, Nez, session.Session):
         self.overlay_ground = {}  # (lon, lat) -> altitude LiDAR HD ou None (absente), sommets et caméras (_overlay_ground)
         self.overlay_asked = set()  # (lon, lat) dont l'altitude est en cours de lecture
         self.point_ground = {}  # (lon, lat caméra, lon, lat point) -> (z caméra, z point) ou None (_point_ground)
-        self.nose_ground = {}  # (lon, lat, axe, direction, d) -> (source, sigma, [(décalage, dz)]), {} en lecture, None indisponible (_nose_ground)
-        self.nose_ground_last = None  # (caméra et distance, relief) du dernier relief lu : sert pendant le glissement de la rotation
+        self.nez = Nez(self)
         self.tilt_reasons = {}  # photo -> raison de l'échec de l'inclinaison automatique (ticket #29)
         self.birdeye_loose = {}  # photo -> verticales refusées pour les mesures, gardées pour la vue du dessus (web_tilt.LOOSE_SIGMA)
-        self.birdeye_ground = {}  # photo -> ce que la vue du dessus applique : {up, sigma, manual, height, height_sigma, ground} (birdeye_tilt_set)
         self.tilts.run = self._run_tilt
         # Inclinaison par le terrain hors agglomération, expérimentale (option, voir web_terrain)
         self.terrain_relay = False
@@ -223,7 +221,6 @@ class App(Pose, Chutes, Nez, session.Session):
             checker.relief = autotilt.fetch_relief  # diagnostic du relief devant la caméra (rang 6 « route », core/relief.py)
         for checker in self.birdeye_checks:
             checker.roads = self.roads  # LiDAR sous l'emprise d'un pont voisin écarté
-        self.birdeye_pitch = {}  # photo -> tangage lu sur ses raccords par la vue du dessus, relatif à la route, en degrés (birdeye_tilt_set ; 60 au plus)
         self.birdeye_far_items = []  # voir birdeye_far
         self.relay_pending = {}  # photo -> étape du calcul en cours
         self.relay_failed = {}  # photo -> raison de l'échec
@@ -1356,6 +1353,14 @@ class App(Pose, Chutes, Nez, session.Session):
         """Largeur de la visionneuse activée ou non (src/nez.js) : « Annuler » en retire alors la dernière largeur validée."""
         self.nose_tool = bool(on)
         return self.status()
+
+    def birdeye_tilt_set(self, pic, tilt_json):
+        """Façade vers Nez.birdeye_tilt_set (appelée par src/dessus.js)."""
+        return self.nez.birdeye_tilt_set(pic, tilt_json)
+
+    def nose_line(self, distance=None, rotation=0.0, relief=True):
+        """Façade vers Nez.nose_line (appelée par src/nez.js)."""
+        return self.nez.nose_line(distance, rotation, relief)
 
     def nose_widths(self):
         """Nombre de largeurs de la visionneuse gardées (src/nez.js : « Valider la mesure » redevient actif si elle est retirée)."""
