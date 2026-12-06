@@ -29,8 +29,16 @@ from core import autotilt, calibration, capture, host, precision, roads, triangu
 HOST = {name: getattr(host, name) for name in host.SERVICES}  # cœur sans hôte : pas de réseau, calcul immédiat
 
 App = web_app.App
+Chutes = web_chutes.Chutes
 Pose = web_pose.Pose
-app = App.__new__(App)  # seulement les constantes de la classe
+app = Chutes()  # seulement les constantes de la classe
+
+
+def _chutes(**host):
+    """Composant Chutes muni d'un hôte minimal (self.app) pour les essais hors Session."""
+    defaults = {"item": None, "quality": None, "notify": lambda: None, "status": lambda: None,
+                "_axis": lambda *a: None, "tool": types.SimpleNamespace(camera_height=2.0)}
+    return Chutes(types.SimpleNamespace(**(defaults | host)))
 
 
 def crossings(z, width=3.0, along=(-10, -5, 0, 5, 10), between=None):
@@ -154,9 +162,11 @@ class VueDessus(unittest.TestCase):
         a.calibration, a.tilts, a.quality = Cal, Tilts, {"precise": True, "lidar": True, "height": 2.4, "spread": 0.02}
         a.item = {"id": "p", "collection": "s", "geometry": {"coordinates": [5.0, 47.0, 300.0]},
                   "properties": {"view:azimuth": 40, "pers:interior_orientation": {"field_of_view": field_of_view}}}
-        a.fall_cells, a.fall_retry, a.fall_error, a.tool = {roads._cell(5.0, 47.0): []}, {}, {}, types.SimpleNamespace(camera_height=2.1)
+        a.tool = types.SimpleNamespace(camera_height=2.1)
         a.roads, a.neighbours, a._bridge_waiting_items = roads.RoadAxisProvider(), {}, {}
         a.roads._sections[roads._cell(5.0, 47.0)] = []  # tronçons BD TOPO de la maille : aucun
+        a.chutes = Chutes(a)
+        a.chutes.fall_cells = {roads._cell(5.0, 47.0): []}
         a.nez = web_nez.Nez(a)
         a.pose = Pose(None)
         a.pose.app = a
@@ -470,9 +480,7 @@ class BordsChausseesSeparees(unittest.TestCase):
 
     def test_autre_axe_par_travers(self):
         lon, lat = 5.0, 47.0
-        calc = App.__new__(App)
-        calc.edges, calc.edges_redo = {}, {}
-        calc.notify = lambda: None
+        calc = _chutes()
 
         def terrain(points, done):  # plat, séparateur surélevé de 4 à 7 m, talus au-delà de l'autre chaussée
             local = [web_app.triangulation._local(p[0], p[1], lon, lat) for p in points]
@@ -495,9 +503,7 @@ class BordsMain(unittest.TestCase):
 
     def calc(self):
         lon, lat = 5.0, 47.0
-        calc = App.__new__(App)
-        calc.edges, calc.edges_redo, calc.manual, calc.shoulders, calc.taluses = {}, {}, {}, {}, {}
-        calc.notify = lambda: None
+        calc = _chutes()
         self.reads = []
 
         def terrain(points, done):  # plat jusqu'à 6 m de l'axe, puis talus à 50 %
@@ -594,13 +600,12 @@ class BordsMain(unittest.TestCase):
     def test_lecture_d_une_largeur_perimee_jetee(self):
         """Réglette changée pendant la lecture du terrain : la lecture arrivée après est jetée (pas de calcul inutile, rien de gardé)."""
         lon, lat = 5.0, 47.0
-        calc = App.__new__(App)
-        calc.edges, calc.edges_redo, calc.manual, calc.edges_asked = {}, {}, {}, {"photo": (30.0, App.EDGE_ALONG)}
-        calc.notify = lambda: None
+        calc = _chutes()
+        calc.edges_asked = {"photo": (30.0, Chutes.EDGE_ALONG)}
         calc._terrain = lambda points, done: done([0.0] * len(points), web_app.triangulation.LIDAR_NAME, None)
         calc._compute_edges(("photo", 17, False), [(0.0, -200.0), (0.0, 200.0)], 200.0, 6.0, 0.0, lon, lat)
         self.assertNotIn(("photo", 17, False), calc.edges)
-        calc.edges_asked["photo"] = (17.0, App.EDGE_ALONG)  # distance redemandée : lue et gardée
+        calc.edges_asked["photo"] = (17.0, Chutes.EDGE_ALONG)  # distance redemandée : lue et gardée
         calc._compute_edges(("photo", 17, False), [(0.0, -200.0), (0.0, 200.0)], 200.0, 6.0, 0.0, lon, lat)
         self.assertIn("profile", calc.edges[("photo", 17, False)])
 
@@ -621,9 +626,7 @@ class BordsTalus(unittest.TestCase):
     def profile(self, start, slope, depth, kerb=0.0):
         """Plat jusqu'à start m de l'axe, marche de kerb m, talus de pente slope sur depth m de haut, puis fond plat."""
         lon, lat = 5.0, 47.0
-        calc = App.__new__(App)
-        calc.edges, calc.edges_redo = {}, {}
-        calc.notify = lambda: None
+        calc = _chutes()
 
         def z(x):
             a = abs(x)
@@ -726,10 +729,7 @@ def edges_on(z, width=8.0, twin=None, zone=14, axis_x=None, ends=([], None, []),
     quality : vérification de la séquence (écart RTK − sol : « height ») ; rtk : [(x, y, altitude NGF)] des photos de la séquence.
     Rend self.edges[clé]."""
     lon, lat = 5.0, 47.0
-    calc = App.__new__(App)
-    calc.edges, calc.edges_redo = {}, {}
-    calc.notify = lambda: None
-    calc.quality = quality
+    calc = _chutes(quality=quality)
     calc._terrain = lambda points, done: done(
         [z(*web_app.triangulation._local(p[0], p[1], lon, lat)) for p in points], web_app.triangulation.LIDAR_NAME, None)
     key = ("photo", zone, axis_x is not None) + ((tuple(along),) if along else ())
@@ -777,10 +777,9 @@ class CoupesRetenues(unittest.TestCase):
         self.assertIn("±0 m", res["title"])
 
     def test_choix_des_coupes(self):
-        calc = App.__new__(App)
-        calc.notify = lambda: None
-        calc.item, calc.edges_asked, calc.edge_zone = {"id": "photo"}, {}, 10.0
-        calc.edge_along = App.EDGE_ALONG
+        calc = _chutes(item={"id": "photo"})
+        calc.edge_zone = 10.0
+        calc.edge_along = Chutes.EDGE_ALONG
         calc.set_edge_along("[-5, 5]")  # la coupe de la photo est toujours gardée
         self.assertEqual(calc.edge_along, (-5.0, 0.0, 5.0))
         self.assertTrue(calc.edges_ready())
@@ -793,20 +792,16 @@ class CoupesRetenues(unittest.TestCase):
 
     def test_lecture_perimee_jetee_si_coupes_changees(self):
         lon, lat = 5.0, 47.0
-        calc = App.__new__(App)
-        calc.edges, calc.edges_redo, calc.manual = {}, {}, {}
+        calc = _chutes()
         calc.edges_asked = {"photo": (17.0, (0.0,))}  # coupes demandées depuis : cette lecture est périmée
-        calc.notify = lambda: None
         calc._terrain = lambda points, done: done([0.0] * len(points), web_app.triangulation.LIDAR_NAME, None)
-        key = ("photo", 17, False, App.EDGE_ALONG)
+        key = ("photo", 17, False, Chutes.EDGE_ALONG)
         calc._compute_edges(key, [(0.0, -200.0), (0.0, 200.0)], 200.0, 6.0, 0.0, lon, lat)
         self.assertNotIn(key, calc.edges)
 
     def test_bords_a_la_main_gardes(self):  # bord recalé : il reste, plateforme et chute sont refaites avec les coupes retenues
         lon, lat = 5.0, 47.0
-        calc = App.__new__(App)
-        calc.edges, calc.edges_redo, calc.manual = {}, {}, {}
-        calc.notify = lambda: None
+        calc = _chutes()
         calc._terrain = lambda points, done: done(
             [self.scene(*web_app.triangulation._local(p[0], p[1], lon, lat)) for p in points], web_app.triangulation.LIDAR_NAME, None)
         key = ("photo", 14, False, (-5.0, 0.0, 5.0))
@@ -919,7 +914,7 @@ class BordsCas(unittest.TestCase):
                          ((10.0, 20.0), [{"de": 10.0, "a": 20.0, "nature": "Retenue"}]),
                          ((-200.0, 200.0), [{"de": -45.0, "a": 45.0, "nature": "Retenue"}])):
             ring = [geo(xs[0], -50.0), geo(xs[1], -50.0), geo(xs[1], 50.0), geo(xs[0], 50.0), geo(xs[0], -50.0)]
-            calc = App.__new__(App)
+            calc = Chutes()
             calc._bdtopo = lambda layer, cell, ring=ring: [{"properties": {"nature": "Retenue", "position_par_rapport_au_sol": "0"},
                                                             "geometry": {"type": "MultiPolygon", "coordinates": [[ring]]}}] \
                 if layer == "surface_hydrographique" else []
@@ -1007,9 +1002,7 @@ class BordsVoisins(unittest.TestCase):
 
     def test_travers_plat_parmi_des_marches(self):
         lon, lat = 5.0, 47.0
-        calc = App.__new__(App)
-        calc.edges, calc.edges_redo = {}, {}
-        calc.notify = lambda: None
+        calc = _chutes()
 
         def terrain(points, done):  # à droite, marche de 30 cm à 4 m de l'axe, sauf sur le travers à +5 m (plat)
             local = [web_app.triangulation._local(p[0], p[1], lon, lat) for p in points]
@@ -1130,7 +1123,7 @@ class PontsTablier(unittest.TestCase):
         lon, lat = 5.0, 47.0
         geo = lambda x, y: list(web_app.triangulation._geographic(x, y, lon, lat))
         for y, want in ((0.0, "eau"), (50.0, "sec")):  # cours d'eau sous le pont, ou hors de lui
-            calc = App.__new__(App)
+            calc = Chutes()
             calc._bdtopo = lambda layer, cell, y=y: [{"properties": {}, "geometry": {"type": "LineString", "coordinates": [geo(-30.0, y), geo(30.0, y)]}}] \
                 if layer == "troncon_hydrographique" else []
             self.assertEqual(calc._bottom_under([(0.0, -200.0), (0.0, 200.0)], 200.0, True, -10.0, 10.0, lon, lat), want)
@@ -1192,7 +1185,7 @@ class Terrain(unittest.TestCase):
         host.fetch_json = lambda url, done, timeout_ms=None: (asked.append(url), done(
             {"elevations": [{"z": 99.5}] * (url.split("lon=")[1].split("&")[0].count("|") + 1)}, None))
         try:
-            a = App.__new__(App)
+            a = Chutes()
             got = []
             a._terrain([(5.0 + k * 1e-5, 47.0) for k in range(a.FALL_POINTS + 10)], lambda *r: got.append(r))
         finally:
@@ -1207,7 +1200,7 @@ class Terrain(unittest.TestCase):
         old = precision.fetch_terrain
         precision.fetch_terrain = lambda pts, done: done([100.0] * (len(pts) - 1), "LiDAR HD", None)  # une altitude perdue
         try:
-            a, got = App.__new__(App), []
+            a, got = Chutes(), []
             a._terrain([(5.0, 47.0), (5.0001, 47.0)], lambda *r: got.append(r))
         finally:
             precision.fetch_terrain = old
@@ -1222,8 +1215,7 @@ class Pannes(unittest.TestCase):
         old = host.fetch_json
         host.fetch_json = lambda url, done, timeout_ms=None: (asked.append(url), done(None, "HTTP 503"))
         try:
-            a = App.__new__(App)
-            a.bdtopo, a.bdtopo_retry, a.notify = {}, {}, lambda: None
+            a = _chutes()
             self.assertEqual(a._bdtopo("construction_lineaire", (0, 0)), [])
             self.assertEqual(a._bdtopo("construction_lineaire", (0, 0)), [])  # pas tout de suite
             a.bdtopo_retry[("construction_lineaire", (0, 0))] = 0.0  # délai écoulé
@@ -1238,8 +1230,7 @@ class Pannes(unittest.TestCase):
         old = host.fetch_json
         host.fetch_json = lambda url, done, timeout_ms=None: (asked.append(url), done(None, "HTTP 503"))
         try:
-            a = App.__new__(App)
-            a.fall_cells, a.fall_retry, a.fall_error, a.notify = {}, {}, {}, lambda: None
+            a = _chutes()
             self.assertIsNone(a._fall_sections(5.0, 47.0))
             self.assertIsNone(a._fall_sections(5.0, 47.0))  # pas tout de suite
             a.fall_retry[next(iter(a.fall_retry))] = 0.0  # délai écoulé
@@ -1280,9 +1271,7 @@ class ChuteTablier(unittest.TestCase):
         host.fetch_json = lambda url, done, *a, **k: done(photos, None)
         host.ngf_altitude = lambda lon, lat, altitude: altitude  # tablier : 101,9 − 1,9 = 100 m
         self.addCleanup(lambda: (setattr(host, "fetch_json", saved[0]), setattr(host, "ngf_altitude", saved[1])))
-        calc = App.__new__(App)
-        calc.falls = {}
-        calc.notify = lambda: None
+        calc = _chutes()
         calc._terrain = lambda points, done: done(
             [z(web_app.triangulation._local(p[0], p[1], lon, lat)[0]) for p in points], web_app.triangulation.LIDAR_NAME, None)
         key = ("c", (0.0, 0.0), (1.9, "séquence", 0.05))
@@ -1327,7 +1316,7 @@ class LibelleDuPont(unittest.TestCase):
         rivers = [{"geometry": {"type": "LineString", "coordinates": [list(geo(-20.0, 5.0 * k)), list(geo(20.0, 5.0 * k))]},
                    "properties": {"cpx_toponyme_de_cours_d_eau": name, "position_par_rapport_au_sol": "0"}}
                   for k, name in enumerate(names)]
-        calc = App.__new__(App)
+        calc = Chutes()
         calc._bdtopo = lambda layer, cell: rivers if layer == "troncon_hydrographique" else []
         return calc._crossed(chain, [], lon, lat)
 
@@ -1343,7 +1332,7 @@ class LargeurType(unittest.TestCase):
     """Largeur type de chaussée par importance BD TOPO (App._road_width, piste P17)."""
 
     def test_largeurs(self):
-        w = App.__new__(App)._road_width
+        w = Chutes()._road_width
         self.assertEqual(w({"importance": "2"}), 7.0)
         self.assertEqual(w({"importance": "4"}), 5.5)
         self.assertEqual(w({"importance": "2", "nature": "Route à 2 chaussées"}), 7.0)
@@ -1354,10 +1343,7 @@ class ChuteLidar(unittest.TestCase):
     """Hauteur de chute par le nuage LiDAR (App.use_bridge_lidar)."""
 
     def app(self):
-        a = App.__new__(App)
-        a.lidar_falls = {}
-        a.status = lambda: None
-        return a
+        return _chutes()
 
     def test_reponses(self):
         a = self.app()
@@ -1387,20 +1373,21 @@ class CameraPont(unittest.TestCase):
         a.quality, a.item = quality, item or {"collection": "s"}
         a.calibration = types.SimpleNamespace(camera=lambda seq: calibrated)
         a.tool = types.SimpleNamespace(camera_height=1.9)
+        a.status = lambda: None
         a.pose = Pose(None)
         a.pose.app = a
+        a.chutes = Chutes(a)
         return a
 
     def test_ordre(self):
-        self.assertEqual(self.app({"count": 20, "lidar": True, "height": 2.02, "spread": 0.02})._fall_camera()[:2],
+        self.assertEqual(self.app({"count": 20, "lidar": True, "height": 2.02, "spread": 0.02}).chutes._fall_camera()[:2],
                          (2.02, "séquence"))
         declared = {"count": 0, "lidar": True, "height": 3.1}  # photo de précision déclarée : sol sous elle
-        self.assertEqual(self.app(declared, {"height": 1.95, "sigma": 0.1})._fall_camera()[:2], (1.95, "calée"))
+        self.assertEqual(self.app(declared, {"height": 1.95, "sigma": 0.1}).chutes._fall_camera()[:2], (1.95, "calée"))
         a = self.app(declared)
-        self.assertIsNone(a._fall_camera())  # à demander
-        a.use_fall_setting = App.use_fall_setting.__get__(a)
-        a.fall_setting = True
-        self.assertEqual(a._fall_camera()[:2], (1.9, "réglage"))
+        self.assertIsNone(a.chutes._fall_camera())  # à demander
+        a.use_fall_setting()
+        self.assertEqual(a.chutes._fall_camera()[:2], (1.9, "réglage"))
 
     def test_monture_avant_ecart_rtk(self):
         """#59 : photo du CD21 du 10/06/2025, position vérifiée, écart RTK − sol 2,06 m : la monture (1,93 m) prime, l'écart RTK − sol
@@ -1410,7 +1397,7 @@ class CameraPont(unittest.TestCase):
         a = self.app(verified, item=item)
         self.assertEqual(a.camera_of(item, verified), (1.93, "monture", 0.04))
         self.assertEqual(a.camera_of(item, verified, sequence_only=True)[:2], (1.93, "monture"))
-        self.assertEqual(a._fall_camera()[:2], (1.93, "monture"))
+        self.assertEqual(a.chutes._fall_camera()[:2], (1.93, "monture"))
         self.assertEqual(a.camera_of(item, verified, mount=False), (2.06, "altitude GPS", 0.03))
         other = dict(item, providers=[{"id": "autre"}])
         self.assertEqual(a.camera_of(other, verified), (2.06, "altitude GPS", 0.03))
@@ -1427,13 +1414,13 @@ class CameraPont(unittest.TestCase):
         declared = {"count": 0, "precise": True, "lidar": False, "height": None}
         item = {"collection": "s", "providers": [{"id": Pose.FLEET_PRODUCER}], "properties": {"datetime": "2025-08-01T10:00:00Z"}}
         a = self.app(declared, item=item)
-        self.assertEqual(a._fall_camera(), (2.07, "monture", 0.04))
+        self.assertEqual(a.chutes._fall_camera(), (2.07, "monture", 0.04))
         self.assertEqual(a._camera_height(), 2.07)
         self.assertEqual(a._camera_height(mount=False), 1.9)
         item["properties"]["datetime"] = "2025-06-01T10:00:00Z"
         self.assertEqual(a.camera_of(item, declared)[:2], (1.93, "monture"))
         other = dict(item, providers=[{"id": "autre"}])
-        self.assertIsNone(self.app(declared, item=other)._fall_camera())  # autre producteur : à demander, comme avant
+        self.assertIsNone(self.app(declared, item=other).chutes._fall_camera())  # autre producteur : à demander, comme avant
 
 
 class SourcesPage(unittest.TestCase):
@@ -2642,13 +2629,11 @@ class ProfilSurPont(unittest.TestCase):
                                                       "position_par_rapport_au_sol": level},
                     "geometry": {"type": "LineString", "coordinates": [[lon + x * metre, lat - 0.002], [lon + x * metre, lat + 0.002]]}}
         sections = roads.parse_sections({"features": [feature(deck_x, "1"), feature(road_x, "0")]})
-        calc = App.__new__(App)
-        calc.item = {"id": "photo", "geometry": {"coordinates": [lon, lat]}, "properties": {"view:azimuth": 0}}
-        calc.edges, calc.edges_redo, calc.manual, calc.edges_asked, calc.long_tracks = {}, {}, {}, {}, {}
-        calc.edge_zone, calc.edge_along, calc.edge_bridges, calc.quality = 10.0, App.EDGE_ALONG, False, None
-        calc.notify = lambda: None
+        calc = _chutes(
+            item={"id": "photo", "geometry": {"coordinates": [lon, lat]}, "properties": {"view:azimuth": 0}},
+            _axis=lambda item: 0.0)
+        calc.edge_zone, calc.edge_along, calc.edge_bridges = 10.0, Chutes.EDGE_ALONG, False
         calc._fall_sections = lambda lon, lat: sections
-        calc._axis = lambda item: 0.0
         calc._track_line = lambda item, lon, lat: []
         calc._water_across = lambda *a: []
         calc._bridge_fall = lambda *a: {"text": "Pont\nHauteur de chute : 3 m", "title": ""}

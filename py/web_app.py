@@ -160,7 +160,7 @@ class RankPrecisionChecker(precision.PrecisionChecker):
         next_portion()
 
 
-class App(Chutes, session.Session):
+class App(session.Session):
     def __init__(self, notify, remote=None, api_url=web_host.API_URL):
         web_host.install(remote, api_url)
         if remote is not None:
@@ -180,24 +180,6 @@ class App(Chutes, session.Session):
         # Panneau « Calage manuel » (src/calage.js) : ouvert (verticales de la photo tracées, numérotées), verticale choisie
         # ou survolée dans sa liste (numéros à partir de 0, de la photo calage_pic)
         self.calage_open, self.calage_pic, self.calage_sel, self.calage_hover = False, None, None, None
-        self.fall_cells = {}  # maille -> tronçons BD TOPO avec leur largeur (hauteur de chute, voir fall)
-        self.falls = {}  # (séquence, pont) -> hauteur de chute calculée (dict text, title) ou en cours
-        self.lidar_falls = {}  # tronçon du pont -> réponse du nuage LiDAR (use_bridge_lidar)
-        self.edges = {}  # (photo, largeur examinée, caméra, coupes retenues) -> chute et dévers des bords de route (voir _edges)
-        self.edges_redo = {}  # repère du profil -> (clé de self.edges, calcul à refaire sans relire le terrain)
-        self.manual = {}  # repère du profil -> bords recalés à la main (use_manual_edges), par côté, m depuis l'origine
-        self.shoulders = {}  # repère du profil -> largeur des accotements recalés à la main (use_manual_shoulders), par côté, m depuis le bord
-        self.taluses = {}  # repère du profil -> talus recalés à la main (use_manual_talus), par côté, (haut, pied) en m depuis le bord
-        self.edges_asked = {}  # photo -> (largeur examinée, coupes retenues) au dernier appui sur « Profils »
-        self.long_rtk = {}  # photo -> [(x, y, altitude NGF)] des photos de sa séquence alentour (_track_line)
-        self.long_tracks = {}  # photo -> trajectoire de la caméra autour d'elle (_track_line), None pendant la lecture
-        self.edge_zone = self.EDGE_ZONE
-        self.edge_bridges = False  # profil autorisé sur les ponts (options avancées du profil, set_edge_bridges)
-        self.edge_along = self.EDGE_ALONG  # coupes retenues (options avancées du profil, set_edge_along)
-        self.bdtopo = {}  # (couche BD TOPO, maille) -> objets lus (voir _bdtopo)
-        self.fall_error = {}  # maille -> raison du dernier échec de lecture des tronçons (dite dans le message)
-        self.fall_retry = {}  # maille -> instant du nouvel essai après un échec de lecture des tronçons
-        self.bdtopo_retry = {}  # (couche BD TOPO, maille) -> instant du nouvel essai après un échec
         # Longueurs mesurées sur la vue du dessus (src/dessus.js), mode « carte » : rien à viser dans la photo
         # Longueurs et surfaces de la carte : {"ends": [[lon, lat], …] (2 points ; une surface : son contour ouvert),
         # "valeur_m" (une surface : son périmètre), "incert_m", "photos", "commentaire", "surface_m2" (surfaces seules)}
@@ -211,6 +193,7 @@ class App(Chutes, session.Session):
         self.point_ground = {}  # (lon, lat caméra, lon, lat point) -> (z caméra, z point) ou None (_point_ground)
         self.nez = Nez(self)
         self.pose = Pose(self)
+        self.chutes = Chutes(self)
         # Relevé d'objets (mode "releve" de la page) : le mode « tri » du cœur (points gardés), chacun gardé avec les champs saisis par l'utilisateur (values["releve"])
         self.releve = False
 
@@ -287,6 +270,42 @@ class App(Chutes, session.Session):
 
     def tilt_confidence_of(self, pic, item=None):
         return self.pose.tilt_confidence_of(pic, item)
+
+    def fall(self):
+        return self.chutes.fall()
+
+    def fall_json(self):
+        return self.chutes.fall_json()
+
+    def use_bridge_lidar(self, key, answer):
+        return self.chutes.use_bridge_lidar(key, answer)
+
+    def use_fall_setting(self):
+        return self.chutes.use_fall_setting()
+
+    def set_edge_zone(self, metres):
+        return self.chutes.set_edge_zone(metres)
+
+    def set_edge_along(self, alongs):
+        return self.chutes.set_edge_along(alongs)
+
+    def set_edge_bridges(self, allowed):
+        return self.chutes.set_edge_bridges(allowed)
+
+    def request_edges(self):
+        return self.chutes.request_edges()
+
+    def edges_ready(self):
+        return self.chutes.edges_ready()
+
+    def use_manual_edges(self, frame, edges):
+        return self.chutes.use_manual_edges(frame, edges)
+
+    def use_manual_shoulders(self, frame, widths):
+        return self.chutes.use_manual_shoulders(frame, widths)
+
+    def use_manual_talus(self, frame, taluses):
+        return self.chutes.use_manual_talus(frame, taluses)
 
     def _bridge_note(self, quality):
         """Ligne « Position » + « sur un pont (détecté) » quand le mode « sur un pont » est actif (activé tout seul d'après la BD TOPO,
