@@ -3,7 +3,7 @@
 //
 // Calage visuel de la vue Bird Eye sur l'orthophoto (en deux étapes) :
 // 1. Placer deux lignes guides (rail gauche rouge, rail droit jaune) sur les bords de la route de l'orthophoto.
-// 2. Aligner le bord le plus éloigné de la vue Bird Eye sur son rail (roulis, puis tangage si non verrouillé).
+// 2. Aligner le bord le plus éloigné de la vue Bird Eye sur son rail (roulis, puis tangage si besoin).
 
 const SOURCE_ID = "calage-ortho-guides";
 const LAYER_AXIS = "calage-ortho-axe";
@@ -164,7 +164,6 @@ const CalageOrtho = (() => {
   let curPitch = 0;
   let curManualPitch;
   let curPitchForced = false;
-  let keepAutoPitch = false;
   let blinking = false;
   let dragPanDisabled = false;
   let dragState = null;
@@ -180,7 +179,6 @@ const CalageOrtho = (() => {
   let infoEl = null;
   let blinkBtn = null;
 
-  const isPitchLocked = () => Boolean(ctx?.autoPitch && keepAutoPitch);
   const sFarOf = () => (Math.abs(sLeft) >= Math.abs(sRight) ? sLeft : sRight);
 
   function currentOpacity() {
@@ -294,7 +292,6 @@ const CalageOrtho = (() => {
 
   function startDrag(kind, event) {
     if (event.button !== undefined && event.button !== 0) return;
-    if (kind === "pitch" && isPitchLocked()) return;
     event.preventDefault();
     event.stopPropagation();
     if (!dragPanDisabled) {
@@ -376,7 +373,6 @@ const CalageOrtho = (() => {
     const sFar = sFarOf();
     const rollEl = makeHandleElement("calage-poignee-roulis", "Glisser en travers pour ajuster le roulis (molette : ±0,05° par cran)", SVG_ROULIS);
     const pitchEl = makeHandleElement("calage-poignee-tangage", "Glisser en travers pour ajuster le tangage (molette : ±0,05° par cran)", SVG_TANGAGE);
-    if (isPitchLocked()) pitchEl.classList.add("desactivee");
 
     rollEl.addEventListener("pointerdown", (e) => startDrag("roll", e));
     pitchEl.addEventListener("pointerdown", (e) => startDrag("pitch", e));
@@ -412,7 +408,6 @@ const CalageOrtho = (() => {
       event.preventDefault();
       event.stopPropagation();
       if (!isActive || step !== 2) return;
-      if (kind === "pitch" && isPitchLocked()) return;
       sum += event.deltaY * (event.deltaMode === 1 ? 100 : event.deltaMode === 2 ? 800 : 1);
       const clicks = Math.trunc(-sum / WHEEL_NOTCH);
       if (!clicks) return;
@@ -446,9 +441,6 @@ const CalageOrtho = (() => {
       const sFar = sFarOf();
       markers.roll?.setLngLat(asToLonLat(0, railCurve(sFar, curvature, 0)));
       markers.pitch?.setLngLat(asToLonLat(PITCH_HANDLE_A, railCurve(sFar, curvature, PITCH_HANDLE_A)));
-      if (markers.pitch) {
-        markers.pitch.getElement().classList.toggle("desactivee", isPitchLocked());
-      }
     }
   }
 
@@ -460,7 +452,7 @@ const CalageOrtho = (() => {
       const rotNote = Math.abs(rotDeg) >= 0.05 ? ` · Cap ${fmtSignedDeg(rotDeg)}` : "";
       infoEl.textContent = `Largeur : ${width} m${rotNote}`;
     } else {
-      const autoNote = isPitchLocked() ? " (auto)" : "";
+      const autoNote = ctx?.autoPitch && !curPitchForced ? " (auto)" : "";
       infoEl.textContent = `Largeur : ${width} m · Roulis ${fmtSignedDeg(curRoll)} · Tangage ${fmtSignedDeg(curPitch)}${autoNote}`;
     }
   }
@@ -538,39 +530,13 @@ const CalageOrtho = (() => {
 
     if (step === 2) {
       const centered = Math.abs(Math.abs(sLeft) - Math.abs(sRight)) < 0.8;
-      if (centered || ctx.autoPitch) {
+      if (centered) {
         const options = activeDoc.createElement("div");
         options.className = "calage-ortho-options";
-        if (centered) {
-          const note = activeDoc.createElement("span");
-          note.className = "calage-ortho-note";
-          note.textContent = "Véhicule centré : le roulis déplace les deux bords ensemble";
-          options.append(note);
-        }
-        if (ctx.autoPitch) {
-          const label = activeDoc.createElement("label");
-          label.className = "calage-ortho-auto";
-          const cb = activeDoc.createElement("input");
-          cb.type = "checkbox";
-          cb.className = "interrupteur";
-          cb.checked = keepAutoPitch;
-          cb.addEventListener("change", () => {
-            keepAutoPitch = cb.checked;
-            if (keepAutoPitch) {
-              curPitchForced = false;
-              curManualPitch = undefined;
-              curPitch = ctx.autoPitch.pitch;
-            } else {
-              curPitchForced = true;
-              curManualPitch = curPitch;
-            }
-            syncHandlePositions();
-            updateBarInfo();
-            previewNow(false);
-          });
-          label.append(cb, " Conserver le tangage auto");
-          options.append(label);
-        }
+        const note = activeDoc.createElement("span");
+        note.className = "calage-ortho-note";
+        note.textContent = "Véhicule centré : le roulis déplace les deux bords ensemble";
+        options.append(note);
         bar.append(options);
       }
     }
@@ -593,7 +559,6 @@ const CalageOrtho = (() => {
           curRoll = 0;
           curPitchForced = false;
           curManualPitch = undefined;
-          keepAutoPitch = Boolean(ctx.autoPitch);
           curPitch = ctx.autoPitch ? ctx.autoPitch.pitch : (ctx.pose?.pitch_default ?? 0);
           renderBar();
           syncHandlePositions();
@@ -809,7 +774,6 @@ const CalageOrtho = (() => {
     curPitch = ctx.pitchOffset;
     curManualPitch = ctx.manualPitch;
     curPitchForced = Boolean(ctx.pitchForced);
-    keepAutoPitch = Boolean(ctx.autoPitch && !ctx.pitchForced);
     blinking = false;
     dragState = null;
     dragPanDisabled = false;

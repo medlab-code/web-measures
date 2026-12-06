@@ -85,12 +85,6 @@ input.interrupteur:disabled { opacity: 0.45; cursor: default; }
 #calage-ortho-barre .calage-ortho-infos { font-variant-numeric: tabular-nums; color: #ffd600; font-weight: 500; }
 #calage-ortho-barre .calage-ortho-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.8rem; font-size: 12px; }
 #calage-ortho-barre .calage-ortho-note { color: #ffb74d; }
-#calage-ortho-barre .calage-ortho-auto { display: inline-flex; align-items: center; gap: 0.45em; cursor: pointer; }
-#calage-ortho-barre input.interrupteur { width: 2.1em; height: 1.2em; background: rgba(255, 255, 255, 0.3); }
-#calage-ortho-barre input.interrupteur::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
-#calage-ortho-barre input.interrupteur:checked { background: #ffd600; }
-#calage-ortho-barre input.interrupteur:checked::before { transform: translateX(0.9em); }
-#calage-ortho-barre input.interrupteur:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
 #calage-ortho-barre .calage-ortho-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
 #calage-ortho-barre .separateur { flex: none; align-self: center; width: calc(1px / var(--echelle-ui, 1)); height: 1.15rem; margin: 0 0.2rem;
   background: rgba(255, 255, 255, 0.35); }
