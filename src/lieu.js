@@ -59,7 +59,7 @@ const Lieu = (() => {
   /** fetch(url) dans la file des requêtes WFS (voir PARALLEL et RETRIES). */
   async function queued(url) {
     for (let attempt = 0; ; attempt++) {
-      if (running >= PARALLEL) await new Promise((resolve) => waiting.push(resolve));
+      while (running >= PARALLEL) await new Promise((resolve) => waiting.push(resolve));
       running++;
       let response;
       try {

@@ -367,7 +367,11 @@ const Dessus = (() => {
     const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`orthophoto : HTTP ${response.status}`);
     const bitmap = await createImageBitmap(await response.blob()), canvas = new OffscreenCanvas(px, px), c = canvas.getContext("2d");
-    c.drawImage(bitmap, 0, 0, px, px);
+    try {
+      c.drawImage(bitmap, 0, 0, px, px);
+    } finally {
+      bitmap.close();
+    }
     const data = c.getImageData(0, 0, px, px).data, [x0, y0] = toLocal(w, s, pose), [x1, y1] = toLocal(e, n, pose);
     return { data, px, x0, y0, x1, y1 };
   }
