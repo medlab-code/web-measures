@@ -5,6 +5,7 @@
 // (chargement des photos, flèches, clics dans la photo, recalage des objets de la couche).
 // Sorti de la page (app.js) : Visionneuse.init s'exécute à la même place qu'avant.
 
+import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Traits } from "./traits.js";
 
@@ -14,8 +15,8 @@ const Visionneuse = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, refresh, remindZoom,
-      passesFilter, setPhoto, notice,
+      etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
+      passesFilter, setPhoto,
     } = host;
 
     // Visionneuse ----------------------------------------------------------------------------
@@ -168,12 +169,12 @@ const Visionneuse = {
             const inside = Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= box.width && y <= box.height;
             const onCross = inside ? nearCross(x, y) : undefined;  // undefined : None en Python (null y serait jsnull)
             if (etat.app && event.data?.rightclick) {  // clic droit : sélection d'un point à recaler
-              refresh(host.photoReady() ? etat.app.select_point(event.data.yaw, event.data.pitch, onCross) : host.LOADING);
+              Bus.refresh(host.photoReady() ? etat.app.select_point(event.data.yaw, event.data.pitch, onCross) : host.LOADING);
             } else if (etat.app) {
               if (host.photoReady()) remindZoom();
-              refresh(host.photoReady() ? etat.app.click(event.data.yaw, event.data.pitch, onCross) : host.LOADING);
+              Bus.refresh(host.photoReady() ? etat.app.click(event.data.yaw, event.data.pitch, onCross) : host.LOADING);
               const refus = host.photoReady() ? etat.app.take_refusal() : "";  // clic refusé : sa raison dans la bulle de la visionneuse
-              if (refus) host.setStatus(refus, "echec");
+              if (refus) Bus.status(refus, "echec");
             }
             return true;
           }
@@ -206,7 +207,7 @@ const Visionneuse = {
           host.applyMeasureUi();  // flèches de la nouvelle photo
           const id = event.detail?.picId;
           if (!id || id === etat.photo?.id) {
-            refresh();
+            Bus.refresh();
             return;
           }
           try {
@@ -216,7 +217,7 @@ const Visionneuse = {
             } else if (etat.photo) {  // photo voisine écartée : retour à la précédente
               host.stopPlayer();  // la lecture y reviendrait sans fin
               viewer.select(etat.photo.collection || null, etat.photo.id, true);
-              notice(feature ? `Photo voisine hors du filtre (${etat.app ? etat.app.filter_text() : "calcul en chargement"}).`
+              Bus.notice(feature ? `Photo voisine hors du filtre (${etat.app ? etat.app.filter_text() : "calcul en chargement"}).`
                 : "Photo voisine hors de l'instance choisie.");
             }
           } catch (error) {
@@ -224,7 +225,7 @@ const Visionneuse = {
           }
         });
         host.applyMeasureUi();
-        refresh();
+        Bus.refresh();
         updateCursor();
         nez.update();  // visionneuse prête : bouton « Largeur dans la visionneuse »
       }, 200);

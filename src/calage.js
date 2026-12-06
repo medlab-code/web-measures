@@ -8,11 +8,13 @@
 // Sorti de la page (app.js) : Calage.init s'exécute à la même place ; la page lui rend la main à chaque rafraîchissement par
 // l'événement « calage-maj » (sur document).
 
+import { Bus } from "./bus.js";
+
 const Calage = {
   /** Branche le bouton de calage, son panneau et la purge sur la page ; host : etat (état partagé) et fonctions de la page. */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
-    const { etat, refresh, showOverViewer } = host;
+    const { etat, showOverViewer } = host;
     const bouton = $("#calage-visionneuse"), panneau = $("#calage-panneau"), corps = panneau.querySelector("tbody");
     const nombre = (value, digits = 1) => value.toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
     const signe = (value, digits = 1) => (value > 0 ? "+" : "") + nombre(value, digits);
@@ -282,7 +284,7 @@ const Calage = {
     corps.addEventListener("mouseleave", () => { hover = null; tell(); redraw(); });
     corps.addEventListener("click", (event) => {
       const remove = event.target.closest?.("button[data-retirer]");
-      if (remove) { refresh(etat.app.calage_remove(Number(remove.dataset.retirer))); return; }
+      if (remove) { Bus.refresh(etat.app.calage_remove(Number(remove.dataset.retirer))); return; }
       const tr = rowOf(event);
       if (!tr) return;
       selected = selected === Number(tr.dataset.index) ? null : Number(tr.dataset.index);
@@ -290,9 +292,9 @@ const Calage = {
       render();
       redraw();
     });
-    $("#calage-ecarter").addEventListener("click", () => refresh(etat.app.calage_drop_outliers()));
-    $("#calage-auto-off").addEventListener("click", () => refresh(etat.app.calage_auto_off(!auto().off)));
-    $("#calage-purger").addEventListener("click", () => refresh(etat.app.calage_purge_photo()));
+    $("#calage-ecarter").addEventListener("click", () => Bus.refresh(etat.app.calage_drop_outliers()));
+    $("#calage-auto-off").addEventListener("click", () => Bus.refresh(etat.app.calage_auto_off(!auto().off)));
+    $("#calage-purger").addEventListener("click", () => Bus.refresh(etat.app.calage_purge_photo()));
 
     // Clic sur le trait d'une verticale dans la photo (panneau ouvert, hors mesure) : la ligne correspondante est choisie
     etat.calagePick = (click) => {
@@ -314,7 +316,7 @@ const Calage = {
       dialog.querySelector("p span").textContent = plural(n, "verticale");
       dialog.returnValue = "";
       dialog.addEventListener("close", () => {
-        if (dialog.returnValue === "purger") refresh(etat.app.calage_purge_all());
+        if (dialog.returnValue === "purger") Bus.refresh(etat.app.calage_purge_all());
       }, { once: true });
       showOverViewer(dialog);
     });

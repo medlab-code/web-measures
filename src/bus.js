@@ -22,6 +22,9 @@ const Bus = {
   emit(type, detail) {
     target.dispatchEvent(new CustomEvent(type, { detail }));
   },
+  notice(text, options) { this.emit("notice", { text, options }); },
+  status(text, kind, options) { this.emit("status", { text, kind, options }); },
+  refresh(state) { this.emit("refresh", state); },
   /** Réinitialise le bus (utile pour les tests). */
   reset() {
     target = new EventTarget();

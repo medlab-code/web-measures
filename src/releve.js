@@ -5,6 +5,7 @@
 // import), modèles de champs, résultats gardés d'une séance à l'autre, import des calages.
 // Sorti de la page (app.js) : Releve.init s'exécute à la même place qu'avant.
 
+import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Couche } from "./couche.js";
 import { Lieu } from "./lieu.js";
@@ -17,8 +18,8 @@ const Releve = {
     const $ = (selector) => document.querySelector(selector);
     const {
       store, etat, exportOverlay, showOverViewer, loadOverlay, setOverlayFile,
-      setOverlayChanged, saveOverlay, showPane, refresh, setStatus, download, exportName, fileInput, map,
-      favorites, overlaySaved, notice, applySavedOverlay, importFavorites, UUID, goToPhoto,
+      setOverlayChanged, saveOverlay, showPane, download, exportName, fileInput, map,
+      favorites, overlaySaved, applySavedOverlay, importFavorites, UUID, goToPhoto,
     } = host;
 
     // Relevé d'objets ---------------------------------------------------------------------------
@@ -69,15 +70,15 @@ const Releve = {
       try {
         n = loadOverlay(name, Couche.read(JSON.stringify(data)), "", "", true);
       } catch (error) {  // par ex. aucun objet avec une géométrie : rien n'est changé
-        notice(echec("Relevé non envoyé dans la couche", error, "Relevé envoyé dans la couche :"));
+        Bus.notice(echec("Relevé non envoyé dans la couche", error, "Relevé envoyé dans la couche :"));
         return;
       }
       setOverlayFile(null);
       setOverlayChanged(true);  // dans aucun fichier encore
       const kept = await saveOverlay();
       showPane("couche");
-      refresh();
-      setStatus(`${name} envoyé dans Couche : ${n} objet${n > 1 ? "s" : ""}.`
+      Bus.refresh();
+      Bus.status(`${name} envoyé dans Couche : ${n} objet${n > 1 ? "s" : ""}.`
         + (kept ? "" : " Trop gros pour être gardé dans le navigateur : exportez-le."));
     }
     $("#releve-vider").addEventListener("click", () => {
@@ -85,7 +86,7 @@ const Releve = {
       dialog.querySelector("p span").textContent = `${n} objet${n > 1 ? "s" : ""}`;
       dialog.returnValue = "";
       dialog.addEventListener("close", () => {
-        if (dialog.returnValue === "vider") refresh(etat.app.clear_releve());
+        if (dialog.returnValue === "vider") Bus.refresh(etat.app.clear_releve());
       }, { once: true });
       showOverViewer(dialog);
     });
@@ -242,7 +243,7 @@ const Releve = {
         if (dialog.returnValue !== "garder") return;
         const nom = named.value.trim() || named.placeholder;
         setReleveModels([...releveModels().filter((m) => m.nom !== nom), { nom, champs }]);
-        setStatus(`Modèle « ${nom} » enregistré : à choisir au premier objet d'un relevé.`);
+        Bus.status(`Modèle « ${nom} » enregistré : à choisir au premier objet d'un relevé.`);
       }, { once: true });
       showOverViewer(dialog);
     });
@@ -276,7 +277,7 @@ const Releve = {
       if (!found.length) return;
       const names = new Set(found.map((m) => m.nom));
       setReleveModels([...releveModels().filter((m) => !names.has(m.nom)), ...found]);
-      setStatus(`${found.length} modèle${found.length > 1 ? "s" : ""} importé${found.length > 1 ? "s" : ""} de « ${name} ».`);
+      Bus.status(`${found.length} modèle${found.length > 1 ? "s" : ""} importé${found.length > 1 ? "s" : ""} de « ${name} ».`);
     }
 
     /** Champs de l'objet relevé n° k (null : le dernier gardé) ; fresh : objet tout juste gardé, le
@@ -334,7 +335,7 @@ const Releve = {
         }
         dialog.close();
         etat.app.set_comment("point", row.id, $("#releve-commentaire input").value.trim());
-        refresh(etat.app.set_releve(row.id, JSON.stringify(out)));
+        Bus.refresh(etat.app.set_releve(row.id, JSON.stringify(out)));
       };
       dialog.returnValue = "";
       showOverViewer(dialog);
@@ -369,7 +370,7 @@ const Releve = {
         csv: etat.app.export_csv(), geojson }) : "");
       if (!saved && n) {  // stockage plein : pas de copie ancienne proposée à la prochaine ouverture comme si c'était tout
         store.set("resultats", "");
-        setStatus("Résultats trop nombreux pour être gardés dans le navigateur : exportez-les avant de fermer la page.", "echec");
+        Bus.status("Résultats trop nombreux pour être gardés dans le navigateur : exportez-les avant de fermer la page.", "echec");
       }
     }
     {
@@ -433,11 +434,11 @@ const Releve = {
     }
     $("#dossier-exporter").addEventListener("click", async () => {
       if (await download(JSON.stringify(workFolder()), await exportName("dossier", "json", true), "application/json")) {
-        setStatus("Dossier de travail exporté : à importer sur un autre poste (Réglages, ou glissé sur la page).");
+        Bus.status("Dossier de travail exporté : à importer sur un autre poste (Réglages, ou glissé sur la page).");
       }
     });
     $("#dossier-importer").addEventListener("click", () => $("#dossier-fichier").click());
-    fileInput("#dossier-fichier", (data, name) => notice(`« ${name} » n'est pas un dossier de travail.`));
+    fileInput("#dossier-fichier", (data, name) => Bus.notice(`« ${name} » n'est pas un dossier de travail.`));
 
     /** Dossier de travail lu (name : nom du fichier) : une case par partie, avec ce qu'elle fera ; ce qui remplacerait
      * du travail en cours (couche, relevé) décoché par défaut ; parties cochées reprises. */
@@ -458,9 +459,9 @@ const Releve = {
           && { key: "releve", checked: !releveNow, text: `Relevé (${n(d.releve.objets.points.length, "objet")})`,
           help: releveNow ? `remplacera votre relevé (${n(releveNow, "objet")})` : "deviendra votre relevé",
           apply: () => {
-            refresh(etat.app.clear_releve());
+            Bus.refresh(etat.app.clear_releve());
             store.set("releve-champs", JSON.stringify(d.releve.champs || []));
-            refresh(etat.app.load_releve(JSON.stringify(d.releve.objets)));
+            Bus.refresh(etat.app.load_releve(JSON.stringify(d.releve.objets)));
           } },
         calibrationCount(d.calage) && { key: "calage", checked: true,
           text: `Calage (${n(calibrationCount(d.calage), "photo ou séquence", "photos ou séquences")})`,
@@ -474,7 +475,7 @@ const Releve = {
         d.photo && UUID.test(d.photo) && { key: "photo", checked: true, text: "Photo ouverte dans le dossier", help: "rouverte",
           apply: () => goToPhoto(d.photo) },
       ].filter(Boolean);
-      if (!parts.length) return notice(`Dossier « ${name} » vide : rien à reprendre.`);
+      if (!parts.length) return Bus.notice(`Dossier « ${name} » vide : rien à reprendre.`);
       const dialog = $("#importer-dossier");
       const when = new Date(d.date);
       const dated = Number.isNaN(when.getTime()) ? "" : `, du ${when.toLocaleDateString("fr-FR")}`;
@@ -497,7 +498,7 @@ const Releve = {
       const done = parts.filter((p) => chosen.includes(p.key));
       for (const part of done) part.apply();
       showFolderExport();
-      if (done.length) setStatus(`Dossier « ${name} » repris : ${done.map((p) => p.text.replace(/ \(.*\)$/, "")).join(", ")}.`);
+      if (done.length) Bus.status(`Dossier « ${name} » repris : ${done.map((p) => p.text.replace(/ \(.*\)$/, "")).join(", ")}.`);
     }
 
     $("#calage-exporter").addEventListener("click", async () => download(etat.app.calibration_json(), await exportName("calage", "json"),
@@ -507,7 +508,7 @@ const Releve = {
     /** Calage lu d'un fichier (texte JSON), complétant celui en mémoire. */
     function importCalibration(text) {
       const added = etat.app.merge_calibration(text);
-      refresh(added < 0 ? "Fichier de calage illisible." : added === 0
+      Bus.refresh(added < 0 ? "Fichier de calage illisible." : added === 0
         ? "Calage importé : rien de nouveau (photos et séquences déjà calées)."
         : `Calage importé pour ${added} photo${added > 1 ? "s" : ""} ou séquence${added > 1 ? "s" : ""}.`);
     }

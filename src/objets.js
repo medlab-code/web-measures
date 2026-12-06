@@ -7,6 +7,7 @@
 // Lecture des fichiers : src/couche.js (Couche). Sorti de la page (app.js) : Objets.init s'exécute à la même place.
 
 import { Attente } from "./attente.js";
+import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { MOVING_MSG } from "./choix.js";
 import { Couche } from "./couche.js";
@@ -18,7 +19,7 @@ const Objets = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, setStatus, map, refresh, overlayObjectName, overlayFicheData, overlayEnds, notice, proposeRecaledPhoto, store,
+      etat, map, overlayObjectName, overlayFicheData, overlayEnds, proposeRecaledPhoto, store,
       reviewMeasure, download, showOverViewer, askFiche, importFavorites,
     } = host;
 
@@ -104,7 +105,7 @@ const Objets = {
       const legend = Couche.style(etat.overlay.features, column, overlayLabels(), custom, $("#couche-etiquette-carte").value);
       $("#couche-couleurs-defaut").disabled = !Object.keys(custom).length;
       if (legend.degrade && !custom.min && !custom.max) {
-        setStatus("Dégradé : cliquez les pastilles « minimum » et « maximum » de la légende pour choisir ses couleurs.");
+        Bus.status("Dégradé : cliquez les pastilles « minimum » et « maximum » de la légende pour choisir ses couleurs.");
       }
       // Clic sur une pastille : palette en fenêtre flottante, la couleur choisie remplace la sienne
       const swatch = ({ cle, couleur, texte }) => {
@@ -181,7 +182,7 @@ const Objets = {
       $("#couche-filtre-bilan").hidden = !etat.overlay.filtre;
       $("#couche-filtre-bilan").textContent = `${shown.length} objet${shown.length > 1 ? "s" : ""} sur ${etat.overlay.features.length}`;
       $("#compte-couche").textContent = shown.length || "";
-      refresh();
+      Bus.refresh();
       showObjectTable();
     }
 
@@ -322,7 +323,7 @@ const Objets = {
         + "qu'à l'enregistrement.") !== "supprimer" || etat.objectCurrent !== i) return;
       etat.overlay.features.splice(i, 1);
       etat.moving = null;
-      setStatus("", "", { fin: MOVING_MSG });
+      Bus.status("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       objectEdited(true);
     });
@@ -334,8 +335,8 @@ const Objets = {
       map.getCanvas().style.cursor = on ? "crosshair" : "";
       $("#objet-ajouter").textContent = on ? "Annuler (Échap)" : "＋ Ajouter un objet";
       $("#objet-ajouter").setAttribute("aria-pressed", String(on));
-      if (on) setStatus(ADDING_MSG, "", { tenir: true });
-      else setStatus("", "", { fin: ADDING_MSG });
+      if (on) Bus.status(ADDING_MSG, "", { tenir: true });
+      else Bus.status("", "", { fin: ADDING_MSG });
     }
     function addObjectAt({ lng, lat }) {
       setAddingObject(false);
@@ -353,7 +354,7 @@ const Objets = {
       etat.overlay.features.push({ type: "Feature", id: etat.overlay.features.length,
         geometry: { type: "Point", coordinates: [lng, lat] }, properties });
       objectEdited(true);
-      setStatus("Objet ajouté à la couche : saisissez ses attributs dans « Parcours et modification des objets ».");
+      Bus.status("Objet ajouté à la couche : saisissez ses attributs dans « Parcours et modification des objets ».");
       goToObject(etat.overlay.features.length - 1);
     }
     $("#objet-ajouter").addEventListener("click", () => setAddingObject(!etat.addingObject));
@@ -364,7 +365,7 @@ const Objets = {
       showObjectState();
       try {
         const data = await overlayFicheData(i, [], true);
-        if (!data.photo) return setStatus("Aucune photo trouvée près de cet objet (filtre, instance ?).", "echec");
+        if (!data.photo) return Bus.status("Aucune photo trouvée près de cet objet (filtre, instance ?).", "echec");
         if (etat.photo?.id !== data.photo) await host.openPhotoReady(data.photo);
         if (etat.objectCurrent !== i) return;  // un autre objet choisi entre-temps
         // Dessiné dans la photo une fois le sol lu (5 s au plus, puis à plat) ; masqué ou trop loin : tourné vers sa position
@@ -377,7 +378,7 @@ const Objets = {
           etat.psv.animate({ yaw: bearing - azimuth * Math.PI / 180, pitch: 0, speed: 1200 });
         }
       } catch (error) {
-        notice(echec(`Objet ${overlayObjectName(i)} : photo non ouverte`, error, "Revue d'un objet :"));
+        Bus.notice(echec(`Objet ${overlayObjectName(i)} : photo non ouverte`, error, "Revue d'un objet :"));
       }
     }
 
@@ -410,7 +411,7 @@ const Objets = {
       // gardé (restoreOverlay)
       if (!etat.overlay.filtre?.colonne || !read.columns.includes(etat.overlay.filtre.colonne)) etat.overlay.filtre = null;
       etat.moving = null;  // couleurs choisies : { colonne: { clé de légende: couleur } }
-      setStatus("", "", { fin: MOVING_MSG });
+      Bus.status("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       $("#couche-visible").checked = visible;
       const n = etat.app.set_overlay(JSON.stringify(read.features.map(({ id, geometry }) => ({ id, geometry }))));
@@ -552,7 +553,7 @@ const Objets = {
         else if (kind === "dossier") await host.importFolder(data, file.name);
         else if (own && own !== importOverlay) own(data, file.name, text);
         else if (own) await importOverlay([file]);  // couche : l'erreur de lecture du GeoJSON
-        else notice(`« ${file.name} » : fichier non reconnu (ni couche ni mesures, ni favoris, calage ou modèles de champs).`);
+        else Bus.notice(`« ${file.name} » : fichier non reconnu (ni couche ni mesures, ni favoris, calage ou modèles de champs).`);
       }
     }
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -594,7 +595,7 @@ const Objets = {
       // Attente au centre de la carte qui montre la couche (petite, en grand ou détachée : son conteneur, Attente)
       const attente = Attente.start(map.getContainer(), { icone: Attente.icones.couches, message: "Lecture de la couche" });
       try {
-        setStatus("Lecture de la couche");
+        Bus.status("Lecture de la couche");
         // GeoPackage de plusieurs tables : celle à afficher, par son numéro
         const choose = (names) => (names.length < 2 ? names[0]
           : names[Number(prompt(`Tables du GeoPackage :\n${names.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n\n`
@@ -607,13 +608,13 @@ const Objets = {
         setOverlayFile(handles.length === 1 && /\.(geo)?json$/i.test(handles[0].name) ? handles[0] : null, files[0].lastModified);
         setOverlayChanged(false);
         const kept = await saveOverlay();
-        setStatus(`Couche « ${name} » importée : ${n} partie${n > 1 ? "s" : ""} d'objets.`
+        Bus.status(`Couche « ${name} » importée : ${n} partie${n > 1 ? "s" : ""} d'objets.`
           + (kept ? "" : " Trop grosse pour être gardée dans le navigateur : à réimporter à la prochaine ouverture.")
           + (review >= 0 ? " Cliquez une mesure sur la carte pour la revoir sur sa photo." : ""));
         attente.ok();
         if (review >= 0) reviewMeasure(review);
       } catch (error) {
-        setStatus(echec("Couche non importée", error, "Import de la couche :"), "echec");
+        Bus.status(echec("Couche non importée", error, "Import de la couche :"), "echec");
         attente.echec("Couche non importée");
       }
     }
@@ -649,7 +650,7 @@ const Objets = {
       try {
         return await download(content, `${overlayBaseName()}-recale.geojson`, "application/geo+json");
       } catch (error) {
-        notice(echec("Couche non exportée", error, "Export de la couche :"));
+        Bus.notice(echec("Couche non exportée", error, "Export de la couche :"));
         return false;
       }
     }
@@ -710,7 +711,7 @@ const Objets = {
           // entre-temps (QGIS…) : écraser, l'enregistrer ailleurs, ou rien ; effacé ou déplacé : ailleurs
           const file = allowed ? await handle.getFile().catch((e) => (e.name === "NotFoundError" ? null : Promise.reject(e))) : null;
           if (allowed && !file)
-            setStatus(`Fichier « ${handle.name} » introuvable (effacé ou déplacé) : choisissez où enregistrer la couche.`);
+            Bus.status(`Fichier « ${handle.name} » introuvable (effacé ou déplacé) : choisissez où enregistrer la couche.`);
           const date = file?.lastModified;
           const choice = !file ? "sous" : etat.overlay.dateFichier == null || date === etat.overlay.dateFichier ? "ecraser"
             : await ask($("#fichier-change"), `Le fichier « ${handle.name} » a été modifié le ${new Date(date).toLocaleString("fr-FR")}, `
@@ -721,7 +722,7 @@ const Objets = {
             etat.overlay.dateFichier = (await handle.getFile()).lastModified;
             setOverlayChanged(false);
             saveOverlay();
-            return setStatus(`Couche enregistrée dans « ${handle.name} ».`);
+            return Bus.status(`Couche enregistrée dans « ${handle.name} ».`);
           }
         }
         if (window.showSaveFilePicker) {
@@ -734,9 +735,9 @@ const Objets = {
         } else if (!(await download(content, `${overlayBaseName()}.geojson`, "application/geo+json"))) return;
         setOverlayChanged(false);
         saveOverlay();
-        setStatus(`Couche enregistrée${window.showSaveFilePicker ? ` dans « ${etat.overlay.name} »` : ""}.`);
+        Bus.status(`Couche enregistrée${window.showSaveFilePicker ? ` dans « ${etat.overlay.name} »` : ""}.`);
       } catch (error) {
-        if (error.name !== "AbortError") notice(echec("Couche non enregistrée", error, "Enregistrement de la couche :"));
+        if (error.name !== "AbortError") Bus.notice(echec("Couche non enregistrée", error, "Enregistrement de la couche :"));
       }
     }
     $("#couche-enregistrer").addEventListener("click", saveOverlayFile);
@@ -777,7 +778,7 @@ const Objets = {
     $("#couche-retirer").addEventListener("click", () => {
       etat.overlay = null;
       etat.moving = null;
-      setStatus("", "", { fin: MOVING_MSG });
+      Bus.status("", "", { fin: MOVING_MSG });
       etat.objectCurrent = null;
       objectOrder = [];
       setAddingObject(false);
@@ -795,7 +796,7 @@ const Objets = {
       $("#couche-enregistrer").disabled = true;
       $("#couche-fiches").disabled = true;
       fileStore("readwrite", (s) => s.delete("couche")).catch(() => null);
-      refresh();
+      Bus.refresh();
     });
 
     // champ du bouton « Importer » des favoris (src/favoris.js) : fichier rangé par l'import commun

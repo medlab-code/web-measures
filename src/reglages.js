@@ -6,6 +6,7 @@
 // analyse fine du nuage LiDAR). Sorti de la page (app.js) : Reglages.init s'exécute à la même place qu'avant.
 
 import { Attente } from "./attente.js";
+import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Lieu } from "./lieu.js";
 import { Nuage } from "./nuage.js";
@@ -19,7 +20,7 @@ const Reglages = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      store, map, etat, refresh, showOverViewer, mainZone, saveAs, photoFileName, setStatus, placeMarkup, escapeHtml,
+      store, map, etat, showOverViewer, mainZone, saveAs, photoFileName, placeMarkup, escapeHtml,
     } = host;
 
     // Choix du fond de carte : dans le panneau du « i » (attributions), au-dessus du texte des attributions ; visible quand il est ouvert
@@ -82,7 +83,7 @@ const Reglages = {
     $("#inclinaison-terrain").checked = store.get("inclinaison-terrain") === "1";
     $("#inclinaison-terrain").addEventListener("change", (event) => {
       store.set("inclinaison-terrain", event.target.checked ? "1" : "0");
-      if (etat.app) refresh(etat.app.set_terrain_relay(event.target.checked));
+      if (etat.app) Bus.refresh(etat.app.set_terrain_relay(event.target.checked));
     });
     // Bords de route (chute et dévers, ticket #31) : calculés à l'appui sur « Profil en travers » (visionneuse) ou, fenêtre du profil ouverte, aussitôt, jusqu'à la
     // distance de la réglette, gardée dans le navigateur
@@ -93,7 +94,7 @@ const Reglages = {
     edgeZone.addEventListener("input", showEdgeZone);
     edgeZone.addEventListener("change", () => {
       store.set("bords", edgeZone.value);
-      if (etat.app) { etat.app.set_edge_zone(Number(edgeZone.value)); refresh(); }
+      if (etat.app) { etat.app.set_edge_zone(Number(edgeZone.value)); Bus.refresh(); }
     });
     // « Profil en travers » : coupe du terrain du dernier calcul pour la photo affichée
     // Case « Accotements » (traits verts du graphique, curseurs verts de la carte), de même retenue ; cochée par défaut, grisée sans bord affiché
@@ -172,7 +173,7 @@ const Reglages = {
         deplace: (side, x) => {
           const wanted = Object.fromEntries([...rec.manuel, side].map((name) => [name, Math.abs(name === side ? x : rec.x[name])]));
           etat.app.use_manual_edges(JSON.stringify(rec.repere), JSON.stringify(wanted));
-          refresh();
+          Bus.refresh();
           drawProfile(true);
         },
       });
@@ -184,7 +185,7 @@ const Reglages = {
         texte: (side, x) => `accotement ${side} : ${metres(Profil.largeurAccotement(rec, side, x))} m depuis le bord de chaussée`,
         deplace: (side, x) => {
           etat.app.use_manual_shoulders(JSON.stringify(rec.repere), JSON.stringify({ [side]: Profil.largeurAccotement(rec, side, x) }));
-          refresh();
+          Bus.refresh();
           drawProfile(true);
         },
       });
@@ -217,7 +218,7 @@ const Reglages = {
       const profile = etat.edgeProfile?.profile;
       if (!recaled(profile) || !etat.app) return;
       etat.app.use_manual_edges(JSON.stringify(profile.repere), "{}");  // remet aussi les accotements à 3 m
-      refresh();
+      Bus.refresh();
       drawProfile(true);
     });
     // still : redessin par une case (accotements, végétation) : la légende, au-dessus des cases et boutons, ne raccourcit pas
@@ -239,7 +240,7 @@ const Reglages = {
           console.error("Talus recalé :", error);
           refused = /ValueError: /.test(error.message) ? error.message.split("ValueError: ").pop().split("\n")[0] : "";  // texte français de nos ValueError seulement, jamais une trace Python
         }
-        refresh();
+        Bus.refresh();
         drawProfile(true);
         if (refused !== null) {
           const notice = Object.assign(document.createElement("p"), { className: "erreur-talus", role: "alert", textContent: `Recalage du talus refusé${refused ? ` : ${refused}` : ""}` });
@@ -355,7 +356,7 @@ const Reglages = {
       // Vue du dessus allumée par son interrupteur (qui recentre la carte sur la photo, d'un saut : synchrone) si la photo en a une et
       // qu'elle n'est pas déjà allumée ; la carte est libérée de la fenêtre ensuite, pour que le premier appui glisse tout de suite
       const bird = $("#dessus");
-      if (bird.disabled) setStatus("Vue du dessus indisponible pour cette photo : les bords se recalent sur la carte sans elle.");
+      if (bird.disabled) Bus.status("Vue du dessus indisponible pour cette photo : les bords se recalent sur la carte sans elle.");
       else if (!bird.checked) {
         bird.checked = true;
         bird.dispatchEvent(new Event("change"));
@@ -452,7 +453,7 @@ const Reglages = {
       startWaiting(etat.photo.id);
       if (etat.app.edges_ready()) {
         etat.app.request_edges();
-        refresh();
+        Bus.refresh();
       }
       updateProfile(etat.fallNow ?? null, false);
     });
@@ -479,7 +480,7 @@ const Reglages = {
       if (!profileDialog.open || !etat.app || !etat.photo) return;
       if (!etat.app.edges_ready()) {  // revenu au calcul déjà fait (réglette ou coupes remises) : le calcul en attente est abandonné
         recalc++;
-        if (waiting !== null) refresh();
+        if (waiting !== null) Bus.refresh();
         return;
       }
       const token = ++recalc, id = etat.photo.id;
@@ -490,7 +491,7 @@ const Reglages = {
       if (token !== recalc || !etat.app || etat.photo?.id !== id || !profileDialog.open) return;  // un lâcher plus récent a repris la main
       try {
         etat.app.request_edges();
-        refresh();
+        Bus.refresh();
       } catch (error) {
         console.error("Recalcul du profil :", error);
         stopWaiting("Recalcul impossible");
@@ -510,7 +511,7 @@ const Reglages = {
         for (const other of bridgeBoxes) other.checked = box.checked;
         store.set("profil-opt-pont", box.checked ? "1" : "0");
         if (etat.app) etat.app.set_edge_bridges(box.checked);
-        refresh();
+        Bus.refresh();
         if (!profileDialog.open) return;
         if (box.checked) await recomputeProfile();
         if (etat.edgeProfile && !blockedShown) drawProfile(true);  // avertissement posé ou retiré
@@ -567,9 +568,9 @@ const Reglages = {
         if (!save) return;
         await save(await Profil.png(dialog.querySelector("svg"), title, dialog.querySelector(".legende"),
           dialog.querySelector("svg.profil-long")));
-        setStatus("Profil enregistré en PNG.");
+        Bus.status("Profil enregistré en PNG.");
       } catch (error) {
-        setStatus(echec("Profil PNG impossible", error, "Export PNG du profil :"), "echec");
+        Bus.status(echec("Profil PNG impossible", error, "Export PNG du profil :"), "echec");
       } finally {
         button.disabled = false;
       }
@@ -583,7 +584,7 @@ const Reglages = {
         const name = await photoFileName("Profil", "pdf", { road: etat.edgeProfile?.road });
         const save = await saveAs(name, "application/pdf");  // au clic, avant les chargements (boîte « Enregistrer sous »)
         if (!save) return;
-        setStatus("Profil en PDF : préparation");
+        Bus.status("Profil en PDF : préparation");
         // Lieu de la photo comme l'encart de la visionneuse (route, PR, commune ; d'ordinaire déjà lu : sans requête)
         const coords = feature?.geometry?.coordinates;
         const { text, parts } = coords
@@ -596,9 +597,9 @@ const Reglages = {
           link: meta?.id ? Pdf.photoLink(Carte.apiUrl(), meta.id) : "",
         });
         await save(blob);
-        setStatus(`Profil enregistré en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
+        Bus.status(`Profil enregistré en PDF${save.fileName ? ` : ${save.fileName}` : ""}.`);
       } catch (error) {
-        setStatus(echec("Profil en PDF impossible", error, "Profil en PDF :"), "echec");
+        Bus.status(echec("Profil en PDF impossible", error, "Profil en PDF :"), "echec");
       } finally {
         button.disabled = false;
       }

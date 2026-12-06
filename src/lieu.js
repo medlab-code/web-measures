@@ -8,6 +8,8 @@
 // proche (repère des chemins de halage), hameau ou quartier (zone d'habitation de la BD TOPO
 // contenant la photo) et commune (BD TOPO).
 
+import { lruSet } from "./lru.js";
+
 const Lieu = (() => {
   const WFS = "https://data.geopf.fr/wfs/ows";
   const REACH = 25;  // m : tronçons cherchés autour de la photo
@@ -59,7 +61,7 @@ const Lieu = (() => {
   /** fetch(url) dans la file des requêtes WFS (voir PARALLEL et RETRIES). */
   async function queued(url) {
     for (let attempt = 0; ; attempt++) {
-      if (running >= PARALLEL) await new Promise((resolve) => waiting.push(resolve));
+      while (running >= PARALLEL) await new Promise((resolve) => waiting.push(resolve));
       running++;
       let response;
       try {
@@ -92,8 +94,7 @@ const Lieu = (() => {
         return (await response.json()).features || [];
       });
       promise.catch(() => zones.delete(key));  // à redemander
-      zones.set(key, promise);
-      if (zones.size > 200) zones.delete(zones.keys().next().value);
+      lruSet(zones, key, promise, 200);
     }
     return zones.get(key);
   }
@@ -107,8 +108,7 @@ const Lieu = (() => {
         properties: "numero,abscisse,geometrie",
       });
       promise.catch(() => prsBySection.delete(id));
-      prsBySection.set(id, promise);
-      if (prsBySection.size > 100) prsBySection.delete(prsBySection.keys().next().value);
+      lruSet(prsBySection, id, promise, 100);
     }
     return prsBySection.get(id);
   }
@@ -418,8 +418,7 @@ const Lieu = (() => {
     const text = [r?.numero, pr, street, bike, lock, place, c].filter(Boolean).join(" – ");  // comme l'étiquette de droite
     const parts = { lieudit: place, commune: c, voie: r?.numero || r?.nom || "", voieAffichee: r?.numero || street || "", pr, section };
     if (!failed && text) {
-      cache.set(key, { text, parts });
-      if (cache.size > 500) cache.delete(cache.keys().next().value);
+      lruSet(cache, key, { text, parts }, 500);
     }
     return { text, complete: !failed, parts };
   }

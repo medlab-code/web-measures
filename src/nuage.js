@@ -12,6 +12,7 @@
 // sol (2) et eau (9).
 
 import { ErreurClaire } from "./erreurs.js";
+import { lruSet } from "./lru.js";
 
 const Nuage = (() => {
   const WFS = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&OUTPUTFORMAT=application/json"
@@ -142,9 +143,7 @@ const Nuage = (() => {
       scale: LAS_SCALE_OFFS.map(f64), offset: LAS_OFFSET_OFFS.map(f64),
       center: COPC_CENTER_OFFS.map(f64), half: f64(COPC_HALF_OFF), root: COPC_ROOT_OFFS.map(u64), pages: new Map(),
     };
-    tiles.set(url, tile);
-    if (tiles.size > TILES_MAX) tiles.delete(tiles.keys().next().value);
-    return tile;
+    return lruSet(tiles, url, tile, TILES_MAX);
   }
 
   /** Nœuds non vides (d, x, y, z, offset, taille, points) qui touchent le rectangle box [xmin, ymin, xmax, ymax] et, s'il est
@@ -533,8 +532,7 @@ const Nuage = (() => {
         progress(`Lecture du nuage LiDAR HD ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
           done / todo.length);
         const pts = await ground(tile, n, BRIDGE_CLASSES);
-        reads.set(id, pts);
-        if (reads.size > READS_MAX) reads.delete(reads.keys().next().value);
+        lruSet(reads, id, pts, READS_MAX);
         chunks.push(pts);
         added = true;
       }

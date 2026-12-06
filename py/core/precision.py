@@ -254,6 +254,8 @@ class PrecisionChecker:
 
         def done(res):
             if sequence is not None and not res.get("transient"):
+                if len(self._results) >= 200:
+                    self._results.pop(next(iter(self._results)))
                 self._results[sequence] = res
             for cb in self._pending.pop(key, []):
                 cb(res)

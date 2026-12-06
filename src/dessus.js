@@ -10,6 +10,7 @@
 import { Attente } from "./attente.js";
 import { CalageOrtho, RAIL_HALF_LEN } from "./calage-ortho.js";
 import { Lieu } from "./lieu.js";
+import { lruSet } from "./lru.js";
 import { Services } from "./services.js";
 import { echec } from "./erreurs.js";
 import {
@@ -131,10 +132,9 @@ const Dessus = (() => {
   function readGrid(pose, reach) {
     const key = `${pose.lon.toFixed(7)},${pose.lat.toFixed(7)},${reach}`;
     if (!grids.has(key)) {
-      if (grids.size >= 8) grids.delete(grids.keys().next().value);
       const promise = fetchGrid(pose, reach);
       promise.catch(() => grids.delete(key));  // échec : relu au prochain appel
-      grids.set(key, promise);
+      lruSet(grids, key, promise, 8);
     }
     return grids.get(key);
   }
@@ -367,7 +367,11 @@ const Dessus = (() => {
     const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`orthophoto : HTTP ${response.status}`);
     const bitmap = await createImageBitmap(await response.blob()), canvas = new OffscreenCanvas(px, px), c = canvas.getContext("2d");
-    c.drawImage(bitmap, 0, 0, px, px);
+    try {
+      c.drawImage(bitmap, 0, 0, px, px);
+    } finally {
+      bitmap.close();
+    }
     const data = c.getImageData(0, 0, px, px).data, [x0, y0] = toLocal(w, s, pose), [x1, y1] = toLocal(e, n, pose);
     return { data, px, x0, y0, x1, y1 };
   }
@@ -1281,14 +1285,12 @@ const Dessus = (() => {
   }
   function remember(view) {
     if (!view?.panos.has(view.pic)) return;  // photo et terrain pas encore lus
-    computed.delete(view.pic);
-    computed.set(view.pic, {
+    lruSet(computed, view.pic, {
       terrain: view.terrain, wideTerrain: view.wideTerrain === "reading" ? undefined : view.wideTerrain,
       terrainFailed: view.terrainFailed, estimated: view.estimated && !view.estimating,
       joins: view.joins, joinText: view.joinText, shift: view.shift, calage: view.calage,
       located: view.located, locatedWith: view.locatedWith, placed: view.placed, lateral: view.lateral,
-    });
-    if (computed.size > COMPUTED_MAX) computed.delete(computed.keys().next().value);  // la plus ancienne
+    }, COMPUTED_MAX);
   }
 
   // Hauteurs de caméra lues sur le décalage entre photos (estimateHeight), retenues par photo dans le navigateur ; la médiane
@@ -1383,7 +1385,7 @@ const Dessus = (() => {
     };
     const text = JSON.stringify(tilt);
     if (tiltAnnounced.get(main.pic) === text) return;
-    tiltAnnounced.set(main.pic, text);
+    lruSet(tiltAnnounced, main.pic, text, 200);
     tiltListener(main.pic, text);
   }
   /** Calage de la photo (même chose que la vue Bird Eye, sans l'afficher : update(…, silent)) : { ok } une fois fait, undefined avant.
@@ -1609,16 +1611,17 @@ const Dessus = (() => {
   }
 
   const outlines = new Map();  // séquence -> contour du véhicule lu (readOutline), null s'il n'a pas pu l'être, "reading"
+  const setOutline = (sequence, value) => lruSet(outlines, sequence, value, 100);
   /** Contour du véhicule de la séquence de mine : gardé dans ce navigateur, sinon lu (une fois), puis vue refaite. */
   function readSequenceOutline(mine, signal) {
     const sequence = mine.sequence;
     if (!mine.pose.fleet || outlines.has(sequence)) return;
     let saved;
     try { saved = JSON.parse(localStorage.getItem(OUTLINES_KEY))?.[sequence]; } catch { /* stockage absent ou illisible */ }
-    if (saved) { outlines.set(sequence, saved); return; }
-    outlines.set(sequence, "reading");
+    if (saved) { setOutline(sequence, saved); return; }
+    setOutline(sequence, "reading");
     readOutline(mine.photo, signal, VEHICLE_OUTLINES[mine.pose.profile?.outline]).then((outline) => {
-      outlines.set(sequence, outline);
+      setOutline(sequence, outline);
       if (outline) {
         try {
           const all = JSON.parse(localStorage.getItem(OUTLINES_KEY)) || {};
@@ -1627,7 +1630,7 @@ const Dessus = (() => {
       }
     }).catch((error) => {
       if (signal.aborted) outlines.delete(sequence);  // repris à la prochaine vue
-      else { outlines.set(sequence, null); console.warn("Contour du véhicule :", error); }
+      else { setOutline(sequence, null); console.warn("Contour du véhicule :", error); }
     }).finally(() => { if (shown?.sequence === sequence && shown.panos.has(shown.pic)) showImage(); });
   }
 
