@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""« Largeur dans la visionneuse » (expérimental, piste P22 de docs/analyses/pistes-profil.md) : droite tracée au sol juste devant le
+"""« Largeur dans la visionneuse » (docs/analyses/SYNTHESE.md) : droite tracée au sol juste devant le
 nez du véhicule, perpendiculaire à la trajectoire de la séquence, vue dans la photo affichée (src/nez.js). Nez est un composant de
 web_app.App (self.nez) : ses méthodes lisent l'état de l'application (self.app)."""
 

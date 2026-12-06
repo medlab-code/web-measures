@@ -832,7 +832,7 @@ class BordsCarrefour(unittest.TestCase):
 
 
 class BordsCas(unittest.TestCase):
-    """Cas types des bords de route sur terrain synthétique (piste P1 de docs/analyses/pistes-profil.md)."""
+    """Cas types des bords de route sur terrain synthétique."""
 
     TWIN = (([(11.0, -200.0), (11.0, 200.0)], 7.0),)  # autre chaussée à droite, axe à 11 m
 

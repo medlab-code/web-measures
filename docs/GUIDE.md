@@ -962,7 +962,7 @@ Avec un GPS grand public
 
 | Fichier | Rôle |
 |---|---|
-| `docs/analyses/` | notes d'analyse (novembre 2026) : détection des bords en « Dévers », critique de `MESURES.md`, limites structurelles ; pistes, pas des descriptions du code |
+| `docs/analyses/SYNTHESE.md` | synthèse actualisée : limites structurelles, choix clés et pistes encore ouvertes (pas une description du code) |
 | `docs/CALCULS.md` | calculs de chaque mode, seuils et précision |
 | `index.html`, `src/style.css` | page et mise en page |
 | `src/app.js` | socle de la page : services, état partagé (`etat`), calcul, filtre des photos, enregistrement des fichiers ; branche les fichiers ci-dessous (`X.init`) |
