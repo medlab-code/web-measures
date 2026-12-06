@@ -462,8 +462,8 @@ const Profil = (() => {
 
   /** Cadre du graphique : altitude de référence (plateforme sous l'origine), plateforme du travers de la photo, bornes
    * en distance et en hauteur, échelle des hauteurs et des distances, et les fonctions de position X, Z et path.
-   * imposed : cadre d'un dessin précédent ({ x: [min, max] des points, z: { zmin, sx } ou null }) : il remplace
-   * l'étendue des points (x) et le calcul de l'échelle et du fond (z) ; rendu : cadre = ce qui le fixe. */
+   * imposed : cadre d'un dessin précédent ({ x: [min, max] du cadre, points: [min, max] des points, z: { zmin, sx } ou null }) : il remplace
+   * l'étendue du cadre (x), celle des points terrain (points) et le calcul de l'échelle et du fond (z) ; rendu : cadre = ce qui le fixe. */
   function frame(profile, all, main, shoulders, camera, imposed = null, band = false) {
     // 0 : plateforme sous l'origine ; sur un tablier relevé par le RTK (profile.tablier), son altitude, non le terrain sous le pont
     const deck = profile.tablier?.z;
@@ -476,6 +476,7 @@ const Profil = (() => {
       : [...(zl === null ? [] : [[bl, zl]]), ...inside, ...(zr === null ? [] : [[br, zr]])];
     const xs = [...all.values()].flatMap((t) => t.points.map((p) => p[0]));
     const zs = [...all.values()].flatMap((t) => t.points.map((p) => p[1] - ref));
+    const points = imposed?.points ?? [Math.min(...xs), Math.max(...xs)];
     // Accotements (bord ± largeur) dans l'étendue, avec une marge, s'ils sont affichés (case « Accotements ») et sauf cadre imposé (alors
     // hors cadre : signalé dans la légende)
     const reach = shoulders ? ["gauche", "droit"].filter((side) => main.bords[side]).map((side) => shoulderX(profile, main, side)) : [];
@@ -513,7 +514,7 @@ const Profil = (() => {
     const TOP = TOP0 + (band ? SHOULDER_BAND : 0), H = H0 + SHOULDER_BAND;
     const Z = (z) => TOP + (zmax - (z - ref)) / (zmax - zmin) * plotH;
     const path = (points) => points.map(([x, z], k) => `${k ? "L" : "M"}${X(x).toFixed(1)},${Z(z).toFixed(1)}`).join("");
-    const cadre = { x: extent, z: { zmin, sx } };
+    const cadre = { x: extent, points, z: { zmin, sx } };
     return { top: TOP, height: H, ceiling: TOP + reserve, ref, bl, br, road, xs, xmin, xmax, zmin, zmax, sx, plotW, plotH, X, Z, path, extent, cadre };
   }
 
@@ -826,7 +827,7 @@ const Profil = (() => {
   function draw(profile, fine = null, plants = true, camera = 1.9, imposed = null, options = {}) {
     const show = { ...SHOW, ...options }, has = {};
     const near = neighbours(profile);
-    const all = crossings(profile, imposed?.x);
+    const all = crossings(profile, imposed?.points ?? imposed?.x);
     const main = all.get(0) || [...all.values()][0];
     if (fine?.separateur) [main.separateur, main.separateurRelief] = [[...fine.separateur].sort((a, b) => a - b), "nuage"];
     has.separateur = Boolean(main.separateur);
