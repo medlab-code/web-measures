@@ -28,13 +28,13 @@ fi
 # Version dans l'adresse des fichiers : après une mise en ligne, un visiteur ne mêle pas d'anciens fichiers (cache) aux nouveaux.
 # Balise version-fichiers (lue par src/calcul.js pour les .py et le worker), ?v= sur le <script type="module" src="src/app.js"> et les
 # <link href="src/…">, et import map (modules ES : leurs « import "./x.js" » n'ont pas de ?v=) qui associe « ./src/x.js » à « ./src/x.js?v=… »
-# pour chaque src/*.js sauf app.js (point d'entrée, déjà versionné) et worker-calcul.js (versionné par src/calcul.js) ; les adresses des CDN ne changent pas. Sans git : rien (les fichiers restent sans ?v=).
+# pour chaque src/*.js sauf app.js (point d'entrée, déjà versionné) et les workers (versionnés par leur appelant) ; les adresses des CDN ne changent pas. Sans git : rien (les fichiers restent sans ?v=).
 version=$(git rev-parse --short HEAD 2>/dev/null || true)
 if [ -n "$version" ]; then
   carte=
   for f in dist/src/*.js; do
     nom=$(basename "$f")
-    case "$nom" in app.js|worker-calcul.js) continue ;; esac
+    case "$nom" in app.js|worker-calcul.js|worker-nuage.js) continue ;; esac
     carte="$carte\"./src/$nom\":\"./src/$nom?v=$version\","
   done
   carte=${carte%,}
