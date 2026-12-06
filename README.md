@@ -95,8 +95,7 @@ rubrique « Précision ».
 
 ## Version
 
-**0.8.0** (05/12/2026) : PDF des fiches et du profil enregistrés directement, favoris renommables et
-réordonnables, mesures trop imprécises refusées, relecture complète de la documentation, essais élargis. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
+**0.8.1** (06/12/2026) : décodage LiDAR et calculs Bird Eye déportés en Web Workers, découpage modulaire de `dessus.js` et `app.js` (`bus.js`), photo aléatoire respectant tous les filtres, barre d'avancement des ponts et correctifs Bird Eye / profil. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
 
 ## Licence
 
