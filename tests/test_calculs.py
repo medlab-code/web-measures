@@ -434,6 +434,23 @@ class VueDessus(unittest.TestCase):
         a.birdeye_neighbours(json.dumps(a.pose.birdeye_items))
         self.assertEqual(calls, [1])
 
+    def test_voisines_sans_inclinaison(self):
+        """birdeye_neighbours(..., check=False) : enregistre les fiches pour le tangage sur les raccords
+        sans lancer l'estimation d'inclinaison sur les voisines (pending reste faux)."""
+        class Checker:
+            pending = lambda self, _pic: False
+
+            def check(self, *_args):
+                raise AssertionError("check ne doit pas être appelé")
+
+        a = self.app_on(360)
+        a.pose.birdeye_checks = (Checker(),)
+        neighbour = dict(a.item, id="v", geometry={"coordinates": [5.0, 47.0001]})
+        a.birdeye_neighbours(json.dumps([neighbour]), check=False)
+        pose = json.loads(a.birdeye_pose())
+        self.assertEqual([n["pic"] for n in pose["neighbours"]], ["v"])
+        self.assertFalse(pose["neighbours"][0]["pending"])
+
 
 class Plateforme(unittest.TestCase):
     """Dévers de la plateforme (web_app.platform_slope, ticket #38)."""

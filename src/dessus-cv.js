@@ -26,15 +26,31 @@ let blurMiddle = new Float32Array(0), blurSums = new Float64Array(0);
 function boxBlur(source, r, n = SIZE, out = new Float32Array(source.length)) {
   if (blurMiddle.length < source.length) blurMiddle = new Float32Array(source.length);
   if (blurSums.length < n) blurSums = new Float64Array(n);
-  const middle = blurMiddle, sums = blurSums, width = 2 * r + 1, last = n - 1;
+  const middle = blurMiddle, sums = blurSums, width = 2 * r + 1, invWidth = 1 / width, last = n - 1;
+  const interior = n > width;
   for (let l = 0; l < n; l++) {  // lignes
     const base = l * n;
     let sum = 0;
     for (let k = -r; k <= r; k++) sum += source[base + (k < 0 ? 0 : k > last ? last : k)];
-    for (let k = 0; k < n; k++) {
-      middle[base + k] = sum / width;
-      const hi = k + r + 1, lo = k - r;
-      sum += source[base + (hi > last ? last : hi)] - source[base + (lo < 0 ? 0 : lo)];
+    if (interior) {
+      for (let k = 0; k < r; k++) {
+        middle[base + k] = sum * invWidth;
+        sum += source[base + k + r + 1] - source[base];
+      }
+      for (let k = r; k < n - r - 1; k++) {
+        middle[base + k] = sum * invWidth;
+        sum += source[base + k + r + 1] - source[base + k - r];
+      }
+      for (let k = n - r - 1; k < n; k++) {
+        middle[base + k] = sum * invWidth;
+        sum += source[base + last] - source[base + k - r];
+      }
+    } else {
+      for (let k = 0; k < n; k++) {
+        middle[base + k] = sum * invWidth;
+        const hi = k + r + 1, lo = k - r;
+        sum += source[base + (hi > last ? last : hi)] - source[base + (lo < 0 ? 0 : lo)];
+      }
     }
   }
   sums.fill(0, 0, n);  // colonnes
@@ -42,11 +58,36 @@ function boxBlur(source, r, n = SIZE, out = new Float32Array(source.length)) {
     const row = (k < 0 ? 0 : k > last ? last : k) * n;
     for (let c = 0; c < n; c++) sums[c] += middle[row + c];
   }
-  for (let k = 0; k < n; k++) {
-    const hi = (k + r + 1 > last ? last : k + r + 1) * n, lo = (k - r < 0 ? 0 : k - r) * n, row = k * n;
-    for (let c = 0; c < n; c++) {
-      out[row + c] = sums[c] / width;
-      sums[c] += middle[hi + c] - middle[lo + c];
+  if (interior) {
+    for (let k = 0; k < r; k++) {
+      const hi = (k + r + 1) * n, row = k * n;
+      for (let c = 0; c < n; c++) {
+        out[row + c] = sums[c] * invWidth;
+        sums[c] += middle[hi + c] - middle[c];
+      }
+    }
+    for (let k = r; k < n - r - 1; k++) {
+      const hi = (k + r + 1) * n, lo = (k - r) * n, row = k * n;
+      for (let c = 0; c < n; c++) {
+        out[row + c] = sums[c] * invWidth;
+        sums[c] += middle[hi + c] - middle[lo + c];
+      }
+    }
+    const lastRow = last * n;
+    for (let k = n - r - 1; k < n; k++) {
+      const lo = (k - r) * n, row = k * n;
+      for (let c = 0; c < n; c++) {
+        out[row + c] = sums[c] * invWidth;
+        sums[c] += middle[lastRow + c] - middle[lo + c];
+      }
+    }
+  } else {
+    for (let k = 0; k < n; k++) {
+      const hi = (k + r + 1 > last ? last : k + r + 1) * n, lo = (k - r < 0 ? 0 : k - r) * n, row = k * n;
+      for (let c = 0; c < n; c++) {
+        out[row + c] = sums[c] * invWidth;
+        sums[c] += middle[hi + c] - middle[lo + c];
+      }
     }
   }
   return out;
@@ -66,9 +107,10 @@ function highPass(gray) {
 }
 
 let parallaxIdx = new Int32Array(0), parallaxAg = new Float32Array(0), parallaxAg2 = new Float32Array(0);
+let parallaxRe = new Float32Array(0), parallaxIm = new Float32Array(0), parallaxQr = new Float32Array(0), parallaxQi = new Float32Array(0);
 /** Décalage (m, est et nord) du grain de b par rapport à a, cherché le long de u (±2 m, ±0,5 m en travers), sur les pixels
- * keep : { east, north, ncc }, ou null. Passe grossière (pas de 2 px sur 1 pixel sur 2 de keep) puis passe fine sur les
- * 3 meilleurs pics séparés. */
+ * keep : { east, north, ncc }, ou null. Passe grossière par corrélation croisée 2D (FFT à demi-résolution) puis passe fine
+ * pleine résolution sur les 3 meilleurs pics séparés. */
 function parallax(a, b, keep, u) {
   const M = 2 * REACH / SIZE, reach = Math.round(2 / M), side = 2 * reach + 1, scores = new Float32Array(side * side).fill(NaN);
   const n = keep.length;
@@ -78,32 +120,58 @@ function parallax(a, b, keep, u) {
     parallaxAg = new Float32Array(n);
     parallaxAg2 = new Float32Array(n);
   }
+  const S = SIZE >> 1, S2 = S * S;
+  if (parallaxRe.length < S2) {
+    parallaxRe = new Float32Array(S2);
+    parallaxIm = new Float32Array(S2);
+    parallaxQr = new Float32Array(S2);
+    parallaxQi = new Float32Array(S2);
+  }
   const idx = parallaxIdx, ag = parallaxAg, ag2 = parallaxAg2, grainA = a.grain, bg = b.grain, bv = b.valid, blen = bv.length;
+  const re = parallaxRe, im = parallaxIm, qr = parallaxQr, qi = parallaxQi;
+  im.fill(0);
+  let minIdx = blen, maxIdx = 0;
   for (let m = 0; m < n; m++) {
     const k = keep[m], v = grainA[k];
     idx[m] = k;
     ag[m] = v;
     ag2[m] = v * v;
+    if (k < minIdx) minIdx = k;
+    if (k > maxIdx) maxIdx = k;
+    im[((k >> 11) * S) + ((k & (SIZE - 1)) >> 1)] += v;
   }
-  const scoreAt = (qx, qy, step) => {
-    const off = qy * SIZE + qx;
-    let ab = 0, aa = 0, bb = 0;
-    for (let m = 0; m < n; m += step) {
-      const i = idx[m] + off;
-      if (i < 0 || i >= blen || !bv[i]) continue;
-      const bval = bg[i];
-      ab += ag[m] * bval;
-      aa += ag2[m];
-      bb += bval * bval;
+  for (let y = 0; y < S; y++) {
+    const y0 = y << 1, r0 = y0 * SIZE, r1 = r0 + SIZE, dst = y * S;
+    for (let x = 0; x < S; x++) {
+      const x0 = x << 1;
+      let sb = 0;
+      if (bv[r0 + x0]) sb += bg[r0 + x0];
+      if (bv[r0 + x0 + 1]) sb += bg[r0 + x0 + 1];
+      if (bv[r1 + x0]) sb += bg[r1 + x0];
+      if (bv[r1 + x0 + 1]) sb += bg[r1 + x0 + 1];
+      re[dst + x] = sb;
     }
-    return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
-  };
-  const tops = [];
-  for (let qy = -reach; qy <= reach; qy += 2) {
-    for (let qx = -reach; qx <= reach; qx += 2) {
-      if (Math.abs(qx * M * u[1] - qy * M * u[0]) > 0.5 + M) continue;
-      const s = scoreAt(qx, qy, 2);
-      const near = tops.findIndex((t) => Math.max(Math.abs(t.qx - qx), Math.abs(t.qy - qy)) <= 4);
+  }
+  fft2(re, im, S, false);
+  const mask = S - 1;
+  for (let ky = 0; ky < S; ky++) {
+    const row = ky * S, my = ((S - ky) & mask) * S;
+    for (let kx = 0; kx < S; kx++) {
+      const k = row + kx, m = my + ((S - kx) & mask);
+      const p = re[k], q = im[k], r = re[m], t = im[m];
+      const gr = (q + t) * 0.5, gi = (r - p) * 0.5, fr = (p + r) * 0.5, fi = (q - t) * 0.5;
+      qr[k] = gr * fr + gi * fi;
+      qi[k] = fi * gr - fr * gi;
+    }
+  }
+  fft2(qr, qi, S, true);
+  const reachC = (reach + 1) >> 1, tops = [];
+  for (let qy = -reachC; qy <= reachC; qy++) {
+    const ry = (qy & mask) * S;
+    for (let qx = -reachC; qx <= reachC; qx++) {
+      if (Math.abs(qx * 2 * M * u[1] - qy * 2 * M * u[0]) > 0.5 + 2 * M) continue;
+      const s = qr[ry + (qx & mask)];
+      const near = tops.findIndex((t) => Math.max(Math.abs(t.qx - qx), Math.abs(t.qy - qy)) <= 2);
       if (near >= 0) {
         if (s <= tops[near].s) continue;
         tops[near] = { qx, qy, s };
@@ -115,19 +183,44 @@ function parallax(a, b, keep, u) {
       }
     }
   }
+  const scoreAt = (qx, qy) => {
+    const off = qy * SIZE + qx;
+    let ab = 0, aa = 0, bb = 0;
+    if (minIdx + off >= 0 && maxIdx + off < blen) {
+      for (let m = 0; m < n; m++) {
+        const i = idx[m] + off;
+        if (!bv[i]) continue;
+        const bval = bg[i];
+        ab += ag[m] * bval;
+        aa += ag2[m];
+        bb += bval * bval;
+      }
+    } else {
+      for (let m = 0; m < n; m++) {
+        const i = idx[m] + off;
+        if (i < 0 || i >= blen || !bv[i]) continue;
+        const bval = bg[i];
+        ab += ag[m] * bval;
+        aa += ag2[m];
+        bb += bval * bval;
+      }
+    }
+    return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+  };
   const evalFull = (qx, qy) => {
     if (Math.abs(qx) > reach || Math.abs(qy) > reach || Math.abs(qx * M * u[1] - qy * M * u[0]) > 0.5) return NaN;
     const cell = (qy + reach) * side + qx + reach;
     let score = scores[cell];
-    if (Number.isNaN(score)) score = scores[cell] = scoreAt(qx, qy, 1);
+    if (Number.isNaN(score)) score = scores[cell] = scoreAt(qx, qy);
     return score;
   };
   let best = -Infinity, bx = 0, by = 0;
   for (const { qx: cx, qy: cy } of tops) {
-    for (let dy = -3; dy <= 3; dy++) {
-      for (let dx = -3; dx <= 3; dx++) {
-        const score = evalFull(cx + dx, cy + dy);
-        if (score > best) { best = score; bx = cx + dx; by = cy + dy; }
+    const fx = cx << 1, fy = cy << 1;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const score = evalFull(fx + dx, fy + dy);
+        if (score > best) { best = score; bx = fx + dx; by = fy + dy; }
       }
     }
   }
@@ -143,11 +236,21 @@ const percentile = (values, q) => {
   const v = values.filter((x) => !Number.isNaN(x)).sort((a, b) => a - b);
   return v.length ? v[Math.min(v.length - 1, Math.floor(q * v.length))] : NaN;
 };
-const smooth = (p, r) => p.map((_, i) => {
-  let sum = 0, n = 0;
-  for (let k = Math.max(0, i - r); k <= Math.min(p.length - 1, i + r); k++) if (!Number.isNaN(p[k])) { sum += p[k]; n++; }
-  return n ? sum / n : NaN;
-});
+const smooth = (p, r) => {
+  const n = p.length, out = new Array(n);
+  let sum = 0, count = 0;
+  for (let k = 0; k <= Math.min(n - 1, r); k++) {
+    const v = p[k];
+    if (!Number.isNaN(v)) { sum += v; count++; }
+  }
+  for (let i = 0; i < n; i++) {
+    out[i] = count ? sum / count : NaN;
+    const add = i + r + 1, rem = i - r;
+    if (add < n) { const va = p[add]; if (!Number.isNaN(va)) { sum += va; count++; } }
+    if (rem >= 0) { const vr = p[rem]; if (!Number.isNaN(vr)) { sum -= vr; count--; if (!count) sum = 0; } }
+  }
+  return out;
+};
 
 /** Passe-haut en travers sur une rangée (moyenne glissante sur 2r + 1 colonnes en O(cols)), rend un Float32Array. */
 function highPassRow(row, r) {
@@ -168,11 +271,13 @@ function highPassRow(row, r) {
 }
 
 /** Images brute et passe-haut dans le repère de la route (cap theta, rad) en une seule lecture : [hp, raw]. */
-function roadFrames(sample, theta, along = ALONG) {
+function roadFrames(sample, theta, along = ALONG, skip = null) {
   const ua = [Math.sin(theta), Math.cos(theta)], us = [ua[1], -ua[0]], cols = Math.round(2 * SIDE / 0.02);
   const rows = Math.round(2 * along / GRID), raw = new Array(rows), hp = new Array(rows);
   for (let r = 0; r < rows; r++) {
-    const a = -along + (r + 0.5) * GRID, row = new Float32Array(cols), ax = a * ua[0], ay = a * ua[1];
+    const a = -along + (r + 0.5) * GRID;
+    if (skip && skip(a)) continue;
+    const row = new Float32Array(cols), ax = a * ua[0], ay = a * ua[1];
     for (let c = 0; c < cols; c++) {
       const s = -SIDE + (c + 0.5) * 0.02;
       row[c] = sample(ax + s * us[0], ay + s * us[1]);
@@ -203,17 +308,63 @@ const sideOf = (c) => -SIDE + (c + 0.5) * 0.02, alongOf = (r) => -ALONG + (r + 0
 
 /** Cap de la route (rad) : l'orientation où le profil en travers de l'orthophoto est le plus contrasté (±12° du cap). */
 function roadHeading(ortho, heading) {
-  let best = heading * toRad, top = -1;
-  for (let d = -12; d <= 12; d += 0.25) {
-    const theta = (heading + d) * toRad, ua = [Math.sin(theta), Math.cos(theta)], us = [ua[1], -ua[0]], profile = [];
-    for (let s = -SIDE; s <= SIDE; s += 0.04) {
-      const v = [];
-      for (let a = -ALONG; a <= ALONG; a += 0.5) v.push(ortho(a * ua[0] + s * us[0], a * ua[1] + s * us[1]));
-      profile.push(percentile(v, 0.5));
+  const nCols = Math.floor(2 * SIDE / 0.04) + 1, profile = new Float32Array(nCols), vBuf = new Float32Array(50);
+  const evalAngle = (d) => {
+    const theta = (heading + d) * toRad, ua = [Math.sin(theta), Math.cos(theta)], us = [ua[1], -ua[0]];
+    for (let c = 0; c < nCols; c++) {
+      const s = -SIDE + c * 0.04, sx = s * us[0], sy = s * us[1];
+      let cnt = 0;
+      for (let a = -ALONG; a <= ALONG; a += 0.5) {
+        const val = ortho(a * ua[0] + sx, a * ua[1] + sy);
+        if (!Number.isNaN(val)) vBuf[cnt++] = val;
+      }
+      if (!cnt) { profile[c] = NaN; continue; }
+      const sub = vBuf.subarray(0, cnt);
+      sub.sort();
+      profile[c] = sub[Math.min(cnt - 1, Math.floor(0.5 * cnt))];
     }
-    const base = smooth(profile, 15), d2 = profile.map((v, i) => v - base[i]).filter((v) => !Number.isNaN(v));
-    const mean = d2.reduce((t, v) => t + v, 0) / d2.length, variance = d2.reduce((t, v) => t + (v - mean) ** 2, 0) / d2.length;
-    if (variance > top) { top = variance; best = theta; }
+    let sum = 0, count = 0, dSum = 0, d2Sum = 0, dCount = 0;
+    const r = 15;
+    for (let k = 0; k <= Math.min(nCols - 1, r); k++) {
+      const v = profile[k];
+      if (!Number.isNaN(v)) { sum += v; count++; }
+    }
+    for (let i = 0; i < nCols; i++) {
+      const v = profile[i];
+      if (count && !Number.isNaN(v)) {
+        const diff = v - sum / count;
+        dSum += diff;
+        d2Sum += diff * diff;
+        dCount++;
+      }
+      const add = i + r + 1, rem = i - r;
+      if (add < nCols) { const va = profile[add]; if (!Number.isNaN(va)) { sum += va; count++; } }
+      if (rem >= 0) { const vr = profile[rem]; if (!Number.isNaN(vr)) { sum -= vr; count--; if (!count) sum = 0; } }
+    }
+    if (!dCount) return -1;
+    const mean = dSum / dCount;
+    return d2Sum / dCount - mean * mean;
+  };
+  let best = heading * toRad, top = -1;
+  const peaks = [];
+  for (let d = -12; d <= 12; d += 1) {
+    const variance = evalAngle(d);
+    if (variance > top) { top = variance; best = (heading + d) * toRad; }
+    const near = peaks.findIndex((p) => Math.abs(p.d - d) <= 2);
+    if (near >= 0) {
+      if (variance > peaks[near].v) { peaks[near] = { d, v: variance }; peaks.sort((x, y) => y.v - x.v); }
+    } else if (peaks.length < 2 || variance > peaks[1].v) {
+      peaks.push({ d, v: variance });
+      peaks.sort((x, y) => y.v - x.v);
+      if (peaks.length > 2) peaks.pop();
+    }
+  }
+  for (const { d: center } of peaks) {
+    for (let d = Math.max(-12, center - 0.75); d <= Math.min(12, center + 0.75); d += 0.25) {
+      if (Number.isInteger(d)) continue;
+      const variance = evalAngle(d);
+      if (variance > top) { top = variance; best = (heading + d) * toRad; }
+    }
   }
   return best;
 }
@@ -231,15 +382,17 @@ function orthoShift(view, ortho, theta) {
   const pv = profile(roadFrame(view, theta)), po = profile(roadFrame(ortho, theta)), MAX = 60;
   const inside = (c) => Math.abs(sideOf(c)) <= ROAD;
   const score = (lag) => {  // corrélation normée de pv(s) et po(s - lag)
-    const pairs = [];
+    let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
     for (let c = Math.max(0, lag); c < Math.min(cols, cols + lag); c++) {
-      if (inside(c) && !Number.isNaN(pv[c]) && !Number.isNaN(po[c - lag])) pairs.push([pv[c], po[c - lag]]);
+      if (!inside(c)) continue;
+      const va = pv[c], vb = po[c - lag];
+      if (Number.isNaN(va) || Number.isNaN(vb)) continue;
+      n++; sa += va; sb += vb; saa += va * va; sbb += vb * vb; sab += va * vb;
     }
-    if (pairs.length < 200) return -1;
-    const ma = pairs.reduce((t, p) => t + p[0], 0) / pairs.length, mb = pairs.reduce((t, p) => t + p[1], 0) / pairs.length;
-    const ab = pairs.reduce((t, p) => t + (p[0] - ma) * (p[1] - mb), 0);
-    const aa = pairs.reduce((t, p) => t + (p[0] - ma) ** 2, 0), bb = pairs.reduce((t, p) => t + (p[1] - mb) ** 2, 0);
-    return aa && bb ? ab / Math.sqrt(aa * bb) : -1;
+    if (n < 200) return -1;
+    const ma = sa / n, mb = sb / n;
+    const aa = saa - n * ma * ma, bb = sbb - n * mb * mb, ab = sab - n * ma * mb;
+    return aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : -1;
   };
   const scores = Array.from({ length: 2 * MAX + 1 }, (_, k) => score(k - MAX)), best = scores.indexOf(Math.max(...scores));
   if (scores[best] < 0.3 || best === 0 || best === 2 * MAX) return null;  // au bord : le vrai maximum est plus loin
@@ -298,8 +451,10 @@ function lineEdges(profile, paint) {
  * rad, height : hauteur de caméra) : { pitch, lines, spread (m entre les lignes extrêmes), rms (m) } ou null (moins de
  * deux lignes vues devant et derrière). */
 function linesPitch(sample, theta, height, far = LINE_FAR) {
-  const along = Math.max(ALONG, far + 1), [frame, rawFrame] = roadFrames(sample, theta, along);
-  const per = Math.round(LINE_BIN / GRID), cols = frame[0].length, colBuf = new Float32Array(per), bins = [];
+  const along = Math.max(ALONG, far + 1);
+  const [frame, rawFrame] = roadFrames(sample, theta, along, (a) => Math.abs(a) < CAR_GAP - LINE_BIN || Math.abs(a) > far + LINE_BIN);
+  const per = Math.round(LINE_BIN / GRID), cols = Math.round(2 * SIDE / 0.02), colBuf = new Float32Array(per), bins = [];
+  const hpProf = new Float32Array(cols), rawProf = new Float32Array(cols);
   const colPercentile = (rows, r0, c, q) => {
     let n = 0;
     for (let k = 0; k < per; k++) { const v = rows[r0 + k][c]; if (!Number.isNaN(v)) colBuf[n++] = v; }
@@ -311,9 +466,12 @@ function linesPitch(sample, theta, height, far = LINE_FAR) {
   for (let r0 = 0; r0 + per <= frame.length; r0 += per) {
     const a = -along + (r0 + per / 2) * GRID;
     if (Math.abs(a) - LINE_BIN / 2 < CAR_GAP || Math.abs(a) > far) continue;
-    const profile = smooth(Array.from({ length: cols }, (_, c) => colPercentile(frame, r0, c, 0.75)), 1);
-    const paint = linePeaks(profile);
-    const edges = lineEdges(Array.from({ length: cols }, (_, c) => colPercentile(rawFrame, r0, c, 0.5)), paint);
+    for (let c = 0; c < cols; c++) {
+      hpProf[c] = colPercentile(frame, r0, c, 0.75);
+      rawProf[c] = colPercentile(rawFrame, r0, c, 0.5);
+    }
+    const paint = linePeaks(smooth(hpProf, 1));
+    const edges = lineEdges(rawProf, paint);
     bins.push({ a, peaks: [...paint.map(({ s, w }) => ({ s, w, kind: 0 })), ...edges] });
   }
   // suivi de chaque côté du véhicule, du plus près au plus loin (une ligne peut n'être vue que d'un côté)
@@ -417,22 +575,29 @@ const BEND = 60, BEND_SIGMA = 1.2, BEND_PRIOR = 0.02;  // a priori faible : sous
 /** Champ de déplacement (est, nord, m ; BEND x BEND cases, lignes du sud au nord, RGBA) qui annule au mieux les écarts
  * restants points ([{ p, dir, r }] : r, écart le long de dir) : moindres carrés pondérés par case, a priori nul. */
 function bendField(points) {
-  const field = new Float32Array(4 * BEND * BEND), cell = 2 * REACH / BEND, far = (3 * BEND_SIGMA) ** 2;
-  for (let j = 0; j < BEND; j++) {
-    for (let i = 0; i < BEND; i++) {
-      const x = -REACH + (i + 0.5) * cell, y = -REACH + (j + 0.5) * cell;
-      let a11 = BEND_PRIOR, a12 = 0, a22 = BEND_PRIOR, b1 = 0, b2 = 0;
-      for (const { p, dir, r } of points) {
-        const d2 = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+  const cells = BEND * BEND, field = new Float32Array(4 * cells), cell = 2 * REACH / BEND, reach = 3 * BEND_SIGMA;
+  const far = reach * reach, inv2s2 = 1 / (2 * BEND_SIGMA * BEND_SIGMA);
+  const a11 = new Float32Array(cells).fill(BEND_PRIOR), a12 = new Float32Array(cells), a22 = new Float32Array(cells).fill(BEND_PRIOR);
+  const b1 = new Float32Array(cells), b2 = new Float32Array(cells);
+  for (const { p, dir, r } of points) {
+    const px = p[0], py = p[1], d0 = dir[0], d1 = dir[1], d00 = d0 * d0, d01 = d0 * d1, d11 = d1 * d1, dr0 = d0 * r, dr1 = d1 * r;
+    const j0 = Math.max(0, Math.floor((py - reach + REACH) / cell)), j1 = Math.min(BEND - 1, Math.floor((py + reach + REACH) / cell));
+    const i0 = Math.max(0, Math.floor((px - reach + REACH) / cell)), i1 = Math.min(BEND - 1, Math.floor((px + reach + REACH) / cell));
+    for (let j = j0; j <= j1; j++) {
+      const dy = py - (-REACH + (j + 0.5) * cell), dy2 = dy * dy, row = j * BEND;
+      for (let i = i0; i <= i1; i++) {
+        const dx = px - (-REACH + (i + 0.5) * cell), d2 = dx * dx + dy2;
         if (d2 > far) continue;
-        const w = Math.exp(-d2 / (2 * BEND_SIGMA ** 2));
-        a11 += w * dir[0] * dir[0]; a12 += w * dir[0] * dir[1]; a22 += w * dir[1] * dir[1];
-        b1 += w * dir[0] * r; b2 += w * dir[1] * r;
+        const w = Math.exp(-d2 * inv2s2), idx = row + i;
+        a11[idx] += w * d00; a12[idx] += w * d01; a22[idx] += w * d11;
+        b1[idx] += w * dr0; b2[idx] += w * dr1;
       }
-      const det = a11 * a22 - a12 * a12, k = 4 * (j * BEND + i);
-      field[k] = (a22 * b1 - a12 * b2) / det;
-      field[k + 1] = (a11 * b2 - a12 * b1) / det;
     }
+  }
+  for (let idx = 0; idx < cells; idx++) {
+    const det = a11[idx] * a22[idx] - a12[idx] * a12[idx], k = 4 * idx;
+    field[k] = (a22[idx] * b1[idx] - a12[idx] * b2[idx]) / det;
+    field[k + 1] = (a11[idx] * b2[idx] - a12[idx] * b1[idx]) / det;
   }
   return field;
 }
@@ -477,14 +642,28 @@ function fftPlan(n) {
   fftPlans.set(n, plan);
   return plan;
 }
-/** Transformée de Fourier en place des n valeurs de re, im (Float64Array) à partir de off, inverse si invert. */
-function fft(re, im, invert, off = 0, n = re.length) {
-  const { swaps, forward, inverse } = fftPlan(n), [cs, sn] = invert ? inverse : forward;
+/** Transformée de Fourier 1D en place sur re, im à partir de off avec un plan déjà chargé. */
+function fftWithPlan(re, im, invert, off, n, swaps, cs, sn) {
   for (let s = 0; s < swaps.length; s += 2) {
     const i = off + swaps[s], j = off + swaps[s + 1], tr = re[i], ti = im[i];
     re[i] = re[j]; im[i] = im[j]; re[j] = tr; im[j] = ti;
   }
-  for (let len = 2; len <= n; len <<= 1) {
+  if (n >= 2) {
+    for (let p = off; p < off + n; p += 2) {
+      const q = p + 1, tr = re[q], ti = im[q];
+      re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
+    }
+  }
+  if (n >= 4) {
+    const sign = invert ? 1 : -1;
+    for (let p = off; p < off + n; p += 4) {
+      const q0 = p + 2, tr0 = re[q0], ti0 = im[q0];
+      re[q0] = re[p] - tr0; im[q0] = im[p] - ti0; re[p] += tr0; im[p] += ti0;
+      const p1 = p + 1, q1 = p + 3, tr1 = -sign * im[q1], ti1 = sign * re[q1];
+      re[q1] = re[p1] - tr1; im[q1] = im[p1] - ti1; re[p1] += tr1; im[p1] += ti1;
+    }
+  }
+  for (let len = 8; len <= n; len <<= 1) {
     const half = len >> 1, o = half - 1;
     for (let i = off; i < off + n; i += len) {
       for (let k = 0; k < half; k++) {
@@ -496,13 +675,18 @@ function fft(re, im, invert, off = 0, n = re.length) {
   }
   if (invert) for (let i = off; i < off + n; i++) { re[i] /= n; im[i] /= n; }
 }
+/** Transformée de Fourier en place des n valeurs de re, im (Float64Array) à partir de off, inverse si invert. */
+function fft(re, im, invert, off = 0, n = re.length) {
+  const { swaps, forward, inverse } = fftPlan(n), [cs, sn] = invert ? inverse : forward;
+  fftWithPlan(re, im, invert, off, n, swaps, cs, sn);
+}
 /** En 2D (côté size, puissance de 2), lignes puis colonnes. rows, cols : seules les rows premières lignes (les autres sont
  * nulles) puis les cols premières colonnes sont transformées ; le reste n'est alors pas à lire. Les colonnes sont
  * transformées toutes ensemble, ligne par ligne (même rotation pour toute une ligne) : mêmes opérations par colonne que
  * la FFT d'une colonne copiée, sans copie. */
 function fft2(re, im, size, invert, rows = size, cols = size) {
-  for (let l = 0; l < rows; l++) fft(re, im, invert, l * size, size);
   const { swaps, forward, inverse } = fftPlan(size), [cs, sn] = invert ? inverse : forward;
+  for (let l = 0; l < rows; l++) fftWithPlan(re, im, invert, l * size, size, swaps, cs, sn);
   for (let s = 0; s < swaps.length; s += 2) {
     const i = swaps[s] * size, j = swaps[s + 1] * size;
     for (let c = 0; c < cols; c++) {
@@ -510,7 +694,28 @@ function fft2(re, im, size, invert, rows = size, cols = size) {
       re[i + c] = re[j + c]; im[i + c] = im[j + c]; re[j + c] = tr; im[j + c] = ti;
     }
   }
-  for (let len = 2; len <= size; len <<= 1) {
+  if (size >= 2) {
+    for (let i = 0; i < size; i += 2) {
+      const p = i * size, q = p + size;
+      for (let c = 0; c < cols; c++) {
+        const tr = re[q + c], ti = im[q + c];
+        re[q + c] = re[p + c] - tr; im[q + c] = im[p + c] - ti; re[p + c] += tr; im[p + c] += ti;
+      }
+    }
+  }
+  if (size >= 4) {
+    const sign = invert ? 1 : -1;
+    for (let i = 0; i < size; i += 4) {
+      const p0 = i * size, q0 = p0 + 2 * size, p1 = p0 + size, q1 = p0 + 3 * size;
+      for (let c = 0; c < cols; c++) {
+        const tr0 = re[q0 + c], ti0 = im[q0 + c];
+        re[q0 + c] = re[p0 + c] - tr0; im[q0 + c] = im[p0 + c] - ti0; re[p0 + c] += tr0; im[p0 + c] += ti0;
+        const tr1 = -sign * im[q1 + c], ti1 = sign * re[q1 + c];
+        re[q1 + c] = re[p1 + c] - tr1; im[q1 + c] = im[p1 + c] - ti1; re[p1 + c] += tr1; im[p1 + c] += ti1;
+      }
+    }
+  }
+  for (let len = 8; len <= size; len <<= 1) {
     const half = len >> 1, o = half - 1;
     for (let i = 0; i < size; i += len) {
       for (let k = 0; k < half; k++) {
@@ -522,7 +727,10 @@ function fft2(re, im, size, invert, rows = size, cols = size) {
       }
     }
   }
-  if (invert) for (let k = 0; k < size; k++) for (let c = 0; c < cols; c++) { re[k * size + c] /= size; im[k * size + c] /= size; }
+  if (invert) {
+    const invSize = 1 / size;
+    for (let k = 0; k < size; k++) for (let c = 0; c < cols; c++) { re[k * size + c] *= invSize; im[k * size + c] *= invSize; }
+  }
 }
 
 // Quadrique ajustée sur 5 x 5 autour d'un pic : [c, gx, gy, hxx/2, hxy, hyy/2] et sa pseudo-inverse constante (6 x 25)
@@ -543,9 +751,9 @@ const allocSums = () => [
 ];
 let mainSums = null, blockSums = null, blockBuffers = null;
 const blockQ = new Float64Array(6);
-function blockFields(W, side) {  // tampons de blockShifts (fenêtre, gabarit, corrélations), gardés d'un appel à l'autre
-  if (blockBuffers?.[0].length !== W * W || blockBuffers?.[4].length !== side * side) {
-    blockBuffers = [...[0, 1, 2, 3].map(() => new Float64Array(W * W)), new Float64Array(side * side)];
+function blockFields(W) {  // tampons de blockShifts (fenêtre, gabarit, corrélations), gardés d'un appel à l'autre
+  if (blockBuffers?.[0].length !== W * W) {
+    blockBuffers = [...[0, 1, 2, 3].map(() => new Float32Array(W * W)), new Float64Array(25)];
   }
   return blockBuffers;
 }
@@ -576,9 +784,10 @@ function blockShifts(a, b, mainPrep = null) {
   blockSums ??= allocSums();
   const [A1, A2, Asafe] = mainPrep || prepareRasterSums(a, mainSums);
   const [B1, B2, Bsafe] = prepareRasterSums(b, blockSums);
-  const [zr, zi, qr, qi, c] = blockFields(W, side);
-  const rect = (S, x, y, n) => S[(y + n) * (SIZE + 1) + x + n] - S[y * (SIZE + 1) + x + n]
-    - S[(y + n) * (SIZE + 1) + x] + S[y * (SIZE + 1) + x];
+  const [zr, zi, qr, qi, patch] = blockFields(W);
+  const stride = SIZE + 1, rowOff = BLOCK * stride, invArea = 1 / (BLOCK * BLOCK);
+  const rect = (S, x, y, n) => S[(y + n) * stride + x + n] - S[y * stride + x + n]
+    - S[(y + n) * stride + x] + S[y * stride + x];
   // Blocs retenus (assez sûrs, avec de la texture), dans l'ordre de lecture
   const blocks = [], safeBlock = 0.95 * BLOCK * BLOCK, safeWin = 0.95 * W * W, minNorm = 16 * BLOCK * BLOCK;
   for (let cy = SEARCH + half; cy < SIZE - SEARCH - half; cy += BLOCK_STEP) {
@@ -586,46 +795,54 @@ function blockShifts(a, b, mainPrep = null) {
       const x0 = cx - half, y0 = cy - half;
       if (rect(Asafe, x0, y0, BLOCK) < safeBlock || rect(Bsafe, x0 - SEARCH, y0 - SEARCH, W) < safeWin) continue;
       const a1 = rect(A1, x0, y0, BLOCK), a2 = rect(A2, x0, y0, BLOCK);
-      const mean = a1 / (BLOCK * BLOCK), norm = Math.max(a2 - a1 * a1 / (BLOCK * BLOCK), 0);
+      const mean = a1 * invArea, norm = Math.max(a2 - a1 * mean, 0);
       if (norm < minNorm) continue;  // sans texture
       blocks.push({ cx, cy, x0, y0, mean, norm });
     }
   }
-  // Spectre de corrélation d'un bloc (fenêtre fois conjugué du gabarit), tiré du spectre combiné (zr, zi) : pour des
-  // signaux réels, X[k] = (Z[k] + conj Z[-k]) / 2 (gabarit, partie imaginaire de Z) et Y[k] = (Z[k] - conj Z[-k]) / 2i
-  const spectrum = (k, m, into) => {
-    const p = zr[k], q = zi[k], r = zr[m], t = zi[m];
-    const gr = (q + t) / 2, gi = (r - p) / 2, fr = (p + r) / 2, fi = (q - t) / 2;  // gabarit g = Z + i·(imag), fenêtre f
-    into[0] = gr * fr + gi * fi;
-    into[1] = fi * gr - fr * gi;
-  };
-  const pair = new Float64Array(2);
   const load = (blk) => {  // fenêtre (réelle) et gabarit (imaginaire) du bloc
     const { x0, y0, mean } = blk;
     zi.fill(0);
-    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) zr[y * W + x] = b.high[(y0 - SEARCH + y) * SIZE + x0 - SEARCH + x];
-    for (let y = 0; y < BLOCK; y++) for (let x = 0; x < BLOCK; x++) zi[y * W + x] = a.high[(y0 + y) * SIZE + x0 + x] - mean;
+    for (let y = 0; y < W; y++) {
+      const src = (y0 - SEARCH + y) * SIZE + x0 - SEARCH;
+      zr.set(b.high.subarray(src, src + W), y * W);
+    }
+    for (let y = 0; y < BLOCK; y++) {
+      const src = (y0 + y) * SIZE + x0, dst = y * W;
+      for (let x = 0; x < BLOCK; x++) zi[dst + x] = a.high[src + x] - mean;
+    }
   };
   // Pic de corrélation d'un bloc (src : tableau des corrélations, une ligne par W) puis décalage le long des directions plates
   const peaks = (blk, src) => {
     const { cx, cy, x0, y0, norm } = blk;
-    let top = -2, ky = 0, kx = 0;
+    let top2 = 0.16 * norm, ky = -1, kx = -1;
     for (let y = 0; y < side; y++) {
+      const py = y0 - SEARCH + y, r0 = py * stride, r1 = r0 + rowOff, sRow = y * W;
       for (let x = 0; x < side; x++) {
-        const px = x0 - SEARCH + x, py = y0 - SEARCH + y, s1 = rect(B1, px, py, BLOCK), s2 = rect(B2, px, py, BLOCK);
-        const v = src[y * W + x] / Math.sqrt(Math.max(s2 - s1 * s1 / (BLOCK * BLOCK), 1e-9) * norm);
-        c[y * side + x] = v;
-        if (v > top) { top = v; ky = y; kx = x; }
+        const corr = src[sRow + x];
+        if (corr <= 0) continue;
+        const px = x0 - SEARCH + x;
+        const s1 = B1[r1 + px + BLOCK] - B1[r0 + px + BLOCK] - B1[r1 + px] + B1[r0 + px];
+        const s2 = B2[r1 + px + BLOCK] - B2[r0 + px + BLOCK] - B2[r1 + px] + B2[r0 + px];
+        const denom = Math.max(s2 - s1 * s1 * invArea, 1e-9);
+        if (corr * corr > top2 * denom) { top2 = corr * corr / denom; ky = y; kx = x; }
       }
     }
-    if (top < 0.4 || kx < 2 || ky < 2 || kx > side - 3 || ky > side - 3) return;
+    if (kx < 2 || ky < 2 || kx > side - 3 || ky > side - 3) return;
+    for (let dy = -2, n = 0; dy <= 2; dy++) {
+      const py = y0 - SEARCH + ky + dy, r0 = py * stride, r1 = r0 + rowOff, sRow = (ky + dy) * W;
+      for (let dx = -2; dx <= 2; dx++, n++) {
+        const px = x0 - SEARCH + kx + dx;
+        const s1 = B1[r1 + px + BLOCK] - B1[r0 + px + BLOCK] - B1[r1 + px] + B1[r0 + px];
+        const s2 = B2[r1 + px + BLOCK] - B2[r0 + px + BLOCK] - B2[r1 + px] + B2[r0 + px];
+        patch[n] = src[sRow + kx + dx] / Math.sqrt(Math.max(s2 - s1 * s1 * invArea, 1e-9) * norm);
+      }
+    }
     const q = blockQ;
     q.fill(0);
-    for (let y = -2, n = 0; y <= 2; y++) {
-      for (let x = -2; x <= 2; x++, n++) {
-        const v = c[(ky + y) * side + kx + x];
-        for (let i = 0; i < 6; i++) q[i] += QUAD_PINV[i * 25 + n] * v;
-      }
+    for (let n = 0; n < 25; n++) {
+      const v = patch[n];
+      for (let i = 0; i < 6; i++) q[i] += QUAD_PINV[i * 25 + n] * v;
     }
     const hxx = 2 * q[3], hxy = q[4], hyy = 2 * q[5], tr2 = (hxx + hyy) / 2, dt = Math.sqrt(((hxx - hyy) / 2) ** 2 + hxy * hxy);
     for (const lam of [tr2 - dt, tr2 + dt]) {
@@ -639,16 +856,31 @@ function blockShifts(a, b, mainPrep = null) {
       out.push({ p: [(cx + 0.5) * M - REACH, (cy + 0.5) * M - REACH], dir: e, d: shift * M });
     }
   };
+  const mask = W - 1;
   for (let n = 0; n < blocks.length; n += 2) {
-    for (let h = 0; h < 2; h++) {
-      if (n + h >= blocks.length) break;  // dernier bloc seul : sa corrélation est réelle, la partie imaginaire reste nulle
-      load(blocks[n + h]);
+    load(blocks[n]);
+    fft2(zr, zi, W, false);
+    for (let ky = 0; ky < W; ky++) {
+      const row = ky * W, my = ((W - ky) & mask) * W;
+      for (let kx = 0; kx < W; kx++) {
+        const k = row + kx, m = my + ((W - kx) & mask);
+        const p = zr[k], q = zi[k], r = zr[m], t = zi[m];
+        const gr = (q + t) * 0.5, gi = (r - p) * 0.5, fr = (p + r) * 0.5, fi = (q - t) * 0.5;
+        qr[k] = gr * fr + gi * fi;
+        qi[k] = fi * gr - fr * gi;
+      }
+    }
+    if (n + 1 < blocks.length) {
+      load(blocks[n + 1]);
       fft2(zr, zi, W, false);
       for (let ky = 0; ky < W; ky++) {
+        const row = ky * W, my = ((W - ky) & mask) * W;
         for (let kx = 0; kx < W; kx++) {
-          const k = ky * W + kx;
-          spectrum(k, ((W - ky) & (W - 1)) * W + ((W - kx) & (W - 1)), pair);
-          if (h === 0) { qr[k] = pair[0]; qi[k] = pair[1]; } else { qr[k] -= pair[1]; qi[k] += pair[0]; }  // q = P0 + i·P1
+          const k = row + kx, m = my + ((W - kx) & mask);
+          const p = zr[k], q = zi[k], r = zr[m], t = zi[m];
+          const gr = (q + t) * 0.5, gi = (r - p) * 0.5, fr = (p + r) * 0.5, fi = (q - t) * 0.5;
+          qr[k] -= fi * gr - fr * gi;
+          qi[k] += gr * fr + gi * fi;
         }
       }
     }

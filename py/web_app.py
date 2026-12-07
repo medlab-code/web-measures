@@ -266,8 +266,8 @@ class App(session.Session):
     def birdeye_request(self):
         return self.pose.birdeye_request()
 
-    def birdeye_neighbours(self, items_json):
-        return self.pose.birdeye_neighbours(items_json)
+    def birdeye_neighbours(self, items_json, check=True):
+        return self.pose.birdeye_neighbours(items_json, check)
 
     def birdeye_far(self, items_json):
         return self.pose.birdeye_far(items_json)

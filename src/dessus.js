@@ -175,6 +175,11 @@ const Dessus = (() => {
       ? { template, cols: matrix.matrixWidth, rows: matrix.matrixHeight, size: matrix.tileWidth }
       : { image: sd || feature.assets?.hd?.href, cols: 1, rows: 1, size: 2048 };
   }
+  /** Image SD seule (une seule requête pour les calculs de raccords), sinon tilesOf. */
+  function sdTilesOf(feature) {
+    const sd = feature.assets?.sd?.href;
+    return sd ? { image: sd, cols: 1, rows: 1, size: 2048 } : tilesOf(feature);
+  }
 
   /** Image (ImageBitmap) de l'adresse url, reprise en cas de panne passagère jusqu'à l'annulation par signal. */
   async function fetchImage(url, signal) {
@@ -428,44 +433,59 @@ const Dessus = (() => {
     return new URL(`./worker-dessus.js${suffix}`, import.meta.url);
   }
 
-  let cvWorker = null, cvNextId = 1;
-  const cvWaiting = new Map();
+  const CV_WORKERS = Math.min(4, Math.max(1, navigator.hardwareConcurrency || 2));
+  const cvPool = [];
+  let cvNextId = 1;
 
-  function ensureCvWorker() {
-    if (!cvWorker) {
-      cvWorker = new Worker(cvWorkerUrl(), { type: "module" });
+  function ensureCvWorker(slot = 0) {
+    if (!cvPool[slot]) {
+      const worker = new Worker(cvWorkerUrl(), { type: "module" });
+      const waiting = new Map();
+      const entry = { worker, waiting };
       const fail = (error) => {
         console.error("Calcul CV de la vue du dessus d'arrière-plan :", error);
-        for (const request of cvWaiting.values()) request.reject(new Error(String(error)));
-        cvWaiting.clear();
-        cvWorker?.terminate();
-        cvWorker = null;
+        for (const request of waiting.values()) request.reject(new Error(String(error)));
+        waiting.clear();
+        worker.terminate();
+        if (cvPool[slot] === entry) cvPool[slot] = null;
       };
-      cvWorker.onerror = (event) => fail(event.message || "arrêt du worker CV de la vue du dessus");
-      cvWorker.onmessage = (event) => {
+      worker.onerror = (event) => fail(event.message || "arrêt du worker CV de la vue du dessus");
+      worker.onmessage = (event) => {
         const { id, result, error } = event.data;
-        const request = cvWaiting.get(id);
-        cvWaiting.delete(id);
+        const request = waiting.get(id);
+        waiting.delete(id);
         if (!request) return;
         if (error) request.reject(new Error(error));
         else request.resolve(result);
       };
+      cvPool[slot] = entry;
     }
-    return cvWorker;
+    return cvPool[slot];
   }
 
-  function runCv(op, payload, transfers = []) {
+  function runCv(op, payload, transfers = [], slot = 0) {
     const id = cvNextId++;
-    const w = ensureCvWorker();
+    const { worker, waiting } = ensureCvWorker(slot);
     return new Promise((resolve, reject) => {
-      cvWaiting.set(id, { resolve, reject });
+      waiting.set(id, { resolve, reject });
       try {
-        w.postMessage({ id, op, ...payload }, transfers);
+        worker.postMessage({ id, op, ...payload }, transfers);
       } catch (error) {
-        cvWaiting.delete(id);
+        waiting.delete(id);
         reject(error);
       }
     });
+  }
+
+  function setMainOnPool(mainRaw, count) {
+    const jobs = [];
+    for (let slot = 0; slot < count; slot++) {
+      const last = slot === count - 1;
+      const gray = last ? mainRaw.gray : mainRaw.gray.slice();
+      const safe = last ? mainRaw.safe : mainRaw.safe.slice();
+      jobs.push(runCv("setMain", { gray, safe }, [gray.buffer, safe.buffer], slot));
+    }
+    return jobs;
   }
 
   /** Photo seule dessinée (réglages en cours, sans recalage) : gris (0-255) et sûr (0/1) transférables au worker. */
@@ -494,38 +514,39 @@ const Dessus = (() => {
     try {
       if (shown === mine && others.length) {
         const ax = roadAxis([main, ...others]), mainRaw = readRasterRaw(main, mine.terrain, main.pose);
-        await runCv("setMain", mainRaw, [mainRaw.gray.buffer, mainRaw.safe.buffer]);
-        if (shown !== mine) return;
-        for (const other of others) {
+        const targets = [...others, ...(main.pose.groundTilt ? readyFar() : [])];
+        const count = Math.min(CV_WORKERS, targets.length);
+        const mainReady = setMainOnPool(mainRaw, count);
+        const jobs = targets.map((other, idx) => {
           const otherRaw = readRasterRaw(other, mine.terrain, main.pose);
-          const found = await runCv("alignJoin", { other: { at: other.at, pose: other.pose }, ax, ...otherRaw },
-            [otherRaw.gray.buffer, otherRaw.safe.buffer]);
-          if (shown !== mine) return;
-          if (found?.fix) joins.set(other.pose.pic, found.fix);
+          return runCv("alignJoin", { other: { at: other.at, pose: other.pose }, ax, ...otherRaw },
+            [otherRaw.gray.buffer, otherRaw.safe.buffer], idx % count);
+        });
+        const [, settled] = await Promise.all([Promise.all(mainReady), Promise.all(jobs)]);
+        if (shown !== mine) return;
+        for (let k = 0; k < others.length; k++) {
+          const found = settled[k];
+          if (found?.fix) joins.set(others[k].pose.pic, found.fix);
           rests.push(found?.rest || null);
           if (found) delete found.rest;
           results.push(found);
         }
-        if (main.pose.groundTilt) {
-          for (const other of readyFar()) {  // à deux pas : raccord lu pour le tangage seulement (inutile hors route)
-            const otherRaw = readRasterRaw(other, mine.terrain, main.pose);
-            const r = await runCv("alignJoin", { other: { at: other.at, pose: other.pose }, ax, ...otherRaw },
-              [otherRaw.gray.buffer, otherRaw.safe.buffer]);
-            if (shown !== mine) return;
-            farResults.push({ other, r });
-          }
+        for (let k = others.length; k < targets.length; k++) {
+          farResults.push({ other: targets[k], r: settled[k] });
         }
         pitchChanged = learnPitch(main, [...others.map((other, k) => ({ other, r: results[k] })), ...farResults]);
         if (!pitchChanged) {
-          for (const [k, other] of others.entries()) {
-            const found = results[k];
-            if (!found) continue;
+          const bendTargets = others.map((other, k) => [k, other, results[k]]).filter(([, , found]) => Boolean(found));
+          const bendJobs = bendTargets.map(([k, other, found], idx) => {
             // lignes calées au bord du masque, sur la voisine recalée (ou brute) ; à défaut, écarts restants des blocs
             const { gray, safe } = readRasterRaw({ ...other, fix: found.fix }, mine.terrain, main.pose, true, LINE_REACH);
-            const { bend, lines } = await runCv("lineOrBend", {
+            return runCv("lineOrBend", {
               main: { pose: main.pose }, other: { at: other.at, pose: other.pose }, gray, safe, ax, rest: rests[k],
-            }, [gray.buffer, safe.buffer]);
-            if (shown !== mine) return;
+            }, [gray.buffer, safe.buffer], idx % count).then((res) => ({ found, res }));
+          });
+          const bendDone = await Promise.all(bendJobs);
+          if (shown !== mine) return;
+          for (const { found, res: { bend, lines } } of bendDone) {
             if (bend && lines) bend.lines = lines;
             found.bend = bend;
           }
@@ -552,6 +573,39 @@ const Dessus = (() => {
   // Réglages dont dépend le recalage : à refaire s'ils changent
   const joinKey = () => JSON.stringify([rollOffset, verticalsOn, readyLayers().map((l) => [l.pose.pic, l.pose.height,
     pitchFor(l.pose.pic), l.pose.outline?.reduce((a, b) => a + b, 0)])]);
+
+  /** Tangage léger lu sur les raccords (sans « Véhicule masqué » : SD uniquement, sans lineOrBend, contour ni parallaxe). */
+  async function learnSeamPitch() {
+    const mine = shown, main = readyLayers()[0], peers = seamPeers();
+    if (!main || !peers.length) return;
+    const key = seamPitchKey(), ax = roadAxis([main, ...peers]);
+    mine.joining = true;
+    say("Tangage en cours");
+    await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
+    let pitchChanged = false;
+    try {
+      if (shown === mine) {
+        const mainRaw = readRasterRaw(main, mine.terrain, main.pose);
+        const count = Math.min(CV_WORKERS, peers.length);
+        const mainReady = setMainOnPool(mainRaw, count);
+        const jobs = peers.map((other, idx) => {
+          const otherRaw = readRasterRaw(other, mine.terrain, main.pose);
+          return runCv("alignJoin", { other: { at: other.at, pose: other.pose }, ax, ...otherRaw },
+            [otherRaw.gray.buffer, otherRaw.safe.buffer], idx % count).then((r) => ({ other, r }));
+        });
+        const [, pairs] = await Promise.all([Promise.all(mainReady), Promise.all(jobs)]);
+        if (shown !== mine) return;
+        pitchChanged = learnPitch(main, pairs);
+      }
+    } catch (error) {
+      console.warn("Tangage sur les raccords :", error);
+    } finally {
+      mine.joining = false;
+    }
+    if (shown !== mine) return;
+    if (!pitchChanged) mine.seamPitchKey = key;
+    await showImage();
+  }
 
   // Sur la mini-carte -----------------------------------------------------------------------
   // shown : { pic, sequence, height, estimated, estimating, key, pose, features, panos (photo -> texture), loading, terrain,
@@ -638,9 +692,9 @@ const Dessus = (() => {
    * au moins), celui de la photo lu sur ses lignes sur 25 m (pas sur 10 m : à plus de 1° deux fois) ; enfin, avec « Véhicule
    * masqué », la médiane des raccords de la séquence. */
   function autoPitch(sequence, pic) {
-    const own = withNeighbours() ? photoPitch(sequence, pic) : undefined, lines = readLines()[sequence] || {};
+    const own = photoPitch(sequence, pic), lines = readLines()[sequence] || {};
     const values = Object.values(lines).map((v) => v.p ?? v);
-    const joined = withNeighbours() && sequencePitch(sequence), round = (v) => Math.round(v * 20) / 20;
+    const joined = sequencePitch(sequence), round = (v) => Math.round(v * 20) / 20;
     if (own !== undefined) return { pitch: round(own), text: "lu sur les raccords de la photo" };
     if (values.length >= LINES_SEQUENCE)
       return { pitch: round(median(values)), text: `de la séquence, lu sur ses lignes (${values.length} photos)` };
@@ -895,6 +949,28 @@ const Dessus = (() => {
    * seulement (learnPitch), pas dessinées. */
   const readyFar = () => (withNeighbours() && onLidar(shown)
     ? (shown.pose.far || []).filter((pose) => shown.panos.has(pose.pic)).map(layerOf) : []);
+  /** Au moins une photo devant (a > 0) et une derrière (a < 0) dans list, à portée REACH. */
+  function hasAheadAndBehind(pose, list) {
+    const h = pose.heading * toRad, sx = Math.sin(h), sy = Math.cos(h);
+    let ahead = false, behind = false;
+    for (const q of list) {
+      const [e, n] = toLocal(q.lon, q.lat, pose);
+      if (Math.hypot(e, n) > REACH) continue;
+      const a = e * sx + n * sy;
+      if (a > 0) ahead = true;
+      else if (a < 0) behind = true;
+      if (ahead && behind) return true;
+    }
+    return false;
+  }
+  /** Vrai s'il faut tenter le tangage léger sur les raccords (sans « Véhicule masqué »). */
+  const wantSeamPitch = (mine = shown) => Boolean(mine && !mine.silent && !withNeighbours() && !pitchManual
+    && !mine.seamPitchCached && mine.terrain && !(verticalsOn && (mine.pose.up || mine.pose.pending)));
+  /** Voisines et photos à deux pas déjà chargées pour le tangage léger sur les raccords. */
+  const seamPeers = () => [...shown.pose.neighbours.filter((p) => !p.pending), ...(onLidar(shown) ? shown.pose.far || [] : [])]
+    .filter((pose) => shown.panos.has(pose.pic)).map(layerOf);
+  const seamPitchKey = () => JSON.stringify([rollOffset, verticalsOn, shown.pose.height, pitchOffset,
+    seamPeers().map((l) => l.pose.pic)]);
   /** Incertitude (degrés) du tangage par défaut du profil de campagne (pose.pitch_default_sigma), seulement tant qu'il est celui en
    * usage : ni tangage lu, ni réglage à la main ; 0 sinon. */
   const pitchDefaultSigma = (pose) => (pose.pitch_default && !pitchManual && !autoPitch(shown.sequence, shown.pic) ? pose.pitch_default_sigma ?? 0 : 0);
@@ -1022,14 +1098,20 @@ const Dessus = (() => {
       pitchForced = event.target.checked;
       if (pitchForced && manualPitch === undefined) manualPitch = pitchOffset;  // part du tangage lu
       keepSettings();
-      if (shown) applySettings(shown.sequence, shown.pic);
+      if (shown) {
+        applySettings(shown.sequence, shown.pic);
+        loadNeighbours(abort.signal);
+      }
       redo("Tangage");
     });
     pitch.addEventListener("dblclick", () => {  // retour de cette réglette au calcul (lu, sinon profil)
       pitchForced = false;
       manualPitch = undefined;
       keepSettings();
-      if (shown) applySettings(shown.sequence, shown.pic);
+      if (shown) {
+        applySettings(shown.sequence, shown.pic);
+        loadNeighbours(abort.signal);
+      }
       redo("Tangage");
     });
     $("#dessus-raz").addEventListener("click", () => {  // tout recaler comme par défaut : tangage et roulis calculés, calage sur l'orthophoto annulé (il ne tient qu'en ces deux réglages)
@@ -1037,7 +1119,10 @@ const Dessus = (() => {
       manualPitch = undefined;
       rollOffset = DEFAULT_ROLL;
       keepSettings();
-      if (shown) applySettings(shown.sequence, shown.pic);
+      if (shown) {
+        applySettings(shown.sequence, shown.pic);
+        loadNeighbours(abort.signal);
+      }
       redo("Remise à zéro");
     });
     const share = $("#dessus-devers");
@@ -1116,11 +1201,12 @@ const Dessus = (() => {
     $("#dessus-verticales").addEventListener("change", (event) => {
       verticalsOn = event.target.checked;
       cancelStart();  // le départ a été pris sur l'autre image
+      if (shown) loadNeighbours(abort.signal);
       redo("Verticales");
     });
     $("#dessus-voisines").addEventListener("change", (event) => {
       neighboursOn = event.target.checked;
-      if (shown) applySettings(shown.sequence, shown.pic);  // tangage lu sur les raccords : seulement avec les voisines
+      if (shown) applySettings(shown.sequence, shown.pic);  // tangage lu sur les raccords : même sans « Véhicule masqué »
       if (shown) loadNeighbours(abort.signal);
       cancelStart();  // le départ a été pris sur l'autre image
       redo(event.target.checked ? "Masquage du véhicule" : "");
@@ -1281,7 +1367,7 @@ const Dessus = (() => {
     lruSet(computed, view.pic, {
       terrain: view.terrain, wideTerrain: view.wideTerrain === "reading" ? undefined : view.wideTerrain,
       terrainFailed: view.terrainFailed, estimated: view.estimated && !view.estimating,
-      joins: view.joins, joinText: view.joinText, shift: view.shift, calage: view.calage,
+      joins: view.joins, joinText: view.joinText, seamPitchKey: view.seamPitchKey, shift: view.shift, calage: view.calage,
       located: view.located, locatedWith: view.locatedWith, placed: view.placed, lateral: view.lateral,
     }, COMPUTED_MAX);
   }
@@ -1369,7 +1455,7 @@ const Dessus = (() => {
     // Tangage lu sur les raccords de la photo (learnPitch : voisines devant et derrière recalées), tel que la vue l'applique : annoncé pour
     // que les mesures le prennent aussi (rang 3 bis de Calibration.tilt, py/web_pose.py _seam_tilt) ; absent si réglé à la main, sans voisines
     // ou sans lecture. Relatif à la route : la pente LiDAR HD s'y ajoute, comme dans groundUp.
-    const read = withNeighbours() && !pitchManual && terrain ? photoPitch(shown.sequence, main.pic) : undefined;
+    const read = !pitchManual && terrain ? photoPitch(shown.sequence, main.pic) : undefined;
     const tilt = {
       up: main.groundTilt ? main.up : null, sigma: main.sigma, manual: Boolean(main.groundTilt) && (pitchManual || rollOffset !== DEFAULT_ROLL),
       height: main.height, height_sigma: main.height_sigma, ground, flat: flatGround(shown.pose), route,
@@ -1473,9 +1559,15 @@ const Dessus = (() => {
     const parallax = withNeighbours() ? shown.height : null;
     const auto = pitchManual ? null : autoPitch(shown.sequence, shown.pic);
     // lignes : faute de tangage lu sur les raccords de la photo, une fois les raccords faits (ou impossibles)
-    const joinsDone = !withNeighbours() || (!busy() && (layers.length < 2 || shown.joins?.key === shown.joinKeyNow));
+    const seamPossible = wantSeamPitch() && (shown.features === null
+      || hasAheadAndBehind(pose, [...pose.neighbours, ...(onLidar(shown) ? pose.far || [] : [])]));
+    const seamBusy = seamPossible && (shown.features === null || shown.loading.size > 0);
+    const seamPending = seamPossible && !seamBusy && !busy()
+      && hasAheadAndBehind(pose, seamPeers().map((l) => l.pose)) && shown.seamPitchKey !== seamPitchKey();
+    const joinsDone = withNeighbours() ? (!busy() && (layers.length < 2 || shown.joins?.key === shown.joinKeyNow))
+      : (!seamBusy && !seamPending && !shown.joining);
     const linesPending = !pitchManual && !pose.pending && layers[0].pose.groundTilt && joinsDone
-      && (withNeighbours() ? photoPitch(shown.sequence, shown.pic) : undefined) === undefined
+      && photoPitch(shown.sequence, shown.pic) === undefined
       && shown.linesAt !== pitchOffset && (shown.linePasses || 0) <= PITCH_PASSES;
     // Message d'état : terrain, photos, inclinaison, hauteur de caméra, puis ce qui est encore en cours
     const tilt = pose.pending ? "inclinaison en calcul" : layers[0].pose.groundTilt ? roadTiltText(layers[0].pose, auto)
@@ -1483,7 +1575,8 @@ const Dessus = (() => {
     const others = shown.terrain || !withNeighbours() ? 0 : pose.neighbours.filter((p) => !p.up && !p.pending).length;
     // Contour et photos voisines seulement avec « Véhicule masqué » ; l'inclinaison de la photo passe avant les voisines (sans texte
     // dans le panneau : « inclinaison en calcul » y est déjà en tête)
-    const step = linesPending || shown.learningLines ? "tangage" : shown.estimating ? "hauteur" : shown.joining ? "raccords" : shown.locating ? "position"
+    const step = linesPending || shown.learningLines || seamPending || seamBusy || (shown.joining && !withNeighbours()) ? "tangage"
+      : shown.estimating ? "hauteur" : shown.joining ? "raccords" : shown.locating ? "position"
       : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour" : pose.pending ? "inclinaison"
       : withNeighbours() && busy() ? "voisines" : "";
     const progress = PROGRESS_TEXT[step] || "";
@@ -1505,7 +1598,8 @@ const Dessus = (() => {
       shown.calage = { ok: true };
       calageListener?.(shown.pic, true, false);
     }
-    if (linesPending) learnLines();
+    if (seamPending) learnSeamPitch();
+    else if (linesPending) learnLines();
     else if (withPosition() && shown.located === undefined && !shown.locating && !pose.pending) locate();  // la principale suffit
     else if (!busy() && withNeighbours() && !shown.estimated) measureHeight();
     else if (!busy() && withNeighbours() && layers.length > 1 && shown.joins?.key !== shown.joinKeyNow) alignJoins();
@@ -1576,29 +1670,37 @@ const Dessus = (() => {
     await showImage();
   }
 
-  /** Lance la lecture des photos voisines dont l'inclinaison est connue (inutile de les charger avant), à portée. */
+  /** Lance la lecture des photos voisines (HD avec « Véhicule masqué », SD seule pour le tangage sur les raccords). */
   function loadNeighbours(signal) {
     const mine = shown;
-    if (!withNeighbours()) return;
-    readSequenceOutline(mine, signal);
+    if (!withNeighbours() && !wantSeamPitch(mine)) return;
+    if (withNeighbours()) readSequenceOutline(mine, signal);
+    const far = flatGround(mine.pose) ? [] : (mine.pose.far || []);
+    if (!withNeighbours() && (!mine.features || !hasAheadAndBehind(mine.pose, [...mine.pose.neighbours, ...far]))) return;
     const candidates = [
       ...mine.pose.neighbours.map((pose) => [pose, true]),
-      ...(flatGround(mine.pose) ? [] : (mine.pose.far || []).map((pose) => [pose, false])),
+      ...far.map((pose) => [pose, false]),
     ];
     for (const [pose, isNear] of candidates) {
       const feature = (mine.features || []).find((f) => f.id === pose.pic);
-      if (!feature || pose.pending || mine.panos.has(pose.pic) || mine.loading.has(pose.pic)
+      if (!feature || pose.pending || mine.loading.has(pose.pic)
           || Math.hypot(...toLocal(pose.lon, pose.lat, mine.pose)) > REACH) continue;
+      const useSd = !withNeighbours() || !isNear;
+      if (mine.panos.has(pose.pic) && (useSd || !mine.sdPanos.has(pose.pic))) continue;
       mine.loading.add(pose.pic);
-      const tiles = tilesOf(feature);
+      const tiles = useSd ? sdTilesOf(feature) : tilesOf(feature);
       loadPano(tiles, Math.min(NEAR_LIMIT, maxTextureSize()), signal).then((part) => {
         if (shown !== mine) { part.canvas.width = 0; return; }
+        const old = mine.panos.get(pose.pic);
+        if (old) context().deleteTexture(old.texture);
         mine.panos.set(pose.pic, panoTexture(part));
+        if (useSd) mine.sdPanos.add(pose.pic);
+        else mine.sdPanos.delete(pose.pic);
       }).catch((error) => {
         if (!signal.aborted) console.warn("Photo voisine de la vue du dessus :", error);
       }).finally(() => {
         mine.loading.delete(pose.pic);
-        if (shown === mine && mine.panos.has(mine.pic) && (isNear || !busy())) showImage();
+        if (shown === mine && mine.panos.has(mine.pic) && (isNear || !busy() || (!withNeighbours() && mine.loading.size === 0))) showImage();
       });
     }
   }
@@ -1674,7 +1776,7 @@ const Dessus = (() => {
       if (shown !== mine || flatGround(mine.pose)) return;
       if (mine.pose !== pose && JSON.stringify(mine.pose.deck || []) !== JSON.stringify(pose.deck || [])) return rereadTerrain(mine);
       if (!terrain) mine.terrainFailed = true;
-      Object.assign(mine, { terrain: terrain || deck(), estimated: false, joins: null, joinText: "", located: undefined, placed: undefined });
+      Object.assign(mine, { terrain: terrain || deck(), estimated: false, joins: null, joinText: "", seamPitchKey: null, located: undefined, placed: undefined });
       mine.sigmaGround = onLidar(mine) ? LIDAR_SIGMA : FLAT_SIGMA;
       loadNeighbours(abort.signal);
       if (mine.panos.has(mine.pic)) showImage();
@@ -1682,7 +1784,7 @@ const Dessus = (() => {
   }
   function dropTerrain(view) {
     Object.assign(view,
-      { terrain: deck(), sigmaGround: FLAT_SIGMA, estimated: false, joins: null, joinText: "", located: undefined, placed: undefined });
+      { terrain: deck(), sigmaGround: FLAT_SIGMA, estimated: false, joins: null, joinText: "", seamPitchKey: null, located: undefined, placed: undefined });
   }
 
   /** Vue du dessus affichée en GeoTIFF (geotiff) : { blob, name }, ou null sans vue prête. Vue seule, telle que posée sur la
@@ -1767,7 +1869,8 @@ const Dessus = (() => {
     shown = {
       photo, pic: photo.id, sequence: photo.collection, key, pose, features, silent,
       height: sequenceParallax(photo.collection), estimated: false, estimating: false,
-      panos: new Map(), loading: new Set(), terrain: null, sigmaGround: FLAT_SIGMA, terrainFailed: false,
+      panos: new Map(), sdPanos: new Set(), loading: new Set(), terrain: null, sigmaGround: FLAT_SIGMA, terrainFailed: false,
+      seamPitchCached: photoPitch(photo.collection, photo.id) !== undefined, seamPitchKey: null,
     };
     const known = computed.get(photo.id);
     if (known) Object.assign(shown, known);  // déjà vue : terrain, raccords, position et calage repris

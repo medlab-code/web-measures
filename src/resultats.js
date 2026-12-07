@@ -118,7 +118,7 @@ const Resultats = {
 
     // Vue du dessus (src/dessus.js) : photo reprojetée au sol sur la mini-carte
     // photo dont l'inclinaison, les voisines ont été demandées ; fiches de ses voisines (null : en lecture)
-    let birdeyeAsked = null, birdeyeNearAsked = null, birdeyeNear = null;
+    let birdeyeAsked = null, birdeyeNearAsked = null, birdeyeNearChecked = null, birdeyeNearRaw = null, birdeyeNear = null;
     /** Fiches des photos voisines : { near (précédente, suivante), far (avant la précédente, après la suivante : raccords pour
      * le tangage seulement, voir Dessus.learnPitch) }. */
     async function birdeyeNeighbours(feature) {
@@ -156,22 +156,31 @@ const Resultats = {
       showMapMeasureButton();
       if ((on || silent) && birdeyeAsked !== etat.photo.id) {
         birdeyeAsked = etat.photo.id;
+        birdeyeNearAsked = null;
+        birdeyeNearChecked = null;
+        birdeyeNearRaw = null;
         birdeyeNear = null;
         etat.app.birdeye_neighbours("[]");
         etat.app.birdeye_far("[]");
         etat.app.birdeye_request();  // peut répondre tout de suite (déjà calée) : la pose est relue ensuite
       }
-      // Voisines (« Véhicule masqué ») : fiches lues et inclinaison lancée seulement à la demande
-      if (on && inMap("#dessus-voisines").checked && birdeyeNearAsked !== etat.photo.id) {
+      // Voisines : fiches lues dès l'affichage (pour le tangage sur les raccords), inclinaison Python lancée seulement avec « Véhicule masqué »
+      if (on && birdeyeNearAsked !== etat.photo.id) {
         birdeyeNearAsked = etat.photo.id;
         const feature = etat.photo;
         birdeyeNeighbours(feature).then(({ near, far }) => {
           if (etat.photo !== feature) return;
+          const masked = inMap("#dessus-voisines").checked;
+          birdeyeNearRaw = { near, far };
           birdeyeNear = [...near, ...far];
           etat.app.birdeye_far(JSON.stringify(far));
-          etat.app.birdeye_neighbours(JSON.stringify(near));
+          etat.app.birdeye_neighbours(JSON.stringify(near), masked);
+          if (masked) birdeyeNearChecked = feature.id;
           updateBirdeye();
         }).catch((error) => console.warn("Voisines vue du dessus :", error));
+      } else if (on && inMap("#dessus-voisines").checked && birdeyeNearRaw && birdeyeNearChecked !== etat.photo.id) {
+        birdeyeNearChecked = etat.photo.id;
+        etat.app.birdeye_neighbours(JSON.stringify(birdeyeNearRaw.near), true);
       }
       Dessus.update(on || silent ? etat.photo : null, on || silent ? JSON.parse(etat.app.birdeye_pose()) : null, birdeyeNear, silent);
     }

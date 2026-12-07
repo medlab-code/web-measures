@@ -311,10 +311,12 @@ class Pose:
         else:
             self.app._on_tilt(pic, before)
 
-    def birdeye_neighbours(self, items_json):
+    def birdeye_neighbours(self, items_json, check=True):
         """Photos voisines de la vue du dessus (fiches STAC, photo précédente puis suivante) : leur
-        inclinaison est lancée à part, chacune son vérificateur (TiltChecker n'en suit qu'une)."""
+        inclinaison est lancée à part, chacune son vérificateur (TiltChecker n'en suit qu'une), sauf si check est faux."""
         self.birdeye_items = json.loads(items_json)
+        if not check:
+            return
 
         def runner(pic):
             def got(res, done):
