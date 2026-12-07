@@ -3,3 +3,28 @@ __pycache__/
 .DS_Store
 tests/captures/
 dist/
+# --- CodeGraph (index SQLite local) ---
+.codegraph/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+
+# --- JavaScript / Node ---
+node_modules/
+.next/
+.nuxt/
+out/
+coverage/
+.env
+.env.local
+
