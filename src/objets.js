@@ -482,8 +482,10 @@ const Objets = {
       $("#couche-intitule2").checked = Boolean(saved?.intitule2);
       $("#couche-suffixe2").value = saved?.suffixe2 || "";
       if (!saved?.features?.length) return false;
+      const colors = saved.couleurs && typeof saved.couleurs === "object" ? saved.couleurs : {};
+      const masks = saved.masques && typeof saved.masques === "object" ? saved.masques : {};
       loadOverlay(saved.name, saved, saved.couleur, saved.etiquette, fit, saved.visible !== false,
-        saved.couleurs || {}, saved.masques || {}, saved.etiquetteCarte ?? null, saved.etiquette2 || "");
+        colors, masks, saved.etiquetteCarte ?? null, saved.etiquette2 || "");
       setOverlayChanged(Boolean(saved.modifie));
       return true;
     }
@@ -637,13 +639,17 @@ const Objets = {
       showOverlayStyle();
       saveOverlay();
     });
-    const overlayProperties = (f) => Object.fromEntries(Object.entries(f.properties).filter(([k]) => !k.startsWith("_")));
+    const overlayProperties = (f) => Object.fromEntries(
+      Object.entries(f.properties).filter(([k]) => !k.startsWith("_") && k !== "wm_recalages"),
+    );
     const overlayBaseName = () => etat.overlay.name.replace(/\.(geojson|json|zip|shp|gpkg|csv|txt)\b.*$/i,
       "").replace(/[\\/:*?"<>|]/g, "-");
-    /** La couche en GeoJSON (WGS 84), recalages dans les photos compris. */
+    /** La couche en GeoJSON (WGS 84), recalages dans les photos compris (doublés dans wm_recalages face à QGIS). */
     const overlayGeojson = () => JSON.stringify({ type: "FeatureCollection",
-      features: etat.overlay.features.map((f) => ({ type: "Feature", geometry: f.geometry, recalages: f.recalages,
-        properties: overlayProperties(f) })) });
+      features: etat.overlay.features.map((f) => ({
+        type: "Feature", geometry: f.geometry, recalages: f.recalages,
+        properties: { ...overlayProperties(f), ...(f.recalages && { wm_recalages: JSON.stringify(f.recalages) }) },
+      })) });
     /** Export GeoJSON avec les recalages, à importer sur un autre poste ; vrai si enregistré. */
     async function exportOverlay() {
       const content = overlayGeojson();

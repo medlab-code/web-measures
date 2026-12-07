@@ -410,7 +410,7 @@ const Mesure = {
         for (const o of JSON.parse(etat.app.overlay_marks())) {
           const p = etat.overlay.features[o.id]?.properties || {};
           if (hidden(etat.overlay.features[o.id])) continue;  // valeur masquée dans la légende, ou hors du filtre
-          const color = p._couleur || "#66cc66";
+          const color = typeof p._couleur === "string" && /^#[0-9a-f]{6}$/i.test(p._couleur) ? p._couleur : "#66cc66";
           const chosen = o.id === movingId() ? " choisie" : "";
           const anchorOf = (pts) => (o.kind === "point" ? { yaw: pts[0][0], pitch: pts[0][1] }
             : middle(pts.map(([yaw, pitch]) => ({ yaw, pitch }))));

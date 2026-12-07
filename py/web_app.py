@@ -53,6 +53,14 @@ def _area_text(area):
     return f"{measures._num(area, 1)} m²"
 
 
+def _photo_link(photo_id):
+    """Lien vers la photo Panoramax sur l'instance courante, ou "" sans photo."""
+    if not photo_id:
+        return ""
+    site = (host.api_url or "https://api.panoramax.xyz/api").rstrip("/").removesuffix("/api")
+    return f"{site}/#focus=pic&pic={photo_id}"
+
+
 def _segment_gap(x, y, x1, y1, x2, y2):
     """Distance (degrés, plan yaw-pitch, yaw ramené à l'écart le plus court) du point (x, y) au segment (x1, y1)-(x2, y2)."""
     def wrap(a):
@@ -1677,17 +1685,25 @@ class App(session.Session):
                     for ends, attrs in self._records(releve)]
         return json.dumps({"type": "FeatureCollection", "features": features}, ensure_ascii=False, indent=1)
 
-    def export_csv(self):
+    def export_csv(self, places_json=""):
         """CSV (séparateur point-virgule, virgule décimale : tableurs français), coordonnées
-        des extrémités en WGS 84 ; mesures et points triangulés dans le même tableau."""
+        des extrémités en WGS 84, lieu éventuel et lien Panoramax ; mesures et points triangulés dans le même tableau."""
         records = self._records()
         if not records:
             return ""
+        try:
+            places = json.loads(places_json) if places_json else {}
+        except (TypeError, ValueError):
+            places = {}
+        if not isinstance(places, dict):
+            places = {}
         keys = list(dict.fromkeys(k for _, attrs in records for k in attrs))
-        rows = [";".join(keys + ["lon1", "lat1", "lon2", "lat2"])]
+        rows = [";".join(keys + ["lon1", "lat1", "lon2", "lat2", "lieu", "lien_photo"])]
         for ends, attrs in records:
             a, b = ends[0], ends[-1]
-            values = [attrs.get(k) for k in keys] + [a[0], a[1], b[0], b[1]]
+            place = places.get(f"{a[0]:.5f},{a[1]:.5f}", "")
+            pic = attrs.get("photo_ref") or ((attrs.get("photos") or "").split(",")[0] or None)
+            values = [attrs.get(k) for k in keys] + [a[0], a[1], b[0], b[1], place, _photo_link(pic)]
             rows.append(";".join(_csv(v) for v in values))
         return "\n".join(rows) + "\n"
 

@@ -18,6 +18,8 @@ const Couche = (() => {
     "#00ced1", "#800000", "#ff00ff", "#7cfc00", "#000080", "#008080", "#bdb76b", "#ffd8b1"];
   const RAMP = ["#ffffb2", "#bd0026"];  // dégradé : couleurs du minimum et du maximum, à choisir dans la légende
   const NUMERIC_MIN = 11;  // valeurs distinctes au moins pour un dégradé (sinon une couleur par valeur)
+  const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+  const hexColor = (c, fallback) => (typeof c === "string" && HEX_COLOR.test(c) ? c : fallback);
 
   /** Lambert 93 (RGF93, EPSG:2154) vers longitude, latitude en degrés (IGN, ALG0004 ; RGF93 ≈ WGS 84). */
   function lambert93([x, y]) {
@@ -68,6 +70,15 @@ const Couche = (() => {
     return kept.length ? Object.fromEntries(kept) : undefined;
   }
 
+  function parseRecalages(raw) {
+    if (!raw) return undefined;
+    try {
+      return recalages(typeof raw === "string" ? JSON.parse(raw) : raw);
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
    * GeoJSON (texte) lu : { features (WGS 84, géométrie non vide, recalages gardés), columns (noms des
    * attributs), crs }.
@@ -84,11 +95,16 @@ const Couche = (() => {
     // Altitude z gardée (NGF) : l'objet y est dessiné ; sans elle, posé sur le sol LiDAR HD
     const keepZ = (xy, z) => (Number.isFinite(z) ? [...xy, z] : xy);
     const convert = crs === "lambert93" ? ([x, y, z]) => keepZ(lambert93([x, y]), z) : ([x, y, z]) => keepZ([x, y], z);
-    const out = features.map((f, i) => ({
-      type: "Feature", id: i, properties: { ...(f.properties || {}) },
-      geometry: { type: f.geometry.type, coordinates: mapCoords(f.geometry.coordinates, convert) },
-      ...(recalages(f.recalages) && { recalages: recalages(f.recalages) }),
-    }));
+    const out = features.map((f, i) => {
+      const properties = { ...(f.properties || {}) };
+      const saved = recalages(f.recalages) || parseRecalages(properties.wm_recalages);
+      delete properties.wm_recalages;
+      return {
+        type: "Feature", id: i, properties,
+        geometry: { type: f.geometry.type, coordinates: mapCoords(f.geometry.coordinates, convert) },
+        ...(saved && { recalages: saved }),
+      };
+    });
     const columns = [...new Set(out.flatMap((f) => Object.keys(f.properties)))];
     return { features: out, columns, crs };
   }
@@ -109,7 +125,8 @@ const Couche = (() => {
 
   /** Texte d'une étiquette d'un objet de couleur c (#rrggbb) : éclaircie de moitié (moitié de blanc). */
   function clair(c) {
-    return `#${[1, 3, 5].map((i) => Math.round((parseInt(c.slice(i, i + 2), 16) + 255) / 2).toString(16).padStart(2, "0")).join("")}`;
+    const safe = hexColor(c, EMPTY);
+    return `#${[1, 3, 5].map((i) => Math.round((parseInt(safe.slice(i, i + 2), 16) + 255) / 2).toString(16).padStart(2, "0")).join("")}`;
   }
 
   /** Couleur entre a et b (#rrggbb), t de 0 (a) à 1 (b). */
@@ -144,6 +161,7 @@ const Couche = (() => {
     let keyOf;  // objet → clé de son entrée de légende
     let ramp = null;  // dégradé : objet → couleur (null : vide)
     const legend = [];
+    const safeCustom = custom && typeof custom === "object" ? custom : {};
     const values = column ? features.map((f) => f.properties[column]).filter((v) => !isEmpty(v)) : [];
     const distinct = [...new Set(values.map(String))];
     const numbers = values.map(asNumber);
@@ -153,7 +171,10 @@ const Couche = (() => {
     } else if (values.length && numbers.every(Number.isFinite) && distinct.length >= NUMERIC_MIN) {
       // dégradé : mélange des couleurs du minimum et du maximum, pondéré par la valeur
       const min = Math.min(...numbers), max = Math.max(...numbers);
-      const [low, high] = [custom.min || RAMP[0], custom.max || RAMP[1]];
+      const [low, high] = [
+        hexColor(Object.hasOwn(safeCustom, "min") ? safeCustom.min : null, RAMP[0]),
+        hexColor(Object.hasOwn(safeCustom, "max") ? safeCustom.max : null, RAMP[1]),
+      ];
       keyOf = () => "vide";
       ramp = (f) => {
         const v = asNumber(f.properties[column]);
@@ -176,7 +197,7 @@ const Couche = (() => {
         legend.push({ cle: "autres", couleur: EMPTY, texte: `${ranked.length - PALETTE.length} autres valeurs` });
     }
     if (values.length < features.length && column) legend.push({ cle: "vide", couleur: EMPTY, texte: "vide" });
-    for (const e of legend) e.couleur = custom[e.cle] || e.couleur;
+    for (const e of legend) e.couleur = Object.hasOwn(safeCustom, e.cle) ? hexColor(safeCustom[e.cle], e.couleur) : e.couleur;
     const colorOf = new Map(legend.map((e) => [e.cle, e.couleur]));
     for (const f of features) {  // _cle : entrée de légende de l'objet (valeurs masquées, voir app.js)
       const color = ramp?.(f);
@@ -190,11 +211,17 @@ const Couche = (() => {
   // Shapefile et GeoPackage : bibliothèques chargées au premier import de ce format (jsDelivr)
   const SHPJS = "https://cdn.jsdelivr.net/npm/shpjs@6.1.0/dist/shp.min.js";
   const SQLJS = "https://cdn.jsdelivr.net/npm/sql.js@1.13.0/dist/";
+  const SRI = {
+    [SHPJS]: "sha384-Wup4ONw019cqQVJaAgNVcwH4fVvYGHb88fyI18ExUSxTWAing8m6jbriAtG7mfNV",
+    [`${SQLJS}sql-wasm.js`]: "sha384-DJiKBv+LC78e5InEB+MvFIAH079ynMK/ERTtFUCpDzXhH1Bht7aVfpg3yOVsuYl9",
+  };
   const loaded = new Map();
   function script(url) {
     if (!loaded.has(url)) {
       loaded.set(url, new Promise((resolve, reject) => {
-        const el = Object.assign(document.createElement("script"), { src: url, onload: resolve });
+        const el = Object.assign(document.createElement("script"), {
+          src: url, crossOrigin: "anonymous", ...(SRI[url] && { integrity: SRI[url] }), onload: resolve,
+        });
         el.onerror = () => { loaded.delete(url); console.warn("Bibliothèque non chargée :", url);
           reject(new ErreurClaire("bibliothèque de lecture non chargée (réseau ?)")); };
         document.head.append(el);

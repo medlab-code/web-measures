@@ -935,7 +935,7 @@ class Chutes(Ponts):
         terrain marque une marche (bordure, accotement plus bas : STEP_Z), jusqu'à reach m ; sinon None (le bord BD
         TOPO). La pente sur 1 m voit la rupture jusqu'à 1 m avant elle : le bord avance d'un pas tant que la pente de
         ce pas reste celle de la chaussée (à EDGE_BREAK près), soit le dernier point de la chaussée (0,5 m plus tôt
-        sinon : piste P7 de docs/analyses/pistes-profil.md).
+        sinon).
         Bombement (piste P16) : une rupture à CROWN_NEAR m au plus de l'axe BD TOPO (axis, m depuis l'origine de ce côté),
         suivie d'une pente de chaussée (voir _crown_slope), est le sommet du bombement ou le changement de dévers d'une
         voie à l'autre, que la recherche franchit depuis la caméra : la pente qui suit devient la référence, une seule
@@ -1339,7 +1339,7 @@ class Chutes(Ponts):
         suite de pentes sur EDGE_WINDOW m (slopes, une par point) d'au moins EDGE_TALUS. Les fenêtres de EDGE_WINDOW m débordent
         sur le plat du haut et du fond : le haut avance tant que le pas suivant descend de moins de EDGE_TALUS / 2, le pied
         est le premier point à EDGE_FLAT m du plus bas (jusqu'au bout de la dernière fenêtre en pente) ; sinon le talus
-        compte ces plats et sa pente est minorée (50 % lu à 33 % : piste P8 de docs/analyses/pistes-profil.md). Le talus va du haut
+        compte ces plats et sa pente est minorée (50 % lu à 33 % sans ce recadrage). Le talus va du haut
         au pied, entier : une pointe de pente locale (versant bruité) ne le raccourcit pas. Sa pente moyenne est hauteur / distance,
         comme la chute. parties : _split_talus, [] s'il n'a qu'une pente."""
         out, k = [], 0

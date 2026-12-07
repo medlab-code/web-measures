@@ -11,7 +11,10 @@ import { ErreurClaire } from "./erreurs.js";
 
 const Pdf = (() => {
   const CDN = "https://cdn.jsdelivr.net/npm/";
-  const LIBRARIES = [`${CDN}jspdf@4.2.1/dist/jspdf.umd.min.js`, `${CDN}svg2pdf.js@2.9.0/dist/svg2pdf.umd.min.js`];
+  const LIBRARIES = [
+    [`${CDN}jspdf@4.2.1/dist/jspdf.umd.min.js`, "sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3"],
+    [`${CDN}svg2pdf.js@2.9.0/dist/svg2pdf.umd.min.js`, "sha384-vNyMZsDT/d+7kwFpauX34njiwXMRe3ZxsLNeO1NooSoUpIkeO77S39xRAJ4VQ+D2"],
+  ];
   // Polices : fichier de polices/, famille jsPDF, style jsPDF. Les graisses 500 et 600 sont des familles à part (jsPDF ne
   // connaît que normal / bold) ; family() choisit la famille d'après la graisse CSS.
   const FONTS = [
@@ -31,8 +34,10 @@ const Pdf = (() => {
     return new URL(`../polices/${file}.ttf`, import.meta.url).href + (version ? `?v=${encodeURIComponent(version)}` : "");
   }
 
-  const addScript = (src) => new Promise((resolve, reject) => {
-    const script = Object.assign(document.createElement("script"), { src });
+  const addScript = (src, integrity) => new Promise((resolve, reject) => {
+    const script = Object.assign(document.createElement("script"), {
+      src, crossOrigin: "anonymous", ...(integrity && { integrity }),
+    });
     script.addEventListener("load", resolve, { once: true });
     script.addEventListener("error", () => {
       script.remove();
@@ -52,8 +57,8 @@ const Pdf = (() => {
    * (un nouvel essai est alors possible). */
   function load() {
     loading ||= (async () => {
-      if (!window.jspdf?.jsPDF) await addScript(LIBRARIES[0]);
-      if (!window.svg2pdf) await addScript(LIBRARIES[1]);
+      if (!window.jspdf?.jsPDF) await addScript(...LIBRARIES[0]);
+      if (!window.svg2pdf) await addScript(...LIBRARIES[1]);
       const fonts = await Promise.all(FONTS.map(async ([file, family, style]) => {
         const response = await fetch(fontUrl(file));
         if (!response.ok) throw new Error(`police introuvable : ${file} (HTTP ${response.status})`);

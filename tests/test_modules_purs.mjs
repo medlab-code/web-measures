@@ -1,12 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Cédric COCHART
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Tests unitaires Node rapides des modules ES purs (src/bus.js, src/dessus-terrain.js, src/dessus-cv.js).
+// Tests unitaires Node rapides des modules ES purs (bus, couche, carte-styles, erreurs, lru, panoramax-api, profil-long, dessus-terrain, dessus-cv).
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { Bus, createHub } from "../src/bus.js";
+import {
+  ADMIN_LEVELS, ADMIN_NEAR_ZOOM, BACKGROUNDS, EXPRESS_LAYERS, EXPRESS_YEARS, NAMES_SCALE,
+  adminDataset, adminWidth, backgroundName, baseStyle, imageLayerShown, kind, roadColor,
+  roadWidth, scaledSize, wmts,
+} from "../src/carte-styles.js";
+import { Couche } from "../src/couche.js";
 import { ErreurClaire, echec, pourUtilisateur } from "../src/erreurs.js";
 import { lruGet, lruSet } from "../src/lru.js";
 import { metresBetween } from "../src/panoramax-api.js";
@@ -271,4 +277,444 @@ test("erreurs.js : ErreurClaire, pourUtilisateur et echec", () => {
   } finally {
     console.warn = origWarn;
   }
+});
+
+test("couche.js : restauration wm_recalages après passage dans QGIS", () => {
+  const picId = "11111111-1111-1111-1111-111111111111";
+  const seqId = "22222222-2222-2222-2222-222222222222";
+  const rec = { [picId]: { decalage: [0.1, -0.05], position: [5.0, 47.0], sequence: seqId } };
+
+  // 1. GeoJSON réenregistré par QGIS (recalages racine supprimé, wm_recalages gardé dans properties)
+  const qgis = Couche.read(JSON.stringify({
+    type: "FeatureCollection",
+    features: [{
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [5.0, 47.0] },
+      properties: { nom: "Panneau", verif: "vérifié", wm_recalages: JSON.stringify(rec) },
+    }],
+  }));
+  assert.deepEqual(qgis.features[0].recalages, rec);
+  assert.equal("wm_recalages" in qgis.features[0].properties, false);
+  assert.deepEqual(qgis.columns, ["nom", "verif"]);
+
+  // 2. Présence simultanée de recalages racine et wm_recalages : racine prioritaire, attribut masqué retiré
+  const both = Couche.read(JSON.stringify({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [5.0, 47.0] },
+    recalages: rec,
+    properties: { wm_recalages: JSON.stringify({ [picId]: { decalage: [0.9, 0.9] } }) },
+  }));
+  assert.deepEqual(both.features[0].recalages, rec);
+  assert.equal("wm_recalages" in both.features[0].properties, false);
+
+  // 3. Attribut wm_recalages corrompu : ignoré sans exception et supprimé
+  const bad = Couche.read(JSON.stringify({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [5.0, 47.0] },
+    properties: { nom: "Borne", wm_recalages: "{invalide" },
+  }));
+  assert.equal(bad.features[0].recalages, undefined);
+  assert.deepEqual(bad.columns, ["nom"]);
+});
+
+test("couche.js : lecture GeoJSON, CRS et projection Lambert 93 -> WGS 84", () => {
+  // WGS 84 explicite (CRS84), z fini conservé, z null omis, GeometryCollection ignorée
+  const explicitWgs = Couche.read(JSON.stringify({
+    type: "FeatureCollection",
+    crs: { type: "name", properties: { name: "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+    features: [
+      { type: "Feature", properties: { nom: "A" }, geometry: { type: "Point", coordinates: [5.0, 47.0, 250.5] } },
+      { type: "Feature", properties: { nom: "B" }, geometry: { type: "Point", coordinates: [5.1, 47.1, null] } },
+      { type: "Feature", properties: { nom: "Coll" }, geometry: { type: "GeometryCollection", geometries: [] } },
+      { type: "Feature", properties: { nom: "SansGeom" }, geometry: null },
+    ],
+  }));
+  assert.equal(explicitWgs.crs, "wgs84");
+  assert.equal(explicitWgs.features.length, 2);
+  assert.deepEqual(explicitWgs.features[0].geometry.coordinates, [5.0, 47.0, 250.5]);
+  assert.deepEqual(explicitWgs.features[1].geometry.coordinates, [5.1, 47.1]);
+
+  // WGS 84 implicite sur un Feature isolé (EPSG::4326 aussi accepté)
+  const single = Couche.read(JSON.stringify({
+    type: "Feature",
+    properties: { id: 7 },
+    geometry: { type: "Point", coordinates: [2.5, 48.8] },
+  }));
+  assert.equal(single.crs, "wgs84");
+  assert.equal(single.features[0].id, 0);
+  const epsg4326 = Couche.read(JSON.stringify({
+    type: "FeatureCollection",
+    crs: { type: "name", properties: { name: "urn:ogc:def:crs:EPSG::4326" } },
+    features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [2.5, 48.8] } }],
+  }));
+  assert.equal(epsg4326.crs, "wgs84");
+
+  // Erreur si aucun objet exploitable
+  assert.throws(
+    () => Couche.read(JSON.stringify({ type: "FeatureCollection", features: [{ type: "Feature", geometry: null }] })),
+    (e) => e instanceof ErreurClaire && /aucun objet avec une géométrie/.test(e.message),
+  );
+
+  // Lambert 93 explicite (EPSG:2154) : origine officielle [700000, 6600000] -> [3.0, 46.5]
+  const l93Explicit = Couche.read(JSON.stringify({
+    type: "FeatureCollection",
+    crs: { type: "name", properties: { name: "urn:ogc:def:crs:EPSG::2154" } },
+    features: [{ type: "Feature", properties: { nom: "Origine" }, geometry: { type: "Point", coordinates: [700000, 6600000] } }],
+  }));
+  assert.equal(l93Explicit.crs, "lambert93");
+  const [origLon, origLat] = l93Explicit.features[0].geometry.coordinates;
+  assert.ok(Math.abs(origLon - 3.0) < 1e-6 && Math.abs(origLat - 46.5) < 1e-6);
+
+  // Lambert 93 implicite sur géométries imbriquées avec z conservé
+  const l93Implicit = Couche.read(JSON.stringify({
+    type: "FeatureCollection",
+    features: [{
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "Polygon",
+        coordinates: [[[648237, 6862272, 35.5], [700000, 6600000, 100], [648237, 6862272, 35.5]]],
+      },
+    }],
+  }));
+  assert.equal(l93Implicit.crs, "lambert93");
+  const [pLon, pLat, pZ] = l93Implicit.features[0].geometry.coordinates[0][0];
+  assert.ok(Math.abs(pLon - 2.2945) < 1e-3 && Math.abs(pLat - 48.8584) < 1e-3);
+  assert.equal(pZ, 35.5);
+
+  // Rejet d'un CRS non pris en charge (EPSG::3857) ou de coordonnées métriques inconnues sans CRS
+  assert.throws(
+    () => Couche.read(JSON.stringify({
+      type: "FeatureCollection",
+      crs: { type: "name", properties: { name: "urn:ogc:def:crs:EPSG::3857" } },
+      features: [{ type: "Feature", geometry: { type: "Point", coordinates: [556597, 5942074] } }],
+    })),
+    (e) => e instanceof ErreurClaire && /système de coordonnées non pris en charge/.test(e.message),
+  );
+  assert.throws(
+    () => Couche.read(JSON.stringify({
+      type: "FeatureCollection",
+      features: [{ type: "Feature", geometry: { type: "Point", coordinates: [500000, 5000000] } }],
+    })),
+    (e) => e instanceof ErreurClaire && /système de coordonnées non pris en charge/.test(e.message),
+  );
+});
+
+test("couche.js : validation et filtrage des recalages", () => {
+  const validId = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE";
+  const seqId = "22222222-2222-2222-2222-222222222222";
+  const idPartial = "33333333-3333-3333-3333-333333333333";
+
+  const filtered = Couche.read(JSON.stringify({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [5.0, 47.0] },
+        properties: {},
+        recalages: {
+          [validId]: { decalage: [-0.25, 0.15], position: [5.0, 47.0], sequence: seqId, extra: "ignore" },
+          "pas-un-uuid": { decalage: [0.1, 0.1] },
+          "44444444-4444-4444-4444-444444444444": { decalage: [10, 0] },
+          "55555555-5555-5555-5555-555555555555": { decalage: ["0.1", 0] },
+          [idPartial]: { decalage: [0.2, -0.1], position: [200, 47], sequence: "invalide" },
+        },
+      },
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [5.1, 47.1] },
+        properties: {},
+        recalages: { "mauvaise-cle": { decalage: [0, 0] } },
+      },
+    ],
+  }));
+
+  assert.deepEqual(filtered.features[0].recalages, {
+    [validId]: { decalage: [-0.25, 0.15], position: [5.0, 47.0], sequence: seqId },
+    [idPartial]: { decalage: [0.2, -0.1] },
+  });
+  assert.equal(filtered.features[1].recalages, undefined);
+});
+
+test("couche.js : format, clair, CHOICES et style (unique, catégories, dégradé)", () => {
+  // format
+  assert.equal(Couche.format(null), "");
+  assert.equal(Couche.format(undefined), "");
+  assert.equal(Couche.format(""), "");
+  assert.equal(Couche.format(0), "0");
+  assert.equal(Couche.format(1985), "1985");
+  assert.equal(Couche.format(1.256), "1,26");
+  assert.match(Couche.format(12345.678), /^12[\s\u00a0\u202f]345,68$/);
+  assert.equal(Couche.format("Tilleul"), "Tilleul");
+
+  // clair & CHOICES
+  assert.equal(Couche.clair("#000000"), "#808080");
+  assert.equal(Couche.clair("#ffffff"), "#ffffff");
+  assert.equal(Couche.clair("#ff0000"), "#ff8080");
+  assert.ok(Couche.CHOICES.length > 0);
+  assert.equal(new Set(Couche.CHOICES).size, Couche.CHOICES.length);
+  assert.ok(Couche.CHOICES.includes("#000000") && Couche.CHOICES.includes("#ffffff"));
+
+  // style : couleur unique + étiquettes + surcharge custom
+  const uniq = [{ properties: { essence: "Tilleul", hauteur: 12.34, code: "T1" } }];
+  const legUniq = Couche.style(
+    uniq,
+    "",
+    [
+      { column: "essence", titled: true, suffix: "" },
+      { column: "hauteur", titled: false, suffix: "m" },
+    ],
+    { tous: "#123456" },
+    "code",
+  );
+  assert.equal(legUniq.degrade, false);
+  assert.deepEqual([...legUniq], [{ cle: "tous", couleur: "#123456", texte: "tous les objets" }]);
+  assert.equal(uniq[0].properties._cle, "tous");
+  assert.equal(uniq[0].properties._couleur, "#123456");
+  assert.equal(uniq[0].properties._etiquette, "essence : Tilleul\n12,34 m");
+  assert.equal(uniq[0].properties._etiquette_carte, "T1");
+
+  // style : catégories triées par fréquence puis ordre alphabétique, plus >16 valeurs ("autres") et "vide"
+  const catFeatures = [
+    { properties: { type: "b" } },
+    { properties: { type: "b" } },
+    { properties: { type: "b" } },
+    { properties: { type: "c" } },
+    { properties: { type: "c" } },
+    { properties: { type: "a" } },
+    { properties: { type: "a" } },
+    { properties: { type: "" } },
+  ];
+  const legOrder = Couche.style(catFeatures, "type");
+  assert.equal(legOrder.degrade, false);
+  assert.deepEqual(legOrder.map((e) => e.cle), ["= b", "= a", "= c", "vide"]);
+
+  const manyCats = [];
+  for (let i = 1; i <= 16; i++) {
+    const label = `V${String(i).padStart(2, "0")}`;
+    manyCats.push({ properties: { cat: label } }, { properties: { cat: label } });
+  }
+  manyCats.push(
+    { properties: { cat: "V17" } },
+    { properties: { cat: "V18" } },
+    { properties: { cat: null } },
+  );
+  const legMany = Couche.style(manyCats, "cat");
+  assert.equal(legMany.degrade, false);
+  assert.equal(legMany.length, 18);
+  assert.deepEqual(legMany[16].cle, "autres");
+  assert.equal(legMany[16].texte, "2 autres valeurs");
+  assert.equal(legMany[17].cle, "vide");
+  assert.equal(manyCats.at(-2).properties._cle, "autres");
+  assert.equal(manyCats.at(-1).properties._cle, "vide");
+
+  // style : dégradé (>= 11 valeurs numériques distinctes dont chaîne à virgule française + vide)
+  const rampFeatures = Array.from({ length: 11 }, (_, i) => ({
+    properties: { val: i === 5 ? "5,0" : i },
+  }));
+  rampFeatures.push({ properties: { val: null } });
+  const legRamp = Couche.style(rampFeatures, "val", [], { min: "#000000", max: "#ffffff" });
+  assert.equal(legRamp.degrade, true);
+  assert.deepEqual(legRamp.map((e) => e.cle), ["min", "max", "vide"]);
+  assert.equal(rampFeatures[0].properties._cle, "degrade");
+  assert.equal(rampFeatures[0].properties._couleur, "#000000");
+  assert.equal(rampFeatures[5].properties._couleur, "#808080");
+  assert.equal(rampFeatures[10].properties._couleur, "#ffffff");
+  assert.equal(rampFeatures[11].properties._cle, "vide");
+  assert.equal(rampFeatures[11].properties._couleur, "#9e9e9e");
+});
+
+test("couche.js : readFiles (GeoJSON, CSV UTF-8/Windows-1252, WKT, Lambert 93)", async () => {
+  const makeFile = (name, content) => {
+    const buf = typeof content === "string" ? new TextEncoder().encode(content) : content;
+    return {
+      name,
+      text: async () => (typeof content === "string" ? content : new TextDecoder().decode(buf)),
+      arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+    };
+  };
+
+  // GeoJSON
+  const geo = await Couche.readFiles([
+    makeFile("arbres.geojson", JSON.stringify({
+      type: "FeatureCollection",
+      features: [{ type: "Feature", properties: { nom: "Chêne" }, geometry: { type: "Point", coordinates: [5, 47] } }],
+    })),
+  ]);
+  assert.equal(geo.name, "arbres.geojson");
+  assert.equal(geo.crs, "wgs84");
+  assert.equal(geo.features[0].properties.nom, "Chêne");
+
+  // CSV ';' avec BOM, guillemets échappés, zéros initiaux préservés, décimales à virgule et ligne invalide écartée
+  const csvText = '\ufefflon;lat;code;hauteur;note;libelle\n"5,12";"47,34";012;"42,5";;"A; ""B"""\n?;?;013;10;;Ignore\n';
+  const csvRes = await Couche.readFiles([makeFile("points.csv", csvText)]);
+  assert.equal(csvRes.name, "points.csv");
+  assert.equal(csvRes.crs, "wgs84");
+  assert.equal(csvRes.features.length, 1);
+  assert.deepEqual(csvRes.features[0].geometry, { type: "Point", coordinates: [5.12, 47.34] });
+  assert.equal(csvRes.features[0].properties.code, "012");
+  assert.equal(csvRes.features[0].properties.hauteur, 42.5);
+  assert.equal(csvRes.features[0].properties.note, null);
+  assert.equal(csvRes.features[0].properties.libelle, 'A; "B"');
+
+  // CSV WKT (POINT Z, LINESTRING, MULTIPOINT, POLYGON)
+  const wktCsv = [
+    "wkt;nom",
+    '"POINT Z (5 47 200)";P1',
+    '"LINESTRING (5 47, 5.1 47.1)";L1',
+    '"MULTIPOINT ((5 47), (5.2 47.2))";M1',
+    '"POLYGON ((5 47, 5.1 47, 5.1 47.1, 5 47))";Pol1',
+  ].join("\n");
+  const wktRes = await Couche.readFiles([makeFile("formes.csv", wktCsv)]);
+  assert.equal(wktRes.features.length, 4);
+  assert.deepEqual(wktRes.features[0].geometry, { type: "Point", coordinates: [5, 47, 200] });
+  assert.deepEqual(wktRes.features[1].geometry, { type: "LineString", coordinates: [[5, 47], [5.1, 47.1]] });
+  assert.deepEqual(wktRes.features[2].geometry, { type: "MultiPoint", coordinates: [[5, 47], [5.2, 47.2]] });
+  assert.equal(wktRes.features[3].geometry.type, "Polygon");
+
+  // CSV Lambert 93
+  const l93Csv = await Couche.readFiles([makeFile("l93.csv", "x_l93;y_l93;nom\n700000;6600000;Origine\n")]);
+  assert.equal(l93Csv.crs, "lambert93");
+  assert.ok(Math.abs(l93Csv.features[0].geometry.coordinates[0] - 3.0) < 1e-6);
+  assert.ok(Math.abs(l93Csv.features[0].geometry.coordinates[1] - 46.5) < 1e-6);
+
+  // CSV encodé en Windows-1252 (0xc9 = 'É', invalide en UTF-8)
+  const winBytes = Uint8Array.from(Array.from("lon;lat;nom\n5;47;\xc9rable\n", (c) => c.charCodeAt(0)));
+  const winRes = await Couche.readFiles([makeFile("excel.csv", winBytes)]);
+  assert.equal(winRes.features[0].properties.nom, "Érable");
+
+  // Erreurs CSV
+  await assert.rejects(
+    () => Couche.readFiles([makeFile("vide.csv", "a;b\n")]),
+    (e) => e instanceof ErreurClaire && /CSV vide/.test(e.message),
+  );
+  await assert.rejects(
+    () => Couche.readFiles([makeFile("sans_pos.csv", "nom;val\na;1\n")]),
+    (e) => e instanceof ErreurClaire && /colonnes de position introuvables/.test(e.message),
+  );
+});
+
+test("carte-styles.js : backgroundName et imageLayerShown", () => {
+  for (const bg of BACKGROUNDS) assert.equal(backgroundName(bg), bg);
+  assert.equal(backgroundName("osm"), "ofm");
+  for (const unknown of ["pcrs", "", undefined, null]) assert.equal(backgroundName(unknown), "noms");
+
+  const rasters = ["plan", "ortho", "express", "mnt", "mns", "mnh"];
+  const shown = (bg, vectorPlan) => rasters.filter((id) => imageLayerShown(id, bg, vectorPlan));
+
+  assert.deepEqual(shown("plan", false), ["plan"]);
+  assert.deepEqual(shown("plan", true), []);
+  assert.deepEqual(shown("noms", false), ["ortho"]);
+  assert.deepEqual(shown("noms", true), ["ortho"]);
+  assert.deepEqual(shown("express", false), ["ortho", "express"]);
+  assert.deepEqual(shown("express", true), ["ortho", "express"]);
+  assert.deepEqual(shown("ofm", false), []);
+  assert.deepEqual(shown("ortho", true), ["ortho"]);
+  assert.deepEqual(shown("mnt", false), ["mnt"]);
+  assert.deepEqual(shown("mns", false), ["mns"]);
+  assert.deepEqual(shown("mnh", false), ["mnh"]);
+});
+
+test("carte-styles.js : scaledSize sur nombres, stops et expressions MapLibre", () => {
+  assert.equal(scaledSize(10, 1.5), 15);
+  assert.equal(scaledSize(10), 10 * NAMES_SCALE);
+
+  const stopsSpec = { base: 1.5, stops: [[10, 10], [16, 20]] };
+  assert.deepEqual(scaledSize(stopsSpec, 1.5), { base: 1.5, stops: [[10, 15], [16, 30]] });
+  assert.deepEqual(stopsSpec.stops, [[10, 10], [16, 20]]);
+
+  assert.deepEqual(
+    scaledSize(["interpolate", ["linear"], ["zoom"], 10, 12, 16, ["get", "sz"]], 1.5),
+    ["interpolate", ["linear"], ["zoom"], 10, 18, 16, ["*", ["get", "sz"], 1.5]],
+  );
+  assert.deepEqual(
+    scaledSize(["step", ["zoom"], 10, 12, 14, 15, ["get", "sz"]], 2),
+    ["step", ["zoom"], 20, 12, 28, 15, ["*", ["get", "sz"], 2]],
+  );
+  assert.deepEqual(scaledSize(["get", "taille"], 1.5), ["*", ["get", "taille"], 1.5]);
+
+  assert.equal(scaledSize(null, 1.5), null);
+  assert.equal(scaledSize(undefined, 1.5), undefined);
+  assert.equal(scaledSize("auto", 1.5), "auto");
+});
+
+test("carte-styles.js : wmts, kind, admin, routes et baseStyle", () => {
+  const url = wmts("MA.COUCHE", "image/png");
+  for (const part of ["SERVICE=WMTS", "LAYER=MA.COUCHE", "FORMAT=image/png", "{z}", "{y}", "{x}"]) {
+    assert.ok(url.includes(part));
+  }
+
+  assert.deepEqual(kind("mesure", "visee"), ["in", ["get", "kind"], ["literal", ["mesure", "visee"]]]);
+
+  assert.equal(adminDataset({ layer: "commune" }, ADMIN_NEAR_ZOOM - 1), "ADMINEXPRESS-COG-CARTO-PE.LATEST");
+  assert.equal(adminDataset({ layer: "departement" }, ADMIN_NEAR_ZOOM - 1), "ADMINEXPRESS-COG-CARTO-PE.LATEST");
+  assert.equal(adminDataset({ layer: "commune" }, ADMIN_NEAR_ZOOM), "ADMINEXPRESS-COG.LATEST");
+  assert.equal(adminDataset({ layer: "epci" }, ADMIN_NEAR_ZOOM), "ADMINEXPRESS-COG-CARTO.LATEST");
+  assert.equal(adminDataset({ layer: "departement" }, ADMIN_NEAR_ZOOM), "ADMINEXPRESS-COG-CARTO.LATEST");
+
+  assert.deepEqual(
+    adminWidth(ADMIN_LEVELS[0], 2),
+    ["interpolate", ["linear"], ["zoom"], 5, 1.2 * 0.4 + 2 * 0.6, 10, 1.2 + 2],
+  );
+  assert.deepEqual(roadWidth(1.5), ["interpolate", ["linear"], ["zoom"], 8, 3, 12, 4, 19, 6]);
+  assert.deepEqual(
+    roadColor("cpx_numero"),
+    ["match", ["slice", ["coalesce", ["get", "cpx_numero"], ""], 0, 1],
+      ["A", "N"], "#e2001a", "D", "#ffd400", "M", "#00a3e0", ["C", "R"], "#ffffff", "#bdbdbd"],
+  );
+
+  const expressYear = EXPRESS_YEARS.at(-1);
+  const s1 = baseStyle({
+    tilesUrl: "https://ex/tiles/{z}/{x}/{y}.pbf",
+    expressYear,
+    background: "express",
+    vectorPlan: true,
+  });
+  assert.deepEqual(s1.sources.panoramax.tiles, ["https://ex/tiles/{z}/{x}/{y}.pbf"]);
+  assert.ok(s1.sources.express.tiles[0].includes(EXPRESS_LAYERS[expressYear]));
+  for (const level of ADMIN_LEVELS) assert.ok(`admin-${level.id}` in s1.sources);
+  for (const id of ["plan", "ortho", "express", "mnt", "mns", "mnh"]) {
+    const layer = s1.layers.find((l) => l.id === id);
+    assert.equal(layer?.layout.visibility, imageLayerShown(id, "express", true) ? "visible" : "none");
+  }
+
+  const s2 = baseStyle({
+    tilesUrl: "https://ex/tiles/{z}/{x}/{y}.pbf",
+    expressYear: EXPRESS_YEARS[0],
+    background: "plan",
+    vectorPlan: false,
+  });
+  assert.equal(s2.layers.find((l) => l.id === "plan")?.layout.visibility, "visible");
+  assert.equal(s2.layers.find((l) => l.id === "ortho")?.layout.visibility, "none");
+});
+
+test("couche.js : validation des couleurs custom (anti-XSS)", () => {
+  const payload = 'red"><img src=x onerror=alert(1)>';
+  assert.equal(Couche.clair(payload), "#cfcfcf");
+  assert.equal(Couche.clair(null), "#cfcfcf");
+  assert.equal(Couche.clair("#123"), "#cfcfcf");
+
+  // Unique
+  const uniq = [{ properties: { nom: "A" } }];
+  const legUniq = Couche.style(uniq, "", [], { tous: payload });
+  assert.equal(legUniq[0].couleur, "#66cc66");
+  assert.equal(uniq[0].properties._couleur, "#66cc66");
+  assert.equal(Couche.style(uniq, "", [], { tous: 123 })[0].couleur, "#66cc66");
+  assert.equal(Couche.style(uniq, "", [], null)[0].couleur, "#66cc66");
+
+  // Catégories et propriétés héritées
+  const cats = [{ properties: { k: "x" } }, { properties: { k: "" } }];
+  const legCat = Couche.style(cats, "k", [], { "= x": "javascript:alert(1)", vide: "expression(alert(1))" });
+  assert.match(legCat[0].couleur, /^#[0-9a-f]{6}$/i);
+  assert.equal(legCat[0].couleur, "#e41a1c");
+  assert.equal(legCat[1].couleur, "#9e9e9e");
+  assert.equal(cats[0].properties._couleur, "#e41a1c");
+  assert.equal(cats[1].properties._couleur, "#9e9e9e");
+
+  // Dégradé
+  const ramp = Array.from({ length: 11 }, (_, i) => ({ properties: { v: i } }));
+  const legRamp = Couche.style(ramp, "v", [], { min: payload, max: "#gggggg" });
+  assert.equal(legRamp[0].couleur, "#ffffb2");
+  assert.equal(legRamp[1].couleur, "#bd0026");
+  assert.ok(ramp.every((f) => /^#[0-9a-f]{6}$/i.test(f.properties._couleur)));
 });

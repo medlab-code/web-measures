@@ -3,10 +3,12 @@
 """Essais rapides des calculs propres à l'application (py/web_app.py), sans navigateur ni réseau :
 python3 -m unittest discover -s tests (quelques secondes). Pyodide est remplacé par un faux module."""
 
+import csv
+import io
+import json
 import math
 import re
 import sys
-import json
 import types
 import unittest
 from pathlib import Path
@@ -105,6 +107,35 @@ class SurfaceCarte(unittest.TestCase):
         self.assertIn("100,0 m²", [f["properties"]["label"] for f in json.loads(a.map_geojson())["features"]])
         a.undo()
         self.assertEqual(a.map_lengths, [])
+
+
+class ExportCsv(unittest.TestCase):
+    """Export CSV des mesures (App.export_csv) : colonnes lieu et lien_photo en fin de tableau."""
+
+    def test_lieu_et_lien_photo(self):
+        a = App(lambda *args: None)
+        lon, lat = 5.041234, 47.321987
+        a.add_nose_width(lon, lat, 5.0413, 47.3220, 6.8, 0.12, "photo-uuid-1", "vue du dessus")
+        a.add_map_area(json.dumps([[5.0, 47.0], [5.0001, 47.0], [5.0001, 47.0001]]))
+
+        old_api = host.api_url
+        try:
+            host.api_url = "https://api.panoramax.xyz/api"
+            places = json.dumps({f"{lon:.5f},{lat:.5f}": "D905 – PR 12 +0100 ; Semur-en-Auxois"})
+            rows = list(csv.reader(io.StringIO(a.export_csv(places), newline=""), delimiter=";"))
+            header = rows[0]
+            self.assertEqual(header[-2:], ["lieu", "lien_photo"])
+            i_lieu, i_lien = header.index("lieu"), header.index("lien_photo")
+            self.assertEqual(rows[1][i_lieu], "D905 – PR 12 +0100 ; Semur-en-Auxois")
+            self.assertEqual(rows[1][i_lien], "https://api.panoramax.xyz/#focus=pic&pic=photo-uuid-1")
+            self.assertEqual((rows[2][i_lieu], rows[2][i_lien]), ("", ""))
+
+            host.api_url = "https://panoramax.ign.fr/api"
+            rows_ign = list(csv.reader(io.StringIO(a.export_csv(), newline=""), delimiter=";"))
+            self.assertEqual(rows_ign[1][i_lien], "https://panoramax.ign.fr/#focus=pic&pic=photo-uuid-1")
+            self.assertEqual(rows_ign[1][i_lieu], "")
+        finally:
+            host.api_url = old_api
 
 
 class LargeurVisionneuse(unittest.TestCase):
@@ -832,7 +863,7 @@ class BordsCarrefour(unittest.TestCase):
 
 
 class BordsCas(unittest.TestCase):
-    """Cas types des bords de route sur terrain synthétique (piste P1 de docs/analyses/pistes-profil.md)."""
+    """Cas types des bords de route sur terrain synthétique."""
 
     TWIN = (([(11.0, -200.0), (11.0, 200.0)], 7.0),)  # autre chaussée à droite, axe à 11 m
 

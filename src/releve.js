@@ -412,7 +412,7 @@ const Releve = {
     // Dossier de travail : tout ce qui est gardé dans ce navigateur en un fichier (couche et réglages, relevé, calage,
     // favoris, modèles de champs, photo ouverte), pour passer la main ou sauvegarder la séance. Sans les mesures :
     // reprises en lecture seule, elles n'avaient pas de sens (second bord d'une largeur affiché seul, 15/11/2026) ; à y
-    // mettre avec leur reprise modifiable (pour plus tard, docs/analyses/pistes-partage.md). Réglages personnels non repris.
+    // mettre avec leur reprise modifiable (pour plus tard, docs/analyses/SYNTHESE.md). Réglages personnels non repris.
     const DOSSIER_FORMAT = "web-measures/dossier";
     const releveCount = () => JSON.parse(etat.app.releve_json()).points.length;
     const calibrationCount = (c) => ["verticals", "landmarks", "heights", "auto"].reduce((t, k) => t + Object.keys(c?.[k] || {}).length, 0);

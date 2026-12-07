@@ -479,8 +479,21 @@ const Choix = {
         return;
       }
       etat.mapWindow = win;
-      // Styles de la page (feuilles d'un autre site, illisibles ici : reprises par leur lien)
+      // Styles de la page (feuilles d'un autre site reprises par leur lien avec SRI/CORS : leurs @font-face gardent
+      // ainsi leurs URL relatives intactes)
+      const appendLink = (sheet) => {
+        const node = sheet.ownerNode;
+        win.document.head.append(Object.assign(win.document.createElement("link"), {
+          rel: "stylesheet", href: sheet.href,
+          ...(node?.crossOrigin && { crossOrigin: node.crossOrigin }),
+          ...(node?.integrity && { integrity: node.integrity }),
+        }));
+      };
       for (const sheet of document.styleSheets) {
+        if (sheet.href && new URL(sheet.href, location.href).origin !== location.origin) {
+          appendLink(sheet);
+          continue;
+        }
         try {
           const style = win.document.createElement("style");
           // Règles du mode mobile (@media … max-width: 900px) laissées de côté : la fenêtre détachée est étroite (640 px au moins,
@@ -489,9 +502,7 @@ const Choix = {
             .map((rule) => rule.cssText).join("\n");
           win.document.head.append(style);
         } catch {
-          if (sheet.href) {
-            win.document.head.append(Object.assign(win.document.createElement("link"), { rel: "stylesheet", href: sheet.href }));
-          }
+          if (sheet.href) appendLink(sheet);
         }
       }
       win.document.title = "Carte · Mesures Panoramax";
