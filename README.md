@@ -95,7 +95,7 @@ rubrique « Précision ».
 
 ## Version
 
-**0.8.2** (06/12/2026) : fermeture sûre des `ImageBitmap`, file WFS atomique, caches LRU unifiés (`src/lru.js`), découpage modulaire de `carte.js`, `profil.js` et `web_chutes.py`, bus étendu à `notice` / `status` / `refresh` et tests unitaires Node sur les modules purs. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
+**0.8.3** (07/12/2026) : durcissement sécurité (validation des couleurs contre XSS, SRI SHA-384 sur les CDN, CSP et en-têtes `_headers` Cloudflare, filtrage de `dist/`), sauvegarde des recalages face à QGIS (`wm_recalages`), colonnes `lieu` et `lien_photo` dans l'export CSV, et tests unitaires Node sur `couche.js` et `carte-styles.js`. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
 
 ## Licence
 
