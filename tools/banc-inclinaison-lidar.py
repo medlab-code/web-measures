@@ -30,13 +30,13 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py"))
 
-import web_terrain
 from core import autotilt, calibration, host, metadata, precision, relief
 
 API = "https://panoramax.ign.fr/api"
 G5x16 = [(a, c) for a in (-2.5, -1.25, 0.0, 1.25, 2.5) for c in (-0.8, 0.0, 0.8)]
 G25 = [(a, c) for a in (-2.5, -1.25, 0.0, 1.25, 2.5) for c in (-1.5, -0.75, 0.0, 0.75, 1.5)]
-GRIDS = {"G15": calibration.LIDAR_GRID, "G5x16": G5x16, "G25": G25, "G55": web_terrain.GRID}
+G55 = [(a * 0.5, c) for a in range(-5, 6) for c in (-1.5, -0.8, 0.0, 0.8, 1.5)]
+GRIDS = {"G15": calibration.LIDAR_GRID, "G5x16": G5x16, "G25": G25, "G55": G55}
 MIN_GAP_GEOPF = 0.28  # s entre deux requêtes Géoplateforme (< 5 req/s)
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 

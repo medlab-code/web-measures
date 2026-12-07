@@ -36,8 +36,8 @@ const { log, sleep, soon, ready, expect, fail, fin } = Essai;
       await sleep(250);
     }
     const q = quality();
-    expect("inclinaison calée par le terrain", /inclinaison calée par le terrain, expérimental/.test(q), q);
-    const sigma = parseFloat((/expérimental \(±([\d,]+)°\)/.exec(q) || [])[1]?.replace(",", "."));
+    expect("inclinaison calée par le terrain", /inclinaison calée par le terrain/.test(q), q);
+    const sigma = parseFloat((/par le terrain \(±([\d,]+)°\)/.exec(q) || [])[1]?.replace(",", "."));
     expect("incertitude d'au moins 0,6°", sigma >= 0.6, String(sigma));
     log("calage : " + (doc.querySelector("#calage-photo")?.textContent || app.calibration_text?.() || ""));
     box.checked = false; box.dispatchEvent(new Event("change"));

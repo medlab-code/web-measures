@@ -2193,10 +2193,10 @@ class Parcours(unittest.TestCase):
         a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # 5 : verticales à seuil élargi, avant le roulis par défaut de la campagne
         self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("verticales (seuil élargi)", 0.4))
         self.assertNotIn("fallback", cal.tilt(pic))
-        core = a.pose._core_auto_tilt
-        a.pose._core_auto_tilt = lambda p: calibration.tilt_entry(self._up(-0.5), 0.6, "lidar")  # 4 : LiDAR, avant le seuil élargi
+        core = cal.auto_tilt
+        cal.auto_tilt = lambda p: calibration.tilt_entry(self._up(-0.5), 0.6, "lidar")  # 4 : LiDAR, avant le seuil élargi
         self.assertEqual(source(), "lidar")
-        a.pose._core_auto_tilt = core
+        cal.auto_tilt = core
         cal.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": {"up": self._up(1.0), "count": 5, "sigma": 0.2}, "lidar": None}
         self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("verticales", 0.2))  # 3
         cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))
@@ -2288,8 +2288,8 @@ class Parcours(unittest.TestCase):
         self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)  # CD21 monture haute : défaut de roulis +1°, tangage +0,2°
         self._route(pic, 3.0, 2.0)
         t = cal.tilt(pic)
-        self.assertEqual((t["source"], t["fallback"], t["sigma"]), ("route (LiDAR HD) + profil", True, 1.0))
-        self.assertEqual((t["sigma_pitch"], t["sigma_roll"]), (Pose.ROUTE_PITCH_SIGMA, Pose.ROUTE_ROLL_SIGMA))
+        self.assertEqual((t["source"], t["fallback"], t["sigma"]), ("route (LiDAR HD) + profil", True, 1.17))
+        self.assertEqual((t["sigma_pitch"], t["sigma_roll"]), (0.5, 1.17))
         for got, want in zip(t["up"], self._ground_up(3.0, 2.0, pitch=0.2, defect=1.0)):
             self.assertAlmostEqual(got, want, places=5)  # la vue du dessus par la route : la même verticale, à la précision des angles près
         pitch, roll = calibration.tilt_components(t["up"], 0.0)
@@ -2341,7 +2341,7 @@ class Parcours(unittest.TestCase):
         self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")  # sans lecture
         self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45})))  # la lecture arrive
         t = cal.tilt(pic)
-        self.assertEqual((t["source"], t["sigma"], t["sigma_pitch"]), ("tangage lu sur les raccords", 1.0, Pose.RACCORD_PITCH_SIGMA))
+        self.assertEqual((t["source"], t["sigma"], t["sigma_pitch"]), ("tangage lu sur les raccords", 1.17, Pose.RACCORD_PITCH_SIGMA))
         self.assertNotIn("fallback", t)
         for got, want in zip(t["up"], self._ground_up(3.0, 2.0, pitch=0.45, defect=1.0)):  # +0,45° lu, sans le +0,2° du profil
             self.assertAlmostEqual(got, want, places=5)
@@ -2415,6 +2415,20 @@ class Parcours(unittest.TestCase):
             "lidar": [0.5, 0.0], "lidar_source": "LiDAR HD", "relief": {"reasons": []},
         })
         self.assertEqual(a.calibration.tilt("p_tgt")["source"], "lidar")
+
+    def test_set_terrain_relay_injects_and_clears(self):
+        """Relais terrain : décocher retire les références injectées (relay_pics) de calibration.auto et invalide _models."""
+        a = self.app
+        entry = {"sequence": "seq_relay", "heading": 0.0,
+                 "verticals": {"up": list(calibration.up_from_components(1.0, 0.0, 0.0)), "count": 40, "sigma": 0.1},
+                 "lidar": [0.5, 0.0], "lidar_source": "LiDAR HD"}
+        a.pose.relay_pics.add("p_rel")
+        a.pose.relay_entries["p_rel"] = entry
+        a.pose.set_terrain_relay(True)
+        self.assertIn("p_rel", a.calibration.auto)
+        a.pose.set_terrain_relay(False)
+        self.assertNotIn("p_rel", a.calibration.auto)
+        self.assertEqual(a.calibration._models, {})
 
     def test_roulis_par_defaut_hors_campagne(self):
         """Hors CD21 : défaut 0, la part du dévers seule ; sans dévers disponible, rien (rang 7)."""

@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Pose de la caméra, sortie de web_app.py : inclinaison automatique (raison d'un échec, ticket #29), inclinaison par le
-terrain hors agglomération (expérimentale, web_terrain), monture et défaut de roulis du producteur, pose de la vue du
-dessus (src/dessus.js : photo affichée, voisines, photos à deux pas). Composant de web_app.App (self.pose)."""
+"""Pose de la caméra, sortie de web_app.py : inclinaison automatique (raison d'un échec, ticket #29),
+relais terrain hors agglomération (injection de références dans calibration.auto), monture et défaut de
+roulis du producteur, pose de la vue du dessus (src/dessus.js : photo affichée, voisines, photos à deux pas).
+Composant de web_app.App (self.pose)."""
 
 import json
 import math
@@ -12,7 +13,6 @@ from urllib.parse import urlencode
 import web_host
 import web_largeur
 import web_profils
-import web_terrain
 import web_tilt
 from core import (
     autotilt,
@@ -57,23 +57,21 @@ class Pose:
         self.app = app
         self.tilt_reasons = {}  # photo -> raison de l'échec de l'inclinaison automatique (web_tilt)
         self.terrain_relay = False  # option « Inclinaison par le terrain hors agglomération »
-        self.relay_tilts = {}  # photo -> inclinaison estimée par le terrain (web_terrain)
-        self.relay_pending = {}  # photo -> étape en cours de l'estimation par le terrain
-        self.relay_failed = {}  # photo -> raison de l'échec de l'estimation par le terrain
-        self.relay_models = {}  # séquence -> état ou modèle appris pour le relais terrain
+        self.relay_pics = set()  # photos de village injectées par le relais dans calibration.auto
+        self.relay_entries = {}  # photo -> entrée auto du relais (conservée quand l'option est décochée)
+        self.relay_pending = {}  # photo -> étape en cours de la recherche de références
+        self.relay_failed = {}  # photo -> raison de l'échec de la recherche de références
+        self.relay_models = {}  # séquence -> état de recherche des références
         self.birdeye_items = []  # voisines de la vue du dessus (fiches STAC)
         self.birdeye_far_items = []  # photos à deux pas de la vue du dessus (fiches STAC)
         self.birdeye_loose = {}  # photo -> verticales à seuil élargi pour la vue du dessus (ou None en cours)
         self.birdeye_checks = (autotilt.TiltChecker(), autotilt.TiltChecker())
-        self._core_auto_tilt = None
         if app is not None:
             app.tilts.run = self._run_tilt
             for checker in (app.tilts, *self.birdeye_checks):
                 checker.relief = autotilt.fetch_relief
             for checker in self.birdeye_checks:
                 checker.roads = app.roads
-            self._core_auto_tilt = app.calibration.auto_tilt
-            app.calibration.auto_tilt = self._auto_tilt
             app.calibration.ground_tilt = self._ground_tilt
             app.calibration.seam_tilt = self._seam_tilt
             app.calibration.loose_tilt = self._loose_tilt
@@ -171,8 +169,6 @@ class Pose:
             elif source.startswith("clics + "):
                 how = "à la main et par {} ({})".format(
                     "les verticales de la photo" if source.endswith("verticales") else "le terrain", sigma)
-            elif source == "terrain web":
-                how = f"par le terrain, expérimental ({sigma})"
             else:
                 how = "par {} ({})".format("les verticales de la photo" if source == "verticales" else "le terrain", sigma)
                 if source == "verticales" and self._verticals_fragile(pic):
@@ -205,28 +201,35 @@ class Pose:
     RELAY_NATURES = ("Lieu-dit habité", "Quartier")
 
     def set_terrain_relay(self, on):
-        """Option « Inclinaison par le terrain hors agglomération » : cochée, calcul lancé pour la photo
-        affichée si ses verticales ont déjà échoué ; mesures recalculées dans les deux sens."""
+        """Option « Inclinaison par le terrain hors agglomération » : cochée, réinjecte les
+        références déjà trouvées ou lance la recherche pour la photo affichée ; décochée, retire
+        les références injectées de calibration.auto et invalide le cache de modèle."""
         self.terrain_relay = bool(on)
-        if self.terrain_relay and self.app.item and self.app.item.get("id") in self.tilt_reasons:
-            self._relay(self.app.item)
+        cal = self.app.calibration
+        if not self.terrain_relay:
+            for pid in self.relay_pics:
+                cal.auto.pop(pid, None)
+            cal._models.clear()
+        else:
+            for pid, entry in self.relay_entries.items():
+                if pid in self.relay_pics:
+                    cal.auto[pid] = entry
+            cal._models.clear()
+            if self.app.item and self.app.item.get("id") in self.tilt_reasons:
+                self._relay(self.app.item)
         self.app._calibration_changed()
         self.app.notify()
         return self.app.status()
 
-    def _auto_tilt(self, pic):
-        """Calibration.auto_tilt : celle du cœur (verticales, modèle LiDAR du cœur), sinon, l'option
-        cochée, l'inclinaison par le terrain de la page (jamais sur un pont : LiDAR du sol sous l'ouvrage)."""
-        tilt = self._core_auto_tilt(pic)
-        if tilt is None and self.terrain_relay and pic not in self.app.calibration.bridge_pics:
-            tilt = self.relay_tilts.get(pic)
-        return tilt
-
     def _relay(self, item):
-        """Inclinaison par le terrain de la photo item (fiche STAC) : terrain sous elle, puis modèle de
-        sa séquence ; rangée dans relay_tilts, ou la raison de l'échec dans relay_failed."""
+        """Inclinaison par le terrain de la photo item (fiche STAC) : s'assure de sa pente
+        LiDAR HD dans calibration.auto, puis cherche les références de sa séquence."""
         pic = item.get("id")
-        if not pic or pic in self.relay_tilts or pic in self.relay_pending:
+        seq = item.get("collection")
+        if not pic or not seq or pic in self.relay_pending:
+            return
+        cal = self.app.calibration
+        if cal.lidar_model(seq) is not None and (cal.auto.get(pic) or {}).get("lidar_source") == "LiDAR HD":
             return
         self.relay_failed.pop(pic, None)
         self.relay_pending[pic] = "terrain sous la photo"
@@ -239,15 +242,23 @@ class Pose:
         def got_own(entry, reason):
             if entry is None:
                 return failed(reason)
+            cur = cal.auto.get(pic) or {}
+            if not cur.get("lidar") or cur.get("lidar_source") != "LiDAR HD":
+                cal.set_auto(pic, {**cur, "sequence": seq, "heading": entry["heading"],
+                                   "lidar": list(entry["slopes"]), "lidar_source": "LiDAR HD"})
+            if cal.lidar_model(seq) is not None:
+                self.relay_pending.pop(pic, None)
+                self.app._calibration_changed({pic})
+                self.app.notify()
+                return
             self.relay_pending[pic] = "photos de référence de la séquence"
             self.app.notify()
-            self._sequence_model(item, lambda m, why: got_model(entry, m, why))
+            self._sequence_model(item, lambda ok, why: got_model(ok, why))
 
-        def got_model(entry, m, reason):
-            if m is None:
+        def got_model(ok, reason):
+            if not ok:
                 return failed(reason)
             self.relay_pending.pop(pic, None)
-            self.relay_tilts[pic] = web_terrain.predict(m, entry["slopes"], entry["heading"])
             self.app._calibration_changed({pic})
             self.app.notify()
 
@@ -526,7 +537,7 @@ class Pose:
         cross, why = self._cross_slope(pic)
         if cross is None:
             return defect, None, why
-        return defect, 0.0 - math.degrees(math.atan(self.ROLL_SHARE * math.tan(math.radians(cross)))), ""
+        return defect, 0.0 - calibration.lidar_roll(cross, self.ROLL_SHARE), ""
 
     def _roll_default(self, item, pic):
         """Roulis du véhicule par défaut (degrés, positif : penché à droite) = défaut du profil de campagne + part du dévers du LiDAR
@@ -633,33 +644,39 @@ class Pose:
             return None, None, "pont proche"
         return float(entry["lidar"][0]), cross, ""
 
-    def _route_up(self, pic, item, pitch, slope, sigma_pitch, source):
+    def _route_sigmas(self, item, pitch_sigma_override=None):
+        """Incertitudes (sigma_pitch, sigma_roll) en quadrature pour la route (terrain + profil ou raccords)."""
+        profile = self._profile(item)
+        roll_s = profile["roll_sigma"] if profile else web_profils.ROLL_SIGMA_DEFAULT
+        sigma_roll = round(math.hypot(calibration.LIDAR_MIN_SIGMA_ROLL, roll_s), 2)
+        if pitch_sigma_override is not None:
+            sigma_pitch = pitch_sigma_override
+        else:
+            _, pitch_s = self._pitch_default(item)
+            sigma_pitch = round(math.hypot(calibration.LIDAR_MIN_SIGMA_PITCH, pitch_s), 2) if pitch_s is not None else self.ROUTE_PITCH_SIGMA
+        return sigma_pitch, sigma_roll
+
+    def _route_up(self, pic, item, pitch, slope, source, pitch_sigma_override=None):
         """Inclinaison tirée de la route (tilt_entry, repérée « fallback ») : tangage = pente LiDAR HD + `pitch` (tangentes ajoutées, comme
         groundUp de src/dessus.js), roulis = défaut du profil + part du dévers (_roll_default)."""
         roll = self._roll_default(item, pic)
         axis = self.app._axis(item)
         axis = self._heading_of(item) if axis is None else axis
         forward = math.degrees(math.atan(math.tan(math.radians(slope)) + math.tan(math.radians(pitch))))
+        sigma_pitch, sigma_roll = self._route_sigmas(item, pitch_sigma_override)
         return calibration.tilt_entry(calibration.up_from_components(forward, roulis_vehicule_depuis_camera(roll), axis or 0.0),
-                                      max(sigma_pitch, self.ROUTE_ROLL_SIGMA), source, fallback=True, pitch=forward, roll=roll,
-                                      sigma_pitch=sigma_pitch, sigma_roll=self.ROUTE_ROLL_SIGMA)
+                                      max(sigma_pitch, sigma_roll), source, fallback=True, pitch=forward, roll=roll,
+                                      sigma_pitch=sigma_pitch, sigma_roll=sigma_roll)
 
     def _campaign_tilt(self, pic):
         """Rang 6 : route seule, repérée par « fallback » (pas une inclinaison calée), le véhicule penché par rapport au cap de l'axe de la
         séquence (ou de la photo) ; le cœur la reçoit dans sa convention (roulis_vehicule_depuis_camera). Même effet que groundUp de
-        src/dessus.js. Deux cas :
-        - « route (LiDAR HD) + profil » (_route_ground : sol LiDAR HD, pas de pont proche, relief non douteux) : tangage = pente LiDAR
-          sous la caméra + tangage du profil (0 sans), roulis = défaut du profil + ROLL_SHARE × dévers, incertitude ROUTE_PITCH_SIGMA
-          et ROUTE_ROLL_SIGMA ; la même inclinaison que la vue du dessus par la route (à la précision de la pente près : plan de 3 × 5
-          points ici, 11 × 7 là-bas) ;
-        - sinon « roulis de campagne » : roulis par défaut (_roll_default : défaut de campagne + part du dévers du LiDAR HD ; None s'il vaut
-          0 sans dévers disponible, sauf tangage de campagne), tangage de la campagne (_pitch_default, 0 sans profil ; la pente de la route
-          n'y est pas lue : incertitude UNCALIBRATED, au moins celle du roulis)."""
+        src/dessus.js."""
         item = self._item_of(pic)
         slope, _, _ = self._route_ground(pic)
         pitch, pitch_sigma = self._pitch_default(item)
         if slope is not None:
-            return self._route_up(pic, item, pitch, slope, self.ROUTE_PITCH_SIGMA, self.ROUTE_SOURCE)
+            return self._route_up(pic, item, pitch, slope, self.ROUTE_SOURCE)
         defect, share, _ = self._roll_parts(item, pic)
         profile = self._profile(item)
         if not defect and share is None and not pitch:
@@ -682,7 +699,7 @@ class Pose:
         slope, _, _ = self._route_ground(pic)
         if slope is None:
             return None
-        tilt = self._route_up(pic, self._item_of(pic), read, slope, self.RACCORD_PITCH_SIGMA, self.SEAM_SOURCE)
+        tilt = self._route_up(pic, self._item_of(pic), read, slope, self.SEAM_SOURCE, self.RACCORD_PITCH_SIGMA)
         return {k: v for k, v in tilt.items() if k not in ("fallback", "pitch", "roll")}
 
     def _set_loose(self, pic, loose):
@@ -693,13 +710,13 @@ class Pose:
 
     def _terrain_of(self, item, done):
         """Terrain sous la photo item : done({slopes, heading}, None), ou done(None, raison). Grille
-        LiDAR HD (web_terrain.grid_points), une requête."""
+        LiDAR HD unifiée du cœur (calibration.lidar_points, 15 pts)."""
         try:
             lon, lat = (float(v) for v in item["geometry"]["coordinates"][:2])
             heading = float(self._heading_of(item))
         except (KeyError, TypeError, ValueError):
             return done(None, "position ou cap de la photo inconnus")
-        points = web_terrain.grid_points(lon, lat, heading)
+        points = calibration.lidar_points(lon, lat, heading)
 
         def got_ground(data, error):
             if error:
@@ -712,7 +729,7 @@ class Pose:
                 return self.app.roads.when_ready(lambda: got_ground(data, error))
             if sections:  # points sous l'emprise d'un pont voisin écartés (le terrain y est le sol sous l'ouvrage)
                 z = [None if m else h for m, h in zip(roads.deck_mask(sections, lon, lat, heading, points), z)]
-            found = web_terrain.slopes(z)
+            found = calibration.lidar_slopes(z)
             if found is None:
                 return done(None, "LiDAR HD sous l'ouvrage voisin : trop peu de points gardés")
             done({"slopes": found, "heading": heading}, None)
@@ -720,49 +737,50 @@ class Pose:
         host.fetch_json(precision.lidar_url(points, precision.LIDAR_RESOURCE), got_ground, timeout_ms=15000)
 
     def _sequence_model(self, item, done):
-        """Modèle de la séquence de item (web_terrain.model) : done(modèle, None) ou done(None, raison).
-        Cherché une fois par séquence, les demandes suivantes attendent le même calcul."""
+        """Cherche des références de village pour la séquence de item et les injecte dans
+        calibration.auto jusqu'à ce que calibration.lidar_model(seq) réussisse."""
         seq = item.get("collection")
         s = self.relay_models.get(seq)
         if s is None:
-            s = self.relay_models[seq] = {"waiting": [done], "refs": [], "tried": 0, "zones": None}
+            s = self.relay_models[seq] = {"waiting": [done], "refs": 0, "tried": 0, "zones": None}
             self._find_refs(item, s)
         elif "waiting" in s:
             s["waiting"].append(done)
         else:
-            done(s["model"], s["reason"])
+            done(s["ok"], s["reason"])
 
     def _find_refs(self, item, s):
         """Références de la séquence (s, voir _sequence_model) : jusqu'à RELAY_PER_ZONE photos par zone
-        d'habitation (réparties dans la zone), des zones les plus proches aux plus lointaines, calées
-        par leurs verticales, jusqu'à web_terrain.MIN_REFS réussies ou RELAY_TRIES analysées."""
+        d'habitation, injectées dans calibration.auto jusqu'à ce que calibration.lidar_model(seq)
+        soit prêt (ou RELAY_TRIES analysées)."""
         lon, lat = (float(v) for v in item["geometry"]["coordinates"][:2])
         seq = item.get("collection")
+        cal = self.app.calibration
 
         def progress():
             text = "photos de référence : {} calée{} sur {} analysée{}".format(
-                len(s["refs"]), "s" if len(s["refs"]) > 1 else "", s["tried"], "s" if s["tried"] > 1 else "")
+                s["refs"], "s" if s["refs"] > 1 else "", s["tried"], "s" if s["tried"] > 1 else "")
             for p in self.relay_pending:
                 self.relay_pending[p] = text
             self.app.notify()
 
         def finish(reason):
-            s["model"] = web_terrain.model(s["refs"])
-            s["reason"] = None if s["model"] else reason
+            s["ok"] = cal.lidar_model(seq) is not None
+            s["reason"] = None if s["ok"] else reason
             for cb in s.pop("waiting"):
-                cb(s["model"], s["reason"])
+                cb(s["ok"], s["reason"])
 
         queue = []  # photos de la zone en cours, à analyser
 
         def next_zone():
-            if len(s["refs"]) >= web_terrain.MIN_REFS:
+            if cal.lidar_model(seq) is not None:
                 return finish(None)
             if queue and s["tried"] < self.RELAY_TRIES:
                 return analyse(queue.pop(0))
             if s["tried"] >= self.RELAY_TRIES or not s["zones"]:
                 return finish("{} photo{} de village calée{} sur {} (il en faut {})".format(
-                    len(s["refs"]), "s" if len(s["refs"]) > 1 else "", "s" if len(s["refs"]) > 1 else "",
-                    s["tried"], web_terrain.MIN_REFS))
+                    s["refs"], "s" if s["refs"] > 1 else "", "s" if s["refs"] > 1 else "",
+                    s["tried"], calibration.LIDAR_MIN_PHOTOS))
             ring, (clon, clat) = s["zones"].pop(0)
             host.fetch_json(metadata.search_url(clon, clat, self.RELAY_ZONE, 100, seq, host.api_url),
                             lambda data, error: got_photos(ring, clon, clat, data, error), timeout_ms=15000)
@@ -793,13 +811,18 @@ class Pose:
             web_host.run_task(web_tilt.estimate, (bytes(data), heading), lambda res: got_verticals(f, heading, res))
 
         def got_verticals(f, heading, res):
-            if not res or "reason" in res:
+            if not res or "reason" in res or res.get("fragile"):
                 return next_zone()
-            forward, right = calibration.tilt_components(res["up"], heading)
 
             def got_ground(entry, reason):
                 if entry is not None:
-                    s["refs"].append(dict(entry, forward=forward, right=right))
+                    fid = f["id"]
+                    auto_entry = {"sequence": seq, "heading": heading, "verticals": res,
+                                  "lidar": list(entry["slopes"]), "lidar_source": "LiDAR HD"}
+                    self.relay_entries[fid] = auto_entry
+                    self.relay_pics.add(fid)
+                    cal.set_auto(fid, auto_entry)
+                    s["refs"] += 1
                     progress()
                 next_zone()
             self._terrain_of(f, got_ground)
