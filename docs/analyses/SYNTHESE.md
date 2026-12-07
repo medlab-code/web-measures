@@ -67,5 +67,5 @@ L'import commun par glisser-déposer et détection de contenu, les noms de fichi
 - **Reprise modifiable des mesures** dans le dossier de travail (actuellement reprises en lecture seule comme résultats précédents, car `App` devrait sérialiser/rejouer l'ensemble des visées et réglages).
 - **Export inventaire CSV** (une ligne par mesure avec route, PR, valeur ± incertitude, date et lien Panoramax) et **export GeoPackage multi-tables** (via `sql.js`) pour QGIS.
 
-### Risque connu (QGIS / GeoJSON)
-Les recalages d'objets sont stockés dans le GeoJSON hors des attributs (membre `recalages` du `Feature`), que QGIS ignore à l'enregistrement : modifier puis réenregistrer une couche dans QGIS supprime ses recalages (contrairement aux colonnes attributaires `verif` et `verif_note`, qui sont conservées).
+### Protection face à QGIS (GeoJSON / attributs)
+Les recalages d'objets sont stockés au niveau du `Feature` (`recalages`) et doublés dans l'attribut masqué `wm_recalages` de `properties` à l'export/enregistrement, afin de survivre à un réenregistrement sous QGIS et d'être relus automatiquement à l'import (`Couche.read`). Seuls les formats sans champs texte longs (Shapefile tronquant à 254 caractères) nécessitent de passer par le GeoJSON ou GeoPackage pour garder des recalages volumineux.

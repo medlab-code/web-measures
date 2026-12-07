@@ -1248,10 +1248,33 @@ import { pourUtilisateur } from "./erreurs.js";
   // Exports ----------------------------------------------------------------------------------
 
 
+  /** Lieux (Lieu.describe) des points de départ uniques du GeoJSON des mesures, bornés dans le temps. */
+  async function csvPlaces(geojsonText) {
+    const out = {};
+    const features = JSON.parse(geojsonText || "{}").features || [];
+    const points = new Map();
+    for (const f of features) {
+      const c = f?.geometry?.type === "Point" ? f.geometry.coordinates
+        : f?.geometry?.type === "LineString" ? f.geometry.coordinates?.[0] : null;
+      if (!c || c.length < 2) continue;
+      const key = `${Number(c[0]).toFixed(5)},${Number(c[1]).toFixed(5)}`;
+      if (!points.has(key)) points.set(key, [Number(c[0]), Number(c[1]), f.properties?.photo_ref]);
+    }
+    const deadline = new Promise((resolve) => setTimeout(resolve, 600));
+    await Promise.race([Promise.all([...points.entries()].map(async ([key, [lon, lat, ref]]) => {
+      try {
+        const res = await Lieu.describe(lon, lat, ref && ref === etat.photo?.id ? etat.photo : null);
+        if (res?.text) out[key] = res.text;
+      } catch { /* lieu indisponible */ }
+    })), deadline]);
+    return out;
+  }
+
   $("#csv").addEventListener("click", async () => {
     try {
       const geojson = etat.app.export_geojson();
-      if (await download("\ufeff" + etat.app.export_csv(), await exportName("mesures", "csv", true), "text/csv")) etat.exported = geojson;
+      const [places, name] = await Promise.all([csvPlaces(geojson), exportName("mesures", "csv", true)]);
+      if (await download("\ufeff" + etat.app.export_csv(JSON.stringify(places)), name, "text/csv")) etat.exported = geojson;
       saveResults();
       showResultsInfo();
     } catch (error) {

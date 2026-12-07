@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { Bus, createHub } from "../src/bus.js";
+import { Couche } from "../src/couche.js";
 import { ErreurClaire, echec, pourUtilisateur } from "../src/erreurs.js";
 import { lruGet, lruSet } from "../src/lru.js";
 import { metresBetween } from "../src/panoramax-api.js";
@@ -271,4 +272,42 @@ test("erreurs.js : ErreurClaire, pourUtilisateur et echec", () => {
   } finally {
     console.warn = origWarn;
   }
+});
+
+test("couche.js : restauration wm_recalages après passage dans QGIS", () => {
+  const picId = "11111111-1111-1111-1111-111111111111";
+  const seqId = "22222222-2222-2222-2222-222222222222";
+  const rec = { [picId]: { decalage: [0.1, -0.05], position: [5.0, 47.0], sequence: seqId } };
+
+  // 1. GeoJSON réenregistré par QGIS (recalages racine supprimé, wm_recalages gardé dans properties)
+  const qgis = Couche.read(JSON.stringify({
+    type: "FeatureCollection",
+    features: [{
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [5.0, 47.0] },
+      properties: { nom: "Panneau", verif: "vérifié", wm_recalages: JSON.stringify(rec) },
+    }],
+  }));
+  assert.deepEqual(qgis.features[0].recalages, rec);
+  assert.equal("wm_recalages" in qgis.features[0].properties, false);
+  assert.deepEqual(qgis.columns, ["nom", "verif"]);
+
+  // 2. Présence simultanée de recalages racine et wm_recalages : racine prioritaire, attribut masqué retiré
+  const both = Couche.read(JSON.stringify({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [5.0, 47.0] },
+    recalages: rec,
+    properties: { wm_recalages: JSON.stringify({ [picId]: { decalage: [0.9, 0.9] } }) },
+  }));
+  assert.deepEqual(both.features[0].recalages, rec);
+  assert.equal("wm_recalages" in both.features[0].properties, false);
+
+  // 3. Attribut wm_recalages corrompu : ignoré sans exception et supprimé
+  const bad = Couche.read(JSON.stringify({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [5.0, 47.0] },
+    properties: { nom: "Borne", wm_recalages: "{invalide" },
+  }));
+  assert.equal(bad.features[0].recalages, undefined);
+  assert.deepEqual(bad.columns, ["nom"]);
 });

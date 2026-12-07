@@ -68,6 +68,15 @@ const Couche = (() => {
     return kept.length ? Object.fromEntries(kept) : undefined;
   }
 
+  function parseRecalages(raw) {
+    if (!raw) return undefined;
+    try {
+      return recalages(typeof raw === "string" ? JSON.parse(raw) : raw);
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
    * GeoJSON (texte) lu : { features (WGS 84, géométrie non vide, recalages gardés), columns (noms des
    * attributs), crs }.
@@ -84,11 +93,16 @@ const Couche = (() => {
     // Altitude z gardée (NGF) : l'objet y est dessiné ; sans elle, posé sur le sol LiDAR HD
     const keepZ = (xy, z) => (Number.isFinite(z) ? [...xy, z] : xy);
     const convert = crs === "lambert93" ? ([x, y, z]) => keepZ(lambert93([x, y]), z) : ([x, y, z]) => keepZ([x, y], z);
-    const out = features.map((f, i) => ({
-      type: "Feature", id: i, properties: { ...(f.properties || {}) },
-      geometry: { type: f.geometry.type, coordinates: mapCoords(f.geometry.coordinates, convert) },
-      ...(recalages(f.recalages) && { recalages: recalages(f.recalages) }),
-    }));
+    const out = features.map((f, i) => {
+      const properties = { ...(f.properties || {}) };
+      const saved = recalages(f.recalages) || parseRecalages(properties.wm_recalages);
+      delete properties.wm_recalages;
+      return {
+        type: "Feature", id: i, properties,
+        geometry: { type: f.geometry.type, coordinates: mapCoords(f.geometry.coordinates, convert) },
+        ...(saved && { recalages: saved }),
+      };
+    });
     const columns = [...new Set(out.flatMap((f) => Object.keys(f.properties)))];
     return { features: out, columns, crs };
   }
