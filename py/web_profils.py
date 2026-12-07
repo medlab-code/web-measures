@@ -74,17 +74,17 @@ CAMPAIGN_PROFILES = (
                    "ce jour-là ; normal ensuite (15/07, octobre) : caméra probablement repositionnée après le premier jour ; "
                    "tangage : flèches du 27/11/2026"},
     # 2026 : une seule séquence publiée (11/06/2026), d'où une fin au 12/06 (fin exclue) ; à étendre quand d'autres séquences 2026
-    # seront publiées. Mêmes niveaux que la Renault Clio 5 blanche 2025 ; roulis non mesuré en 2026, repris de 2025.
+    # seront publiées. Tangage et roulis mesurés le 07/12/2026 sur 33 photos verticales non fragiles de la séquence (tools/banc-inclinaison-lidar.py).
     {"id": "cd21-2026-renault-clio5-blanche", "outline": "clio5-blanche", "label": "CD21 2026, Renault Clio 5 blanche", "producer": FLEET_PRODUCER,
      "vehicle": "Renault Clio 5 blanche", "camera": "imajbox 360 HD, sur sangle",
-     "first": "2026-01-01", "end": "2026-06-12", "height": 1.93, "height_sigma": 0.05, "roll": 1.0, "roll_sigma": 1.0,
-     "pitch": 0.7, "pitch_sigma": 0.3,
+     "first": "2026-01-01", "end": "2026-06-12", "height": 1.93, "height_sigma": 0.05, "roll": 0.3, "roll_sigma": 0.4,
+     "pitch": 0.4, "pitch_sigma": 0.3,
      "method": "hauteur lue entre photos (parallaxe, 33 photos le 11/06/2026) : médiane 1,929 m, IC 95 % [1,888 ; 1,940] ; écart RTK − sol "
-               "médiane 1,94 m (69 photos) ; mêmes niveaux que la Renault Clio 5 blanche 2025 ; roulis non mesuré en 2026, repris de 2025 ; "
-               "tangage de la Renault Clio 5 blanche 2025, repris (même véhicule)",
-     "provenance": "étude du 27/11/2026, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 (11/06/2026, nord de Dijon) ; seule séquence 2026 "
-                   "publiée ; véhicule reconnu par l'auteur (Renault Clio 5 blanche, caméra à 1,94 m mesurée) ; dates de montage inconnues ; "
-                   "une seule sangle pour tous les véhicules (#75)"},
+               "médiane 1,94 m (69 photos) ; tangage (+0,40° ± 0,23°) et roulis (+0,32° ± 0,35° à 70 % du dévers) mesurés le 07/12/2026 "
+               "sur 33 photos verticales non fragiles (tools/banc-inclinaison-lidar.py)",
+     "provenance": "étude du 27/11/2026 et banc du 07/12/2026, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 (11/06/2026, nord de Dijon) ; "
+                   "seule séquence 2026 publiée ; véhicule reconnu par l'auteur (Renault Clio 5 blanche, caméra à 1,94 m mesurée) ; dates de "
+                   "montage inconnues ; une seule sangle pour tous les véhicules (#75)"},
 )
 
 

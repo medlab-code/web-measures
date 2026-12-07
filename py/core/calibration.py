@@ -47,11 +47,14 @@ REACH = 300.0  # portée du recalage (m) autour des photos qui l'ont servi : le 
 # roues) ; la grille atténue l'arrondi au centimètre des altitudes du service. Validé à
 # Pouilly-en-Auxois (imajbox, 18 photos) : 0,4° d'écart en long et 0,5° en travers avec les
 # verticales.
-LIDAR_ALONG, LIDAR_ACROSS = 1.5, 0.8
+LIDAR_ALONG, LIDAR_ACROSS = 2.5, 0.8
 LIDAR_GRID = [(a * LIDAR_ALONG, c * LIDAR_ACROSS) for a in (-1, -0.5, 0, 0.5, 1) for c in (-1, 0, 1)]
-LIDAR_MIN_PHOTOS = 3  # photos de la séquence calées par leurs verticales pour valider le modèle
+LIDAR_ROLL_SHARE = 0.7  # part du dévers prise en roulis (unifiée avec web_pose.ROLL_SHARE et src/dessus.js)
+LIDAR_MIN_PHOTOS = 3  # photos de la séquence calées par leurs verticales pour valider le modèle sans prior
 LIDAR_MAX_SIGMA = 0.8  # au-delà, la caméra ne suit pas le véhicule (portée à pied, stabilisée)
-LIDAR_MIN_SIGMA = 0.3
+LIDAR_MIN_SIGMA_PITCH = 0.4  # plancher tangage (degrés), calibré sur banc réel
+LIDAR_MIN_SIGMA_ROLL = 0.6  # plancher roulis (degrés), calibré sur banc réel
+LIDAR_MIN_SIGMA = LIDAR_MIN_SIGMA_ROLL
 # Confiance de l'inclinaison (tilt_confidence) : la source retenue et un témoin de l'autre famille (image / terrain) s'accordent
 # quand leurs écarts de tangage et de roulis restent sous max(plancher, TILT_AGREE_K · racine(σ1² + σ2²)). Planchers : écarts
 # médians observés entre image et terrain sur 33 photos (étude du 22/11/2026) : tangage 0,2 à 0,3° (au plus 1,07°), roulis 0,33 à
@@ -339,25 +342,70 @@ def lidar_slopes(z, grid=LIDAR_GRID, min_keep=LIDAR_MIN_KEEP):
     return math.degrees(math.atan(sa)), math.degrees(math.atan(sc))
 
 
-def lidar_model(entries):
+def lidar_roll(cross, share=LIDAR_ROLL_SHARE):
+    """Part du dévers LiDAR HD (degrés) convertie en roulis."""
+    return math.degrees(math.atan(share * math.tan(math.radians(cross))))
+
+
+def _lidar_entry_ok(entry):
+    """Vrai si l'entrée a une pente LiDAR HD utilisable (ni RGE ALTI ni relief douteux)."""
+    if not entry or not entry.get("lidar"):
+        return False
+    if entry.get("lidar_source") not in (None, "LiDAR HD"):
+        return False
+    return not (entry.get("relief") or {}).get("reasons")
+
+
+def _axis_posterior(obs, m0, s0, floor):
+    """Combine un a priori (m0, s0) et les écarts observés `obs` par moyenne pondérée 1/σ²."""
+    n = len(obs)
+    obs_mean = sum(obs) / n
+    obs_sd = math.sqrt(sum((x - obs_mean) ** 2 for x in obs) / max(n - 1, 1)) if n > 1 else 0.0
+    if s0 is None or s0 <= 0:
+        return obs_mean, max(obs_sd, floor if n >= LIDAR_MIN_PHOTOS else floor * 1.5)
+    var_obs = (max(obs_sd, floor) ** 2) / n
+    w0, wo = 1.0 / (s0 ** 2), 1.0 / var_obs
+    post_m = (w0 * m0 + wo * obs_mean) / (w0 + wo)
+    post_s = max(floor, math.sqrt(1.0 / (w0 + wo)))
+    return post_m, post_s
+
+
+def lidar_model(entries, prior=None):
     """Modèle de la séquence : la caméra penche-t-elle avec le véhicule ? entries : inclinaisons
     automatiques des photos de la séquence (voir Calibration.auto). Retourne le décalage moyen
-    (avant, droite) entre verticales et LiDAR (fixation de la caméra), l'écart-type sigma et le
-    nombre de photos, ou None si trop peu de photos le vérifient ou si l'écart est trop grand."""
+    (avant, droite) entre verticales et LiDAR (fixation de la caméra), l'écart-type sigma (et
+    sigma_pitch, sigma_roll) et le nombre de photos, ou None si trop peu de photos ou écart trop grand.
+    Si prior ({pitch, pitch_sigma, roll, roll_sigma}) est fourni, fusionne le profil de campagne avec
+    les observations dès 1 photo."""
     diffs = []
     for e in entries:
-        v, lidar = e.get("verticals"), e.get("lidar")
-        if v and lidar:
+        v = e.get("verticals")
+        if v and not v.get("fragile") and _lidar_entry_ok(e):
             f, r = tilt_components(v["up"], e["heading"])
-            diffs.append((f - lidar[0], r - lidar[1]))
-    if len(diffs) < LIDAR_MIN_PHOTOS:
-        return None
+            diffs.append((f - e["lidar"][0], r - lidar_roll(e["lidar"][1])))
     n = len(diffs)
-    mf, mr = sum(d[0] for d in diffs) / n, sum(d[1] for d in diffs) / n
-    sigma = math.sqrt(sum((d[0] - mf) ** 2 + (d[1] - mr) ** 2 for d in diffs) / (2 * max(n - 1, 1)))
-    if sigma > LIDAR_MAX_SIGMA:
+    if prior is None:
+        if n < LIDAR_MIN_PHOTOS:
+            return None
+        mf, mr = sum(d[0] for d in diffs) / n, sum(d[1] for d in diffs) / n
+        sigma_raw = math.sqrt(sum((d[0] - mf) ** 2 + (d[1] - mr) ** 2 for d in diffs) / (2 * max(n - 1, 1)))
+        if sigma_raw > LIDAR_MAX_SIGMA:
+            return None
+        sf = max(math.sqrt(sum((d[0] - mf) ** 2 for d in diffs) / max(n - 1, 1)), LIDAR_MIN_SIGMA_PITCH)
+        sr = max(math.sqrt(sum((d[1] - mr) ** 2 for d in diffs) / max(n - 1, 1)), LIDAR_MIN_SIGMA_ROLL)
+        return {"offset": (mf, mr), "sigma": max(sf, sr), "sigma_pitch": sf, "sigma_roll": sr, "count": n}
+    if n == 0:
         return None
-    return {"offset": (mf, mr), "sigma": max(sigma, LIDAR_MIN_SIGMA), "count": n}
+    df, dr = [d[0] for d in diffs], [d[1] for d in diffs]
+    if n >= LIDAR_MIN_PHOTOS:
+        mf, mr = sum(df) / n, sum(dr) / n
+        sigma_raw = math.sqrt(sum((d[0] - mf) ** 2 + (d[1] - mr) ** 2 for d in diffs) / (2 * max(n - 1, 1)))
+        if sigma_raw > LIDAR_MAX_SIGMA:
+            return None
+    post_p, post_sp = _axis_posterior(df, prior.get("pitch", 0.0), prior.get("pitch_sigma"), LIDAR_MIN_SIGMA_PITCH)
+    post_r, post_sr = _axis_posterior(dr, prior.get("roll", 0.0), prior.get("roll_sigma"), LIDAR_MIN_SIGMA_ROLL)
+    return {"offset": (post_p, post_r), "sigma": max(post_sp, post_sr),
+            "sigma_pitch": post_sp, "sigma_roll": post_sr, "count": n, "prior": True}
 
 
 def tilt_family(source):
@@ -542,6 +590,7 @@ class Calibration:
         self.loose_tilt = None
         self.campaign_tilt = None
         self.route_tilt = None  # route de la vue du dessus annoncée même quand les verticales priment (tilt_sources seulement)
+        self.lidar_prior = None  # a priori de campagne (sequence -> dict pitch/pitch_sigma/roll/roll_sigma)
         self._models = {}  # séquence -> lidar_model (cache)
         self.lidar = True  # False sur un pont (case « Sur un pont ») : pente du terrain sous l'ouvrage, pas celle du tablier
         # Photos situées sur un pont d'après la BD TOPO (set_bridge_photo, connu dès l'ouverture de la photo, même hors mesure) :
@@ -694,11 +743,13 @@ class Calibration:
             add("verticales", v["up"], v["sigma"])
         elif pic not in self.auto_off and self.loose_tilt and (loose := self.loose_tilt(pic)):
             add(loose["source"], loose["up"], loose["sigma"])
-        if self.lidar and pic not in self.bridge_pics and entry.get("lidar") and entry.get("sequence") is not None:
+        if self.lidar and pic not in self.bridge_pics and _lidar_entry_ok(entry) and entry.get("sequence") is not None:
+            prior = self.lidar_prior(entry["sequence"]) if self.lidar_prior else None
             model = lidar_model([e for p, e in self.auto.items()
-                                 if p != pic and e.get("sequence") == entry["sequence"] and p not in self.bridge_pics])
+                                 if p != pic and e.get("sequence") == entry["sequence"] and p not in self.bridge_pics],
+                                prior=prior)
             if model:
-                f, r = entry["lidar"][0] + model["offset"][0], entry["lidar"][1] + model["offset"][1]
+                f, r = entry["lidar"][0] + model["offset"][0], lidar_roll(entry["lidar"][1]) + model["offset"][1]
                 add("lidar", up_from_components(f, r, entry["heading"]), model["sigma"])
         route = (self.route_tilt(pic) if self.route_tilt else None) or (self.ground_tilt(pic) if self.ground_tilt else None)
         if route:
@@ -736,13 +787,13 @@ class Calibration:
                     "count": v["count"], "sigma": v["sigma"], "source": "verticales"}
         # Sur un pont (case cochée, ou photo marquée par set_bridge_photo) : le LiDAR décrit le sol sous l'ouvrage, jamais retenu
         model = self.lidar_model(entry.get("sequence")) if self.lidar and pic not in self.bridge_pics else None
-        if model and entry.get("lidar"):
+        if model and _lidar_entry_ok(entry):
             f = entry["lidar"][0] + model["offset"][0]
-            r = entry["lidar"][1] + model["offset"][1]
+            r = lidar_roll(entry["lidar"][1]) + model["offset"][1]
             up = up_from_components(f, r, entry["heading"])
             return {"up": up, "tilt": math.hypot(f, r), "toward": math.degrees(math.atan2(up[0], up[1])) % 360,
                     "residual": None, "partial": False, "count": model["count"], "sigma": model["sigma"],
-                    "source": "lidar"}
+                    "sigma_pitch": model.get("sigma_pitch"), "sigma_roll": model.get("sigma_roll"), "source": "lidar"}
         return None
 
     def set_auto(self, pic, entry):
@@ -757,8 +808,10 @@ class Calibration:
             return None
         if sequence not in self._models:
             # photos sur un pont écartées : leur LiDAR (sol sous l'ouvrage) fausserait le décalage appris (verticales − LiDAR)
+            prior = self.lidar_prior(sequence) if self.lidar_prior else None
             self._models[sequence] = lidar_model([e for p, e in self.auto.items()
-                                                  if e.get("sequence") == sequence and p not in self.bridge_pics])
+                                                  if e.get("sequence") == sequence and p not in self.bridge_pics],
+                                                 prior=prior)
         return self._models[sequence]
 
     def set_bridge_photo(self, pic, on):

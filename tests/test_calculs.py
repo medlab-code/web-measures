@@ -2368,7 +2368,7 @@ class Parcours(unittest.TestCase):
         0 sans profil (cas inchangé) ; jamais ajouté à un tangage lu (verticales, seuil élargi) ; étiquette « tangage … de la campagne »."""
         a, cal, pic = self.app, self.app.calibration, "p1"
         pitch_of = lambda: round(calibration.tilt_components(cal.tilt(pic)["up"], 0.0)[0], 6)
-        for date, want in (("2025-05-28T05:40:22Z", 0.7), ("2025-07-03T10:53:25Z", 0.2), ("2026-06-11T08:00:00Z", 0.7)):
+        for date, want in (("2025-05-28T05:40:22Z", 0.7), ("2025-07-03T10:53:25Z", 0.2), ("2026-06-11T08:00:00Z", 0.4)):
             self.show(pic, date, Pose.FLEET_PRODUCER)
             self.assertEqual(a.pose._pitch_default(a.item)[0], want)
             self.assertAlmostEqual(pitch_of(), want, places=5)
@@ -2392,10 +2392,29 @@ class Parcours(unittest.TestCase):
     def test_profils_tangage(self):
         """Profils : tangage et incertitude vont ensemble ; CD21 : +0,7 ± 0,3 (Renault Clio 5 blanche 2025 et 2026), +0,2 ± 0,3 (Renault Captur)."""
         profiles = {p["id"]: p for p in web_profils.CAMPAIGN_PROFILES}
-        self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values()], [(0.7, 0.3), (0.2, 0.3), (0.2, 0.3), (0.7, 0.3)])
+        self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values()], [(0.7, 0.3), (0.2, 0.3), (0.2, 0.3), (0.4, 0.3)])
         self.assertEqual(web_profils.pitch_of(None), (0.0, None))
         self.assertEqual(web_profils.pitch_of(dict(profiles["cd21-2025-renault-clio5-blanche"], pitch=None, pitch_sigma=None)), (0.0, None))
         self.assertTrue(any("vont ensemble" in p for p in web_profils.check_profiles([dict(profiles["cd21-2025-renault-clio5-blanche"], pitch_sigma=None)])))
+
+    def test_lidar_prior_fusion_profil_sequence(self):
+        """Fusion profil de campagne + séquence : 1 seule photo verticale sur une séquence avec profil suffit à caler via LiDAR."""
+        a = self.app
+        it1 = {"id": "p_ref", "collection": "seq_prior", "providers": [{"id": Pose.FLEET_PRODUCER}],
+               "properties": {"datetime": "2026-06-11T10:00:00Z", "view:azimuth": 0.0}}
+        it2 = {"id": "p_tgt", "collection": "seq_prior", "providers": [{"id": Pose.FLEET_PRODUCER}],
+               "properties": {"datetime": "2026-06-11T10:01:00Z", "view:azimuth": 0.0}}
+        a.photo_items.update({"p_ref": it1, "p_tgt": it2})
+        a.calibration.set_auto("p_ref", {
+            "sequence": "seq_prior", "heading": 0.0,
+            "verticals": {"up": list(calibration.up_from_components(1.4, -0.3, 0.0)), "count": 50, "sigma": 0.1},
+            "lidar": [1.0, 0.0], "lidar_source": "LiDAR HD", "relief": {"reasons": []},
+        })
+        a.calibration.set_auto("p_tgt", {
+            "sequence": "seq_prior", "heading": 0.0, "verticals": None,
+            "lidar": [0.5, 0.0], "lidar_source": "LiDAR HD", "relief": {"reasons": []},
+        })
+        self.assertEqual(a.calibration.tilt("p_tgt")["source"], "lidar")
 
     def test_roulis_par_defaut_hors_campagne(self):
         """Hors CD21 : défaut 0, la part du dévers seule ; sans dévers disponible, rien (rang 7)."""

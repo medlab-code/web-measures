@@ -79,6 +79,7 @@ class Pose:
             app.calibration.loose_tilt = self._loose_tilt
             app.calibration.route_tilt = self._route_tilt
             app.calibration.campaign_tilt = self._campaign_tilt
+            app.calibration.lidar_prior = self._lidar_prior
 
     # Inclinaison automatique : raison d'un échec (ticket #29) -----------------------------------
     def _run_tilt(self, function, args, done):
@@ -486,9 +487,22 @@ class Pose:
         profile = self._profile(item)
         return {k: profile[k] for k in ("id", "label", "vehicle", "outline", "first", "end", "method", "provenance")} if profile else None
 
-    # Part du dévers de la route prise en roulis du véhicule (le tangage suit la pente entière) : comme ROLL_SHARE de src/dessus.js, qui la
-    # lit dans la pose de la vue du dessus (roll_share). Le défaut CD21 2025 (profil de campagne, +1°) a été estimé avec 70 % du dévers.
-    ROLL_SHARE = 0.7
+    # Part du dévers de la route prise en roulis du véhicule (le tangage suit la pente entière) : partagée avec calibration.LIDAR_ROLL_SHARE
+    # et src/dessus.js (qui la lit dans la pose de la vue du dessus, roll_share).
+    ROLL_SHARE = calibration.LIDAR_ROLL_SHARE
+
+    def _lidar_prior(self, sequence):
+        """A priori du profil de campagne pour la séquence (Calibration.lidar_prior), en convention caméra."""
+        if sequence is None or self.app is None:
+            return None
+        pool = [self.app.item, *self.app.photo_items.values(), *self.app.neighbours.values(), *self.birdeye_items]
+        item = next((i for i in pool if i and i.get("collection") == sequence), None)
+        profile = self._profile(item) if item else None
+        if not profile:
+            return None
+        pitch, pitch_sigma = web_profils.pitch_of(profile)
+        return {"pitch": pitch, "pitch_sigma": pitch_sigma,
+                "roll": roulis_vehicule_depuis_camera(profile["roll"]), "roll_sigma": profile["roll_sigma"]}
 
     def _cross_slope(self, pic):
         """(dévers du LiDAR HD sous la photo en degrés, positif : droite plus haute, ou None ; raison si None). Écarté : pas d'entrée
