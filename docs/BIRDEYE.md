@@ -68,7 +68,7 @@ talus) s'étale vers l'extérieur : seule sa base est juste.
    la photo (cap et inclinaison, même rotation que `Calibration.uncorrect`), en déduit les coordonnées dans la photo
    équirectangulaire et y lit la couleur.
 4. L'image affichée est **découpée à ±8 m de l'axe de la route**, bords droits, parallèles à la route : rien de plus loin de la route. Interrupteur
-   **« Bords gardés »** (éteint par défaut, 13/11/2026) : vue entière sur ±15 m, sans cette découpe.
+   **« Image complète »** (éteint par défaut, 13/11/2026) : vue entière sur ±15 m, sans cette découpe.
    Case **« Sol plat »** (éteinte par défaut, 26/11/2026) : la vue et ses mesures se projettent sur le sol plat, sans relief LiDAR HD ni RGE ALTI, comme près d'un pont (imposée à moins de 15 m d'un pont : cochée et grisée).
    Case **« Zone mesurable »** (« Limiter à la zone mesurable » en infobulle) (éteinte par défaut, 28/11/2026) : pour caler la vue à la main sur l'orthophoto, il faut voir
    nettement la jonction aux extrémités, que le fondu de l'étape 5 rend floue. Avec la case, la vue est coupée net à **un seul
@@ -77,7 +77,7 @@ talus) s'étale vers l'extérieur : seule sa base est juste.
    lointaine de la droite de « Largeur dans la visionneuse » (`d_max` de `Nez._nose_range` : nez du véhicule selon la monture, plus
    l'écart à la photo suivante et 1 m de recouvrement, `NOSE_FAR_DEFAULT` sans photo suivante connue ; portée par la pose,
    `_birdeye_of` : une seule source) ; en travers, à `width_reach` (`NOSE_REACH`, 12 m, aussi portée par la pose) + `MARGE_ZONE`, et
-   non plus à ±8 m (la bande de `BEST` est écartée avec la case, comme avec « Bords gardés »). **Sans fondu** dans le rectangle :
+   non plus à ±8 m (la bande de `BEST` est écartée avec la case, comme avec « Image complète »). **Sans fondu** dans le rectangle :
    ni grisé ni transparence, image opaque jusqu'au bord ; la partie au-delà de 15 m (`REACH`), vue d'aucune photo, reste vide. Le
    choix de la photo (profondeur du shader) et les autres règles de rendu sont inchangés. La coupure s'applique à l'image
    affichée et à son export GeoTIFF, pas aux rendus de calcul des raccords (étape 2 des raccords, `readRaster`, `readView`), qui

@@ -361,7 +361,7 @@ const Reglages = {
         bird.checked = true;
         bird.dispatchEvent(new Event("change"));
       }
-      // « Bords gardés » cochée d'office (par la même voie que la case : Dessus relit son état au « change ») : sans elle, la vue
+      // « Image complète » cochée d'office (par la même voie que la case : Dessus relit son état au « change ») : sans elle, la vue
       // du dessus est coupée à 8 m de part et d'autre de l'axe de la route, et les accotements, plus loin, resteraient hors vue. Elle
       // reste cochée à la fermeture (l'utilisateur garde la main). Sans vue du dessus pour cette photo, rien à garder.
       const edges = $("#dessus-bords");

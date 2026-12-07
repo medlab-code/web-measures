@@ -145,13 +145,13 @@ async function open(id) {
         tif ? `${tif.name}, ${tif.blob.size} octets` : "aucun");
       if (tif) await fetch(`/capture/vue-du-dessus-${name}.tif`, { method: "POST", body: tif.blob });
     }
-    // « Bords gardés » : vue entière sur ±15 m, sans la découpe à ±8 m de l'axe de la route ; image déposée pour la regarder
+    // « Image complète » : vue entière sur ±15 m, sans la découpe à ±8 m de l'axe de la route ; image déposée pour la regarder
     {
       const box = w.document.querySelector("#dessus-bords"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.stamp();
-      await expect(`${name} : bords gardés proposés`, !box.disabled);
+      await expect(`${name} : image complète proposée`, !box.disabled);
       box.click();
       const redrawn = await soon(() => shown.stamp() !== before && !/en cours|en calcul/.test(etat()), 30000);
-      await expect(`${name} : bords gardés, vue refaite`, redrawn);
+      await expect(`${name} : image complète, vue refaite`, redrawn);
       if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-bords.png`, { method: "POST", body: await shown.png() });
       const kept = shown.stamp();
       box.click();

@@ -331,14 +331,14 @@ enregistrée en PNG et copiée dans le presse-papiers">
               <label class="bascule" title="Recompose la vue avec les photos précédente et suivante pour cacher le véhicule : masque au plus près de son contour, photo affichée intacte autour ; dessous, les voisines, recalées sur la photo affichée (raccords) et accordées à sa luminosité (plus de taches en ellipse autour des raccords) ; le tangage de la photo se lit alors sur les raccords. Plus long : deux photos de plus. Éteint : la photo affichée seule, véhicule visible, sans rien de ce qui a été lu avec les voisines (tangage, hauteur de caméra, contour du véhicule, position calée sur l'orthophoto), gardé pour la rallumer.">
                 <input type="checkbox" id="dessus-voisines" class="interrupteur compact" disabled> Véhicule masqué</label>
               <label class="bascule" title="Garde toute la vue sur 15 m autour de la caméra, au lieu de la couper à 8 m de part et d'autre de l'axe de la route : bas-côtés, trottoirs et façades plus loin, déformés et grisés au-delà de 10 m.">
-                <input type="checkbox" id="dessus-bords" class="interrupteur compact" disabled> Bords gardés</label>
+                <input type="checkbox" id="dessus-bords" class="interrupteur compact" disabled> Image complète</label>
               </div>
               <details class="plus">
                 <summary>Plus de réglages (3)</summary>
                 <div class="bascules">
-                  <label class="bascule" title="Projette la vue et ses mesures sur un sol plat (plan horizontal à la hauteur de caméra), sans le relief du LiDAR HD ni du RGE ALTI. Éteint par défaut ; choix retenu dans ce navigateur. Imposé près d'un pont (à moins de 15 m).">
+                  <label class="bascule" title="Projette la vue et ses mesures sur un sol plat (plan horizontal à la hauteur de caméra), sans le relief du LiDAR HD ni du RGE ALTI. Éteint par défaut à chaque chargement ; non retenu d'une session à l'autre. Imposé près d'un pont (à moins de 15 m).">
                 <input type="checkbox" id="dessus-plat" class="interrupteur compact" disabled> Sol plat</label>
-                  <label class="bascule" title="Limiter à la zone mesurable. Coupe nettement la vue (sans fondu) à la zone que l'outil de largeur peut mesurer sur la photo, + 0,5 m, pour voir les raccords avec l'orthophoto au bord et caler à la main. Éteint par défaut ; choix retenu dans ce navigateur. Les points hors de la zone sont « hors vue » pour les mesures, et l'export suit l'image coupée.">
+                  <label class="bascule" title="Limiter à la zone mesurable. Coupe nettement la vue (sans fondu) à la zone que l'outil de largeur peut mesurer sur la photo, + 0,5 m, pour voir les raccords avec l'orthophoto au bord et caler à la main. Éteint par défaut à chaque chargement ; non retenu d'une session à l'autre. Les points hors de la zone sont « hors vue » pour les mesures, et l'export suit l'image coupée.">
                 <input type="checkbox" id="dessus-zone" class="interrupteur compact" disabled> Zone mesurable</label>
                   <label class="bascule" title="Essais : oublie tout ce que la vue du dessus a retenu dans ce navigateur (contours du véhicule, tangages et hauteurs de caméra lus, raccords, terrain, vues déjà faites) et recommence à chaque photo montrée, même déjà vue. Les réglages faits à la main sont gardés. Pas retenu d'une session à l'autre.">
                 <input type="checkbox" id="dessus-sans-cache" class="interrupteur compact" disabled> Sans cache (essais)</label>

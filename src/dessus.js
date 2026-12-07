@@ -569,19 +569,16 @@ const Dessus = (() => {
   // Calage sans affichage (silent, pour « Largeur dans la visionneuse » : Dessus.update(…, silent)) : mêmes calculs que la vue du dessus (terrain,
   // verticales, tangage lu sur les lignes), sans voisines ni position sur l'orthophoto (réglages d'affichage), sans image sur la carte
   const withNeighbours = () => neighboursOn && !shown?.silent;
-  // « Bords gardés » (éteint par défaut) : vue entière sur ±REACH m, sans la découpe à ±BEST.wide m de l'axe de la route
+  // « Image complète » (éteint par défaut) : vue entière sur ±REACH m, sans la découpe à ±BEST.wide m de l'axe de la route
   let edgesOn = false;
-  // « Limiter à la zone mesurable » (éteint par défaut, demande de l'auteur, 28/11/2026) : au loin la vue est floue, ce qui gêne les
+  // « Limiter à la zone mesurable » (éteint par défaut à chaque chargement) : au loin la vue est floue, ce qui gêne les
   // calages à la main sur l'orthophoto : la vue est coupée net (sans le fondu de SURE à REACH) à un rectangle centré sur la photo
   // principale, de la zone de « Largeur dans la visionneuse » (pose.width_depth et width_reach, plus MARGE_ZONE
-  // le long de l'axe, devant comme derrière), les voisines, plus proches, prennent le relais. Choix retenu dans le navigateur ; clé
-  // hors « web-measures/dessus- » : « Sans cache (essais) » ne l'efface pas.
-  const ZONE_KEY = "web-measures/zone-mesurable";
+  // le long de l'axe, devant comme derrière), les voisines, plus proches, prennent le relais.
   let zoneOn = false;
-  // « Sol plat » (éteint par défaut, demande de l'auteur, 26/11/2026) : la vue et ses mesures se projettent sur le sol plat
-  // (plan horizontal à la hauteur de caméra), sans relief LiDAR HD ni RGE ALTI, comme près d'un pont. Choix retenu dans le
-  // navigateur ; clé hors « web-measures/dessus- » : « Sans cache (essais) » ne l'efface pas. Prédicat unique : flatGround.
-  const FLAT_KEY = "web-measures/sol-plat", FLAT_TITLE = "Projette la vue et ses mesures sur un sol plat (plan horizontal à la hauteur de caméra), sans le relief du LiDAR HD ni du RGE ALTI. Éteint par défaut ; choix retenu dans ce navigateur. Imposé près d'un pont (à moins de 15 m).";
+  // « Sol plat » (éteint par défaut à chaque chargement) : la vue et ses mesures se projettent sur le sol plat
+  // (plan horizontal à la hauteur de caméra), sans relief LiDAR HD ni RGE ALTI, comme près d'un pont. Prédicat unique : flatGround.
+  const FLAT_TITLE = "Projette la vue et ses mesures sur un sol plat (plan horizontal à la hauteur de caméra), sans le relief du LiDAR HD ni du RGE ALTI. Éteint par défaut à chaque chargement ; non retenu d'une session à l'autre. Imposé près d'un pont (à moins de 15 m).";
   let flatOption = false;
   // « Calage par les verticales » : coché d'office pour une photo en zone d'habitation (Lieu.inTown), décoché ailleurs (sur 3
   // essais de l'auteur, 10/11/2026, la vue était meilleure inclinée par la route hors agglomération ; en ville, photo de
@@ -1077,22 +1074,18 @@ const Dessus = (() => {
     });
     $("#dessus-bords").addEventListener("change", (event) => {
       edgesOn = event.target.checked;
-      redo("Bords gardés");
+      redo("Image complète");
     });
-    try { zoneOn = localStorage.getItem(ZONE_KEY) === "1"; } catch { /* sans stockage : décoché */ }
     $("#dessus-zone").checked = zoneOn;
     $("#dessus-zone").addEventListener("change", (event) => {
       zoneOn = event.target.checked;
-      try { localStorage.setItem(ZONE_KEY, zoneOn ? "1" : "0"); } catch { /* pour cette page seulement */ }
       cancelStart();  // le départ a été pris sur l'autre image
       redo("Zone mesurable");
     });
-    // « Sol plat » : choix retenu ; la vue est refaite sur le sol plat, ou le relief relu s'il est décoché
-    try { flatOption = localStorage.getItem(FLAT_KEY) === "1"; } catch { /* sans stockage : décoché */ }
+    // « Sol plat » : éteint par défaut à chaque chargement ; la vue est refaite sur le sol plat, ou le relief relu s'il est décoché
     showFlatBox(null);
     $("#dessus-plat").addEventListener("change", (event) => {
       flatOption = event.target.checked;
-      try { localStorage.setItem(FLAT_KEY, flatOption ? "1" : "0"); } catch { /* pour cette page seulement */ }
       cancelStart();  // le départ a été pris sur l'autre sol
       if (!shown) return;
       if (flatGround(shown.pose)) {
