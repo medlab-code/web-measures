@@ -739,7 +739,7 @@ input.interrupteur.compact { width: 2.1em; height: 1.2em; }
 input.interrupteur.compact::before { width: 0.9em; height: 0.9em; top: 0.15em; left: 0.15em; }
 input.interrupteur.compact:checked::before { transform: translateX(0.9em); }
 label.reglette { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 3.6rem; align-items: center; gap: 0.6rem; }
-label.reglette.ajoute { grid-template-columns: 6.8rem minmax(0, 1fr) 3.6rem; }
+label.reglette.ajoute { grid-template-columns: 7.6rem minmax(0, 1fr) 3.6rem; }
 label.reglette > span { color: var(--discret); }
 label.reglette input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--panoramax); }
 label.reglette output { font-variant-numeric: tabular-nums; text-align: right; }
