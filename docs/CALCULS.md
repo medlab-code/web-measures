@@ -46,6 +46,13 @@ essayées.
 Sans position vérifiée, les mesures restent possibles mais sont signalées comme probablement
 incohérentes. La hauteur de chute d'un pont n'est pas calculée.
 
+> **Dérive verticale RTK (#88, 07/12/2026) :** même sur une séquence vérifiée RTK, l'altitude GPS
+> présente une dérive lente d'environ **±10 à 15 cm** (constatée sur 271 collections CD21 entre
+> séquences d'un même jour comme au fil d'une même séquence — par exemple `067905af` du 27/05/2025 :
+> `2,15 m` en début de trajet puis `1,78–2,02 m`, médiane globale `1,946 m` sur 1 852 points pour
+> un profil Clio 5 à `1,93 m`). L'écart `RTK − sol LiDAR HD` ne sert donc que de borne indicative
+> et passe après le profil de campagne et la hauteur calée pour la hauteur de caméra.
+
 ### 1.3 Inclinaison de la photo
 
 Les panoramas ne sont pas mis à niveau : la caméra penche de 1 à 3° avec le véhicule, et 1°
