@@ -139,7 +139,7 @@ function sourceOf(point, layers, zone = null) {
 }
 /** Rectangle gardé par « Limiter à la zone mesurable », centré sur la caméra de la photo principale (layers[0]) : { axis (axe de la
  * route, roadAxis), along, across } demi-longueur et demi-largeur en m. along : butée lointaine de la droite de « Largeur dans la
- * visionneuse » (pose.width_depth, py/web_nez.py _nose_range) plus MARGE_ZONE, devant comme derrière ; across : portée latérale de
+ * visionneuse » (pose.width_depth, py/web_largeur.py _nose_range) plus MARGE_ZONE, devant comme derrière ; across : portée latérale de
  * la droite (pose.width_reach, NOSE_REACH) plus MARGE_ZONE. null si la pose ne les donne pas. */
 function zoneRect(layers) {
   const { width_depth: along, width_reach: across } = layers[0].pose;

@@ -19,7 +19,7 @@ import { Fiche } from "./fiche.js";
 import { FichePdf } from "./fiche-pdf.js";
 import { Lieu } from "./lieu.js";
 import { Mesure } from "./mesure.js";
-import { Nez } from "./nez.js";
+import { Largeur } from "./largeur.js";
 import { Nuage } from "./nuage.js";
 import { Objets } from "./objets.js";
 import { Parcours } from "./parcours.js";
@@ -552,8 +552,8 @@ import { pourUtilisateur } from "./erreurs.js";
     wantSwap: () => wantSwap(),  // déclaré plus bas
   });
 
-  // « Largeur dans la visionneuse » (expérimental) : droite au sol devant le véhicule, poignées à glisser : src/nez.js
-  const nez = Nez.init({ etat, map, get notice() { return notice; }, get refresh() { return refresh; }, get setStatus() { return setStatus; } });
+  // « Largeur dans la visionneuse » (expérimental) : droite au sol devant le véhicule, poignées à glisser : src/largeur.js
+  const largeur = Largeur.init({ etat, map, get notice() { return notice; }, get refresh() { return refresh; }, get setStatus() { return setStatus; } });
 
   /** Producteur de la photo (fiche STAC), ou "". */
   function photoProducer(feature) {
@@ -922,7 +922,7 @@ import { pourUtilisateur } from "./erreurs.js";
   function refresh(text) {
     if (!etat.app) return;
     writeStatus(text ?? etat.app.status());
-    nez.changed();  // droite de la largeur dans la visionneuse, si l'inclinaison ou la hauteur de caméra ont changé
+    largeur.changed();  // droite de la largeur dans la visionneuse, si l'inclinaison ou la hauteur de caméra ont changé
     updateBirdeye();
     const rtkAlert = etat.app.take_rtk_alert();  // séquence sans RTK : fenêtre, une fois par séquence
     if (rtkAlert && !$("#alerte-rtk").open) {
@@ -1058,7 +1058,7 @@ import { pourUtilisateur } from "./erreurs.js";
   Bus.on("refresh", (state) => refresh(state));
 
   const hub = createHub({
-    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, nez,
+    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, largeur,
     showOverViewer, askFiche, saveAs, download, exportName,
     photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
     showPlace, passesFilter, filterActive, currentFilter, remindZoom, lookAtHeading,
@@ -1399,7 +1399,7 @@ import { pourUtilisateur } from "./erreurs.js";
 
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
-    Attente, Bus, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Nez, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+    Attente, Bus, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Largeur, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
   // Interface initialisée (écouteurs posés) : la pastille « Démarrage » disparaît dès que la carte est chargée
   // Le style de départ de la carte est inclus dans le code (baseStyle) : « load » arrive même si des tuiles échouent.

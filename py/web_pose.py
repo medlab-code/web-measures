@@ -10,7 +10,7 @@ from typing import ClassVar
 from urllib.parse import urlencode
 
 import web_host
-import web_nez
+import web_largeur
 import web_profils
 import web_terrain
 import web_tilt
@@ -356,8 +356,8 @@ class Pose:
                 "fleet": any(p.get("id") == self.FLEET_PRODUCER for p in item.get("providers") or []),
                 "roll_defect": self._roll_defect(item), "roll_share": self.ROLL_SHARE,
                 "pitch_default": self._pitch_default(item)[0], "pitch_default_sigma": self._pitch_default(item)[1], "mount": self._fleet_mount(item),
-                "width_reach": web_nez.NOSE_REACH,  # m : portée latérale de la droite de largeur (même source)
-                "width_depth": round(self.app.nez._nose_range(self._fleet_mount(item), item)[1], 2),  # m : butée lointaine de la droite de largeur (zone mesurable, option « Limiter à la zone mesurable »)
+                "width_reach": web_largeur.NOSE_REACH,  # m : portée latérale de la droite de largeur (même source)
+                "width_depth": round(self.app.largeur._nose_range(self._fleet_mount(item), item)[1], 2),  # m : butée lointaine de la droite de largeur (zone mesurable, option « Limiter à la zone mesurable »)
                 "mounts": sorted({p["height"] for p in web_profils.producer_profiles(self.FLEET_PRODUCER)}),  # hauteurs possibles du CD21 (hors campagne connue)
                 "mount_sigma": (self._mount_height(item) or (None, web_profils.fleet_height_sigma(self.FLEET_PRODUCER)))[1], "profile": self._profile_info(item)}
 
@@ -549,7 +549,7 @@ class Pose:
 
     def _ground_tilt(self, pic):
         """Rang 1 : inclinaison que la vue du dessus applique à la photo (birdeye_tilt_set), roulis par défaut de la campagne compris."""
-        ground = self.app.nez.birdeye_ground.get(pic)
+        ground = self.app.largeur.birdeye_ground.get(pic)
         if not ground or not ground.get("up"):  # sans « up » : la vue du dessus lit les verticales, seuls hauteur et sol sont gardés
             return None
         return calibration.tilt_entry(ground["up"], ground["sigma"],
@@ -558,7 +558,7 @@ class Pose:
     def _route_tilt(self, pic):
         """Route de la vue du dessus pour la photo, annoncée même quand les verticales priment (birdeye_tilt_set, champ route) :
         témoin du terrain pour la confiance de l'inclinaison (Calibration.tilt_sources), jamais retenue par tilt."""
-        route = (self.app.nez.birdeye_ground.get(pic) or {}).get("route")
+        route = (self.app.largeur.birdeye_ground.get(pic) or {}).get("route")
         if not route:
             return None
         return calibration.tilt_entry(route["up"], route["sigma"],
@@ -662,7 +662,7 @@ class Pose:
         à la route : pente LiDAR HD sous la caméra ajoutée (comme groundUp), sans le tangage du profil (la lecture est absolue). Roulis : celui
         de la route (défaut du profil + part du dévers). Seulement si la route est lisible (_route_ground : mêmes conditions que le rang 6) ;
         incertitude RACCORD_PITCH_SIGMA en tangage. None sans lecture."""
-        read = self.app.nez.birdeye_pitch.get(pic)
+        read = self.app.largeur.birdeye_pitch.get(pic)
         if read is None:
             return None
         slope, _, _ = self._route_ground(pic)

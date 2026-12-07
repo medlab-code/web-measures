@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """« Largeur dans la visionneuse » (docs/analyses/SYNTHESE.md) : droite tracée au sol juste devant le
-nez du véhicule, perpendiculaire à la trajectoire de la séquence, vue dans la photo affichée (src/nez.js). Nez est un composant de
-web_app.App (self.nez) : ses méthodes lisent l'état de l'application (self.app)."""
+nez du véhicule, perpendiculaire à la trajectoire de la séquence, vue dans la photo affichée (src/largeur.js). Largeur est un composant de
+web_app.App (self.largeur) : ses méthodes lisent l'état de l'application (self.app)."""
 
 import json
 import math
@@ -22,7 +22,7 @@ NOSE_ROTATION_MAX = 45.0  # degrés : rotation à la main de la droite, de part 
 NOSE_FLAT = "plat (relief indisponible)"  # source du sol quand le MNT manque ou échoue
 
 
-class Nez:
+class Largeur:
     """Droite au sol devant le véhicule (composant de web_app.App)."""
 
     def __init__(self, app=None):
@@ -51,7 +51,7 @@ class Nez:
         {lon, lat du centre, n points de côté, step en m, z en m depuis le centre (lignes du sud au nord), ref : sol sous la
         caméra} ou None sans LiDAR HD), pitch_read (degrés : tangage lu sur les raccords de la photo, relatif à la route, ou absent ; voir
         _set_pitch_read)}, ou « null » quand la vue du dessus n'a plus rien pour elle. Rend vrai si la valeur retenue a changé
-        (la droite est alors refaite, src/nez.js, et les mesures déjà faites sur la photo recalculées, comme à l'arrivée de
+        (la droite est alors refaite, src/largeur.js, et les mesures déjà faites sur la photo recalculées, comme à l'arrivée de
         l'inclinaison automatique : _recompute). Gardée par photo (les 20 dernières) : une autre photo ne la reçoit pas."""
         tilt = json.loads(tilt_json)
         if not tilt:
@@ -181,7 +181,7 @@ class Nez:
         (relief indisponible : la droite est alors posée sur un sol plat). Lu une fois par droite (MNT LiDAR HD au pas de 0,5 m,
         sinon RGE ALTI : precision.fetch_terrain, une requête pour la caméra et les points tous les NOSE_GROUND_STEP m), gardé ;
         `dz` = z du MNT au point moins z du MNT sous la caméra (relatif : aucun souci de géoïde). La lecture est asynchrone
-        (hôte JS) : tant qu'elle n'est pas arrivée, en lecture est vrai (sol plat en attendant) et src/nez.js redemande la droite."""
+        (hôte JS) : tant qu'elle n'est pas arrivée, en lecture est vrai (sol plat en attendant) et src/largeur.js redemande la droite."""
         key = tuple(round(v, 6) for v in (lon, lat, axis, along, d))
         base = key[:3] + key[4:]
         if key in self.nose_ground:

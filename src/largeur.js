@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // « Largeur dans la visionneuse » (expérimental, piste P22, étape 1) : une droite tracée au sol juste devant le nez du véhicule,
-// perpendiculaire à la trajectoire de la séquence (calcul : App.nose_line, py/web_nez.py), et deux poignées, gauche et
+// perpendiculaire à la trajectoire de la séquence (calcul : App.nose_line, py/web_largeur.py), et deux poignées, gauche et
 // droite, que l'on fait glisser le long d'elle jusqu'aux bords de la route. Lecture en direct de la distance de chaque
 // bord à la caméra et de la largeur, avec leur incertitude. Rien n'est retenu ni reporté dans le graphique du profil :
 // les poignées ne servent qu'à lire. Tracé dans la seconde couche de Traits (setExtra), que les mesures n'écrasent pas ;
-// la droite et ses deux bords sont aussi tracés sur la carte (Carte.showNez) pour juger qu'elle est perpendiculaire à la route.
+// la droite et ses deux bords sont aussi tracés sur la carte (Carte.showLargeur) pour juger qu'elle est perpendiculaire à la route.
 // Dès l'ouverture, la photo est calée comme le fait la vue du dessus (inclinaison tirée de la route, verticales,
 // tangage lu sur les lignes ; Dessus.update en mode silencieux, sans rien afficher sur la carte) : tant que le calage n'est pas fait,
 // l'encart dit « Calage de la vue du dessus en cours… », aucune largeur n'est affichée et la droite n'est pas tracée (seule l'animation d'attente, sans titre
@@ -29,8 +29,8 @@ import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Traits } from "./traits.js";
 
-const Nez = {
-  /** Place de la loupe, fonction pure (essais : Nez.placeLoupe). target {x, y} : point visé (px de la visionneuse) ; size {w, h} : encombrement de
+const Largeur = {
+  /** Place de la loupe, fonction pure (essais : Largeur.placeLoupe). target {x, y} : point visé (px de la visionneuse) ; size {w, h} : encombrement de
    * la loupe (pastille et légende) ; bounds {w, h} : visionneuse ; obstacles [{left, top, right, bottom}] : poignée de l'autre bord, étiquette de largeur,
    * barre d'outils, bandeaux ; line [{x, y}] : tracé de la droite à l'écran (entre les poignées, droite éventuellement inclinée).
    * Règle : la loupe reste AU-DESSUS DE LA DROITE tant qu'elle le peut. Candidats : dessus, dessus-droite, dessus-gauche, droite, gauche (ceux-ci
@@ -95,7 +95,7 @@ const Nez = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const { etat, map } = host;
-    const button = $("#nez-bords");
+    const button = $("#largeur-bords");
     let keptAt = null;  // { key, n } : clé de la dernière validation et nombre de largeurs gardées alors (retirée par « Annuler », remise par « Rétablir »)
     let kept = null;  // clé (photo, poignées, droite) de la dernière largeur validée : pas de doublon avant un déplacement
 
@@ -334,12 +334,12 @@ const Nez = {
     /** Droite et bords sur la carte (null : retirés). */
     function drawMap() {
       if (!map) return;
-      if (!active || !usable() || !line.lonlat) return Carte.showNez(map, null);
+      if (!active || !usable() || !line.lonlat) return Carte.showLargeur(map, null);
       // trait du bord perpendiculaire à la droite : angle (° dans le sens horaire depuis le nord) de la droite + 90°
       const [a, b] = line.lonlat, lat = (a[1] + b[1]) / 2 * Math.PI / 180;
       const angle = Math.atan2((b[0] - a[0]) * Math.cos(lat), b[1] - a[1]) * 180 / Math.PI + 90;
       const point = (o, role) => ({ type: "Feature", properties: { angle, role }, geometry: { type: "Point", coordinates: lonlatAt(o) } });
-      Carte.showNez(map, { type: "FeatureCollection", features: [
+      Carte.showLargeur(map, { type: "FeatureCollection", features: [
         { type: "Feature", properties: { couleur: lineColor() }, geometry: { type: "LineString", coordinates: line.lonlat } },
         // prolongement de la droite de la moitié de sa longueur de chaque côté, dans son axe (droite deux fois plus longue sur la carte : se
         // tourne par un clic droit glissé pour viser le centre d'un giratoire) ; plus fin et atténué, les bords et la mesure ne changent pas
@@ -426,21 +426,21 @@ const Nez = {
     function showReadout() {
       if (!readout) {
         readout = document.createElement("div");
-        readout.id = "nez-lecture";
-        readout.innerHTML = `<small>Largeur dans la visionneuse · expérimental</small><div class="valeur-ligne"><strong class="valeur-forte"></strong><button type="button" id="nez-valider" disabled title="Envoie cette largeur dans l'onglet Mesures (liste et exports)">Valider la mesure</button></div><span></span><small class="aide">${HELP}</small>`
-          + "<button type=\"button\" id=\"nez-remise\" title=\"Remettre la droite perpendiculaire au trajet (rotation de 0°) ; double clic sur la droite : idem\">"
+        readout.id = "largeur-lecture";
+        readout.innerHTML = `<small>Largeur dans la visionneuse · expérimental</small><div class="valeur-ligne"><strong class="valeur-forte"></strong><button type="button" id="largeur-valider" disabled title="Envoie cette largeur dans l'onglet Mesures (liste et exports)">Valider la mesure</button></div><span></span><small class="aide">${HELP}</small>`
+          + "<button type=\"button\" id=\"largeur-remise\" title=\"Remettre la droite perpendiculaire au trajet (rotation de 0°) ; double clic sur la droite : idem\">"
           + "Remettre perpendiculaire au trajet</button>";
-        const reset = readout.querySelector("#nez-remise"), validate = readout.querySelector("#nez-valider");
+        const reset = readout.querySelector("#largeur-remise"), validate = readout.querySelector("#largeur-valider");
         for (const type of ["pointerdown", "mousedown", "touchstart", "click"]) {
           reset.addEventListener(type, (e) => e.stopPropagation());
           validate.addEventListener(type, (e) => e.stopPropagation());
         }
         reset.addEventListener("click", resetRotation);
         validate.addEventListener("click", keepWidth);
-        $("#nez-emplacement").append(readout);  // fiche « Action en cours » de l'onglet Informations
+        $("#largeur-emplacement").append(readout);  // fiche « Action en cours » de l'onglet Informations
       }
-      readout.querySelector("#nez-remise").disabled = rotation === 0 || !usable();
-      readout.querySelector("#nez-valider").disabled = !usable() || kept === keptKey();
+      readout.querySelector("#largeur-remise").disabled = rotation === 0 || !usable();
+      readout.querySelector("#largeur-valider").disabled = !usable() || kept === keptKey();
       const text = readout.querySelector("span"), value = readout.querySelector("strong");
       value.textContent = "";
       if (!line || line.error) {
@@ -605,9 +605,9 @@ const Nez = {
     /** Curseur et épaisseur selon ce qui est survolé (found : handleAt) : poignée latérale « grab », droite « ns-resize », saisie « grabbing ». */
     function setCursor(found, grabbing = false) {
       const classes = etat.psv.container.classList;
-      classes.toggle("nez-poignee", found === "gauche" || found === "droit" || grabbing);
-      classes.toggle("nez-glisse", grabbing);
-      classes.toggle("nez-droite", found === "droite" && !grabbing);
+      classes.toggle("largeur-poignee", found === "gauche" || found === "droit" || grabbing);
+      classes.toggle("largeur-glisse", grabbing);
+      classes.toggle("largeur-droite", found === "droite" && !grabbing);
       const on = found === "droite";
       if (on !== hoverLine) {
         hoverLine = on;
@@ -782,7 +782,7 @@ const Nez = {
       loupeSide = side;
       if (!loupe) {
         const root = document.createElement("div");
-        root.id = "nez-loupe";
+        root.id = "largeur-loupe";
         root.setAttribute("aria-hidden", "true");
         root.style.setProperty("--loupe-w", `${LOUPE_W}px`);  // tailles lues par style.css : une seule constante, LOUPE_PX
         root.style.setProperty("--loupe-px", `${LOUPE_PX}px`);
@@ -1024,7 +1024,7 @@ const Nez = {
         && point.y > loupePlace.top - margin && point.y < loupePlace.top + size.h + margin)) at = loupePlace;
       const trace = [locate(handles.gauche), ...line.points.filter(([q]) => q > handles.gauche && q < handles.droit).map(([, yaw, pitch]) => [yaw, pitch]), locate(handles.droit)]
         .map(([yaw, pitch]) => screenOf(yaw, pitch)).filter(Boolean);  // tracé de la droite à l'écran : la loupe reste au-dessus
-      at ??= Nez.placeLoupe(point, size, bounds, loupePlace ? [] : loupeObstacles(box, other), touch ? LOUPE_GAP_TOUCH : 30, margin, loupePlace?.name, trace);
+      at ??= Largeur.placeLoupe(point, size, bounds, loupePlace ? [] : loupeObstacles(box, other), touch ? LOUPE_GAP_TOUCH : 30, margin, loupePlace?.name, trace);
       if (loupePlace && at.name !== loupePlace.name) {  // changement forcé de côté : la loupe glisse vers sa nouvelle place (pas de transition au simple suivi)
         loupe.root.classList.add("saute");
         clearTimeout(loupePlaceTimer);
@@ -1062,10 +1062,10 @@ const Nez = {
     function setMapHover(on) {
       if (on === mapHover) return;
       mapHover = on;
-      if (map.getLayer("nez-droite")) {
-        map.setPaintProperty("nez-droite", "line-width", ["case", ["boolean", ["get", "prolongement"], false], 1.5, on ? LINE_WIDTH_HOVER : LINE_WIDTH]);
+      if (map.getLayer("largeur-droite")) {
+        map.setPaintProperty("largeur-droite", "line-width", ["case", ["boolean", ["get", "prolongement"], false], 1.5, on ? LINE_WIDTH_HOVER : LINE_WIDTH]);
       }
-      map.getContainer().classList.toggle("nez-droite-survol", on);  // lu par la mesure sur la carte (dessus.js) à sa fin
+      map.getContainer().classList.toggle("largeur-droite-survol", on);  // lu par la mesure sur la carte (dessus.js) à sa fin
       if (on) map.doubleClickZoom.disable();
       else if (!map.getContainer().classList.contains("mesure-carte-liseree")) map.doubleClickZoom.enable();  // mesure sur la carte en cours : zoom resté coupé
     }
@@ -1253,7 +1253,7 @@ const Nez = {
       container.removeEventListener("pointerleave", onLeave);
       etat.psv.removeEventListener("render", paintLoupe);
       hideLoupe();
-      container.classList.remove("nez-poignee", "nez-glisse", "nez-droite");
+      container.classList.remove("largeur-poignee", "largeur-glisse", "largeur-droite");
       hoverLine = false;
       bound = null;
     }
@@ -1321,7 +1321,7 @@ const Nez = {
       ghost = null;
       if (map) {
         map.dragPan.enable();
-        map.getContainer().classList.remove("nez-droite-survol");
+        map.getContainer().classList.remove("largeur-droite-survol");
         if (!map.getContainer().classList.contains("mesure-carte-liseree")) map.doubleClickZoom.enable();  // mesure sur la carte en cours : zoom resté coupé
         map.getCanvas().style.cursor = "";
       }
@@ -1370,7 +1370,7 @@ const Nez = {
     function changed() {
       if (keptAt && etat.app) {  // largeur validée retirée (Annuler) ou remise (Rétablir) : « Valider la mesure » suit
         kept = etat.app.nose_widths() >= keptAt.n ? keptAt.key : null;
-        if (readout) readout.querySelector("#nez-valider").disabled = !usable() || kept === keptKey();
+        if (readout) readout.querySelector("#largeur-valider").disabled = !usable() || kept === keptKey();
       }
       if (!active || retry) return;
       retry = setTimeout(() => {
@@ -1390,4 +1390,4 @@ const Nez = {
   },
 };
 
-export { Nez };
+export { Largeur };

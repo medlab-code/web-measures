@@ -932,15 +932,15 @@ const Dessus = (() => {
     if (on === measuringOn) return;
     measuringOn = on;
     trace = [];
-    // Croix par une classe (règle CSS « mesure-carte-active »), pas par le style en ligne : la droite ↔ (nez.js) pose puis vide ce
+    // Croix par une classe (règle CSS « mesure-carte-active »), pas par le style en ligne : la droite ↔ (largeur.js) pose puis vide ce
     // style en ligne, qui effaçait la croix et rendait la main de MapLibre
     map.getCanvasContainer().classList.toggle("mesure-carte-active", on);
     // Liseré jaune de la vue qui reçoit les clics de mesure (règle partagée avec la visionneuse, style.css) ; pas de message
     // « Navigation désactivée » : le glisser-déplacer et la molette restent actifs sur la carte
     map.getContainer().classList.toggle("mesure-carte-liseree", on);
-    // Double clic de la mesure = fin de tracé, pas zoom ; rétabli à la fin sauf si la droite ↔ (nez.js) le tient coupé (survol)
+    // Double clic de la mesure = fin de tracé, pas zoom ; rétabli à la fin sauf si la droite ↔ (largeur.js) le tient coupé (survol)
     if (on) map.doubleClickZoom.disable();
-    else if (!map.getContainer().classList.contains("nez-droite-survol")) map.doubleClickZoom.enable();
+    else if (!map.getContainer().classList.contains("largeur-droite-survol")) map.doubleClickZoom.enable();
     swapViews(on);  // carte en grand ; son cadrage et son zoom ne bougent pas
     drawTrace();
   }

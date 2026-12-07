@@ -3,7 +3,7 @@
 
 # Synthèse d'analyse — limites, choix techniques et pistes ouvertes
 
-État actualisé en décembre 2026 (base **`v0.8.2`**), remplaçant les notes de novembre 2026 (`analyse-mesures.md`, `detection-bords-devers.md`, `limites-structurelles.md`, `pistes-couche-sig.md`, `pistes-partage.md`, `pistes-profil.md`).
+État actualisé en décembre 2026 (base **`v0.8.3`**), remplaçant les notes de novembre 2026 (`analyse-mesures.md`, `detection-bords-devers.md`, `limites-structurelles.md`, `pistes-couche-sig.md`, `pistes-partage.md`, `pistes-profil.md`).
 
 ---
 
@@ -44,7 +44,7 @@ Les fondations (triangulation par moindres carrés pondérés, vérification RTK
   - Prise en compte du bombement et des bords progressifs (largeur type prudente en repli, coupure d'une pente lisse / paroi quasi verticale).
 - **Graphique et ergonomie** :
   - Profils en travers et en long tracés en SVG sans exagération des hauteurs en travers (×2 fixe en long), étiquettes placées automatiquement sans chevauchement (`src/profil-etiquettes.js`), travers tracés sur la carte, export PNG et PDF vectoriel (`src/profil-export.js`).
-  - Outil **« Largeur dans la visionneuse »** (`py/web_nez.py`, `src/nez.js`) posé sur le relief LiDAR HD avec vue du dessus (`src/dessus.js`).
+  - Outil **« Largeur dans la visionneuse »** (`py/web_largeur.py`, `src/largeur.js`) posé sur le relief LiDAR HD avec vue du dessus (`src/dessus.js`).
 
 ### Pistes encore ouvertes
 - **Analyse fine automatique légère** : déclencher une lecture ciblée du nuage LiDAR HD (un travers ±10 m) lorsque le bord MNT est jugé incertain (accotement plain-pied, végétation dense), plutôt que de dépendre uniquement du bouton manuel.
@@ -61,12 +61,12 @@ La couche est déjà stockée dans IndexedDB (`0.7.10`), le sol LiDAR est mis en
 - **Étiquettes de la carte en couche `symbol` WebGL** : remplacer les repères HTML au-dessus du zoom 16 pour garder 60 images/s lors de déplacements continus (au prix de l'écart sur mesure aux voies `awayFromRoad`).
 
 ### Partage entre collègues : pistes ouvertes
-L'import commun par glisser-déposer et détection de contenu, les noms de fichiers explicites (`exportName`) et le dossier de travail (`web-measures/dossier`) sont en place. Restent pour une phase de déploiement multi-utilisateurs :
+L'import commun par glisser-déposer et détection de contenu, les noms de fichiers explicites (`exportName`), l'export CSV avec `lieu` et `lien_photo` (`v0.8.3`) et le dossier de travail (`web-measures/dossier`) sont en place. Restent pour une phase de déploiement multi-utilisateurs :
 
 - **Nom de l'opérateur** : réglage local écrit dans une colonne `auteur` des mesures, du relevé et des statuts de vérification.
 - **Fusion des vérifications d'une même couche** : appariement par `id` à l'import (« Fusionner » à côté de « Remplacer ») pour réunir le travail de deux collègues avec détection de conflits.
 - **Reprise modifiable des mesures** dans le dossier de travail (actuellement reprises en lecture seule comme résultats précédents, car `App` devrait sérialiser/rejouer l'ensemble des visées et réglages).
-- **Export inventaire CSV** (une ligne par mesure avec route, PR, valeur ± incertitude, date et lien Panoramax) et **export GeoPackage multi-tables** (via `sql.js`) pour QGIS.
+- **Export GeoPackage multi-tables** (via `sql.js`) pour QGIS.
 
 ### Protection face à QGIS (GeoJSON / attributs)
 Les recalages d'objets sont stockés au niveau du `Feature` (`recalages`) et doublés dans l'attribut masqué `wm_recalages` de `properties` à l'export/enregistrement, afin de survivre à un réenregistrement sous QGIS et d'être relus automatiquement à l'import (`Couche.read`). Seuls les formats sans champs texte longs (Shapefile tronquant à 254 caractères) nécessitent de passer par le GeoJSON ou GeoPackage pour garder des recalages volumineux.

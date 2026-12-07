@@ -18,7 +18,7 @@ const Resultats = {
     const $ = (selector) => document.querySelector(selector);
     const $carte = (selector) => map.getContainer().querySelector(selector);  // cadre de la carte, là où elle se trouve (détachée : autre document)
     const {
-      etat, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, nez, saveAs, photoFileName,
+      etat, askFiche, map, mapBox, setColumnFolded, setFolded, syncSwap, largeur, saveAs, photoFileName,
     } = host;
 
     // Résultats ------------------------------------------------------------------------------
@@ -138,7 +138,7 @@ const Resultats = {
       if (calageFor && etat.app?.birdeye_impossible(calageFor)) {  // pose arrivée impossible : pas d'attente jusqu'à « trop long »
         const pic = calageFor;
         calageFor = null;
-        nez.calibrated(pic, false);
+        largeur.calibrated(pic, false);
       }
       const pose = etat.app && etat.photo ? JSON.parse(etat.app.birdeye_pose()) : null, shown = pose && pose.pic === etat.photo.id;
       $("#dessus").disabled = !shown;
@@ -175,14 +175,14 @@ const Resultats = {
       }
       Dessus.update(on || silent ? etat.photo : null, on || silent ? JSON.parse(etat.app.birdeye_pose()) : null, birdeyeNear, silent);
     }
-    // Calage de la vue du dessus demandé par « Largeur dans la visionneuse » (src/nez.js) : voir Nez.init (setCalage)
-    nez.setCalage({
+    // Calage de la vue du dessus demandé par « Largeur dans la visionneuse » (src/largeur.js) : voir Largeur.init (setCalage)
+    largeur.setCalage({
       /** { ok } si la photo est déjà calée (par la vue allumée ou par une demande précédente), undefined sinon. */
       state: (pic) => Dessus.calibrated(pic),
       /** Lance le calage ; faux si la photo affichée n'est plus celle demandée. Pose de la vue du dessus pas encore prête (photo tout juste
        * affichée, calcul en chargement) : le calage est gardé en attente et part dès que la pose arrive (refresh, updateBirdeye),
        * « Calage de la vue du dessus en cours… » restant affiché ; une photo dont la pose est impossible (pas 360°, ni cap, ni position :
-       * App.birdeye_impossible) est refusée aussitôt (« impossible »), « trop long » restant le filet de src/nez.js. */
+       * App.birdeye_impossible) est refusée aussitôt (« impossible »), « trop long » restant le filet de src/largeur.js. */
       start(pic) {
         if (!etat.app || etat.photo?.id !== pic || etat.app.birdeye_impossible(pic)) return false;
         calageFor = pic;
@@ -202,7 +202,7 @@ const Resultats = {
         calageFor = null;
         updateBirdeye();  // calage seul fini : la vue est mise de côté, rallumée plus tard sans rien refaire
       }
-      nez.calibrated(pic, ok);
+      largeur.calibrated(pic, ok);
     });
     // Carte et visionneuse échangées (bouton ⇄ de la carte, ou longueur sur la carte) : la carte prend la place et la taille de
     // la visionneuse, et inversement. Deux gabarits vides gardent la mise en page, #vue et #carte se posent dessus. Carte
@@ -511,7 +511,7 @@ const Resultats = {
     // Inclinaison de la photo tirée de la route par la vue du dessus (calage, curseurs) : reprise par la droite de « Largeur dans
     // la visionneuse », refaite si elle change (gardée par photo : une autre photo ne la reçoit pas)
     Dessus.onTilt((pic, tilt) => {
-      if (etat.app?.birdeye_tilt_set(pic, tilt)) nez.changed();
+      if (etat.app?.birdeye_tilt_set(pic, tilt)) largeur.changed();
     });
 
     /** Mode « Mesure sur la carte » : clics sur la carte en grand, tant que « Mesure » est enfoncé (la vue du dessus s'allume à part). */

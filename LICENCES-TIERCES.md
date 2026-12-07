@@ -20,7 +20,6 @@ mentions. Relevé du 01/11/2026 (déclarations du registre npm et fichiers de li
 | [NumPy](https://numpy.org) (dans Pyodide) | 2.4.6 | BSD-3-Clause | développeurs NumPy | calculs |
 | [Pillow](https://python-pillow.org) (dans Pyodide) | 12.2.0 | MIT-CMU (HPND) | Jeffrey A. Clark et contributeurs | images |
 | [laz-perf](https://github.com/hobuinc/laz-perf) | 0.0.7 | Apache-2.0 | Hobu, Inc. | nuage LiDAR HD (LAZ / COPC) |
-| [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) | 5.2.1 | MIT | Vanilagy | export vidéo MP4 |
 | [sql.js](https://github.com/sql-js/sql.js) | 1.13.0 | MIT (SQLite : domaine public) | contributeurs sql.js | lecture des GeoPackage |
 | [shpjs](https://github.com/calvinmetcalf/shapefile-js) | 6.1.0 | MIT | Calvin Metcalf | lecture des Shapefile |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | 1.4.4 | MIT | Kazuhiko Arase | codes QR |

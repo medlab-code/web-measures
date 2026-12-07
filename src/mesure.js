@@ -67,14 +67,14 @@ const Mesure = {
       .psv-container.sur-droite, .psv-container.sur-droite * { cursor: none !important; }`;
 
     /** Flèches de navigation au sol (ellipse violette, triangle blanc) : masquées pendant une mesure (visée comprise, la photo
-     * se change par le lecteur ou la carte) et pendant la largeur dans la visionneuse (bouton « Largeur dans la visionneuse » enfoncé, lu sans toucher à nez.js) ;
+     * se change par le lecteur ou la carte) et pendant la largeur dans la visionneuse (bouton « Largeur dans la visionneuse » enfoncé, lu sans toucher à largeur.js) ;
      * visibles hors mesure. Une seule décision : classe « sans-fleches » sur le conteneur (règle CSS posée par attachViewer). */
     function syncArrows() {
-      const hidden = (etat.measuring && $("#mode").value !== "carte") || $("#nez-bords")?.getAttribute("aria-pressed") === "true";
+      const hidden = (etat.measuring && $("#mode").value !== "carte") || $("#largeur-bords")?.getAttribute("aria-pressed") === "true";
       etat.psv?.container.classList.toggle("sans-fleches", hidden);
     }
     // La largeur dans la visionneuse change le bouton sans passer par applyMeasureUi : on suit son attribut
-    const bords = $("#nez-bords");
+    const bords = $("#largeur-bords");
     // et le lecteur de séquence (◀◀ ▶ ▶▶) est grisé tant que la largeur est active : la photo ne change plus
     if (bords) new MutationObserver(() => { syncArrows(); syncFrame(); updatePlayer(); showAction(); }).observe(bords, { attributes: true, attributeFilter: ["aria-pressed"] });
 
@@ -125,7 +125,7 @@ const Mesure = {
 
     /** Liseré de la vue où les clics font une mesure (la navigation y est désactivée) et message « Navigation désactivée dans la visionneuse pendant une
      * mesure » : une seule règle, une seule couleur (jaune). Visionneuse : visées de triangulation (hauteur, relevé), prise de mesure
-     * (hauteur), largeur ↔ (nez.js, suivie par l'attribut du bouton : ni clic au sol ni changement de photo) et calage de l'inclinaison
+     * (hauteur), largeur ↔ (largeur.js, suivie par l'attribut du bouton : ni clic au sol ni changement de photo) et calage de l'inclinaison
      * (classes distinctes gardées pour la lecture des essais). Mesure sur la carte (longueur, surface) : la visionneuse reste
      * libre, donc ni liseré ni message ici ; c'est la carte ou la vue du dessus qui prend le liseré (Dessus.setMeasuring, sans
      * message : le glisser-déplacer et la molette y restent actifs). */
@@ -134,7 +134,7 @@ const Mesure = {
       const sighting = etat.measuring && etat.aiming && mode !== "carte";  // longueur sur la carte : le cœur reste en mode « tri », sans visée
       const taking = etat.measuring && !etat.aiming && mode === "height";
       const calibrating = etat.measuring && mode === "tilt";
-      const width = $("#nez-bords")?.getAttribute("aria-pressed") === "true";
+      const width = $("#largeur-bords")?.getAttribute("aria-pressed") === "true";
       $("#vue").classList.toggle("visee", sighting);
       $("#vue").classList.toggle("prise", taking || width);
       $("#vue").classList.toggle("calage", calibrating);
@@ -150,18 +150,18 @@ const Mesure = {
     };
 
     /** Fiche « Action en cours » de l'onglet Informations (carte d'étape : nom, étapes, consigne, boutons) et consigne courte posée sur la
-     * visionneuse. Une action : hauteur, relevé, calage (applyMeasureUi) ou largeur dans la visionneuse (nez.js) ; longueur ou surface sur la
+     * visionneuse. Une action : hauteur, relevé, calage (applyMeasureUi) ou largeur dans la visionneuse (largeur.js) ; longueur ou surface sur la
      * carte : rien ici (l'aide est sur la carte). Ouvre l'onglet Informations au lancement d'une action, sans le refermer ensuite. */
     let actionShown = false;
     function showAction() {
       const mode = $("#mode").value;
-      const width = $("#nez-bords")?.getAttribute("aria-pressed") === "true";
+      const width = $("#largeur-bords")?.getAttribute("aria-pressed") === "true";
       const measure = etat.measuring && mode !== "carte";
       const on = measure || width;
       const fiche = $("#fiche-action");
       fiche.hidden = !on;
       $("#info-repos").hidden = on;
-      if (width && !measure) {  // largeur : mêmes éléments de la carte d'étape, remplis ici (la droite et sa valeur : #nez-lecture)
+      if (width && !measure) {  // largeur : mêmes éléments de la carte d'étape, remplis ici (la droite et sa valeur : #largeur-lecture)
         $("#nom-mesure").textContent = "Largeur";
         $("#etapes").replaceChildren(Object.assign(document.createElement("li"), { textContent: "Glisser les extrémités", className: "courante" }));
         const state = $("#etat-mesure");

@@ -30,7 +30,7 @@ from core import (
 )
 from core.session import GROUND_MODES, MODES  # noqa: F401 (modes de la page)
 from web_chutes import _WAY_KINDS, Chutes, _deck_at, platform_slope  # noqa: F401 (essais)
-from web_nez import Nez
+from web_largeur import Largeur
 from web_pose import Pose, roulis_vehicule_depuis_camera
 
 # Relevé : objet posé sur une seule photo (App.releve_single), si la visée descend assez sous l'horizon
@@ -194,14 +194,14 @@ class App(session.Session):
         # Longueurs et surfaces de la carte : {"ends": [[lon, lat], …] (2 points ; une surface : son contour ouvert),
         # "valeur_m" (une surface : son périmètre), "incert_m", "photos", "commentaire", "surface_m2" (surfaces seules)}
         self.map_lengths = []
-        self.nose_tool = False  # largeur de la visionneuse active (src/nez.js) : « Annuler » en retire la dernière largeur validée
+        self.nose_tool = False  # largeur de la visionneuse active (src/largeur.js) : « Annuler » en retire la dernière largeur validée
         self.map_mode = False
         self.redo_stack, self.redo_key = [], None  # états d'avant chaque « Effacer » (Ctrl+Y, voir redo)
         self.overlay = []  # couche importée : (n° de l'objet, "point" ou "ligne", [(lon, lat, z)]), voir set_overlay
         self.overlay_ground = {}  # (lon, lat) -> altitude LiDAR HD ou None (absente), sommets et caméras (_overlay_ground)
         self.overlay_asked = set()  # (lon, lat) dont l'altitude est en cours de lecture
         self.point_ground = {}  # (lon, lat caméra, lon, lat point) -> (z caméra, z point) ou None (_point_ground)
-        self.nez = Nez(self)
+        self.largeur = Largeur(self)
         self.pose = Pose(self)
         self.chutes = Chutes(self)
         # Relevé d'objets (mode "releve" de la page) : le mode « tri » du cœur (points gardés), chacun gardé avec les champs saisis par l'utilisateur (values["releve"])
@@ -1384,20 +1384,20 @@ class App(session.Session):
         return self.status()
 
     def set_nose_tool(self, on):
-        """Largeur de la visionneuse activée ou non (src/nez.js) : « Annuler » en retire alors la dernière largeur validée."""
+        """Largeur de la visionneuse activée ou non (src/largeur.js) : « Annuler » en retire alors la dernière largeur validée."""
         self.nose_tool = bool(on)
         return self.status()
 
     def birdeye_tilt_set(self, pic, tilt_json):
-        """Façade vers Nez.birdeye_tilt_set (appelée par src/dessus.js)."""
-        return self.nez.birdeye_tilt_set(pic, tilt_json)
+        """Façade vers Largeur.birdeye_tilt_set (appelée par src/dessus.js)."""
+        return self.largeur.birdeye_tilt_set(pic, tilt_json)
 
     def nose_line(self, distance=None, rotation=0.0, relief=True):
-        """Façade vers Nez.nose_line (appelée par src/nez.js)."""
-        return self.nez.nose_line(distance, rotation, relief)
+        """Façade vers Largeur.nose_line (appelée par src/largeur.js)."""
+        return self.largeur.nose_line(distance, rotation, relief)
 
     def nose_widths(self):
-        """Nombre de largeurs de la visionneuse gardées (src/nez.js : « Valider la mesure » redevient actif si elle est retirée)."""
+        """Nombre de largeurs de la visionneuse gardées (src/largeur.js : « Valider la mesure » redevient actif si elle est retirée)."""
         return sum(1 for v in self.map_lengths if v.get("origine") == "visionneuse")
 
     def _last_nose_width(self):
@@ -1408,7 +1408,7 @@ class App(session.Session):
         return None
 
     def add_nose_width(self, lon1, lat1, lon2, lat2, value, sigma, photo, tilt_source=""):
-        """« Valider la mesure » de la largeur dans la visionneuse (src/nez.js) : les deux points au sol de la droite (bords gauche
+        """« Valider la mesure » de la largeur dans la visionneuse (src/largeur.js) : les deux points au sol de la droite (bords gauche
         puis droit), largeur et incertitude (m) lues par la page, photo affichée, source de l'inclinaison. Gardée avec les longueurs de
         la carte (mêmes liste, export, effacement), marquée origine « visionneuse »."""
         self.map_lengths.append({"ends": [[float(lon1), float(lat1)], [float(lon2), float(lat2)]], "valeur_m": float(value),

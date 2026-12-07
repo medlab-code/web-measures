@@ -24,7 +24,7 @@ const Choix = {
     const {
       map, etat, showPhotoInfo, passesFilter, filterActive, viewer, showOverViewer,
       setSwapped, mapBox, setFolded, grip, swapButton, measureButton, captureButton,
-      exportButton, store, showFavorites, photoProducer, updateProducers, showPlace, nez, showMapMeasureButton,
+      exportButton, store, showFavorites, photoProducer, updateProducers, showPlace, largeur, showMapMeasureButton,
     } = host;
 
     // Choix de la photo sur la carte ---------------------------------------------------------
@@ -143,7 +143,7 @@ const Choix = {
     // Molette : un cran = un pas (point sélectionné : 1 cm ; objet en recalage : 0,05°), le deltaY cumulé des pavés tactiles
     // ne donnant un pas qu'à chaque WHEEL_STEP ; vers le haut = ↑, vers le bas = ↓ ; Maj + molette (ou deltaX d'un pavé) : → et ←.
     // Elle ne sert ici que si un point est sélectionné (sur la visionneuse) ou un objet en recalage (partout, même sur la carte) ;
-    // sinon elle garde son rôle (zoom). Sur une poignée de la largeur ↔, la loupe (nez.js) la prend avant : l'outil est exclusif
+    // sinon elle garde son rôle (zoom). Sur une poignée de la largeur ↔, la loupe (largeur.js) la prend avant : l'outil est exclusif
     // d'un point sélectionné ; en recalage d'objet, la molette règle l'objet même sur une poignée.
     const WHEEL_STEP = 100, WHEEL_IDLE = 400;
     let wheelSum = { x: 0, y: 0 }, wheelTimer = null;
@@ -650,7 +650,7 @@ const Choix = {
       $("#capture-hd").disabled = true;
       $("#vignette").disabled = true;
       $("#plein-ecran").disabled = true;
-      nez.update();
+      largeur.update();
       if (document.fullscreenElement) document.exitFullscreen();  // plus de photo à montrer
       Carte.showView(map, null);
       showPhotoInfo(null, message);
@@ -785,7 +785,7 @@ const Choix = {
       Fiche.updateCaptureButton();  // « Avec annotations » : selon les annotations (updateAnnotationsButton)
       $("#plein-ecran").disabled = !document.fullscreenEnabled;
       if (etat.app) Bus.refresh(etat.app.set_picture(JSON.stringify(feature)));
-      nez.update();  // largeur dans la visionneuse : bouton selon la photo 360°, droite refaite
+      largeur.update();  // largeur dans la visionneuse : bouton selon la photo 360°, droite refaite
       proposeRecaledPhoto();
       updateProducers();
     }

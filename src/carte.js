@@ -74,7 +74,7 @@ const Carte = (() => {
       window.removeEventListener("resize", onWinResize);
     });
     map.on("styleimagemissing", (e) => {
-      if (e.id === "nez-bord" && !map.hasImage("nez-bord")) map.addImage("nez-bord", edgeTickImage(), { pixelRatio: 2 });
+      if (e.id === "largeur-bord" && !map.hasImage("largeur-bord")) map.addImage("largeur-bord", edgeTickImage(), { pixelRatio: 2 });
       if (e.id === "croix" && !map.hasImage("croix")) map.addImage("croix", crossImage(), { pixelRatio: 2 });
       if (e.id.startsWith("cartouche:") && !map.hasImage(e.id)) {
         map.addImage(e.id, cartoucheImage(e.id.slice("cartouche:".length)), { pixelRatio: 2 });
@@ -882,9 +882,9 @@ const Carte = (() => {
     if (!loadedMaps.has(map)) map.once("load", set);  // avant le chargement, la source peut être refaite vide
   }
 
-  /** Droite de la largeur dans la visionneuse (src/nez.js) : geojson (LineString et deux Point), ou null pour la retirer. */
-  function showNez(map, geojson) {
-    const set = () => map.getSource("nez")?.setData(geojson || EMPTY);
+  /** Droite de la largeur dans la visionneuse (src/largeur.js) : geojson (LineString et deux Point), ou null pour la retirer. */
+  function showLargeur(map, geojson) {
+    const set = () => map.getSource("largeur")?.setData(geojson || EMPTY);
     set();
     if (geojson && !loadedMaps.has(map)) map.once("load", set);
   }
@@ -1390,7 +1390,7 @@ const Carte = (() => {
   return {
     PANORAMAX_API: PanoramaxApi.META_API, GEOPF, OFM_STYLE: VECTOR_BASES.ofm.style,
     createMap, setBackground, setNetworkVisible, showAdmin, setExpressYear, instances: PanoramaxApi.instances, setInstance, setFilter, resolveSequence: PanoramaxApi.resolveSequence, setSequence,
-    showMeasures, showPrevious, showNez, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
+    showMeasures, showPrevious, showLargeur, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
     onAim: (fn) => { aimListener = fn; }, aimedParcel: aimedParcelNow, apiUrl: PanoramaxApi.apiUrl,
     capture, nearestPhoto, photosNear, photoById: PanoramaxApi.photoById, randomPhoto, metresBetween,
   };

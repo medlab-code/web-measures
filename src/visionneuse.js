@@ -15,7 +15,7 @@ const Visionneuse = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
+      etat, map, viewer, largeur, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
       passesFilter, setPhoto,
     } = host;
 
@@ -179,7 +179,7 @@ const Visionneuse = {
             return true;
           }
           // Largeur ↔ : la photo ne change pas (clic au sol, flèche, double clic) ; la rotation de la vue et le zoom restent permis
-          if (event?.type === "click" && $("#nez-bords")?.getAttribute("aria-pressed") === "true") return true;
+          if (event?.type === "click" && $("#largeur-bords")?.getAttribute("aria-pressed") === "true") return true;
           return dispatch.call(this, event);
         };
         etat.psv.container.addEventListener("pointermove", slideOnGuide);
@@ -227,7 +227,7 @@ const Visionneuse = {
         host.applyMeasureUi();
         Bus.refresh();
         updateCursor();
-        nez.update();  // visionneuse prête : bouton « Largeur dans la visionneuse »
+        largeur.update();  // visionneuse prête : bouton « Largeur dans la visionneuse »
       }, 200);
     }
 

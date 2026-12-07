@@ -37,7 +37,7 @@ const Calcul = (() => {
     "web_app.py",
     "web_chutes.py",
     "web_host.py",
-    "web_nez.py",
+    "web_largeur.py",
     "web_ponts.py",
     "web_pose.py",
     "web_profils.py",

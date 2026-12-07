@@ -613,7 +613,7 @@ de la détection (§ 8.2), accotement parfois compris, sans l'analyse fine.
 
 ### 8.8 Largeur dans la visionneuse (expérimental ; ex-« Bords sur la photo »)
 
-Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'utilisateur ajuste aux bords (`src/nez.js`).
+Droite au sol tracée dans la photo (`App.nose_line`, `py/web_largeur.py`), que l'utilisateur ajuste aux bords (`src/largeur.js`).
 - **Droite** : centre à `d` m devant la caméra sur son axe (cap entre les photos voisines, sinon cap de la photo), orientée
   perpendiculairement à la direction du trajet *à cet endroit* : interpolation angulaire (écart ramené à ±180°) entre l'axe à la photo
   (θ0) et l'axe à la photo suivante (θ1), θ = θ0 + t·(θ1 − θ0), t = `d` / distance entre les deux photos (bornée à [0, 1]). θ1 vient de
@@ -626,11 +626,11 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   `src/dessus.js` (OUTLINES) plus 0,3 m. Direction rendue dans le repère de la photo par `Session._view_of` : calage compris
   (cap de la séquence, inclinaison calée ou lue).
 - **Distance de la droite (glissement en profondeur)** : `nose_line(distance, …)` reçoit la distance `d` du centre de la droite devant la
-  caméra (0 ou `None` : au nez). Butées (`Nez._nose_range`) : `d_min` = distance du nez (ci-dessus) ; `d_max` = `d_min` + écart réel entre
+  caméra (0 ou `None` : au nez). Butées (`Largeur._nose_range`) : `d_min` = distance du nez (ci-dessus) ; `d_max` = `d_min` + écart réel entre
   la photo et la suivante de la séquence (distance des positions, `_nose_gap`, 1 à 20 m, comme pour l'axe) + 1 m de recouvrement
   (`NOSE_OVERLAP`), soit `d_min` + 6 m (`NOSE_FAR_DEFAULT`) si la suivante n'est pas connue ; `d` est ramenée à [`d_min`, `d_max`] et rendue
   avec elles (`d`, `d_min`, `d_max`). Tout le reste (axe à `d`, virage, relief lu à `d`, élévations, extrémités sur la carte) se calcule comme ci-dessus
-  à cette distance ; la droite reste perpendiculaire à l'axe (la rotation est un autre réglage). Côté `src/nez.js`, les décalages
+  à cette distance ; la droite reste perpendiculaire à l'axe (la rotation est un autre réglage). Côté `src/largeur.js`, les décalages
   latéraux des poignées restent en mètres quand `d` change (la largeur est la même différence, recalculée avec les `σ` de la distance),
   et la place des poignées dans l'image (`anchors`) est relue sur la nouvelle droite. Pendant le glissement le relief n'est pas relu
   (le dernier lu pour cette caméra sert, `_nose_ground` avec `read` faux), il l'est au relâchement ; aucun calage de la vue du dessus n'est lancé :
@@ -651,7 +651,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
 - **Carte** : `lonlat` rend les extrémités (-12 et +12 m) de la droite à partir de la position recalée de la photo si la séquence l'est ;
   la droite étant droite, tout décalage s'en déduit par interpolation linéaire. Les décalages des poignées sont continus : interpolation
   linéaire entre points consécutifs de la table, au point le plus proche du pointeur à l'écran.
-- **Hauteur** `H` (`Nez._nose_height`) et son incertitude `σH`, dans l'ordre de la vue du dessus (`layerOf`) : 1) celle que la vue du
+- **Hauteur** `H` (`Largeur._nose_height`) et son incertitude `σH`, dans l'ordre de la vue du dessus (`layerOf`) : 1) celle que la vue du
   dessus **annonce** pour la photo (`height`, `height_sigma` de `App.birdeye_tilt_set`, avec l'inclinaison : calée, profil du véhicule de relevé, parallaxe
   entre photos ou RTK ; source « vue du dessus ») ; 2) sans calage de la vue du dessus, `Session.camera_of` : calée, **profil** du véhicule d'après la date
   (1,93 ou 2,07 m, ±0,04 m), altitude GPS moins sol LiDAR, réglage (1,90 m par défaut). Depuis le 27/11/2026 (#59) c'est l'ordre de toutes
@@ -660,13 +660,13 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   8625c7ff-90c1-4865-b936-fd8952ac908f, l'altitude GPS moins le sol donnait 1,80 m contre 1,93 m (profil, parallaxe 1,92 m) : 7 % de
   largeur en moins (48 cm sur 6 m de bords à ±3 m).
 - **Sol, quand la vue du dessus a calé la photo** : le terrain **lissé** de sa couche (maillage de 1 m, lissé sur 2 m le long de la
-  route, 31 × 31 points, `ground` de `birdeye_tilt_set` ; `Nez._birdeye_ground_dz`), interpolé bilinéairement comme `terrainAt`
+  route, 31 × 31 points, `ground` de `birdeye_tilt_set` ; `Largeur._birdeye_ground_dz`), interpolé bilinéairement comme `terrainAt`
   de `src/dessus.js`, `dz` = terrain au point moins le sol sous la caméra (`ref`, plan de la route sous le véhicule : `groundLevel`),
   sans lecture ni attente (source « LiDAR HD (vue du dessus) »). Le MNT brut au pas de 0,5 m (creux de la chaussée, caniveaux)
   rapprochait les bords de 12 cm sur 6 m. Avec la hauteur ci-dessus, la largeur ↔ de bords à ±3 m est celle de la vue du dessus
   (6,000 m, contre 6,564 m avant : écart de 7 %). Sans calage, ce qui suit.
 - **Sol sans calage de la vue du dessus** : le relief du **MNT LiDAR HD** (pas de 0,5 m, repli RGE ALTI : `precision.fetch_terrain`, comme le profil et la vue du
-  dessus), lu en une requête à la caméra et tous les 0,5 m le long de la droite (49 points, `Nez._nose_ground`), gardé par droite. La
+  dessus), lu en une requête à la caméra et tous les 0,5 m le long de la droite (49 points, `Largeur._nose_ground`), gardé par droite. La
   droite reste définie en positions horizontales `(d, y)` ; chaque point a un écart de sol `dz(y)` = altitude du MNT au point moins
   altitude du MNT sous la caméra (relatif : pas de souci de géoïde), interpolé linéairement entre les points lus, et il est vu à
   l'élévation `−atan2(H − dz, distance horizontale)` au lieu de `−atan2(H, …)`. Les distances des bords restent les positions
@@ -675,7 +675,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   `sol_dz`, incertitude du MNT dans `sol_sigma` (0,08 m LiDAR HD, 0,30 m RGE ALTI ; absente à plat). L'encart donne la source et l'écart
   de sol aux deux poignées. Effet : une pente en long de 5 % met le point à 4,4 m à 22 cm au-dessus du sol de la caméra, soit 11 cm de
   hauteur apparente en moins sur 1,93 m.
-- **Inclinaison de la photo** (`Nez._nose_tilt`, qui lit `Calibration.tilt` : l'ordre unique des mesures et de la droite, § 1.3) :
+- **Inclinaison de la photo** (`Largeur._nose_tilt`, qui lit `Calibration.tilt` : l'ordre unique des mesures et de la droite, § 1.3) :
   d'abord celle que **la vue du dessus** applique à cette photo quand elle la tire de
   la route (`groundTilt` de `src/dessus.js` : pente de la route sous le véhicule, part du dévers prise en roulis (70 %, plus un roulis réglé à la main en degrés, positif : penché à droite ; la part du dévers est affichée en degrés signés au-dessus de la réglette), tangage lu sur les
   raccords ou les lignes, ou réglé à la main, roulis par défaut de la campagne 2025 ; `layerOf`, `groundUp`) : `src/dessus.js` l'annonce à
@@ -689,7 +689,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   (profil de campagne, champ `roll` : +1° pour les photos de relevé en 2025, véhicule penché à droite, plus 70 % du dévers du LiDAR HD hors pont, même effet que dans `groundUp` de
   `src/dessus.js`, qui reçoit la part par `roll_share` de la pose ; source « roulis de campagne », tangage inconnu ou celui du profil de campagne, incertitude 2°)), sinon rien (« aucune »). Le tangage lu sur les raccords par la vue du dessus (rang 3 bis, `pitch_read`) précède le LiDAR. Le roulis par défaut n'est ajouté que seul (rang 6) : jamais aux
   verticales, au LiDAR ni au réglage de la vue du dessus, qui le contient déjà. La droite est projetée comme les mesures (`Session._view_of`).
-  **Calage de la vue du dessus au déplacement d'une poignée** (`src/nez.js` : `needCalage`, `calibrated`, `reanchor` ; `Dessus.update(…, silent)` et
+  **Calage de la vue du dessus au déplacement d'une poignée** (`src/largeur.js` : `needCalage`, `calibrated`, `reanchor` ; `Dessus.update(…, silent)` et
   `Dessus.onCalibrated` dans `src/dessus.js` ; `updateBirdeye` dans `src/resultats.js`). Le calcul de la droite en Python n'est pas
   modifié : il lisait déjà l'inclinaison de la vue du dessus quand elle existe (rang 1, ci-dessus), mais seulement si la vue avait été
   allumée. Désormais, au premier déplacement d'une poignée latérale sur une photo, la vue est calculée sans être affichée (terrain LiDAR,
@@ -699,7 +699,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   antérieur, n'attend pas). Dès la **première lecture des lignes** (première passe de `learnLines`) le calage est signalé « fait »
   (`Dessus.onCalibrated(pic, ok, final = faux)`) : la largeur s'affiche aussitôt ; les passes suivantes (tangage, au plus 4 en tout)
   se poursuivent en arrière-plan (la vue reste calculée, `calageFor` gardé jusqu'au signal final), chaque nouveau tangage est annoncé
-  (`onTilt` → `nez.changed`) et la largeur est recalculée sans repasser par « en cours » (poignées replacées sur l'image, `reanchor`).
+  (`onTilt` → `largeur.changed`) et la largeur est recalculée sans repasser par « en cours » (poignées replacées sur l'image, `reanchor`).
   Pose de la vue du dessus pas encore prête au déplacement (photo tout juste affichée) : attente de sa pose, puis calage, avec le message « en cours ».
   À l'**activation** de l'outil, le terrain (`readGrid`, en cache) et le panorama (`Dessus.prefetch`) de la photo sont lus à l'avance, sans
   calage : celui-ci ne part qu'au déplacement d'une poignée latérale. Sans inclinaison de route ni verticales (`ok` faux) ou sans pose de la vue du dessus possible (photo hors 360°, sans cap ni position :
@@ -713,7 +713,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_nez.py`), que l'ut
   Les verticales sont demandées par `birdeye_request` à l'affichage de la droite : même
   calcul, mêmes résultats gardés par photo que la vue du dessus avec « Calage par les verticales » (aucun calcul en double) ; elles
   arrivent après la première réponse (`inclinaison_en_calcul`) : la droite n'est tracée qu'à leur arrivée, poignées gardées. Source rendue dans `inclinaison_source`.
-  Position définitive (`src/nez.js`, `shown`) : la droite, les poignées, l'étiquette et le tracé de la carte ne sont affichés
+  Position définitive (`src/largeur.js`, `shown`) : la droite, les poignées, l'étiquette et le tracé de la carte ne sont affichés
   que lorsque plus rien n'est attendu (`voisines` vrai, `sol_en_lecture` faux, `inclinaison_en_calcul` faux), ou après 12 s d'attente au
   plus (repli : meilleure droite disponible, l'encart dit ce qui manque). Une nouvelle attente (photo changée, clics de verticales) masque
   de nouveau la droite jusqu'à sa position définitive, poignées gardées. Les poignées ne se croisent pas : écart minimal de 0,10 m ; elles sont libres de part et d'autre de la caméra (trottoir, voie seule).
