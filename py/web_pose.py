@@ -362,7 +362,7 @@ class Pose:
                 "mount_sigma": (self._mount_height(item) or (None, web_profils.fleet_height_sigma(self.FLEET_PRODUCER)))[1], "profile": self._profile_info(item)}
 
     def birdeye_impossible(self, pic):
-        """Vrai si la photo affichée est `pic` et n'a pas de pose Bird Eye possible (pas 360°, ni cap, ni position) : le calage
+        """Vrai si la photo affichée est `pic` et n'a pas de pose de la vue du dessus possible (pas 360°, ni cap, ni position) : le calage
         de la largeur n'a alors rien à attendre (src/resultats.js). Faux si une autre photo est affichée (pas encore prête)."""
         return bool(self.app.item and self.app.item.get("id") == pic and self._birdeye_of(self.app.item, lambda _pic: False) is None)
 
@@ -481,13 +481,13 @@ class Pose:
         return "" if self._pitch_default(item)[1] is None else ", " + self._pitch_label(item)
 
     def _profile_info(self, item):
-        """Profil de la photo pour la page (pose Bird Eye « profile », panneau de calage) : id, label, vehicle, outline (contour du véhicule, #76), first, end (jour exclu),
+        """Profil de la photo pour la page (pose de la vue du dessus « profile », panneau de calage) : id, label, vehicle, outline (contour du véhicule, #76), first, end (jour exclu),
         method, provenance ; None sans profil."""
         profile = self._profile(item)
         return {k: profile[k] for k in ("id", "label", "vehicle", "outline", "first", "end", "method", "provenance")} if profile else None
 
     # Part du dévers de la route prise en roulis du véhicule (le tangage suit la pente entière) : comme ROLL_SHARE de src/dessus.js, qui la
-    # lit dans la pose Bird Eye (roll_share). Le défaut CD21 2025 (profil de campagne, +1°) a été estimé avec 70 % du dévers.
+    # lit dans la pose de la vue du dessus (roll_share). Le défaut CD21 2025 (profil de campagne, +1°) a été estimé avec 70 % du dévers.
     ROLL_SHARE = 0.7
 
     def _cross_slope(self, pic):

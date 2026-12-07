@@ -218,7 +218,7 @@ const Mesure = {
           return "Surface sur la carte : cliquez les sommets, puis le dernier (ou le premier) pour fermer ; Échap : tout retirer, Effacer : le dernier";
         }
         return `Longueur sur la carte : cliquez ${Dessus.hasStart() ? "l'arrivée" : "le départ"}, `
-          + "de préférence sur la vue Bird Eye (allumée : avec incertitude), en face de la caméra ; Échap : retirer le départ";
+          + "de préférence sur la vue du dessus (allumée : avec incertitude), en face de la caméra ; Échap : retirer le départ";
       }
       if (mode === "tilt") {
         return "Choisissez des objets verticaux pour effectuer un calage de l'image. Visez d'abord le pied puis le sommet de l'objet vertical pour le valider. Essayez de caler au moins deux objets à 90° l'un de l'autre. La précision augmente avec le nombre d'objets calés.";

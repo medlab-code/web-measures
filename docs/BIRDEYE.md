@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 <!-- © Cédric COCHART -->
 
-# Bird Eye : construction de la vue et recalages
+# Vue du dessus : construction de la vue et recalages
 
-La vue Bird Eye (`src/dessus.js`, branche `birdeye`) montre le sol autour de la caméra vu d'en haut, posé sur la carte,
+La vue du dessus (`src/dessus.js`, branche `birdeye`) montre le sol autour de la caméra vu d'en haut, posé sur la carte,
 pour y mesurer des longueurs et des largeurs comme sur un plan. Ce document explique comment l'image est construite et
 pourquoi chaque recalage existe. Les chiffres détaillés des essais sont dans `docs/CALCULS.md` (section « Vue du
 dessus »).
@@ -162,7 +162,7 @@ fixation peut être un peu de travers.
 
 1. **Verticales lues sur la photo** (façades, poteaux), quand il y en a : c'est la mesure la plus directe (de l'ordre
    de ±0,1 à 0,2°). Elles ont la priorité.
-   Pour Bird Eye seulement, des verticales refusées pour les mesures (au-delà de ±0,25°) sont gardées jusqu'à
+   Pour la vue du dessus seulement, des verticales refusées pour les mesures (au-delà de ±0,25°) sont gardées jusqu'à
    ±0,5° (`web_tilt.LOOSE_SIGMA`) : elles voient le véhicule penché en virage, que la route ignore. Giratoire
    b47b4351 : roulis de 3,0° contre 0,95° par la route, bord extérieur à 8 m ramené de 1,3 m. Une photo déjà
    analysée lors d'une séance précédente (calage gardé) est réanalysée une fois pour cela.
@@ -352,7 +352,7 @@ photo seule rendue dans une texture, sa bande basse lue sur ses niveaux réduits
 floutés en JavaScript (256 x 256) ; mélange final dans un shader. 0,14 s par image (0,5 s en JavaScript), 0,27 s en
 haute résolution (1,7 s).
 
-**« Sans cache (essais) »** (interrupteur, éteint, pas retenu) : oublie tout ce que Bird Eye a retenu (contours,
+**« Sans cache (essais) »** (interrupteur, éteint, pas retenu) : oublie tout ce que la vue du dessus a retenu (contours,
 tangages, hauteurs, raccords, terrain, vues ; pas les réglages faits à la main) et recommence à chaque photo montrée,
 même déjà vue.
 
@@ -383,7 +383,7 @@ seuls), le calage est moins sûr.
 
 ## 5. Mesurer sur la vue
 
-L'outil « Longueur » de la mesure sur la carte trace un segment en deux clics (l'outil « Surface » trace un contour, sans incertitude : aire et périmètre sur le plan local du premier sommet, `App.add_map_area`). Bird Eye n'est pas nécessaire : sans elle, mesure sur le fond de carte seul. Il donne sa longueur et une incertitude qui combine
+L'outil « Longueur » de la mesure sur la carte trace un segment en deux clics (l'outil « Surface » trace un contour, sans incertitude : aire et périmètre sur le plan local du premier sommet, `App.add_map_area`). La vue du dessus n'est pas nécessaire : sans elle, mesure sur le fond de carte seul. Il donne sa longueur et une incertitude qui combine
 l'inclinaison sur ses deux axes, la hauteur, l'écart du sol (corrélé entre deux points proches : sur une courte distance,
 une erreur d'échelle) et, entre deux photos, leur position relative (5 cm en RTK
 vérifié, sinon 30 cm), sans descendre sous 5 % de la longueur (écart constaté à l'orthophoto). Le mieux est de mesurer
@@ -399,7 +399,7 @@ mesure à cheval sur deux photos, au moins l'écart mesuré à leurs raccords (a
 - Dans le navigateur : roulis et tangage réglés à la main (en degrés), par séquence (`web-measures/dessus-reglages`, clé `rollDeg` ; l'ancienne clé `roll`, en part du dévers, est ignorée), tangage lu sur
   les raccords, par photo (`web-measures/dessus-tangages`), hauteurs vérifiées par séquence
   (`web-measures/dessus-hauteurs`).
-- Dans la session : Bird Eye éteinte puis rallumée sur la même photo revient sans rien refaire ; pour les photos déjà
+- Dans la session : la vue du dessus éteinte puis rallumée sur la même photo revient sans rien refaire ; pour les photos déjà
   vues, terrain, hauteur lue, raccords et position sont repris (les photos elles-mêmes sont relues).
 
 ## 7. Essais

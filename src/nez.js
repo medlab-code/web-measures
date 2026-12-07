@@ -7,16 +7,16 @@
 // bord à la caméra et de la largeur, avec leur incertitude. Rien n'est retenu ni reporté dans le graphique du profil :
 // les poignées ne servent qu'à lire. Tracé dans la seconde couche de Traits (setExtra), que les mesures n'écrasent pas ;
 // la droite et ses deux bords sont aussi tracés sur la carte (Carte.showNez) pour juger qu'elle est perpendiculaire à la route.
-// Dès l'ouverture, la photo est calée comme le fait la vue Bird Eye (inclinaison tirée de la route, verticales,
+// Dès l'ouverture, la photo est calée comme le fait la vue du dessus (inclinaison tirée de la route, verticales,
 // tangage lu sur les lignes ; Dessus.update en mode silencieux, sans rien afficher sur la carte) : tant que le calage n'est pas fait,
-// l'encart dit « Calage Bird Eye en cours… », aucune largeur n'est affichée et la droite n'est pas tracée (seule l'animation d'attente, sans titre
+// l'encart dit « Calage de la vue du dessus en cours… », aucune largeur n'est affichée et la droite n'est pas tracée (seule l'animation d'attente, sans titre
 // est montrée au centre de la visionneuse, Attente ; poignées sans effet, aucun geste) ; le calage part dès l'ouverture de l'outil et à chaque nouvelle photo, sans attendre un déplacement ; une fois fait, la largeur est recalculée sur
 // la photo calée (les poignées gardent leur place dans l'image, pas leur distance en mètres) ; le calage est gardé par photo, partagé
-// avec la vue Bird Eye (rallumée sur la photo, elle est prête plus vite).
+// avec la vue du dessus (rallumée sur la photo, elle est prête plus vite).
 // Gestes sur la droite elle-même (aucune croix ni flèche : rien ne gêne la mesure des petits objets), dans une bande de saisie invisible de ±8 px (±22 px, comme la portée des poignées, quand le pointeur est un doigt), sur la photo comme sur la carte : clic gauche maintenu et glissé = déplacer la droite en profondeur (sur la carte, le long du cap) ; clic droit maintenu et glissé, ou Maj + clic gauche glissé (pavés tactiles, Mac), = la tourner autour du droit de la caméra (0,1° par px, Alt pendant le glissement : dix fois plus fin) ; double clic = la remettre perpendiculaire au trajet. Pendant le glissement, aperçu géométrique rapide (droite d'avant en pointillés pour la rotation) ; au relâchement la droite se fixe et le relief est relu. Près des deux poignées des bords, celles-ci sont prioritaires. La droite reste toujours
 // perpendiculaire à l'axe du véhicule (hors rotation) : butées renvoyées par nose_line (d_min : capot ; d_max : nez + écart à la photo suivante + 1 m,
 // nez + 6 m sans suivante), les extrémités gardent leur écart latéral en mètres, la largeur est recalculée aussitôt, sans relancer
-// le calage. Une fois prête, la droite est verte si la photo est calée (Bird Eye), rouge si le calage est impossible ici (largeur sans calage) ; sa distance est dans l'étiquette et l'encart.
+// le calage. Une fois prête, la droite est verte si la photo est calée (vue du dessus), rouge si le calage est impossible ici (largeur sans calage) ; sa distance est dans l'étiquette et l'encart.
 // Au doigt (événements Pointer, pointerType « touch ») : la poignée garde son décalage initial sous le doigt, la visionneuse ne prend pas le geste (touch-action: none sur son conteneur, pointercapture), la loupe s'ouvre plus haut (LOUPE_GAP_TOUCH) et l'appui long n'ouvre pas de menu.
 // Réglage fin d'une poignée des bords : pendant son glissement et pendant la molette (un pixel de la photo affichée par cran, vers
 // la droite de l'écran en roulant vers le haut, la gauche vers le bas, pour les deux poignées), une loupe ronde (×3) suit la poignée et montre le point visé avec la droite, la poignée,
@@ -121,8 +121,8 @@ const Nez = {
     const INCLINATION = 0.5, ROLL = 0.5;  // degrés : incertitude de l'inclinaison de la photo et du roulis restant (docs/CALCULS.md)
     const ROTATION_MAX = 45;  // degrés : rotation de la droite autour du droit de la caméra, de part et d'autre de la perpendiculaire au trajet (comme NOSE_ROTATION_MAX en Python)
     const ROTATION_RATE = 0.1;  // degrés par px de glissement horizontal (Alt tenu pendant le glissement : 10 fois moins), précision de 0,1°
-    const CALAGE_MAX = 90000;  // ms : attente au plus du calage Bird Eye, puis largeur sans calage
-    const CALAGE_WAIT = "Calage Bird Eye en cours";
+    const CALAGE_MAX = 90000;  // ms : attente au plus du calage de la vue du dessus, puis largeur sans calage
+    const CALAGE_WAIT = "Calage de la vue du dessus en cours";
     const DOUBLE_MS = 400, TAP_PX = 5;  // double clic sur la droite : délai entre les deux appuis ; déplacement (px) en deçà duquel un appui reste un simple clic
     const toRad = Math.PI / 180;
     const LOUPE_PX = 180, LOUPE_ZOOM = 3;  // px : diamètre de la pastille de la loupe (les autres tailles en dérivent) ; agrandissement maximal de la photo (plafond)
@@ -150,7 +150,7 @@ const Nez = {
     let loupeSharp = null;  // dernière image nette de la loupe : { x, y (point visé), half (demi-côté du carré source, px d'écran) }, ou null
     let loupePlace = null, loupePlaceTimer = null;  // place retenue : { name (côté), left, top } ; minuterie de la transition d'un changement de côté
     let loupe = null, loupeSide = null, loupeTimer = null, wheelSide = null;  // loupe (éléments), poignée qu'elle suit, minuterie de fermeture après la sortie du pointeur, poignée engagée (glissement relâché ou molette : loupe gardée à sa place tant qu'elle est survolée)
-    // Calage Bird Eye de la photo (voir en tête) : state « none » (pas demandé), « waiting » (en cours), « done », « impossible » (reason : cause)
+    // Calage de la vue du dessus de la photo (voir en tête) : state « none » (pas demandé), « waiting » (en cours), « done », « impossible » (reason : cause)
     let calage = { pic: null, state: "none", reason: "" }, calageTimer = null, calageApi = null;
     let anchors = { gauche: null, droit: null };  // [yaw, pitch] de chaque poignée déplacée à la main : sa place dans l'image
     let deadline = null, expired = false;  // deadline : minuterie du délai d'attente, expired : délai écoulé (repli sur la meilleure droite)
@@ -161,7 +161,7 @@ const Nez = {
     /** Droite définitive, donc tracée : une droite calculée dont toutes les attentes sont terminées, ou le délai écoulé. */
     const shown = () => Boolean(line && !line.error && (!pending() || expired || keep));
 
-    /** Droite prête à servir : définitive (shown) et photo calée par Bird Eye, ou calage terminé (réussi ou non). Tant que ce n'est pas le
+    /** Droite prête à servir : définitive (shown) et photo calée par la vue du dessus, ou calage terminé (réussi ou non). Tant que ce n'est pas le
      * cas, seule l'animation d'attente (Attente) est montrée : droite non tracée, poignées, droite et molette sans effet. */
     const usable = () => shown() && !calageWaiting();
 
@@ -198,7 +198,7 @@ const Nez = {
     const available = () => Boolean(etat.psv && etat.photo && is360(etat.photo));
     const metres = (value, decimals = 2) => `${value.toFixed(decimals).replace(".", ",")} m`;
 
-    // Calage Bird Eye ---------------------------------------------------------------------------
+    // Calage de la vue du dessus ---------------------------------------------------------------------------
 
     /** Calage à demander et à lire (resultats.js) : state(pic) rend { ok } si la photo est déjà calée, start(pic) lance le calage (faux si
      * impossible). */
@@ -214,7 +214,7 @@ const Nez = {
 
     const calageWaiting = () => calage.state === "waiting" && calage.pic === photoId;
 
-    /** Calage Bird Eye de la photo demandé à l'ouverture et à chaque nouvelle photo, une fois par photo (déjà fait, il est repris sans attente). */
+    /** Calage de la vue du dessus de la photo demandé à l'ouverture et à chaque nouvelle photo, une fois par photo (déjà fait, il est repris sans attente). */
     function needCalage() {
       if (!active || !calageApi || (calage.pic === photoId && calage.state !== "none")) return;
       resetCalage();
@@ -323,7 +323,7 @@ const Nez = {
       return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
     }
 
-    /** Photo calée par Bird Eye (par ce calage-ci, ou déjà par la vue allumée ou un calage antérieur) : la droite est verte ; rouge si le calage
+    /** Photo calée par la vue du dessus (par ce calage-ci, ou déjà par la vue allumée ou un calage antérieur) : la droite est verte ; rouge si le calage
      * est impossible ici (droite prête, mais sans calage : mesure moins sûre). */
     const isCalibrated = () => (calage.pic === photoId && calage.state === "done") || Boolean(calageApi?.state(photoId)?.ok);
     const lineColor = () => (isCalibrated() ? GREEN : UNCALIBRATED);
@@ -454,7 +454,7 @@ const Nez = {
       }
       if (calageWaiting()) {  // ni largeur provisoire ni ancienne : seulement l'attente
         text.textContent = CALAGE_WAIT;
-        readout.title = "La photo est calée comme dans la vue Bird Eye (inclinaison tirée de la route, verticales, tangage), sans l'afficher ; "
+        readout.title = "La photo est calée comme dans la vue du dessus (inclinaison tirée de la route, verticales, tangage), sans l'afficher ; "
           + "la largeur est recalculée avec elle ensuite : la droite et les poignées sont inutilisables d'ici là.";
         return;
       }
@@ -467,7 +467,7 @@ const Nez = {
       text.textContent += ` · ${groundText()}`;
       if (rotation !== 0) text.textContent += ` · ${rotationText()}`;
       if (calage.pic === photoId && calage.state === "impossible") {
-        text.textContent += ` · Calage Bird Eye ${calage.reason || "impossible ici"} : largeur sans calage`;
+        text.textContent += ` · Calage de la vue du dessus ${calage.reason || "impossible ici"} : largeur sans calage`;
       }
       if (line.voisines === false) text.textContent += " · axe de la photo seule (voisines non arrivées)";
       readout.title = `Distance latérale de chaque bord à la caméra, lue sur la droite au sol à ${metres(line.d, 1)} devant elle (butées : ${metres(line.d_min, 1)} à ${metres(line.d_max, 1)}) `
@@ -488,7 +488,7 @@ const Nez = {
       waitNeighbours(photoId);
     }
 
-    /** Attente au centre de la visionneuse (Attente) tant que la droite n'est pas prête (position définitive, calage Bird Eye) : seule
+    /** Attente au centre de la visionneuse (Attente) tant que la droite n'est pas prête (position définitive, calage de la vue du dessus) : seule
      * l'animation est montrée, la droite n'est pas tracée et les poignées sont sans effet. Coche quand tout est prêt, croix si le calage
      * est impossible (largeur sans calage), disparition sans coche si l'outil est quitté. */
     let waitAnimation = null;
@@ -675,7 +675,7 @@ const Nez = {
       setHandle(drag.side, o);
     }
 
-    /** Poignée latérale amenée au décalage o (m) : déplacée à la main (le calage Bird Eye, déjà lancé à l'ouverture, est fini : droite prête). */
+    /** Poignée latérale amenée au décalage o (m) : déplacée à la main (le calage de la vue du dessus, déjà lancé à l'ouverture, est fini : droite prête). */
     function setHandle(side, o) {
       handles[side] = o;
       moved[side] = true;
@@ -1279,7 +1279,7 @@ const Nez = {
       restartWait();
       load();
       reset();
-      needCalage();  // calage Bird Eye lancé dès l'ouverture, sans attendre un déplacement : la droite n'est utilisable qu'une fois calée
+      needCalage();  // calage de la vue du dessus lancé dès l'ouverture, sans attendre un déplacement : la droite n'est utilisable qu'une fois calée
       bind();
       button.setAttribute("aria-pressed", "true");
       button.classList.add("mesure-en-cours");  // pulse tant que la largeur est active (retirée à deactivate)

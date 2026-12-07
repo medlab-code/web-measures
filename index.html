@@ -35,8 +35,8 @@
 </head>
 <body>
   <!-- Commandes de mesure pilotées par script, jamais affichées : « Mesure » (entrée et sortie de la mesure) et la liste « Mode ». Les boutons de la
-       visionneuse (↕, relevé, calage : src/mesure.js) et celui de la carte (src/resultats.js) les utilisent. Bird Eye : état de la vue du dessus,
-       allumé par le faucon de la carte ; le fond de carte est dans le panneau du « i » de la carte (src/reglages.js) -->
+       visionneuse (↕, relevé, calage : src/mesure.js) et celui de la carte (src/resultats.js) les utilisent. Vue du dessus : état de la vue du dessus,
+       allumée par le faucon de la carte ; le fond de carte est dans le panneau du « i » de la carte (src/reglages.js) -->
   <div id="commandes-mesure" hidden>
     <button id="mesure" type="button" aria-pressed="false" disabled
               title="Mesurer : un clic dans la photo prend un point au lieu de changer de photo"><svg width="20" height="20"
@@ -47,7 +47,7 @@
         <!-- Hauteur : lancée par le bouton ↕ de la visionneuse (src/mesure.js) ; option cachée, mode de départ du calcul -->
         <option value="height" hidden>Hauteur d'un objet</option>
         <option value="carte"
-                title="Longueur (deux clics) ou surface (contour) tracée sur la carte en grand, à la place de la visionneuse ; sur la vue Bird Eye si elle est allumée (avec incertitude), sinon sur le fond de carte">Mesure sur la carte (longueur, surface)</option>
+                title="Longueur (deux clics) ou surface (contour) tracée sur la carte en grand, à la place de la visionneuse ; sur la vue du dessus si elle est allumée (avec incertitude), sinon sur le fond de carte">Mesure sur la carte (longueur, surface)</option>
       </optgroup>
       <optgroup label="Relevé">
         <option value="releve">Relevé d'objets (couche SIG)</option>
@@ -249,7 +249,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
           <button id="onglet-couche" type="button" role="tab" data-panneau="couche" aria-controls="couche">Couche <span id="compte-couche" class="compte"></span></button>
         </nav>
         <div id="contenu-panneau">
-        <!-- Informations : l'action en cours (carte d'étape de la mesure), Bird Eye et les informations de la photo, en fiches ; s'ouvre
+        <!-- Informations : l'action en cours (carte d'étape de la mesure), la vue du dessus et les informations de la photo, en fiches ; s'ouvre
              au lancement d'une mesure (src/mesure.js, showAction). Les éléments qui étaient superposés à la visionneuse et à la carte sont ici -->
         <section id="informations" role="tabpanel" aria-labelledby="onglet-informations" hidden>
           <p id="info-repos" class="aide">Aucune mesure en cours : les outils sont dans la barre de la visionneuse.</p>
@@ -296,7 +296,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
               <div id="guide-photos" hidden></div>
             </div>
           </div>
-          <!-- Bird Eye (src/dessus.js, src/resultats.js) : allumé par le faucon de la carte ; son état en sous-titre, les réglages courants, puis les rares -->
+          <!-- Vue du dessus (src/dessus.js, src/resultats.js) : allumée par le faucon de la carte ; son état en sous-titre, les réglages courants, puis les rares -->
           <section id="dessus-reglages" class="fiche-couche bird" hidden aria-label="Réglages de la vue du dessus">
             <span class="icone-fiche icone-dessus" aria-hidden="true"></span>
             <div class="nom-couche">
@@ -340,7 +340,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
                 <input type="checkbox" id="dessus-plat" class="interrupteur compact" disabled> Sol plat</label>
                   <label class="bascule" title="Limiter à la zone mesurable. Coupe nettement la vue (sans fondu) à la zone que l'outil de largeur peut mesurer sur la photo, + 0,5 m, pour voir les raccords avec l'orthophoto au bord et caler à la main. Éteint par défaut ; choix retenu dans ce navigateur. Les points hors de la zone sont « hors vue » pour les mesures, et l'export suit l'image coupée.">
                 <input type="checkbox" id="dessus-zone" class="interrupteur compact" disabled> Zone mesurable</label>
-                  <label class="bascule" title="Essais : oublie tout ce que Bird Eye a retenu dans ce navigateur (contours du véhicule, tangages et hauteurs de caméra lus, raccords, terrain, vues déjà faites) et recommence à chaque photo montrée, même déjà vue. Les réglages faits à la main sont gardés. Pas retenu d'une session à l'autre.">
+                  <label class="bascule" title="Essais : oublie tout ce que la vue du dessus a retenu dans ce navigateur (contours du véhicule, tangages et hauteurs de caméra lus, raccords, terrain, vues déjà faites) et recommence à chaque photo montrée, même déjà vue. Les réglages faits à la main sont gardés. Pas retenu d'une session à l'autre.">
                 <input type="checkbox" id="dessus-sans-cache" class="interrupteur compact" disabled> Sans cache (essais)</label>
                 </div>
                 <label class="devers part-devers" title="Roulis tiré du dévers de la route sous la caméra : 70 % du dévers du plan ajusté sur le LiDAR HD, en degrés. Positif : penché à droite (côté droit plus bas, vu dans le sens de la marche) ; négatif : à gauche. Ajouté au défaut de la campagne et au réglage « Roulis » ci-dessous quand l'inclinaison est tirée de la route. « — » : pas de LiDAR HD, ou calcul en cours.">Part du dévers : <output id="dessus-part-devers">—</output></label>
@@ -349,7 +349,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
           </section>
           <div id="dessus-eteint" class="fiche-couche eteinte">
             <span class="icone-fiche icone-dessus" aria-hidden="true"></span>
-            <div class="nom-couche"><p class="titre-fiche">Vue du dessus éteinte</p><p>s'allume par le faucon de la carte</p></div>
+            <div class="nom-couche"><p class="titre-fiche">Vue du dessus inactive</p><p>Activer avec l'icône de l'oiseau sur la carte</p></div>
           </div>
           <!-- Cette photo : pont et hauteur de chute, inclinaison, lieu, date et producteur, services sans réponse -->
           <h3 class="intertitre">Cette photo</h3>

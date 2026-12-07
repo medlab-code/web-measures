@@ -309,7 +309,7 @@ body.fenetre-carte #carte { height: 100vh !important; min-height: 0; }
 .maplibregl-ctrl-top-left .etiquette-mesure button.birdeye-carte:not(:disabled):hover, .maplibregl-ctrl-top-left .etiquette-mesure button.capture-carte:not(:disabled):hover { background: rgba(255, 255, 255, 0.2); }
 .maplibregl-ctrl-top-left .etiquette-mesure button.birdeye-carte[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); }
 body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquette-mesure { display: none; }
-/* Faucon (Bird Eye), capture et export de la carte : fond de pastille de la visionneuse, icône vectorielle (blanche, jaune enfoncée) */
+/* Faucon (vue du dessus), capture et export de la carte : fond de pastille de la visionneuse, icône vectorielle (blanche, jaune enfoncée) */
 .maplibregl-ctrl-top-left button.birdeye-carte, .maplibregl-ctrl-top-left button.capture-carte { background: rgba(24, 25, 28, 0.55); }
 .maplibregl-ctrl-top-left button.birdeye-carte:not(:disabled):hover, .maplibregl-ctrl-top-left button.capture-carte:not(:disabled):hover {
   background: rgba(24, 25, 28, 0.82); }
@@ -320,7 +320,7 @@ body:not(.carte-en-grand):not(.fenetre-carte) .maplibregl-ctrl-top-left .etiquet
 .maplibregl-ctrl-top-left button.birdeye-carte[aria-pressed="true"] { background: rgba(255, 214, 0, 0.3); }
 /* en haut, à droite des boutons de zoom plutôt que sous la pile de gauche */
 .maplibregl-ctrl-top-left .place-mesurer { position: absolute; top: 0; left: 40px; white-space: nowrap; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; width: max-content; }
-/* Filigrane de la carte sous le requêteur (place manquante à sa gauche, posé par placeMesure) ; placeMesure y descend aussi le panneau des réglages Bird Eye (--haut) */
+/* Filigrane de la carte sous le requêteur (place manquante à sa gauche, posé par placeMesure) ; placeMesure y descend aussi le panneau des réglages de la vue du dessus (--haut) */
 #carte.filigrane-dessous #filigrane-carte { right: 0; top: calc(100% + var(--etiquette-ligne) + 4px); bottom: auto; margin: 4px 0 0; height: var(--etiquette-ligne); }
 
 /* Attribution (« i », en bas à droite de la carte) au style unifié : pastille ronde de --etiquette-element, fond --etiquette-fond, « i » vectoriel
@@ -660,7 +660,7 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 /* Panneau du calage ouvert : il occupe l'espace sous la barre, le message et les avis lui cèdent la place (masqués, pas déplacés) */
 #vue:has(#calage-panneau:not([hidden])) .haut-centre { visibility: hidden; }
 
-/* Onglet Informations (#informations) : l'action en cours (carte d'étape de la mesure), Bird Eye, puis les informations de la photo, en fiches
+/* Onglet Informations (#informations) : l'action en cours (carte d'étape de la mesure), la vue du dessus, puis les informations de la photo, en fiches
    (.fiche-couche, comme les onglets Photo et Couche) aux couleurs du thème. Ces éléments étaient autrefois superposés à la visionneuse
    et à la carte. Carte détachée (body.carte-detachee, posée par choix.js) : le panneau a toute la hauteur, l'action en cours est plus grande. */
 #informations { --rythme: 0.55rem; --pont: #1e8e3e; --dessus: #0b6fb6; }  /* teintes plus foncées sur fond clair */
@@ -721,7 +721,7 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 #nez-valider:hover:not(:disabled), #hauteur-valider:hover:not(:disabled) { filter: brightness(0.92); }
 #nez-emplacement:empty, #hauteur-lecture[hidden] { display: none; }
 
-/* Bird Eye : fiche dépliée quand la vue est allumée, état en sous-titre, réglages courants, les rares derrière « Plus de réglages » */
+/* Vue du dessus : fiche dépliée quand la vue est allumée, état en sous-titre, réglages courants, les rares derrière « Plus de réglages » */
 #informations .bird { padding-top: 0.3rem; padding-bottom: 0.3rem; }
 #dessus-resume { color: var(--discret); font-size: 0.85em; }
 #dessus-resume:empty, #dessus-resume.replie { display: none; }

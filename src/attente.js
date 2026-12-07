@@ -10,7 +10,7 @@
 //   Sans message (message: ""), pas de titre : l'étape est la ligne principale, avec une majuscule initiale (vue du dessus, fiche PDF,
 //   largeur). Sans message ni étape : l'icône seule, sans étiquette (le titre ne doit pas répéter le bouton qu'on vient de cliquer).
 //   a.ok();  a.ok("Vue du dessus prête");   // coche tracée, puis fondu (message facultatif)
-//   a.echec("Bird Eye impossible : terrain injoignable");   // croix et message, 6 s
+//   a.echec("Vue du dessus impossible : terrain injoignable");   // croix et message, 6 s
 //   a.fin();                         // disparition sans coche (annulation)
 //
 // Règles : rien n'est affiché si l'action finit en moins de 300 ms (ni coche, ni croix) ; fondus de 200 ms ; l'animation ne
@@ -30,7 +30,7 @@ const Attente = (() => {
     largeur: SVG('<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>'),
     epingle: SVG('<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>'),
     de: SVG('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/>'),
-    // Boutons de la carte (resultats.js) : faucon (Bird Eye), appareil photo (capture), fichier « TIF » (export GeoTIFF)
+    // Boutons de la carte (resultats.js) : faucon (vue du dessus), appareil photo (capture), fichier « TIF » (export GeoTIFF)
     faucon: SVG('<g transform="rotate(45 12 12) translate(12 12) scale(1.12) translate(-12 -12)"><path fill="currentColor" stroke-width="1" d="M12 4c.6.6 1.3 1.4 1.3 2.2V9c3-1 6-.5 8.7 1.5-3 .3-5.8 1.2-8.7 2.7V16l2 3.5H8.7l2-3.5v-2.8C7.8 11.7 5 10.8 2 10.5 4.7 8.5 7.7 8 10.7 9V6.2c0-.8.7-1.6 1.3-2.2z"/></g>'),
     appareil: SVG('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>'),
     tif: SVG('<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>'

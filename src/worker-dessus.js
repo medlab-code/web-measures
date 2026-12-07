@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Cédric COCHART
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Web Worker des calculs CV de Bird Eye (src/dessus-cv.js) : recalage des raccords entre photos voisines,
+// Web Worker des calculs CV de la vue du dessus (src/dessus-cv.js) : recalage des raccords entre photos voisines,
 // déformation sur les lignes, tangage sur les lignes et calage sur l'orthophoto, en arrière-plan pour
 // garder l'interface fluide. Worker module ES appelé par src/dessus.js.
 

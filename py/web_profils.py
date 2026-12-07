@@ -45,7 +45,7 @@ REQUIRED = ("id", "label", "producer", "vehicle", "camera", "first", "end", "hei
 _CD21_HEIGHT_METHOD = "hauteur lue entre photos (parallaxe) et bords du véhicule dans le panorama ; véhicule d'après la date de prise de vue"
 _CD21_ROLL_METHOD = "roulis restant mesuré sur 23 vues de passages piétons (médiane +0,98°) avec 70 % du dévers, arrondi à +1,0°"
 _CD21_PITCH_BASSE = ("tangage lu sur les raccords entre photos de 17 photos de 8 flèches de rabattement (mire du 27/11/2026, cote 6,00 m) : "
-                     "médiane par hauteur de caméra, +0,5 à +0,9° ; +0,7° trouvé aussi à la main par l'auteur (réglette Bird Eye) ; "
+                     "médiane par hauteur de caméra, +0,5 à +0,9° ; +0,7° trouvé aussi à la main par l'auteur (réglette de la vue du dessus) ; "
                      "sans tangage lu, 3 photos manquent +0,65, +0,69 et +0,83° pour retrouver 6,00 m")
 _CD21_PITCH_HAUTE = ("tangage lu sur les raccords entre photos de 2 flèches de rabattement seulement (mire du 27/11/2026) : 0,0 à +0,5°, "
                      "moins sûr que pour la Renault Clio 5, confirmation à la main à faire")

@@ -435,13 +435,13 @@ const Dessus = (() => {
     if (!cvWorker) {
       cvWorker = new Worker(cvWorkerUrl(), { type: "module" });
       const fail = (error) => {
-        console.error("Calcul CV Bird Eye d'arrière-plan :", error);
+        console.error("Calcul CV de la vue du dessus d'arrière-plan :", error);
         for (const request of cvWaiting.values()) request.reject(new Error(String(error)));
         cvWaiting.clear();
         cvWorker?.terminate();
         cvWorker = null;
       };
-      cvWorker.onerror = (event) => fail(event.message || "arrêt du worker CV Bird Eye");
+      cvWorker.onerror = (event) => fail(event.message || "arrêt du worker CV de la vue du dessus");
       cvWorker.onmessage = (event) => {
         const { id, result, error } = event.data;
         const request = cvWaiting.get(id);
@@ -566,7 +566,7 @@ const Dessus = (() => {
   // Photos voisines (interrupteur « Véhicule masqué », éteint par défaut) : lues, analysées, dessinées sous le véhicule et
   // recalées sur la principale (alignJoin), tangage de la séquence lu sur les raccords ; sinon la photo affichée seule
   let neighboursOn = false;
-  // Calage sans affichage (silent, pour « Largeur dans la visionneuse » : Dessus.update(…, silent)) : mêmes calculs que Bird Eye (terrain,
+  // Calage sans affichage (silent, pour « Largeur dans la visionneuse » : Dessus.update(…, silent)) : mêmes calculs que la vue du dessus (terrain,
   // verticales, tangage lu sur les lignes), sans voisines ni position sur l'orthophoto (réglages d'affichage), sans image sur la carte
   const withNeighbours = () => neighboursOn && !shown?.silent;
   // « Bords gardés » (éteint par défaut) : vue entière sur ±REACH m, sans la découpe à ±BEST.wide m de l'axe de la route
@@ -812,7 +812,7 @@ const Dessus = (() => {
   }
   let swapViews = () => {};  // échange de la carte et de la visionneuse (app.js)
   // Dans la carte d'abord (ses éléments propres : détachée, elle est dans le document d'une autre fenêtre), sinon dans la page : les réglages de
-  // Bird Eye et son état sont dans l'onglet Informations de la page, carte attachée ou détachée
+  // Vue du dessus et son état sont dans l'onglet Informations de la page, carte attachée ou détachée
   const $ = (selector) => map?.getContainer().querySelector(selector) || document.querySelector(selector);
   let etat = "", etatResult = null;
   /** Résumé de la fiche (#dessus-resume) : véhicule du profil de campagne (pose.profile.vehicle) et hauteur de caméra appliquée
@@ -1104,7 +1104,7 @@ const Dessus = (() => {
         rereadTerrain(shown);
       }
     });
-    // État de Bird Eye (sous-titre de sa fiche, onglet Informations) : toujours déplié ; l'interrupteur « Afficher les informations » n'est plus
+    // État de la vue du dessus (sous-titre de sa fiche, onglet Informations) : toujours déplié ; l'interrupteur « Afficher les informations » n'est plus
     // proposé (élément gardé, caché et coché) mais, décoché, il replierait encore l'état
     const stateSwitch = $("#dessus-infos");
     const foldState = (folded) => {
@@ -1265,14 +1265,14 @@ const Dessus = (() => {
     if (!view) return;
     freeViewTextures(view.panos, view.joins?.results);
   }
-  // Bird Eye éteinte : la dernière vue gardée (photos, terrain, hauteur, raccords, position) pour la rallumer sur la même
+  // Vue du dessus éteinte : la dernière vue gardée (photos, terrain, hauteur, raccords, position) pour la rallumer sur la même
   // photo sans rien refaire, le temps de la session ; jetée dès qu'une autre photo est montrée
   let parked = null;
   // Calculs des photos déjà vues dans la session (photo -> terrain, hauteur lue, raccords, position), repris en y revenant ; les photos
   // elles-mêmes sont relues (mémoire graphique). Raccords : gardés pour les mêmes réglages et voisines (voir joinKey)
   const computed = new Map(), COMPUTED_MAX = 200;
   let noCache = false;  // « Sans cache (essais) » : tout est recalculé à chaque photo montrée, même déjà vue
-  /** Oublie ce que Bird Eye a retenu : navigateur (sauf les réglages faits à la main) et session. */
+  /** Oublie ce que la vue du dessus a retenu : navigateur (sauf les réglages faits à la main) et session. */
   function clearCache() {
     try {
       for (const key of Object.keys(localStorage))
@@ -1388,7 +1388,7 @@ const Dessus = (() => {
     lruSet(tiltAnnounced, main.pic, text, 200);
     tiltListener(main.pic, text);
   }
-  /** Calage de la photo (même chose que la vue Bird Eye, sans l'afficher : update(…, silent)) : { ok } une fois fait, undefined avant.
+  /** Calage de la photo (même chose que la vue du dessus, sans l'afficher : update(…, silent)) : { ok } une fois fait, undefined avant.
    * Fait aussi par la vue allumée ; gardé avec ce que la vue retient d'une photo (computed), la photo reprise sans rien refaire. */
   const calibrated = (pic) => (shown?.pic === pic ? shown : parked?.pic === pic ? parked : computed.get(pic))?.calage;
   let calageListener = null;  // (pic, ok, final) : photo affichée calée (Dessus.onCalibrated) ; final faux : première lecture, raffinement en cours
@@ -1692,7 +1692,7 @@ const Dessus = (() => {
       { terrain: deck(), sigmaGround: FLAT_SIGMA, estimated: false, joins: null, joinText: "", located: undefined, placed: undefined });
   }
 
-  /** Vue Bird Eye affichée en GeoTIFF (geotiff) : { blob, name }, ou null sans vue prête. Vue seule, telle que posée sur la
+  /** Vue du dessus affichée en GeoTIFF (geotiff) : { blob, name }, ou null sans vue prête. Vue seule, telle que posée sur la
    * carte (position calée comprise), sans fond de carte ni mesures. */
   async function exportView() {
     const view = shown;
@@ -1700,8 +1700,8 @@ const Dessus = (() => {
     const pixels = displayed.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, displayed.width, displayed.height);
     const date = view.photo.properties?.datetime?.slice(0, 10) || "";
     const blob = await geotiff(pixels, view.corners,
-      `Bird Eye, photo Panoramax ${view.pic}${date ? ` du ${date}` : ""}, ${2 * REACH} m de cote`);
-    return { blob, name: `bird-eye-${view.pic.slice(0, 8)}.tif`, photo: view.photo };  // nom d'enregistrement : photoFileName (resultats.js)
+      `Vue du dessus, photo Panoramax ${view.pic}${date ? ` du ${date}` : ""}, ${2 * REACH} m de cote`);
+    return { blob, name: `vue-du-dessus-${view.pic.slice(0, 8)}.tif`, photo: view.photo };  // nom d'enregistrement : photoFileName (resultats.js)
   }
 
   // Lecture à l'avance (activation de « Largeur dans la visionneuse ») : terrain (readGrid, gardé) et panorama de la photo,
@@ -1750,7 +1750,7 @@ const Dessus = (() => {
       const vertical = (p) => [p, ...p.neighbours].filter((q) => q.up && !q.pending).length;
       // verticales arrivées : hauteur entre photos refaite
       if (vertical(pose) > vertical(shown.pose) && !shown.estimating) shown.estimated = false;
-      const unveiled = shown.silent && !silent;  // Bird Eye allumée sur une photo déjà calée sans affichage : image à poser
+      const unveiled = shown.silent && !silent;  // Vue du dessus allumée sur une photo déjà calée sans affichage : image à poser
       const deckChanged = onLidar(shown) && JSON.stringify(pose.deck || []) !== JSON.stringify(shown.pose.deck || []);
       Object.assign(shown, { key, pose, features, silent });
       if (silent) { closeCalageForChange(); stopWait(shown); }  // calage seul : plus de vue sur la carte
@@ -1829,7 +1829,7 @@ const Dessus = (() => {
       await showImage();
     } catch (error) {
       if (!signal.aborted) {
-        const message = echec("Bird Eye impossible", error, "Bird Eye :");
+        const message = echec("Vue du dessus impossible", error, "Vue du dessus :");
         say(message);
         stopWait(mine, message, true);
         mine.calage = { ok: false };

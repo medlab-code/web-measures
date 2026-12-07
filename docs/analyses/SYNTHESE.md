@@ -30,6 +30,7 @@ Les fondations (triangulation par moindres carrés pondérés, vérification RTK
 - **Score de confiance unifié** : indicateur synthétique (vert / orange / rouge) combinant qualité RTK, qualité d'inclinaison, angle de croisement, écart des visées et source du sol (`LiDAR HD` vs `RGE ALTI`).
 - **Accrochage intelligent sur la carte** : aimantation sur les arêtes du cadastre ou de la BD TOPO lors du déplacement d'un point.
 - **Lissage d'inclinaison sur la séquence** : combiner les photos voisines pour stabiliser les vues pauvres en verticales (en complément des profils de campagne).
+- **Unification des 3 méthodes LiDAR HD d'inclinaison** : analyser l'unification entre le modèle LiDAR du cœur (`calibration.lidar`, grille `LIDAR_GRID`), l'option expérimentale « terrain web » (`py/web_terrain.py`, grille 5 × 3 m) et le repli « route (LiDAR HD) + profil » (`py/web_pose.py`).
 - **Verrouillage des points triangulés** : empêcher qu'un recalcul différé (arrivée RTK ou inclinaison) ne déplace un point déjà validé, sauf demande explicite.
 
 ---

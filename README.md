@@ -30,14 +30,14 @@ objets verticaux.
 - **Hauteur d'un objet**, guidée pas à pas depuis la visionneuse : pied triangulé, puis sommet.
   Chaque résultat porte son incertitude, et ses points se recalent en glissant leurs poignées sur
   la carte.
-- **Longueur et surface sur la carte**, avec incertitude sur la vue Bird Eye (sinon sur le fond de
+- **Longueur et surface sur la carte**, avec incertitude sur la vue du dessus (sinon sur le fond de
   carte), et **relevé d'objets** en couche SIG (points triangulés depuis plusieurs photos, ou
   gardés sur une seule).
 - **Largeur dans la visionneuse** (expérimental, bouton ↔) : droite au sol devant le véhicule,
   dont on glisse les extrémités jusqu'aux bords de la route.
 - **Mesures automatiques** : hauteur de chute sur un pont (nuage LiDAR HD), chute et dévers des
   bords de route (bouton « Profil en travers »), pente en long, analyse fine du nuage LiDAR.
-- **Bird Eye** (essai) : la photo 360° reprojetée au sol sur la carte, pour mesurer des longueurs
+- **Vue du dessus** (essai) : la photo 360° reprojetée au sol sur la carte, pour mesurer des longueurs
   vues du dessus. Le véhicule peut être masqué par les photos voisines, l'inclinaison est lue sur
   les raccords, la vue peut être calée sur l'orthophoto, et la carte se capture en PNG.
 - **Carte** : fonds IGN (plan, orthophotos, modèle de hauteur…), filaire des photos, points de
@@ -88,7 +88,7 @@ rubrique « Précision ».
 |---|---|
 | [docs/GUIDE.md](docs/GUIDE.md) | Mode d'emploi détaillé, précision et essais, organisation du code, choix techniques |
 | [docs/CALCULS.md](docs/CALCULS.md) | Calcul de chaque mesure |
-| [docs/BIRDEYE.md](docs/BIRDEYE.md) | Construction de la vue Bird Eye et ses recalages |
+| [docs/BIRDEYE.md](docs/BIRDEYE.md) | Construction de la vue du dessus et ses recalages |
 | [docs/MESURES.md](docs/MESURES.md) | Modèle de caméra et moteur de calcul |
 | [docs/VERSIONS.md](docs/VERSIONS.md) | Historique des versions |
 | [LICENCES-TIERCES.md](LICENCES-TIERCES.md) | Bibliothèques, données et services tiers |

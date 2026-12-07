@@ -226,11 +226,41 @@ const Calage = {
       redraw();
     }
 
+    const SUMMARY_SOURCES = {
+      verticales: "Inclinaison calculée par les verticales de l'image",
+      "vue du dessus": "Inclinaison calculée par les raccords de la vue du dessus",
+      "tangage lu sur les raccords": "Inclinaison calculée par les raccords de la vue du dessus",
+      "vue du dessus (réglée à la main)": "Inclinaison par correction manuelle (vue du dessus)",
+      clics: "Inclinaison calée par verticales manuelles",
+      "verticales (seuil élargi)": "Inclinaison estimée par verticales (seuil élargi)",
+      lidar: "Inclinaison estimée par le LiDAR HD et la séquence",
+      "terrain web": "Inclinaison estimée par le relief LiDAR HD (option terrain)",
+      "route (LiDAR HD) + profil": "Inclinaison estimée par la route (LiDAR HD) et le profil",
+      "roulis de campagne": "Inclinaison non calée (roulis par défaut du véhicule)",
+    };
+    const SUMMARY_PARTS = {
+      verticales: "verticales",
+      "tangage lu sur les raccords": "raccords",
+      lidar: "LiDAR HD",
+      "terrain web": "relief LiDAR HD",
+      "verticales (seuil élargi)": "verticales (seuil élargi)",
+      "route (LiDAR HD) + profil": "profil",
+      "roulis de campagne": "roulis par défaut",
+    };
+    function sourceSummary(source) {
+      if (SUMMARY_SOURCES[source]) return SUMMARY_SOURCES[source];
+      if (source.startsWith("clics + ")) {
+        const rest = source.slice(8);
+        return `Inclinaison par verticale manuelle + ${SUMMARY_PARTS[rest] ?? nom(rest)}`;
+      }
+      return `Inclinaison · ${nom(source)}`;
+    }
+
     /** Fiche d'inclinaison de l'onglet Informations : angles et source de l'inclinaison retenue pour la photo (vide sans inclinaison). */
     function showSummary() {
       const got = info?.retained;
       $("#inclinaison-valeur").textContent = got ? `Inclinaison totale : roulis ${signe(got.roll)}° · tangage ${signe(got.pitch)}°` : "";
-      $("#inclinaison-source").textContent = got ? `Inclinaison · ${nom(got.source)}` : "";
+      $("#inclinaison-source").textContent = got ? sourceSummary(got.source) : "";
     }
     // Un clic sur la fiche ouvre le panneau du calage (comme le survol du bouton, mais sans se fermer au retrait du pointeur) ; un second le ferme
     const fiche = $("#calcul-inclinaison");

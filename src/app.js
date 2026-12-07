@@ -452,7 +452,7 @@ import { pourUtilisateur } from "./erreurs.js";
   // Photo ouverte à la première utilisation (et sans dernière photo gardée) : Venarey-les-Laumes (D103T), route plate et droite,
   // vue tournée vers le bâtiment rond sur la gauche (cap en degrés). L'ancienne (Semur-en-Auxois,
   // 7752eb30-a733-4213-b57a-5d5086e261a4) était sur un
-  // pont pavé : vue Bird Eye sans LiDAR, voie rétrécie
+  // pont pavé : vue du dessus sans LiDAR, voie rétrécie
   const DEFAULT_PHOTO = "8625c7ff-90c1-4865-b936-fd8952ac908f";  // position : DEFAULT_PLACE
   const DEFAULT_HEADING = 210;
   const firstUse = store.get("defauts") !== "1";
@@ -477,7 +477,7 @@ import { pourUtilisateur } from "./erreurs.js";
       ["#carte", "Cliquez sur le filaire orange de la carte (ou cherchez un lieu) pour ouvrir la photo la plus proche."],
       ["#reglage-image", "Choisissez un outil de mesure (largeur, hauteur, relevé, calage…), puis cliquez dans la photo : "
         + "l'onglet Informations s'ouvre alors et guide chaque étape. Pour mesurer sur la carte : « Mesurer sur la carte »."],
-      ["#informations", "L'action en cours (consigne, étapes, boutons), les réglages de Bird Eye et les informations de la photo (pont, inclinaison, lieu, producteur) sont ici."],
+      ["#informations", "L'action en cours (consigne, étapes, boutons), les réglages de la vue du dessus et les informations de la photo (pont, inclinaison, lieu, producteur) sont ici."],
       ["#resultats", "Les mesures s'affichent ici avec leur incertitude ; exportez-les en CSV ou GeoJSON "
         + "avant de fermer la page."],
     ];
@@ -1064,7 +1064,7 @@ import { pourUtilisateur } from "./erreurs.js";
     showPlace, passesFilter, filterActive, currentFilter, remindZoom, lookAtHeading,
   });
 
-  // Résultats, carte et visionneuse échangées, boutons de la carte (Bird Eye, capture, export) : src/resultats.js
+  // Résultats, carte et visionneuse échangées, boutons de la carte (la vue du dessus, capture, export) : src/resultats.js
   const {
     setSwapped, wantSwap, updateBirdeye, showResults, showResultsInfo,
   } = hub.provide(Resultats.init(hub));

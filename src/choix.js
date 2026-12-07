@@ -345,7 +345,7 @@ const Choix = {
     // Flèches du clavier, dans tous les modes (visionnage, mesure, profil, vue du dessus) : ↑ photo voisine devant dans le sens
     // du regard, ↓ derrière, ← → la vue tourne de 90° à gauche ou à droite (cap, pitch et zoom gardés). La molette, elle, règle
     // les points et objets (onNudgeWheel). Ignorées dans un champ de saisie, avec Ctrl, Alt ou Méta, ou sans photo ouverte.
-    // La vue du dessus (Bird Eye) est un fond de la carte : la visionneuse reste celle de la photo, les flèches s'y appliquent telles quelles.
+    // La vue du dessus est un fond de la carte : la visionneuse reste celle de la photo, les flèches s'y appliquent telles quelles.
     const deg = (rad) => rad * 180 / Math.PI;
     /** Cap (degrés, depuis le nord) du point a vers le point b ([lon, lat]), à plat : suffit pour des photos à quelques mètres. */
     function bearingBetween(a, b) {

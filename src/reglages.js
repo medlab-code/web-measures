@@ -145,7 +145,7 @@ const Reglages = {
     // de la photo est sur la droite de coupe de la carte (Carte.showBords), glissé le long d'elle ; au lâcher, Python relit
     // plateforme, largeurs, dévers et chute depuis les bords imposés (App.use_manual_edges, sans relire le terrain). Les bords
     // restent pour cette photo et cette coupe (repère du profil, côté Python) ; « Bords automatiques » remet ceux du calcul. À
-    // l'ouverture de la fenêtre, la vue du dessus (Bird Eye) s'allume, pour voir les vrais bords sous la droite (le même
+    // l'ouverture de la fenêtre, la vue du dessus s'allume, pour voir les vrais bords sous la droite (le même
     // interrupteur que le faucon de la carte), et la carte se recentre si les curseurs sont sous la fenêtre : le premier appui
     // sur un curseur glisse aussitôt.
     const autoButton = $("#profil-bords-auto");

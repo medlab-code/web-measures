@@ -289,7 +289,7 @@ class VueDessus(unittest.TestCase):
         self.assertFalse(json.loads(a.birdeye_pose())["fleet"])
         a.item["providers"] = [{"id": Pose.FLEET_PRODUCER, "roles": ["producer"]}]
         self.assertTrue(json.loads(a.birdeye_pose())["fleet"])
-        pose = json.loads(a.birdeye_pose())  # #59 : la pose donne la source de la hauteur et l'écart RTK − sol à part (étiquette Bird Eye)
+        pose = json.loads(a.birdeye_pose())  # #59 : la pose donne la source de la hauteur et l'écart RTK − sol à part (étiquette de la vue du dessus)
         self.assertEqual((pose["height_source"], pose["rtk_height"]), ("altitude GPS", 2.4))
         self.assertIsNone(json.loads(a.birdeye_pose())["mount"])  # sans date : pas de monture
         a.item.setdefault("properties", {})["datetime"] = "2025-07-07T05:56:32Z"

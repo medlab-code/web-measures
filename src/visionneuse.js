@@ -38,10 +38,10 @@ const Visionneuse = {
       return vertical ? 60 : 90;
     }
 
-    /** Cap du cône de la vue sur la carte ; null (croix seule) avec Bird Eye, qui couvrirait la vue du dessus. */
+    /** Cap du cône de la vue sur la carte ; null (croix seule) avec la vue du dessus, qui la couvrirait. */
     function coneHeading() { return $("#dessus").checked ? null : viewHeading(); }
 
-    /** Croix de la caméra sur la carte : retirée quand Bird Eye est allumé avec « Véhicule masqué » (la vue du dessus montre alors le
+    /** Croix de la caméra sur la carte : retirée quand la vue du dessus est allumée avec « Véhicule masqué » (la vue du dessus montre alors le
      * sol sans véhicule : la croix bleue le recouvrirait) ; remise dès que l'une des deux cases est décochée. */
     function viewCross() { return !($("#dessus").checked && document.querySelector("#dessus-voisines").checked); }
 

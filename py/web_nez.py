@@ -108,7 +108,7 @@ class Nez:
     def _birdeye_ground_dz(self, pic, lon, lat, axis, along, d):
         """Écarts de sol [(décalage x en m, dz)] sous la droite d'après le terrain lissé de la vue du dessus (birdeye_tilt_set), ou
         None sans lui. Même maillage que celui qui projette la photo (lissé sur 2 m le long de la route, 1 m de maille, bilinéaire
-        comme terrainAt de src/dessus.js, borné au maillage) : le sol de la droite est celui de Bird Eye, pas le MNT brut au pas de
+        comme terrainAt de src/dessus.js, borné au maillage) : le sol de la droite est celui de la vue du dessus, pas le MNT brut au pas de
         0,5 m (creux et bombement de la chaussée qui faisaient une largeur trop courte de 2 %). dz = sol au point moins sol sous la
         caméra (ref)."""
         bird = self.birdeye_ground.get(pic)

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Cédric COCHART
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Calage visuel de la vue Bird Eye sur l'orthophoto (en deux étapes) :
+// Calage visuel de la vue du dessus sur l'orthophoto (en deux étapes) :
 // 1. Placer deux lignes guides (rail gauche rouge, rail droit jaune) sur les bords de la route de l'orthophoto.
-// 2. Aligner le bord le plus éloigné de la vue Bird Eye sur son rail (roulis, puis tangage si besoin).
+// 2. Aligner le bord le plus éloigné de la vue du dessus sur son rail (roulis, puis tangage si besoin).
 
 const SOURCE_ID = "calage-ortho-guides";
 const LAYER_AXIS = "calage-ortho-axe";
