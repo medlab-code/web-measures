@@ -13,6 +13,33 @@ import http.server
 import os
 import sys
 import threading
+import urllib.parse
+
+
+def _load_security_headers():
+    """Lit les en-têtes du bloc /* de _headers (sans upgrade-insecure-requests sur HTTP local)."""
+    headers, in_root = [], False
+    try:
+        with open("_headers", encoding="utf-8") as f:
+            for raw in f:
+                line = raw.rstrip("\r\n")
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if not line[0].isspace():
+                    in_root = stripped == "/*"
+                    continue
+                if in_root and ":" in stripped:
+                    name, value = (part.strip() for part in stripped.split(":", 1))
+                    if name.lower() == "content-security-policy":
+                        value = "; ".join(d for d in value.split("; ") if d != "upgrade-insecure-requests")
+                    headers.append((name, value))
+    except FileNotFoundError:
+        pass
+    return headers
+
+
+_SECURITY_HEADERS = []
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -38,6 +65,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         # Fichiers du site jamais repris du cache : un profil de navigateur réutilisé garde les tuiles, pas le code
         self.send_header("Cache-Control", "no-store")
+        path = urllib.parse.urlsplit(self.path).path
+        if path in ("/", "/index.html") or path.startswith("/src/worker-"):
+            for name, value in _SECURITY_HEADERS:
+                self.send_header(name, value)
         super().end_headers()
 
     def log_message(self, *args):
@@ -46,5 +77,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    _SECURITY_HEADERS = _load_security_headers()
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

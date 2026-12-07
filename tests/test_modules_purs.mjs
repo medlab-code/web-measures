@@ -687,3 +687,34 @@ test("carte-styles.js : wmts, kind, admin, routes et baseStyle", () => {
   assert.equal(s2.layers.find((l) => l.id === "plan")?.layout.visibility, "visible");
   assert.equal(s2.layers.find((l) => l.id === "ortho")?.layout.visibility, "none");
 });
+
+test("couche.js : validation des couleurs custom (anti-XSS)", () => {
+  const payload = 'red"><img src=x onerror=alert(1)>';
+  assert.equal(Couche.clair(payload), "#cfcfcf");
+  assert.equal(Couche.clair(null), "#cfcfcf");
+  assert.equal(Couche.clair("#123"), "#cfcfcf");
+
+  // Unique
+  const uniq = [{ properties: { nom: "A" } }];
+  const legUniq = Couche.style(uniq, "", [], { tous: payload });
+  assert.equal(legUniq[0].couleur, "#66cc66");
+  assert.equal(uniq[0].properties._couleur, "#66cc66");
+  assert.equal(Couche.style(uniq, "", [], { tous: 123 })[0].couleur, "#66cc66");
+  assert.equal(Couche.style(uniq, "", [], null)[0].couleur, "#66cc66");
+
+  // Catégories et propriétés héritées
+  const cats = [{ properties: { k: "x" } }, { properties: { k: "" } }];
+  const legCat = Couche.style(cats, "k", [], { "= x": "javascript:alert(1)", vide: "expression(alert(1))" });
+  assert.match(legCat[0].couleur, /^#[0-9a-f]{6}$/i);
+  assert.equal(legCat[0].couleur, "#e41a1c");
+  assert.equal(legCat[1].couleur, "#9e9e9e");
+  assert.equal(cats[0].properties._couleur, "#e41a1c");
+  assert.equal(cats[1].properties._couleur, "#9e9e9e");
+
+  // Dégradé
+  const ramp = Array.from({ length: 11 }, (_, i) => ({ properties: { v: i } }));
+  const legRamp = Couche.style(ramp, "v", [], { min: payload, max: "#gggggg" });
+  assert.equal(legRamp[0].couleur, "#ffffb2");
+  assert.equal(legRamp[1].couleur, "#bd0026");
+  assert.ok(ramp.every((f) => /^#[0-9a-f]{6}$/i.test(f.properties._couleur)));
+});

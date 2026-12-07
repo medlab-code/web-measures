@@ -8,7 +8,7 @@ set -e
 cd "$(dirname "$0")/.."
 rm -rf dist
 mkdir dist
-git archive HEAD | tar -x -C dist
+git archive HEAD -- index.html _headers src py polices donnees LICENSE LICENCES-TIERCES.md | tar -x -C dist
 branch=${WORKERS_CI_BRANCH:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)}
 # Filigrane de version : « Version expérimentale X.Y.Z », puis (branche) hors de main, puis date et heure du dernier commit (heure de Paris) ;
 # sans git, ni branche ni date. Les numéros de version de main restent ceux des releases (voir CLAUDE.md).
@@ -44,15 +44,20 @@ if [ -n "$version" ]; then
   carte=
   for f in dist/src/*.js; do
     nom=$(basename "$f")
-    case "$nom" in app.js|worker-calcul.js|worker-nuage.js|worker-dessus.js) continue ;; esac
+    case "$nom" in app.js|init.js|worker-calcul.js|worker-nuage.js|worker-dessus.js) continue ;; esac
     carte="$carte\"./src/$nom\":\"./src/$nom?v=$version\","
   done
   carte=${carte%,}
   sed -i "s|<script type=\"importmap\">{\"imports\":{}}</script>|<script type=\"importmap\">{\"imports\":{$carte}}</script>|" dist/index.html
   grep -q "\"./src/carte.js\":\"./src/carte.js?v=$version\"" dist/index.html  # import map introuvable : construction en échec plutôt que muette
   sed -i -e "s|<meta name=\"version-fichiers\" content=\"\">|<meta name=\"version-fichiers\" content=\"$version\">|" \
-    -e "s|\(<script type=\"module\" src=\"src/[^\"?]*\)\"|\1?v=$version\"|g" \
+    -e "s|\(<script [^>]*src=\"src/[^\"?]*\)\"|\1?v=$version\"|g" \
     -e "s|\(<link [^>]*href=\"src/[^\"?]*\)\"|\1?v=$version\"|g" dist/index.html
   grep -q "content=\"$version\"" dist/index.html  # balise introuvable : construction en échec plutôt que muette
+  grep -q "src=\"src/init.js?v=$version\"" dist/index.html
   grep -q "src=\"src/app.js?v=$version\"" dist/index.html
+  hash_empty=$(printf '%s' '{"imports":{}}' | openssl dgst -sha256 -binary | openssl base64 -A)
+  hash_map=$(printf '%s' "{\"imports\":{$carte}}" | openssl dgst -sha256 -binary | openssl base64 -A)
+  sed -i "s|'sha256-$hash_empty'|'sha256-$hash_map'|g" dist/_headers
+  grep -F -q "'sha256-$hash_map'" dist/_headers
 fi

@@ -482,8 +482,10 @@ const Objets = {
       $("#couche-intitule2").checked = Boolean(saved?.intitule2);
       $("#couche-suffixe2").value = saved?.suffixe2 || "";
       if (!saved?.features?.length) return false;
+      const colors = saved.couleurs && typeof saved.couleurs === "object" ? saved.couleurs : {};
+      const masks = saved.masques && typeof saved.masques === "object" ? saved.masques : {};
       loadOverlay(saved.name, saved, saved.couleur, saved.etiquette, fit, saved.visible !== false,
-        saved.couleurs || {}, saved.masques || {}, saved.etiquetteCarte ?? null, saved.etiquette2 || "");
+        colors, masks, saved.etiquetteCarte ?? null, saved.etiquette2 || "");
       setOverlayChanged(Boolean(saved.modifie));
       return true;
     }
