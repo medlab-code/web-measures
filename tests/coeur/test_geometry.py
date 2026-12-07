@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests de geometry.py : points 3D sur le sol ou un plan, décomposition."""
@@ -84,7 +83,7 @@ class Surfaces(Basics):
         foot = (6.0, 8.0, 0.0)
         plane = geometry.facing_plane(cam, foot)
         top = (6.0, 8.0, 7.0)
-        p, incidence = geometry.on_plane(click(*aim(cam, top)), 2.0, ORIGIN, *plane, ground_z=0.0)
+        p, _incidence = geometry.on_plane(click(*aim(cam, top)), 2.0, ORIGIN, *plane, ground_z=0.0)
         self.assertPoint(p, top)
         target = (-4.0, 12.0, 1.0)  # sur un plan horizontal à 1 m du sol
         p, _ = geometry.on_plane(click(*aim(cam, target)), 2.0, ORIGIN, (0, 0, 1.0), (0, 0, 1), ground_z=0.0)

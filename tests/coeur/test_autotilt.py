@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests de autotilt.py et de l'inclinaison automatique du calage (calibration.py).
@@ -199,7 +198,7 @@ class LidarModel(unittest.TestCase):
     def test_priority(self):
         cal = calibration.Calibration()
         for i, (f, r) in enumerate(((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))):
-            cal.set_auto("v{}".format(i), self.entry(f + 0.3, r - 0.2, [f, r]))
+            cal.set_auto(f"v{i}", self.entry(f + 0.3, r - 0.2, [f, r]))
         # Photo sans verticales : pente et dévers LiDAR, plus le décalage de fixation
         cal.set_auto("p", self.entry(0, 0, [1.5, -0.5], verticals=False))
         t = cal.tilt("p")
@@ -221,7 +220,7 @@ class LidarModel(unittest.TestCase):
         cal.clear_tilt("p")
         self.assertEqual(cal.tilt("p")["source"], "lidar")
         # Correction appliquée aux clics
-        yaw, elev = cal.untilted("v0", 30.0, -10.0)
+        _yaw, elev = cal.untilted("v0", 30.0, -10.0)
         self.assertNotAlmostEqual(elev, -10.0, places=2)
 
     def test_bridge_photo_ignores_lidar(self):
@@ -229,7 +228,7 @@ class LidarModel(unittest.TestCase):
         séquence) ; ses verticales restent valables ; la séquence reste calée par les autres photos."""
         cal = calibration.Calibration()
         for i, (f, r) in enumerate(((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))):
-            cal.set_auto("v{}".format(i), self.entry(f + 0.3, r - 0.2, [f, r]))
+            cal.set_auto(f"v{i}", self.entry(f + 0.3, r - 0.2, [f, r]))
         # Photos sur un pont : verticales et LiDAR (sol sous l'ouvrage) écartés de 1° de plus que les autres
         cal.set_auto("pont", self.entry(1.0 + 1.3, 0.5 - 0.2, [1.0, 0.5]))
         cal.set_auto("pont2", self.entry(0, 0, [3.2, 0.0], verticals=False))
@@ -275,7 +274,7 @@ class LidarModel(unittest.TestCase):
     def test_storage(self):
         cal = calibration.Calibration()
         for i, (f, r) in enumerate(((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))):
-            cal.set_auto("v{}".format(i), self.entry(f + 0.3, r - 0.2, [f, r]))
+            cal.set_auto(f"v{i}", self.entry(f + 0.3, r - 0.2, [f, r]))
         cal.set_auto("p", self.entry(0, 0, [1.5, -0.5], verticals=False))
         data = cal.to_dict()
         data["auto"]["abime"] = {"heading": "nord"}
@@ -358,7 +357,7 @@ class Checker(unittest.TestCase):
             checker.relief = lambda lon, lat, heading, done, b=bumpy: done(
                 [100 + (0.3 if b and k % 2 else 0.0) for k in range(len(relief.zone_offsets(heading)))])
             runs = []
-            checker.run = lambda function, args, done: runs.append(args) or done(None)
+            checker.run = lambda function, args, done, r=runs: r.append(args) or done(None)
             with mock.patch.object(autotilt, "fetch_ground", lambda lon, lat, heading, done: done(z, "LiDAR HD", None)), \
                     mock.patch.object(autotilt.host, "fetch", FakeNetwork().fetch), mock.patch.object(autotilt, "HAS_NUMPY", True):
                 checker.check(ITEM, cal)

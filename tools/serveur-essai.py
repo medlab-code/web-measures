@@ -43,7 +43,7 @@ _SECURITY_HEADERS = []
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    def do_POST(self):  # noqa: N802
+    def do_POST(self):
         if self.path.startswith("/capture/"):  # image d'une page d'essai, gardée dans tests/captures/ (hors dépôt)
             name = os.path.basename(self.path[len("/capture/"):])
             os.makedirs(os.path.join("tests", "captures"), exist_ok=True)

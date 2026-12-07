@@ -25,13 +25,14 @@ Les gains de précision majeurs ne viennent plus de simples seuils, mais de la n
 
 ## 2. Mesures et ergonomie : pistes ouvertes
 
-Les fondations (triangulation par moindres carrés pondérés, vérification RTK par écart GPS − sol LiDAR, calage automatique par verticales avec repli sur le profil de campagne, recalage sur carte) sont en place. Pistes encore ouvertes :
+Les fondations (triangulation par moindres carrés pondérés, vérification RTK par écart GPS − sol LiDAR, calage automatique par verticales avec repli sur le profil de campagne, recalage sur carte, verrouillage des points triangulés dès la validation avec bouton « Recalculer ») sont en place. Pistes encore ouvertes :
 
-- **Score de confiance unifié** : indicateur synthétique (vert / orange / rouge) combinant qualité RTK, qualité d'inclinaison, angle de croisement, écart des visées et source du sol (`LiDAR HD` vs `RGE ALTI`).
+- **Score de confiance unifié** : indicateur synthétique à 3 niveaux (`Fiable` / `À vérifier` / `Fragile`, vert / orange / rouge) avec `raisons` explicites (info-bulle dans `src/resultats.js`, colonnes `confiance` et `confiance_raisons` dans les exports CSV/GeoJSON en conservant `confiance_inclinaison`, reprise dans `src/fiche-pdf.js`).
+  - *Piste privilégiée* : séparer **précision** (`± σ`, déjà affichée) et **confiance** (crédibilité des hypothèses / biais non modélisés : `Calibration.confidence`, `fragile`, RTK `precision.known`, sol `LiDAR HD` vs `RGE ALTI` / pont, croisement/résidu des visées) — alternative : règle « maillon faible » incluant aussi `σ / valeur` et `dist_photo_m`.
+  - *Périmètre* : couvrir les hauteurs (`self.tool.measures()`), les points triangulés / objets relevés (`self.points`) et les largeurs validées depuis la visionneuse (`add_nose_width`, où `inclinaison_confiance` et la source du sol sont aujourd'hui perdus à l'enregistrement), sans score de triangulation sur les longueurs/surfaces tracées sur carte.
 - **Accrochage intelligent sur la carte** : aimantation sur les arêtes du cadastre ou de la BD TOPO lors du déplacement d'un point.
 - **Lissage d'inclinaison sur la séquence** : combiner les photos voisines pour stabiliser les vues pauvres en verticales (en complément des profils de campagne).
 - **Unification des 3 méthodes LiDAR HD d'inclinaison** : analyser l'unification entre le modèle LiDAR du cœur (`calibration.lidar`, grille `LIDAR_GRID`), l'option expérimentale « terrain web » (`py/web_terrain.py`, grille 5 × 3 m) et le repli « route (LiDAR HD) + profil » (`py/web_pose.py`).
-- **Verrouillage des points triangulés** : empêcher qu'un recalcul différé (arrivée RTK ou inclinaison) ne déplace un point déjà validé, sauf demande explicite.
 
 ---
 
@@ -45,10 +46,6 @@ Les fondations (triangulation par moindres carrés pondérés, vérification RTK
 - **Graphique et ergonomie** :
   - Profils en travers et en long tracés en SVG sans exagération des hauteurs en travers (×2 fixe en long), étiquettes placées automatiquement sans chevauchement (`src/profil-etiquettes.js`), travers tracés sur la carte, export PNG et PDF vectoriel (`src/profil-export.js`).
   - Outil **« Largeur dans la visionneuse »** (`py/web_largeur.py`, `src/largeur.js`) posé sur le relief LiDAR HD avec vue du dessus (`src/dessus.js`).
-
-### Pistes encore ouvertes
-- **Analyse fine automatique légère** : déclencher une lecture ciblée du nuage LiDAR HD (un travers ±10 m) lorsque le bord MNT est jugé incertain (accotement plain-pied, végétation dense), plutôt que de dépendre uniquement du bouton manuel.
-- **Recalibration des largeurs types** (`ROAD_WIDTHS` dans `py/web_ponts.py`) : affiner les largeurs de repli par importance BD TOPO à partir d'un jeu vérifié à la main (hors trottoirs et accotements gravillonnés).
 
 ---
 

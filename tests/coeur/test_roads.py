@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests de roads.py : tronçons de la BD TOPO (lecture, pont sous la photo).
@@ -34,9 +33,9 @@ class Parse(unittest.TestCase):
 
 class Bridge(unittest.TestCase):
     # Pont nord-sud de 40 m (D111) au-dessus d'une autoroute est-ouest, accès au niveau du sol
-    FEATURES = [section((0, -100), (0, -20), name="D111", level="0"),
+    FEATURES = (section((0, -100), (0, -20), name="D111", level="0"),
                 section((0, -20), (0, 20), name="D111", level="1"),
-                section((-100, 0), (100, 0), name="A6", level="0")]
+                section((-100, 0), (100, 0), name="A6", level="0"))
 
     def bridge(self, at, axis):
         return roads.on_bridge(roads.parse_sections({"features": self.FEATURES}), *point(*at), axis)

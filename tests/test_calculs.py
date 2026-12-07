@@ -12,6 +12,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 for name in ("pyodide", "pyodide.ffi", "pyodide.http"):
@@ -20,13 +21,13 @@ sys.modules["pyodide.ffi"].to_js = lambda *a, **k: None
 sys.modules["pyodide.http"].pyfetch = None
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py"))
 
-import web_app  # noqa: E402
-import web_chutes  # noqa: E402
-import web_largeur  # noqa: E402
-import web_pose  # noqa: E402
-import web_profils  # noqa: E402
-import web_tilt  # noqa: E402
-from core import autotilt, calibration, capture, host, precision, roads, triangulation  # noqa: E402
+import web_app
+import web_chutes
+import web_largeur
+import web_pose
+import web_profils
+import web_tilt
+from core import autotilt, calibration, capture, host, precision, roads, triangulation
 
 HOST = {name: getattr(host, name) for name in host.SERVICES}  # cœur sans hôte : pas de réseau, calcul immédiat
 
@@ -100,7 +101,7 @@ class SurfaceCarte(unittest.TestCase):
         x, y = triangulation._geographic(10.0, 0.0, lon, lat), triangulation._geographic(10.0, 10.0, lon, lat)
         z = triangulation._geographic(0.0, 10.0, lon, lat)
         a.add_map_area(json.dumps([[lon, lat], list(x), list(y), list(z)]))
-        row = [r for r in json.loads(a.results()) if r["kind"] == "longueur"][0]
+        row = next(r for r in json.loads(a.results()) if r["kind"] == "longueur")
         self.assertEqual(row["text"], "▱ 100,0 m² (carte)")
         (ends, attrs), = [rec for rec in a._records() if rec[1]["type"] == "surface sur la carte"]
         self.assertEqual((attrs["surface_m2"], attrs["valeur_m"], ends[0], ends[-1]), (100.0, 40.0, ends[0], ends[0]))
@@ -174,8 +175,8 @@ class VueDessus(unittest.TestCase):
 
     def app_on(self, field_of_view):
         class Cal:
-            auto = {}
-            auto_off = set()
+            auto: ClassVar[dict] = {}
+            auto_off: ClassVar[set] = set()
             position = staticmethod(lambda *a: None)
             pose = staticmethod(lambda *a: {"offset": 1.5})
             tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, 0.1, 0.99), "sigma": 0.2})
@@ -401,7 +402,6 @@ class VueDessus(unittest.TestCase):
         08/11/2026 : roulis du véhicule penché en virage, que la pente de la route ignore)."""
         import web_tilt
         loose = {"up": (0.0, -0.052, 0.9986), "tilt": 3.0, "count": 73, "sigma": 0.42, "auto": True}
-        calls = []
         saved = web_tilt.host.decode_band, web_tilt.autotilt.segments, web_tilt.autotilt.fit
         web_tilt.host.decode_band = lambda *a: ("bande", 0, 1, 1)
         web_tilt.autotilt.segments = lambda *a: []
@@ -1221,7 +1221,7 @@ class Terrain(unittest.TestCase):
             a._terrain([(5.0 + k * 1e-5, 47.0) for k in range(a.FALL_POINTS + 10)], lambda *r: got.append(r))
         finally:
             precision.fetch_terrain, host.fetch_json = old
-        zs, source, error = got[0]
+        zs, source, _error = got[0]
         self.assertEqual(source, "RGE ALTI")
         self.assertEqual(len(asked), 2)  # les deux paquets relus en RGE ALTI
         self.assertTrue(all(z == 99.5 for z in zs) and len(zs) == a.FALL_POINTS + 10)
@@ -1472,6 +1472,7 @@ class GrilleGeoide(unittest.TestCase):
 
     def test_fichier_local_decode(self):
         import asyncio
+
         import web_host
         from geoid import URL, Grid
         self.assertEqual(URL, "donnees/fr_ign_RAF20.tif")
@@ -1488,7 +1489,7 @@ class Parcours(unittest.TestCase):
     à 1,9 m ; les clics visent des points connus (cap et élévation en radians, repère de la photo)."""
 
     CAMERA = 1.9
-    NORTH = {"p1": 0.0, "p2": 6.0}
+    NORTH: ClassVar[dict] = {"p1": 0.0, "p2": 6.0}
     A, B = (5.0, 3.0, 0.0), (5.0, 7.0, 0.0)  # au sol, à 5 m à l'est (est, nord, z en m)
 
     def setUp(self):
@@ -1867,7 +1868,7 @@ class Parcours(unittest.TestCase):
             done, timeout_ms = waiting[-1]
             self.assertEqual(timeout_ms, a.OVERLAY_TIMEOUT_MS)
             done(None, "pas de réponse en 5 s")  # délai dépassé : à plat
-            yaw, pitch = json.loads(a.overlay_marks())[0]["points"][0]
+            _yaw, pitch = json.loads(a.overlay_marks())[0]["points"][0]
             self.assertAlmostEqual(pitch, -math.atan2(self.CAMERA, math.hypot(5.0, 3.0)), places=6)
         finally:
             host.fetch_json = old
@@ -1893,7 +1894,7 @@ class Parcours(unittest.TestCase):
             self.assertEqual(asked[-1].split("lon=")[1].split("&")[0].count("|") + 1, 1)  # caméra de p2 seulement
             a.overlay_marks()
             self.assertEqual(len(asked), before + 1)  # tout est connu : plus de lecture
-            yaw, pitch = marks[0]["points"][0]  # sol de niveau avec la caméra : comme à plat
+            _yaw, pitch = marks[0]["points"][0]  # sol de niveau avec la caméra : comme à plat
             self.assertAlmostEqual(pitch, -math.atan2(self.CAMERA, math.hypot(5.0, 3.0 - 6.0)), places=6)
         finally:
             host.fetch_json = old
@@ -2262,7 +2263,7 @@ class Parcours(unittest.TestCase):
         self.assertAlmostEqual(self._roll_of(pic)[1], -2.0, places=6)  # inchangé : le dévers n'y est pas ajouté
         a.pose.birdeye_loose.clear()
 
-    SLOPE_OK = {"valid": 1.0, "rms": 0.01, "slope": 3.0, "rupture": 0.2, "reasons": []}
+    SLOPE_OK: ClassVar[dict] = {"valid": 1.0, "rms": 0.01, "slope": 3.0, "rupture": 0.2, "reasons": []}
 
     def _route(self, pic, slope, cross, source="LiDAR HD", relief=SLOPE_OK):
         """Entrée automatique de la photo : pente et dévers du LiDAR HD, diagnostic du relief (None : pas lu)."""
@@ -2471,7 +2472,7 @@ class Parcours(unittest.TestCase):
         cal.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": {"up": list(up), "count": 7, "sigma": 0.2}, "lidar": None}
         info = json.loads(a.calage_manuel())
         self.assertIsNone(info["auto"]["fragile"])  # ancienne entrée, sans indicateurs de qualité
-        text, alert = a.pose._tilt_line()
+        text, _alert = a.pose._tilt_line()
         self.assertNotIn("fragile", text)
         quality = {"edges": 5, "gap": 200.0, "sigma_pitch": 0.1, "sigma_roll": 0.05, "fragile": True, "fragile_reason": "peu d'arêtes distinctes"}
         cal.set_auto(pic, calibration._auto_entry({**cal.auto[pic], "verticals": {"up": list(up), "count": 7, "sigma": 0.2, **quality}}))
@@ -2608,12 +2609,12 @@ class Parcours(unittest.TestCase):
         def feature(k):
             a = k * step / radius  # angle parcouru (rad), sens horaire vu de dessus : cap = a
             lon, lat = triangulation._geographic(radius * (1 - math.cos(a)), radius * math.sin(a), *origin)
-            links = [{"rel": "prev", "href": "http://x/items/c%d" % (k - 1)}, {"rel": "next", "href": "http://x/items/c%d" % (k + 1)}]
-            return {"id": "c%d" % k, "collection": "s1", "type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]},
+            links = [{"rel": "prev", "href": f"http://x/items/c{k - 1}"}, {"rel": "next", "href": f"http://x/items/c{k + 1}"}]
+            return {"id": f"c{k}", "collection": "s1", "type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]},
                     "properties": {"view:azimuth": math.degrees(a) % 360, "datetime": "2026-01-01T00:00:00Z",
                                    "pers:interior_orientation": {"field_of_view": 360}}, "links": links}
         for k in range(-1, 2):  # précédente et suivante seulement : θ1 se déduit de la corde
-            self.app.neighbours["c%d" % k] = feature(k)
+            self.app.neighbours[f"c{k}"] = feature(k)
         self.app.set_picture(json.dumps(feature(0)))
         self.app.set_active(True)
         line = json.loads(self.app.nose_line())

@@ -623,6 +623,12 @@ const Mesure = {
       $("#valider-objet").hidden = !etat.measuring || !etat.tiltPlaced || viewer.hidden;
       $("#valider-objet").disabled = !etat.tiltReady;  // grisé tant que l'objet serait refusé (sommet trop proche du pied…)
       $("#nouvelle-mesure").hidden = !etat.measuring || !etat.newMeasure || viewer.hidden;
+      const rec = etat.recomputeRef;
+      $("#recalculer-reference").hidden = !etat.measuring || mode !== "height" || !rec || viewer.hidden;
+      if (rec) {
+        const shift = rec.shift >= 1 ? `${rec.shift.toFixed(2).replace(".", ",")} m` : `${Math.round(rec.shift * 100)} cm`;
+        $("#recalculer-reference").textContent = rec.shift > 0 ? `↻ Recalculer ${rec.name} (~${shift})` : `↻ Recalculer ${rec.name}`;
+      }
       $("#placer-carte").hidden = !etat.measuring || mode !== "releve" || viewer.hidden;
       if (etat.placing && $("#placer-carte").hidden) setPlacing(false);  // mesure arrêtée, autre mode
       $("#nouvelle-mesure").textContent = `↺ Nouvelle mesure depuis ${etat.newMeasure || "A"}`;
@@ -672,6 +678,7 @@ const Mesure = {
       editReleve(null, true);
     });
     $("#hauteur-valider").addEventListener("click", () => Bus.refresh(etat.app.validate_height()));
+    $("#recalculer-reference").addEventListener("click", () => Bus.refresh(etat.app.recompute_reference()));
     $("#nouvelle-mesure").addEventListener("click", () => Bus.refresh(etat.app.new_measure()));
     $("#nouvelle-reference").addEventListener("click", () => Bus.refresh(etat.app.new_reference()));
     $("#effacer").addEventListener("click", () => {  // comme Ctrl+Z : le dernier geste (onUndoKey)

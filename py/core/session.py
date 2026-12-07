@@ -202,16 +202,18 @@ class Session:
                 return
             ref["ground_z"] = (lon, lat, z, sigma or triangulation.LIDAR_ERROR, source or precision.TERRAINS[0][0])
             self._recompute(set(), force_reference=True)
-            self._ref_ground(asks + 1)
+            if not ref.get("locked"):
+                self._ref_ground(asks + 1)
             self.notify()
 
         self._ground_lookup(lon, lat, got)
 
-    def _recompute(self, pics=None, force_reference=False):
+    def _recompute(self, pics=None, force_reference=False, explicit_reference=False):
         """Visées, point de référence et mesures recalculés depuis leurs directions brutes, avec
         le calage et la précision actuels des photos pics (toutes si None) : le résultat ne
         dépend pas de l'ordre dans lequel arrivent les clics, la vérification RTK et les calages
-        (automatiques ou faits à la main avant ou après)."""
+        (automatiques ou faits à la main avant ou après). Un point de référence verrouillé (locked)
+        reste figé sauf explicit_reference=True."""
         def touched(pic):
             return pics is None or pic in pics
 
@@ -219,7 +221,7 @@ class Session:
             if sum(self._resight(s) for s in self.triangulator.sightings if touched(s["pic"])):
                 self.triangulator.recompute()
             clicked = self._reclick(touched)
-            moved = self._recompute_reference(touched, force_reference)
+            moved = self._recompute_reference(touched, force_reference, explicit_reference)
             for m in self.tool.measures():
                 if m in clicked or (moved and m in moved):
                     if m.reference is not None:  # hauteur calée sur un point triangulé
@@ -272,13 +274,32 @@ class Session:
                 out.append(m)
         return out
 
-    def _recompute_reference(self, touched, force=False):
+    def _recompute_reference(self, touched, force=False, explicit=False):
         """Point de référence dont une visée a été recalculée (ou force : son altitude LiDAR
         vient d'arriver) : triangulé à nouveau, ses hauteurs recalées sur lui.
-        Laissé tel quel s'il a été déplacé à la main.
+        Laissé tel quel s'il a été déplacé à la main ; s'il est verrouillé (locked) et non
+        explicit, il reste figé et mémorise un éventuel décalage (recompute_shift).
         Retourne ses mesures (à recalculer), ou None s'il n'a pas bougé."""
         ref = self.ref_point
         if not ref or ref.get("moved"):
+            return None
+        if ref.get("locked") and not explicit:
+            copies = [dict(s) for s in ref.get("sightings", [])]
+            if not sum(self._resight(s) for s in copies if touched(s["pic"])) and not force:
+                return None
+            for s in copies:
+                if not touched(s["pic"]):
+                    self._resight(s)
+            try:
+                r = tools.solve_on_ground(copies, True, self._lidar_z(ref))
+            except triangulation.TriangulationError:
+                return None
+            shift = tools._metres((ref["lon"], ref["lat"]), (r["lon"], r["lat"]))
+            d_unc = abs(r["uncertainty"] - ref["uncertainty"])
+            if shift >= 0.01 or d_unc >= 0.01:
+                ref["recompute_shift"] = round(shift, 2)
+            else:
+                ref.pop("recompute_shift", None)
             return None
         if not sum(self._resight(s) for s in ref.get("sightings", []) if touched(s["pic"])) and not force:
             return None
@@ -287,10 +308,25 @@ class Session:
         except triangulation.TriangulationError:
             return None
         ref.update(lon=r["lon"], lat=r["lat"], uncertainty=r["uncertainty"], cov=r.get("cov"))
+        ref.pop("recompute_shift", None)
         for k, (_, _, v) in enumerate(self.points):  # son point gardé (export) suit
             if v["nom"] == ref["name"]:
                 self.points[k] = (ref["lon"], ref["lat"], v)
         return [m for m in self._heights() if (m.reference or {}).get("name") == ref["name"]]
+
+    def recompute_reference(self):
+        """Recalcule explicitement le point de référence verrouillé (et ses hauteurs) avec le calage,
+        la précision RTK et le sol actuels."""
+        ref = self.ref_point
+        if not ref or ref.get("moved"):
+            return self.status()
+        before = (ref["lon"], ref["lat"])
+        self._recompute(None, force_reference=True, explicit_reference=True)
+        self._ref_ground()
+        shift = tools._metres(before, (ref["lon"], ref["lat"]))
+        delta = f"{round(shift * 100)} cm" if shift < 1 else f"{measures._num(shift, 2)} m"
+        self.message = f"Point de référence {ref['name']} recalculé (décalage {delta})."
+        return self.status()
 
     # Réglages ------------------------------------------------------------------------
     def set_active(self, on):
@@ -351,7 +387,7 @@ class Session:
             self.bridge_left_asked = False  # nouvelle sortie à proposer
         self.bridge = bool(value)
         self.triangulator.lidar = self.calibration.lidar = not self.bridge
-        self._recompute(force_reference=True)
+        self._recompute(force_reference=True, explicit_reference=True)
         self.triangulator.recompute()
         self._ref_ground()
         return self.status()
@@ -927,7 +963,7 @@ class Session:
             self.frame_request = "reference"  # vue cadrée sur A (take_frame)
             self.ref_point = {"lon": r["lon"], "lat": r["lat"], "uncertainty": r["uncertainty"], "cov": r.get("cov"), "name": name,
                               "sequences": sequences, "sightings": list(sightings),
-                              "ground_z": ground_z}  # sol LiDAR au point, s'il est lu
+                              "ground_z": ground_z, "locked": True}  # verrouillé dès la validation
             self._ref_ground()  # sinon demandé maintenant
             self.message = ("Point de référence {} validé ({}) : c'est le pied. Cliquez maintenant le sommet "
                             "de l'objet, depuis cette photo ou une autre de la triangulation (à choisir sur la "
@@ -1197,6 +1233,8 @@ class Session:
                 self.mode == "height" and self.tool.selected is not None),
             # bouton « Nouvelle mesure depuis A » : nom du point de référence, ou None
             "new_measure": self.ref_point["name"] if self._locked() else None,
+            "recompute_ref": ({"name": self.ref_point["name"], "shift": self.ref_point["recompute_shift"]}
+                              if self.ref_point and self.ref_point.get("recompute_shift") is not None else None),
             "active": self.active,
             "lights": self._lights(pic) if item else [],
             "guide": self.guide(),

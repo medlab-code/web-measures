@@ -94,6 +94,7 @@ import { pourUtilisateur } from "./erreurs.js";
     tiltPlaced: false,  // calage de l'inclinaison : pied et sommet placés (bouton « Valider l'objet vertical » montré)
     tiltReady: false,  // et objet acceptable (bouton actif, sinon grisé)
     newMeasure: null,  // largeur faite : nom du point de référence (bouton « Nouvelle mesure depuis A »)
+    recomputeRef: null,  // point de référence verrouillé à recalculer ({ name, shift }) si de nouvelles données changent sa position
     tilted: false,  // inclinaison de la photo affichée calée
     tiltAnimation: null,  // attente (Attente) du calcul automatique de l'inclinaison, au centre de la visionneuse
     currentMarks: [],
@@ -992,7 +993,9 @@ import { pourUtilisateur } from "./erreurs.js";
     etat.pointSelected = state.point_sel;
     const keptBefore = Boolean(etat.height?.validee);
     etat.height = state.height;  // hauteur terminée à valider (fiche d'action, src/mesure.js)
-    if (keptBefore !== Boolean(state.height?.validee) || etat.aiming !== state.aiming || etat.newMeasure !== state.new_measure) {
+    const recomputeChanged = JSON.stringify(etat.recomputeRef) !== JSON.stringify(state.recompute_ref || null);
+    etat.recomputeRef = state.recompute_ref || null;
+    if (keptBefore !== Boolean(state.height?.validee) || etat.aiming !== state.aiming || etat.newMeasure !== state.new_measure || recomputeChanged) {
       etat.aiming = state.aiming;  // point validé ou à trianguler, hauteur faite
       etat.newMeasure = state.new_measure;
       applyMeasureUi();

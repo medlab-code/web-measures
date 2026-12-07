@@ -326,8 +326,8 @@ class App(session.Session):
     CONFIDENCE_TEXT: ClassVar[dict] = {"confirmee": "inclinaison confirmée", "desaccord": "inclinaison en désaccord",
                                        "non_verifiable": "inclinaison non vérifiable", "pont": "pont : inclinaison non vérifiable"}
 
-    def _recompute(self, pics=None, force_reference=False):
-        super()._recompute(pics, force_reference)
+    def _recompute(self, pics=None, force_reference=False, explicit_reference=False):
+        super()._recompute(pics, force_reference, explicit_reference)
         self._stamp_confidence(pics)
 
     def _stamp_confidence(self, pics=None):

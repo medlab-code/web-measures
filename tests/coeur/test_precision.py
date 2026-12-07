@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests de precision.py : précision GPS vérifiée sur la séquence, mode dégradé.
@@ -22,8 +21,8 @@ def photo(i, noise=0.0, differential=True, sequence="seq", altitude=True):
     lon, lat = point(0, 5.0 * i)
     exif = {"Exif.GPSInfo.GPSDifferential": "1" if differential else "0"}
     if altitude:
-        exif["Exif.GPSInfo.GPSAltitude"] = "{:.0f}/100".format((GROUND + 0.01 * i + CAMERA + GEOID + noise) * 100)
-    return {"id": "p{}".format(i), "collection": sequence, "geometry": {"coordinates": [lon, lat]},
+        exif["Exif.GPSInfo.GPSAltitude"] = f"{(GROUND + 0.01 * i + CAMERA + GEOID + noise) * 100:.0f}/100"
+    return {"id": f"p{i}", "collection": sequence, "geometry": {"coordinates": [lon, lat]},
             "properties": {"exif": exif, "quality:horizontal_accuracy": 2.0}}
 
 
@@ -219,7 +218,7 @@ class Check(unittest.TestCase):
         height, tip = precision.camera_suggestion(self.check(item, FakeServices([])))
         self.assertAlmostEqual(height, CAMERA, places=6)
         self.assertIn("précision déclarée ±5 cm", tip)
-        item["properties"]["exif"]["Exif.GPSInfo.GPSAltitude"] = "{:.0f}/100".format((GROUND + 8 + GEOID) * 100)
+        item["properties"]["exif"]["Exif.GPSInfo.GPSAltitude"] = f"{(GROUND + 8 + GEOID) * 100:.0f}/100"
         self.assertIsNone(precision.camera_suggestion(self.check(item, FakeServices([]))))  # invraisemblable
 
     def test_service_down_not_kept(self):

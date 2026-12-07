@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests de core/tools.py : clic et visée depuis une photo, état de l'inclinaison,
@@ -136,7 +135,7 @@ class TriangulatorWithoutMap(unittest.TestCase):
         target = point(0.0, 20.0)
         for east in (-10.0, 10.0):
             lon, lat = point(east, 0.0)
-            tri.add({"pic": "p{}".format(east), "lon": lon, "lat": lat,
+            tri.add({"pic": f"p{east}", "lon": lon, "lat": lat,
                      "heading": bearing((lon, lat), target), "accuracy": 2.0, "precise": False})
         self.assertAlmostEqual(tri.result["lon"], target[0], places=6)
         self.assertAlmostEqual(tri.result["lat"], target[1], places=6)
@@ -154,7 +153,7 @@ class TriangulatorWithoutMap(unittest.TestCase):
             for north in (0.0, 5.0):
                 lon, lat = point(0.0, north)
                 elev = -math.degrees(math.atan2(2.2, math.hypot(3.0, 13.0 - north)))
-                t.add({"pic": "p{}".format(north), "lon": lon, "lat": lat, "heading": bearing((lon, lat), target),
+                t.add({"pic": f"p{north}", "lon": lon, "lat": lat, "heading": bearing((lon, lat), target),
                        "accuracy": 0.1, "precise": True, "elev": elev, "alt": 302.2 if three_d else None,
                        "ground": 300.0, "elev_error": 0.2})
             return t.status()
@@ -175,7 +174,7 @@ class TriangulatorWithoutMap(unittest.TestCase):
         for north in (0.0, 5.0):
             lon, lat = point(0.0, north)
             elev = -math.degrees(math.atan2(2.2, math.hypot(3.0, 13.0 - north)))
-            t.add({"pic": "p{}".format(north), "lon": lon, "lat": lat, "heading": bearing((lon, lat), target),
+            t.add({"pic": f"p{north}", "lon": lon, "lat": lat, "heading": bearing((lon, lat), target),
                    "accuracy": 0.1, "precise": True, "elev": elev, "alt": 302.2, "ground": 300.0, "elev_error": 0.2})
         self.assertEqual(t.result["ground_source"], "lidar")
         self.assertIn("sol LiDAR HD au point", t.status())
