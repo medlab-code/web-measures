@@ -20,6 +20,12 @@ self.onmessage = async (event) => {
         pyodide.FS.mkdirTree(target.slice(0, target.lastIndexOf("/")));
         pyodide.FS.writeFile(target, source);
       }
+      if (msg.profiles && msg.profilesFile) {
+        const baseRoot = msg.root.slice(0, msg.root.lastIndexOf("/"));
+        const profilesTarget = `${baseRoot}/${msg.profilesFile}`;
+        pyodide.FS.mkdirTree(profilesTarget.slice(0, profilesTarget.lastIndexOf("/")));
+        pyodide.FS.writeFile(profilesTarget, msg.profiles);
+      }
       pyodide.runPython(`import sys\nsys.path.insert(0, "${msg.root}")`);
       return { pyodide, worker: pyodide.pyimport("web_worker") };
     })();

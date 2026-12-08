@@ -250,6 +250,21 @@ class VueDessus(unittest.TestCase):
         self.assertEqual(info["outline"], "captur-bicolore")
         self.assertEqual((info["label"], info["first"], info["end"]), ("CD21 2025, Renault Captur bicolore (2019)", "2025-07-10", "2026-01-01"))
 
+    def test_profils_par_sequence(self):
+        """Champ optionnel `sequences` (#77) : prime sur les dates pour différencier plusieurs véhicules le même jour."""
+        base = web_profils.CAMPAIGN_PROFILES[0]
+        p_date = dict(base, id="par-date", first="2025-06-01", end="2025-06-05", height=1.93)
+        p_seq_a = dict(base, id="seq-a", first="2025-06-02", end="2025-06-03", height=2.07, sequences=["seq-1", "seq-2"])
+        p_seq_b = dict(base, id="seq-b", first="2025-06-02", end="2025-06-03", height=2.20, sequences=["seq-3"])
+        table = (p_date, p_seq_a, p_seq_b)
+        self.assertEqual(web_profils.check_profiles(table), [])
+        item = lambda seq: {"providers": [{"id": base["producer"]}], "collection": seq, "properties": {"datetime": "2025-06-02T10:00:00Z"}}
+        self.assertEqual(web_profils.profile_of(item("seq-1"), table)["id"], "seq-a")
+        self.assertEqual(web_profils.profile_of(item("seq-3"), table)["id"], "seq-b")
+        self.assertEqual(web_profils.profile_of(item("seq-autre"), table)["id"], "par-date")
+        self.assertTrue(any("séquence en double" in e for e in web_profils.check_profiles([p_seq_a, dict(p_seq_b, sequences=["seq-1"])])))
+        self.assertTrue(any("liste non vide" in e for e in web_profils.check_profiles([dict(p_seq_a, sequences=[])])))
+
     def test_roulis_vehicule_convention(self):
         """Roulis du véhicule : positif = penché à droite ; le cœur a la convention inverse (verticale penchée à droite = caméra à gauche),
         changée en un seul endroit (roulis_vehicule_depuis_camera). Le défaut CD21 2025 (+1°) donne la même verticale qu'avant (-1° du cœur)."""
@@ -1482,6 +1497,15 @@ class SourcesPage(unittest.TestCase):
         presents = sorted(str(f.relative_to(racine / "py")) for f in (racine / "py").rglob("*.py"))
         # Tous les fichiers de py/ sont chargés, aucune exception
         self.assertEqual(listes, presents)
+
+    def test_profils_campagnes_json_charge_par_la_page(self):
+        racine = Path(__file__).resolve().parent.parent
+        code = (racine / "src" / "calcul.js").read_text(encoding="utf-8")
+        self.assertIn(web_profils.PROFILES_FILE, code)
+        self.assertTrue((racine / web_profils.PROFILES_FILE).is_file())
+        loaded = web_profils.load_profiles()
+        self.assertEqual(loaded, web_profils.CAMPAIGN_PROFILES)
+        self.assertEqual(web_profils.check_profiles(loaded), [])
 
 
 class GrilleGeoide(unittest.TestCase):

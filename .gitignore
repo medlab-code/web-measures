@@ -3,6 +3,7 @@ __pycache__/
 .DS_Store
 tests/captures/
 dist/
+.cache/
 # --- CodeGraph (index SQLite local) ---
 .codegraph/
 
