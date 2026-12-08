@@ -441,10 +441,49 @@ const Choix = {
     }
     document.addEventListener("keydown", onUndoKey);
 
-    // Carte détachable dans une fenêtre à part, à placer sur un second écran (Edge, Chrome :
-    // fenêtre « image dans l'image » de document ; ailleurs, pas de bouton). La carte y est
-    // déplacée telle quelle : elle suit la photo, les mesures et le cadrage sans synchronisation.
-    // Fermer la fenêtre, ou le bouton « ⧉ » ou « Remettre la carte ici », la remet en place.
+    // Carte détachable dans une fenêtre ordinaire (window.open, « popup »), à placer sur un second écran (tous les
+    // navigateurs). La carte y est déplacée telle quelle : elle suit la photo, les mesures et le cadrage sans
+    // synchronisation. Fermer la fenêtre, ou le bouton « ⧉ » ou « Remettre la carte ici », la remet en place ; fermer ou
+    // recharger la page principale ferme la fenêtre. Sa position et sa taille sont retenues (localStorage) ; avec
+    // l'autorisation « gestion des fenêtres » (Chrome), elle s'ouvre sur l'autre écran s'il y en a un.
+    const CLE_POSITION = "carte-detachee-position";
+    const lirePosition = () => {
+      try {
+        const p = JSON.parse(localStorage.getItem(CLE_POSITION) || "null");
+        return p && [p.left, p.top, p.width, p.height].every(Number.isFinite) ? p : null;
+      } catch { return null; }
+    };
+
+    // MapLibre redessine par window.requestAnimationFrame de la PAGE (map.triggerRepaint : « browser.frame » sans fenêtre
+    // cible, le « window.requestAnimationFrame » est cherché à chaque appel, pas gardé au chargement). Page réduite ou cachée,
+    // Chrome suspend ces rappels et la carte de la fenêtre détachée se figerait : tant que la carte est détachée, les appels
+    // passent par la fenêtre détachée quand la page n'est pas visible. Le rappel reçoit l'horloge de la PAGE (origine de temps
+    // différente de celle de l'autre fenêtre).
+    function enveloppeRaf(win) {
+      const natifRaf = window.requestAnimationFrame, natifCancel = window.cancelAnimationFrame;
+      const ids = new Map();  // identifiant propre -> [fenêtre source, identifiant natif]
+      let compteur = 0;
+      window.requestAnimationFrame = (rappel) => {
+        const source = !win.closed && document.visibilityState !== "visible" ? win : window;
+        const id = ++compteur;
+        const appel = () => { ids.delete(id); rappel(performance.now()); };
+        ids.set(id, [source, source === window ? natifRaf.call(window, appel) : source.requestAnimationFrame(appel)]);
+        return id;
+      };
+      window.cancelAnimationFrame = (id) => {
+        const entree = ids.get(id);
+        if (!entree) return;
+        ids.delete(id);
+        if (entree[0] === window) natifCancel.call(window, entree[1]);
+        else if (!entree[0].closed) entree[0].cancelAnimationFrame(entree[1]);
+      };
+      return () => {
+        window.requestAnimationFrame = natifRaf;
+        window.cancelAnimationFrame = natifCancel;
+      };
+    }
+
+    window.addEventListener("pagehide", () => etat.mapWindow?.close());  // une fenêtre ordinaire survivrait à la page
 
     const detachButton = document.createElement("button");
 
@@ -467,18 +506,25 @@ const Choix = {
       }
       if (mapBox.hidden) setFolded(false);
       const place = { parent: mapBox.parentNode, next: mapBox.nextSibling };
-      let win;
-      try {
-        win = await documentPictureInPicture.requestWindow({
-          width: Math.max(640, Math.round(mapBox.clientWidth * 1.6)),
-          height: Math.max(480, Math.round(mapBox.clientHeight * 1.6)),
-        });
-      } catch (error) {
-        console.warn("Carte détachée :", error);
-        Bus.status("Carte non détachée");
+      // Avant tout await : l'ouverture exige l'activation de l'utilisateur
+      const memorisee = lirePosition();
+      const taille = memorisee || {
+        width: Math.max(640, Math.round(mapBox.clientWidth * 1.6)),
+        height: Math.max(480, Math.round(mapBox.clientHeight * 1.6)),
+      };
+      const options = ["popup", `width=${Math.round(taille.width)}`, `height=${Math.round(taille.height)}`];
+      if (memorisee) options.push(`left=${Math.round(memorisee.left)}`, `top=${Math.round(memorisee.top)}`);
+      const win = window.open("", "carte-panoramax", options.join(","));
+      if (!win) {
+        Bus.status("Carte non détachée : fenêtre bloquée par le navigateur");
         return;
       }
       etat.mapWindow = win;
+      // about:blank est en mode quirks : document complet écrit tout de suite (document.open efface les écouteurs : ils sont posés après)
+      win.document.open();
+      win.document.write('<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Carte · Mesures Panoramax</title></head><body></body></html>');
+      win.document.close();
+      const restaurerRaf = enveloppeRaf(win);
       // Styles de la page (feuilles d'un autre site reprises par leur lien avec SRI/CORS : leurs @font-face gardent
       // ainsi leurs URL relatives intactes)
       const appendLink = (sheet) => {
@@ -527,14 +573,39 @@ const Choix = {
       }
       win.addEventListener("resize", () => { echelleFenetreCarte(); map.syncPixelRatio(true); });
       win.addEventListener("pagehide", () => {
+        try {
+          localStorage.setItem(CLE_POSITION, JSON.stringify({ left: win.screenX, top: win.screenY, width: win.outerWidth, height: win.outerHeight }));
+        } catch { /* stockage indisponible : position non retenue */ }
+        restaurerRaf();
         window.removeEventListener("resize", echelleFenetreCarte);
         place.parent.insertBefore(mapBox, place.next);
         etat.mapWindow = null;
         showDetached(false);
         map.syncPixelRatio(true);
+        map.triggerRepaint();
       });
       showDetached(true);
       map.syncPixelRatio(true);
+      // Autre écran : après l'ouverture (l'activation de l'utilisateur est déjà consommée). Chrome demande l'autorisation
+      // « gestion des fenêtres » la première fois ; Firefox n'a pas getScreenDetails : la fenêtre reste où le navigateur la met.
+      if ("getScreenDetails" in window) {
+        try {
+          const details = await window.getScreenDetails();
+          if (win.closed) return;
+          if (memorisee) {  // sans l'autorisation, Chrome ramènerait la fenêtre sur l'écran courant
+            win.moveTo(memorisee.left, memorisee.top);
+            win.resizeTo(memorisee.width, memorisee.height);
+          } else {
+            const autre = details.screens.find((ecran) => ecran !== details.currentScreen);
+            if (autre) {
+              win.moveTo(autre.availLeft, autre.availTop);
+              win.resizeTo(autre.availWidth, autre.availHeight);
+            }
+          }
+        } catch (error) {
+          console.warn("Carte détachée : écrans non disponibles :", error);
+        }
+      }
     }
 
     function showDetached(detached) {
@@ -552,7 +623,7 @@ const Choix = {
       detachButton.classList.toggle("actif", detached);
     }
 
-    if ("documentPictureInPicture" in window) {
+    {
       detachButton.type = "button";
       detachButton.className = "detacher-carte";
       detachButton.addEventListener("click", toggleMapWindow);

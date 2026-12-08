@@ -107,7 +107,7 @@ const { sleep, until, expect, expectSoon, fail, fin } = Essai;
     frame.style.width = "420px"; frame.style.height = "900px";
     const vue = doc.querySelector("#vue"), carte = doc.querySelector("#carte");
     await expectSoon("mobile : visionneuse en haut, carte en bas", () => rect(vue).top < rect(carte).top && rect(carte).height > 100 && rect(vue).height > 100);
-    const detacher = doc.querySelector(".detacher-carte");  // absent sans documentPictureInPicture
+    const detacher = doc.querySelector(".detacher-carte");
     expect("mobile : pas de bouton pour détacher la carte", !detacher || !shown(detacher));
     const m1 = click(swapButton);
     await expectSoon("mobile : un clic permute (carte en haut, visionneuse en bas), sans carte en grand",
