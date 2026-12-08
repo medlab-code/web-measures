@@ -523,10 +523,10 @@ const Largeur = {
         lines: [...(turning && ghost ? [{ points: ghost, color: lineColor(), width: 1.5, dash: [5, 5], alpha: 0.7 }] : []),
           { points, color: lineColor(), width: hoverLine || drag?.line ? LINE_WIDTH_HOVER : LINE_WIDTH }],
         ticks: sides.map(([, o]) => ({ at: at(o), color: RED, length: 2 * TICK_UP_PX, width: 3, up: true, dot: 1 })),
-        // largeur entre les poignées : étiquette « mesure » des largeurs de Mesure (↔ valeur ± incertitude, comme l'encart),
+        // largeur entre les poignées : étiquette « mesure » (↔ valeur, sans l'incertitude, qui reste dans l'encart et les résultats),
         // au milieu de la droite ; les distances de chaque bord restent dans l'encart
         labels: [{ at: at((handles.gauche + handles.droit) / 2), type: "mesure", place: "dessus", lift: LABEL_LIFT, flip: true, flipLift: LABEL_FLIP,
-          text: `↔ ${metres(handles.droit - handles.gauche)} ± ${metres(roundUp05(widthSigma(handles.gauche, handles.droit)))} · ${depthText()}${turning ? ` · ${rotationText()}` : ""}` }],
+          text: `↔ ${metres(handles.droit - handles.gauche)} · distance : ${metres(line.d, 1)}${turning ? ` · ${rotationText()}` : ""}` }],
       });
     }
 
