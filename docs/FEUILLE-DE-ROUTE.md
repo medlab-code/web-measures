@@ -66,6 +66,11 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
 ### Étapes
 
 1. Dans l'outil (Python, numpy), hors de la page : module séparé, tests synthétiques (en cours depuis le 08/12/2026).
+   État du 08/12/2026 : `tools/ajustement_fenetre.py` fait (tangage, roulis, hauteur libre en option, relief LiDAR HD). Zone d'appariement
+   portée à 4 à 15 m (2 200 observations par fenêtre au lieu de 160), corrélation minimale 0,4, paires à 2 à 16 m. Refus ajoutés :
+   incertitude du roulis au-dessus de 0,5°, écart quadratique au-dessus de 10 cm. Le roulis est rendu dans la convention des fiches
+   (positif : véhicule penché à droite), vérifié par un test. Reste : l'écart quadratique réel plafonne vers 10 à 20 cm (médiane des
+   résidus 10 cm, même à forte corrélation), donc le seuil de 10 cm refuse presque toutes les fenêtres réelles ; cause à chercher.
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
 

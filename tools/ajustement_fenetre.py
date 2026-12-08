@@ -12,8 +12,8 @@ Méthode :
    caps, panoramas équirectangulaires en niveaux de gris.
 2. Terrain : grille LiDAR HD au pas de 1 m dans un couloir de ±12 m autour de la trajectoire, interpolée en bilinéaire
    (`Terrain`) ; `intersect_ground` croise un rayon avec ce relief (plan local puis itérations de Newton).
-3. Correspondances : pour chaque paire (i, j) à 2 à 12 m l'une de l'autre, les deux photos sont rendues en vue du dessus sur
-   le relief avec les paramètres courants (zone vue à 4 à 10 m de chacune, couloir de ±6 m, 3 cm), filtrées passe-haut, puis
+3. Correspondances : pour chaque paire (i, j) à 2 à 16 m l'une de l'autre, les deux photos sont rendues en vue du dessus sur
+   le relief avec les paramètres courants (zone vue à 4 à 15 m de chacune, couloir de ±6 m, 3 cm), filtrées passe-haut, puis
    appariées par blocs (corrélation normalisée par FFT, parabole sous-pixel, vérification aller-retour). Chaque correspondance
    devient une observation FIXE : direction du pixel dans l'image i, direction du pixel dans l'image j. Le bas du panorama
    (élévation sous -24°, contour du véhicule : `OUTLINES` de `src/dessus-terrain.js` ne monte pas plus haut que -24,3°) est ignoré.
@@ -26,7 +26,14 @@ Méthode :
 6. Deux tours : les correspondances sont refaites avec les paramètres du premier ajustement, puis la fenêtre est réajustée.
 
 Refus (`ok` faux, `reason`) : moins de 30 observations, observations d'un seul côté (devant ou derrière le milieu de la paire),
-étendue des distances inférieure à 3 m, incertitude du tangage au-dessus de 0,3°.
+étendue des distances inférieure à 3 m, incertitude du tangage au-dessus de 0,3°, incertitude du roulis au-dessus de 0,5°, écart
+quadratique (rms) des observations au-dessus de 10 cm.
+
+Convention du roulis : celle des fiches de campagne (`donnees/profils-campagnes.json`, `web_pose.roulis_vehicule_depuis_camera`) :
+positif = véhicule penché à DROITE (côté droit plus bas, vu dans le sens de la marche). Le cœur (`tilt_components`) compte l'inverse
+(positif = caméra penchée à gauche) ; la conversion est dans `expected_up` (`0 - roulis de la fiche`), par où le roulis de ce module
+entre dans le modèle : il est donc rendu tel quel, sans conversion supplémentaire, dans la convention de la fiche. Le tangage est
+positif = caméra penchée vers l'avant (cœur et fiche concordent).
 
 Exemples :
     python3 tools/ajustement_fenetre.py --day 2025-06-24 --windows 8 [--sd] [--free-height]
@@ -66,15 +73,15 @@ calage = _load_calage()
 DEFAULT_CACHE = ROOT / ".cache" / "ajustement-fenetre"
 TERRAIN_STEP = 1.0  # m : maille du terrain
 TERRAIN_REACH = 12.0  # m : couloir autour de la trajectoire
-RAY_RANGE = 15.0  # m : portée horizontale d'un rayon vers le sol
+RAY_RANGE = 18.0  # m : portée horizontale d'un rayon vers le sol
 NEWTON_ITERATIONS = 8
-PAIR_GAP = (2.0, 12.0)  # m : écart entre deux photos d'une paire
-VIEW_RANGE = (4.0, 10.0)  # m : distance au sol à chacune des deux caméras
+PAIR_GAP = (2.0, 16.0)  # m : écart entre deux photos d'une paire
+VIEW_RANGE = (4.0, 15.0)  # m : distance au sol à chacune des deux caméras
 VIEW_HALF_WIDTH = 6.0  # m : couloir de la vue du dessus
 VIEW_RES = 0.03  # m : maille de la vue du dessus
 VEHICLE_ELEVATION = -24.0  # degrés : sous cette élévation, le véhicule (OUTLINES) peut cacher le sol
 BLOCK, SEARCH, BLOCK_STEP = 1.44, 1.2, 0.6  # m : bloc, recherche de part et d'autre, pas des blocs (48, 40 et 20 px à 3 cm)
-MIN_NCC = 0.5
+MIN_NCC = 0.4
 ROUND_TRIP_PX = 2.0
 MIN_BLOCK_VALID = 0.75  # part minimale d'un bloc dans la zone vue des deux photos (la zone commune est étroite)
 MIN_TEXTURE = 1e-3  # écart-type minimal d'un bloc (niveaux de gris) pour qu'il compte
@@ -90,6 +97,8 @@ MIN_SIDE = 5
 MIN_SIDE_SHARE = 0.05
 MIN_SPREAD = 3.0  # m
 MAX_SIGMA_PITCH = 0.3  # degrés
+MAX_SIGMA_ROLL = 0.5  # degrés
+MAX_RMS = 0.10  # m : écart horizontal quadratique des observations ; au-delà, le modèle (relief, appariement) ne tient pas
 MAX_SLOPE_PCT = calage.MAX_SLOPE_PCT
 MAX_CROSS_PCT = calage.MAX_CROSS_PCT
 WINDOW_MIN_STEP = 4.0  # m : photos plus proches l'une de l'autre sautées pour que la fenêtre couvre 25 à 35 m
@@ -175,7 +184,7 @@ def _intersect(origins, directions, terrain, max_range=RAY_RANGE, iterations=NEW
 
 def intersect_ground(origin, direction, terrain):
     """Croisement d'un rayon (origine et direction en mètres locaux, haut = +z) avec le relief `terrain` : (x, y, z), ou None si
-    le rayon ne descend pas ou ne touche pas le sol à moins de 15 m (en horizontal) ; avec des tableaux (n, 3), rend un tableau
+    le rayon ne descend pas ou ne touche pas le sol à moins de 18 m (en horizontal) ; avec des tableaux (n, 3), rend un tableau
     (n, 3) (NaN sans croisement)."""
     o, d = np.asarray(origin, dtype=np.float64), np.asarray(direction, dtype=np.float64)
     if o.ndim == 1 and d.ndim == 1:
@@ -202,10 +211,11 @@ def _bilinear(img, x, y, wrap_x=True):
     h, w = img.shape
     x0, y0 = np.floor(x), np.floor(y)
     tx, ty = (x - x0).astype(np.float32), (y - y0).astype(np.float32)
-    y0 = y0.astype(np.int64)
-    out_of_range = (y0 < 0) | (y0 >= h - 1)
-    y0 = np.clip(y0, 0, h - 2)
-    x0 = x0.astype(np.int64)
+    with np.errstate(invalid="ignore"):  # coordonnées NaN (rayon sans croisement) : hors image
+        y0 = y0.astype(np.int64)
+        out_of_range = (y0 < 0) | (y0 >= h - 1)
+        y0 = np.clip(y0, 0, h - 2)
+        x0 = x0.astype(np.int64)
     xa, xb = (x0 % w, (x0 + 1) % w) if wrap_x else (np.clip(x0, 0, w - 1), np.clip(x0 + 1, 0, w - 1))
     v = ((img[y0, xa].astype(np.float32) * (1 - tx) + img[y0, xb].astype(np.float32) * tx) * (1 - ty)
          + (img[y0 + 1, xa].astype(np.float32) * (1 - tx) + img[y0 + 1, xb].astype(np.float32) * tx) * ty)
@@ -590,7 +600,12 @@ def fit_window(photos, terrain, pitch=0.0, roll=0.0, height=1.95, free_height=Fa
         reasons.append(f"étendue des distances inférieure à {MIN_SPREAD:g} m ({out['spread']:.1f} m)")
     if out["sigma_pitch"] > MAX_SIGMA_PITCH:
         reasons.append(f"incertitude du tangage supérieure à {MAX_SIGMA_PITCH:g}° ({out['sigma_pitch']:.2f}°)")
+    if out["sigma_roll"] > MAX_SIGMA_ROLL:
+        reasons.append(f"incertitude du roulis supérieure à {MAX_SIGMA_ROLL:g}° ({out['sigma_roll']:.2f}°)")
+    if out["rms"] is not None and out["rms"] > MAX_RMS:
+        reasons.append(f"écart quadratique supérieur à {100 * MAX_RMS:g} cm ({100 * out['rms']:.1f} cm)")
     out["ok"] = not reasons
+    out["only_rms"] = len(reasons) == 1 and reasons[0].startswith("écart quadratique")
     out["reason"] = "; ".join(reasons)
     return out
 
@@ -737,7 +752,7 @@ def window_line(index, feats, res):
             f"{res['dist'][0]:.1f} à {res['dist'][1]:.1f} | {verdict} |")
 
 
-TABLE_HEAD = ("| n° | première photo | photos | longueur (m) | observations | tangage (°) | roulis (°) | hauteur (m) | rms (cm) | distances (m) | retenue |\n"
+TABLE_HEAD = ("| n° | première photo | photos | longueur (m) | observations | tangage (°) | roulis (°, fiche : + = véhicule penché à droite) | hauteur (m) | rms (cm) | distances (m) | retenue |\n"
               "|---|---|---|---|---|---|---|---|---|---|---|")
 
 
@@ -880,6 +895,10 @@ def main(argv=None):
               f"roulis {_fr(summary['roll'], 2, True)}° (écart-type {_fr(summary['roll_spread'])}°), hauteur {_fr(summary['height'], 3)} m.")
     else:
         print("\nAucune fenêtre retenue.")
+    wide = day_summary([{**r, "ok": True} for r in results if r.get("ok") or r.get("only_rms")])
+    if wide and not (summary and wide["n"] == summary["n"]):
+        print(f"Sans le refus sur l'écart quadratique : {wide['n']} fenêtre(s), tangage {_fr(wide['pitch'], 2, True)}° (écart-type {_fr(wide['pitch_spread'])}°), "
+              f"roulis {_fr(wide['roll'], 2, True)}° (écart-type {_fr(wide['roll_spread'])}°), hauteur {_fr(wide['height'], 3)} m.")
     return 0
 
 

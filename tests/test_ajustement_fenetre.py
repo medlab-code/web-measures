@@ -7,6 +7,7 @@ import math
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -106,7 +107,7 @@ def window_terrain(cameras, step):
 class Scene:
     """Fenêtre synthétique : photos prêtes pour `fit_window` (caps et positions annoncés bruités)."""
 
-    def __init__(self):
+    def __init__(self, roll=TRUE_ROLL, terrain_func=None):
         rng = np.random.default_rng(3)
         true, given, heads = true_cameras(rng)
         fine = window_terrain(true, 0.1)
@@ -114,7 +115,7 @@ class Scene:
         self.photos = []
         for (tx, ty), (gx, gy), h_given in zip(true, given, heads):
             slopes = aj.window_slopes(fine, tx, ty, ROAD_HEADING)
-            up = calage.expected_up(slopes, ROAD_HEADING, {"pitch": TRUE_PITCH, "pitch_sigma": 0.0, "roll": TRUE_ROLL}, calibration.LIDAR_ROLL_SHARE)
+            up = calage.expected_up(slopes, ROAD_HEADING, {"pitch": TRUE_PITCH, "pitch_sigma": 0.0, "roll": roll}, calibration.LIDAR_ROLL_SHARE)
             img = render_panorama(tx, ty, ROAD_HEADING, up, fine, texture)
             self.photos.append({"id": f"p{len(self.photos)}", "x": gx - given[0][0], "y": gy - given[0][1], "heading": h_given, "image": img})
         # le terrain et les photos sont dans le repère local de la fenêtre (origine : première photo annoncée)
@@ -180,6 +181,25 @@ class IntersectionTests(unittest.TestCase):
         self.assertTrue(np.isnan(pts[1]).all())
 
 
+class ConventionRoulisTests(unittest.TestCase):
+    """Le roulis du module est celui des fiches de campagne : positif = véhicule penché à droite (cœur : l'inverse)."""
+
+    def test_expected_up_sign(self):
+        flat = (0.0, 0.0)
+        for roll in (0.8, -0.6):
+            up = calage.expected_up(flat, 90.0, {"pitch": 0.0, "pitch_sigma": 0.0, "roll": roll}, calibration.LIDAR_ROLL_SHARE)
+            forward, right = calibration.tilt_components(up, 90.0)
+            self.assertAlmostEqual(forward, 0.0, places=6)
+            self.assertAlmostEqual(right, 0.0 - roll, places=6)  # le cœur compte l'inverse (web_pose.roulis_vehicule_depuis_camera, qui exige Pyodide)
+
+    def test_recovers_negative_profile_roll(self):
+        """Scène fabriquée à partir d'un roulis de fiche négatif (véhicule penché à gauche) : le module rend le même roulis, même signe."""
+        sc = Scene(roll=-0.6)
+        res = aj.fit_window(sc.photos, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES)
+        self.assertTrue(res["ok"], res["reason"])
+        self.assertAlmostEqual(res["roll"], -0.6, delta=0.2)
+
+
 class FenetreTests(unittest.TestCase):
     def fit(self, photos=None, terrain=None, **kw):
         sc = scene()
@@ -221,6 +241,24 @@ class FenetreTests(unittest.TestCase):
         res = aj.fit_window(blank, scene().terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES)
         self.assertFalse(res["ok"])
         self.assertEqual(res["n_obs"], 0)
+
+    def test_rms_refused(self):
+        """Écart quadratique trop grand : refus (seuil abaissé sous l'écart de la scène, 0,4 cm)."""
+        self.assertTrue(self.fit()["ok"])
+        with mock.patch.object(aj, "MAX_RMS", 0.001):
+            res = self.fit()
+        self.assertFalse(res["ok"])
+        self.assertIn("écart quadratique", res["reason"])
+
+    def test_roll_uncertainty_refused(self):
+        with mock.patch.object(aj, "MAX_SIGMA_ROLL", 0.001):
+            res = self.fit()
+        self.assertFalse(res["ok"])
+        self.assertIn("incertitude du roulis", res["reason"])
+
+    def test_default_limits(self):
+        self.assertEqual(aj.MAX_RMS, 0.10)
+        self.assertEqual(aj.MAX_SIGMA_ROLL, 0.5)
 
     def test_weighted_median(self):
         self.assertEqual(aj.weighted_median([1.0, 2.0, 10.0], [1.0, 1.0, 5.0]), 10.0)
