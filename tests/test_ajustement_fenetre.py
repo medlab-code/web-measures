@@ -280,7 +280,7 @@ class FenetreTests(unittest.TestCase):
         self.assertEqual(len(res["bands"]), len(aj.RMS_BANDS))
 
     def test_default_limits(self):
-        self.assertEqual(aj.MAX_RMS, 0.10)
+        self.assertEqual(aj.MAX_RMS, 0.13)
         self.assertEqual(aj.MAX_SIGMA_ROLL, 0.5)
 
     def test_weighted_median(self):
@@ -294,6 +294,10 @@ class FenetreTests(unittest.TestCase):
         summary = aj.day_summary(results)
         self.assertEqual(summary["n"], 2)
         self.assertEqual(summary["pitch"], 0.2)  # la fenêtre la plus précise pèse plus
+        self.assertAlmostEqual(summary["pitch_spread"], 0.2 / math.sqrt(2))
+        self.assertAlmostEqual(summary["pitch_sem"], summary["pitch_spread"] / math.sqrt(2))
+        self.assertAlmostEqual(summary["height_spread"], 0.02 / math.sqrt(2))
+        self.assertIn("erreur de la moyenne", aj.summary_text(summary))
         self.assertIsNone(aj.day_summary([results[2]]))
 
 

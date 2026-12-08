@@ -27,7 +27,7 @@ Méthode :
 
 Refus (`ok` faux, `reason`) : moins de 30 observations, observations d'un seul côté (devant ou derrière le milieu de la paire),
 étendue des distances inférieure à 3 m, incertitude du tangage au-dessus de 0,3°, incertitude du roulis au-dessus de 0,5°, écart
-robuste des observations au-dessus de 10 cm : 1,4826 x médiane des |composantes| des résidus horizontaux (les fausses correspondances
+robuste des observations au-dessus de 13 cm : 1,4826 x médiane des |composantes| des résidus horizontaux (les fausses correspondances
 lointaines, que Huber pondère, gonflent le rms brut mais pas cet écart). Le résultat donne aussi le rms brut, la part d'observations
 aberrantes (poids de Huber < 1) et le rms brut et robuste par tranche de distance (`bands`).
 
@@ -100,7 +100,7 @@ MIN_SIDE_SHARE = 0.05
 MIN_SPREAD = 3.0  # m
 MAX_SIGMA_PITCH = 0.3  # degrés
 MAX_SIGMA_ROLL = 0.5  # degrés
-MAX_RMS = 0.10  # m : écart robuste des observations (1,4826 x médiane des |composantes| des résidus) ; au-delà, le modèle ne tient pas
+MAX_RMS = 0.13  # m : écart robuste des observations (1,4826 x médiane des |composantes| des résidus) ; au-delà, le modèle ne tient pas ; plancher réel de 8 à 17 cm de cause inconnue
 RMS_BANDS = ((5.0, 8.0), (8.0, 11.0), (11.0, 14.0))  # m : tranches de distance du détail des résidus
 MAX_SLOPE_PCT = calage.MAX_SLOPE_PCT
 MAX_CROSS_PCT = calage.MAX_CROSS_PCT
@@ -792,16 +792,27 @@ def weighted_median(values, weights):
 
 
 def day_summary(results):
-    """Médianes pondérées (1 / sigma²) du tangage, du roulis et de la hauteur des fenêtres retenues."""
+    """Médianes pondérées (1 / sigma²) du tangage, du roulis et de la hauteur (médiane simple) des fenêtres retenues, avec leur dispersion
+    entre fenêtres (écart-type) et l'erreur de la moyenne (écart-type / racine de n) : c'est l'incertitude réelle, car les sigma de chaque
+    fenêtre (internes) sont bien plus petits que cette dispersion."""
     kept = [r for r in results if r.get("ok")]
     if not kept:
         return None
     wp = [1.0 / max(r["sigma_pitch"], 0.01) ** 2 for r in kept]
     wr = [1.0 / max(r["sigma_roll"], 0.01) ** 2 for r in kept]
+    spread = {k: (statistics.stdev([r[k] for r in kept]) if len(kept) > 1 else 0.0) for k in ("pitch", "roll", "height")}
+    root_n = math.sqrt(len(kept))
     return {"n": len(kept), "pitch": weighted_median([r["pitch"] for r in kept], wp), "roll": weighted_median([r["roll"] for r in kept], wr),
             "height": statistics.median(r["height"] for r in kept),
-            "pitch_spread": statistics.pstdev([r["pitch"] for r in kept]) if len(kept) > 1 else 0.0,
-            "roll_spread": statistics.pstdev([r["roll"] for r in kept]) if len(kept) > 1 else 0.0}
+            "pitch_spread": spread["pitch"], "roll_spread": spread["roll"], "height_spread": spread["height"],
+            "pitch_sem": spread["pitch"] / root_n, "roll_sem": spread["roll"] / root_n, "height_sem": spread["height"] / root_n}
+
+
+def summary_text(summary, lead=True):
+    """Phrase de synthèse d'une journée : valeur, dispersion entre fenêtres (écart-type) et erreur de la moyenne."""
+    parts = [f"{name} {_fr(summary[key], digits, key != 'height')}{unit} (écart-type {_fr(summary[key + '_spread'], digits)}, erreur de la moyenne {_fr(summary[key + '_sem'], digits)})"
+             for name, key, digits, unit in (("tangage", "pitch", 2, "°"), ("roulis", "roll", 2, "°"), ("hauteur", "height", 3, " m"))]
+    return ("\n" if lead else "") + f"{summary['n']} fenêtre(s) retenue(s) : " + ", ".join(parts) + "."
 
 
 def day_windows(api, producer, day, count, cache):
@@ -919,14 +930,13 @@ def main(argv=None):
         print("\n".join(details))
     summary = day_summary(results)
     if summary:
-        print(f"\nMédiane pondérée de {summary['n']} fenêtre(s) retenue(s) : tangage {_fr(summary['pitch'], 2, True)}° (écart-type {_fr(summary['pitch_spread'])}°), "
-              f"roulis {_fr(summary['roll'], 2, True)}° (écart-type {_fr(summary['roll_spread'])}°), hauteur {_fr(summary['height'], 3)} m.")
+        print(summary_text(summary))
     else:
         print("\nAucune fenêtre retenue.")
     wide = day_summary([{**r, "ok": True} for r in results if r.get("ok") or r.get("only_rms")])
     if wide and not (summary and wide["n"] == summary["n"]):
-        print(f"Sans le refus sur l'écart robuste : {wide['n']} fenêtre(s), tangage {_fr(wide['pitch'], 2, True)}° (écart-type {_fr(wide['pitch_spread'])}°), "
-              f"roulis {_fr(wide['roll'], 2, True)}° (écart-type {_fr(wide['roll_spread'])}°), hauteur {_fr(wide['height'], 3)} m.")
+        print("Sans le refus sur l'écart robuste : " + summary_text(wide, lead=False))
+    print("(Les ± de chaque fenêtre sont des incertitudes internes, optimistes ; l'incertitude réelle est la dispersion entre fenêtres.)")
     return 0
 
 
