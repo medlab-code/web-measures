@@ -1,0 +1,887 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Cédric COCHART
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Ajustement commun des raccords sur une fenêtre de photos consécutives (ticket #77).
+
+Remplace la lecture indirecte du tangage (terme d'échelle des raccords, `learnPitch` de `src/dessus.js`, coefficient empirique,
+sol plan) par un ajustement direct : le tangage et le roulis du montage (communs à toute la fenêtre) sont les inconnues d'un
+moindres carrés sur des correspondances de points du sol vus par deux photos, avec le relief LiDAR HD réel.
+
+Méthode :
+1. Fenêtre : 5 à 7 photos consécutives d'une séquence (25 à 35 m), positions GPS en mètres locaux (origine : la première photo),
+   caps, panoramas équirectangulaires en niveaux de gris.
+2. Terrain : grille LiDAR HD au pas de 1 m dans un couloir de ±12 m autour de la trajectoire, interpolée en bilinéaire
+   (`Terrain`) ; `intersect_ground` croise un rayon avec ce relief (plan local puis itérations de Newton).
+3. Correspondances : pour chaque paire (i, j) à 2 à 12 m l'une de l'autre, les deux photos sont rendues en vue du dessus sur
+   le relief avec les paramètres courants (zone vue à 4 à 10 m de chacune, couloir de ±6 m, 3 cm), filtrées passe-haut, puis
+   appariées par blocs (corrélation normalisée par FFT, parabole sous-pixel, vérification aller-retour). Chaque correspondance
+   devient une observation FIXE : direction du pixel dans l'image i, direction du pixel dans l'image j. Le bas du panorama
+   (élévation sous -24°, contour du véhicule : `OUTLINES` de `src/dessus-terrain.js` ne monte pas plus haut que -24,3°) est ignoré.
+4. Inconnues : tangage et roulis du montage (convention des profils) ; pour chaque photo sauf la première, décalage est et nord
+   (a priori ±3 cm) et cap (±0,5°) ; en option la hauteur de caméra commune. Résidu d'une observation : écart horizontal entre
+   les points où les deux rayons croisent le relief. Gauss-Newton, jacobienne numérique, poids de Huber, a priori en
+   pseudo-observations, 10 itérations au plus.
+5. Attitude de la photo i : `expected_up` de `tools/calage-campagne.py` (pentes LiDAR sous la photo, tangage et roulis du montage
+   communs), donc le véhicule suit la route.
+6. Deux tours : les correspondances sont refaites avec les paramètres du premier ajustement, puis la fenêtre est réajustée.
+
+Refus (`ok` faux, `reason`) : moins de 30 observations, observations d'un seul côté (devant ou derrière le milieu de la paire),
+étendue des distances inférieure à 3 m, incertitude du tangage au-dessus de 0,3°.
+
+Exemples :
+    python3 tools/ajustement_fenetre.py --day 2025-06-24 --windows 8 [--sd] [--free-height]
+    python3 tools/ajustement_fenetre.py --photos UUID [UUID…]
+"""
+
+import argparse
+import hashlib
+import importlib.util
+import io
+import itertools
+import json
+import math
+import statistics
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "py"))
+
+import web_profils
+from core import calibration, metadata, roads, triangulation
+
+
+def _load_calage():
+    spec = importlib.util.spec_from_file_location("calage_campagne", ROOT / "tools" / "calage-campagne.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+calage = _load_calage()
+
+DEFAULT_CACHE = ROOT / ".cache" / "ajustement-fenetre"
+TERRAIN_STEP = 1.0  # m : maille du terrain
+TERRAIN_REACH = 12.0  # m : couloir autour de la trajectoire
+RAY_RANGE = 15.0  # m : portée horizontale d'un rayon vers le sol
+NEWTON_ITERATIONS = 8
+PAIR_GAP = (2.0, 12.0)  # m : écart entre deux photos d'une paire
+VIEW_RANGE = (4.0, 10.0)  # m : distance au sol à chacune des deux caméras
+VIEW_HALF_WIDTH = 6.0  # m : couloir de la vue du dessus
+VIEW_RES = 0.03  # m : maille de la vue du dessus
+VEHICLE_ELEVATION = -24.0  # degrés : sous cette élévation, le véhicule (OUTLINES) peut cacher le sol
+BLOCK, SEARCH, BLOCK_STEP = 1.44, 1.2, 0.6  # m : bloc, recherche de part et d'autre, pas des blocs (48, 40 et 20 px à 3 cm)
+MIN_NCC = 0.5
+ROUND_TRIP_PX = 2.0
+MIN_BLOCK_VALID = 0.75  # part minimale d'un bloc dans la zone vue des deux photos (la zone commune est étroite)
+MIN_TEXTURE = 1e-3  # écart-type minimal d'un bloc (niveaux de gris) pour qu'il compte
+PRIOR_POSITION = 0.03  # m
+PRIOR_HEADING = 0.5  # degrés
+PRIOR_ATTITUDE = 5.0  # degrés : a priori très lâche sur le montage, seulement pour garder la matrice inversible
+PRIOR_HEIGHT = 0.3  # m (hauteur libre)
+HUBER_K = 1.5
+MIN_SIGMA = 0.005  # m : plancher de l'écart-type robuste des résidus
+CORRELATION_INFLATION = 4.0  # variance multipliée : les blocs se recouvrent (pas de 20 px pour 48), les paires partagent des photos
+MIN_OBS = 30
+MIN_SIDE = 5
+MIN_SIDE_SHARE = 0.05
+MIN_SPREAD = 3.0  # m
+MAX_SIGMA_PITCH = 0.3  # degrés
+MAX_SLOPE_PCT = calage.MAX_SLOPE_PCT
+MAX_CROSS_PCT = calage.MAX_CROSS_PCT
+WINDOW_MIN_STEP = 4.0  # m : photos plus proches l'une de l'autre sautées pour que la fenêtre couvre 25 à 35 m
+WINDOW_PHOTOS = (5, 7)
+WINDOW_SPAN = 28.0  # m
+
+
+# --- Terrain -------------------------------------------------------------------------------------------------------------------
+
+class Terrain:
+    """Relief en grille régulière (mètres locaux) : `z[iy, ix]` est l'altitude en (x0 + ix pas, y0 + iy pas) ; NaN si inconnue."""
+
+    def __init__(self, x0, y0, step, z):
+        self.x0, self.y0, self.step = float(x0), float(y0), float(step)
+        self.z = np.asarray(z, dtype=np.float64)
+
+    @classmethod
+    def from_function(cls, func, xmin, xmax, ymin, ymax, step=TERRAIN_STEP):
+        xs = np.arange(math.floor(xmin / step), math.ceil(xmax / step) + 1) * step
+        ys = np.arange(math.floor(ymin / step), math.ceil(ymax / step) + 1) * step
+        gx, gy = np.meshgrid(xs, ys)
+        return cls(xs[0], ys[0], step, func(gx, gy))
+
+    def height(self, x, y, gradient=False):
+        """Altitude bilinéaire en (x, y) (NaN hors grille ou près d'un nœud inconnu) ; avec `gradient`, rend aussi (dz/dx, dz/dy)."""
+        x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+        ny, nx = self.z.shape
+        fx, fy = (x - self.x0) / self.step, (y - self.y0) / self.step
+        with np.errstate(invalid="ignore"):
+            ix, iy = np.floor(fx), np.floor(fy)
+            inside = (ix >= 0) & (ix < nx - 1) & (iy >= 0) & (iy < ny - 1)
+        ix = np.where(inside, ix, 0).astype(np.int64)
+        iy = np.where(inside, iy, 0).astype(np.int64)
+        tx, ty = fx - ix, fy - iy
+        z00, z10 = self.z[iy, ix], self.z[iy, ix + 1]
+        z01, z11 = self.z[iy + 1, ix], self.z[iy + 1, ix + 1]
+        z = (z00 * (1 - tx) + z10 * tx) * (1 - ty) + (z01 * (1 - tx) + z11 * tx) * ty
+        z = np.where(inside, z, np.nan)
+        if not gradient:
+            return z
+        gx = ((z10 - z00) * (1 - ty) + (z11 - z01) * ty) / self.step
+        gy = ((z01 - z00) * (1 - tx) + (z11 - z10) * tx) / self.step
+        return z, np.where(inside, gx, np.nan), np.where(inside, gy, np.nan)
+
+
+class PlaneTerrain:
+    """Sol plan horizontal d'altitude `z0` (comparaison avec le relief réel)."""
+
+    def __init__(self, z0=0.0):
+        self.z0 = float(z0)
+
+    def height(self, x, y, gradient=False):
+        z = np.full(np.broadcast(np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)).shape, self.z0)
+        return (z, np.zeros_like(z), np.zeros_like(z)) if gradient else z
+
+
+def _intersect(origins, directions, terrain, max_range=RAY_RANGE, iterations=NEWTON_ITERATIONS):
+    """Points (n, 3) où les rayons `origins` + t `directions` (tableaux (n, 3)) croisent `terrain` (NaN sans croisement à moins de
+    `max_range` m en horizontal). Départ sur le plan horizontal de l'altitude du terrain sous l'origine, puis Newton."""
+    o = np.asarray(origins, dtype=np.float64).reshape(-1, 3)
+    d = np.asarray(directions, dtype=np.float64).reshape(-1, 3)
+    d = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+    dz = d[:, 2]
+    dh = np.hypot(d[:, 0], d[:, 1])
+    with np.errstate(invalid="ignore", divide="ignore"):
+        z0 = terrain.height(o[:, 0], o[:, 1])
+        t = np.where(dz < -1e-6, (z0 - o[:, 2]) / dz, np.nan)
+        t_max = max_range / np.maximum(dh, 1e-9) * 1.5
+        for _ in range(iterations):
+            tc = np.clip(t, 0.0, t_max)
+            z, gx, gy = terrain.height(o[:, 0] + tc * d[:, 0], o[:, 1] + tc * d[:, 1], gradient=True)
+            f = o[:, 2] + tc * dz - z
+            fp = dz - (gx * d[:, 0] + gy * d[:, 1])
+            t = np.where(np.abs(fp) > 1e-6, tc - f / fp, np.nan)
+        tc = np.clip(t, 0.0, t_max)
+        z = terrain.height(o[:, 0] + tc * d[:, 0], o[:, 1] + tc * d[:, 1])
+        f = o[:, 2] + tc * dz - z
+        ok = np.isfinite(t) & np.isfinite(f) & (np.abs(f) < 2e-3) & (t > 0) & (t * dh <= max_range)
+    pts = o + t[:, None] * d
+    pts[~ok] = np.nan
+    return pts
+
+
+def intersect_ground(origin, direction, terrain):
+    """Croisement d'un rayon (origine et direction en mètres locaux, haut = +z) avec le relief `terrain` : (x, y, z), ou None si
+    le rayon ne descend pas ou ne touche pas le sol à moins de 15 m (en horizontal) ; avec des tableaux (n, 3), rend un tableau
+    (n, 3) (NaN sans croisement)."""
+    o, d = np.asarray(origin, dtype=np.float64), np.asarray(direction, dtype=np.float64)
+    if o.ndim == 1 and d.ndim == 1:
+        pt = _intersect(o[None, :], d[None, :], terrain)[0]
+        return None if np.isnan(pt).any() else (float(pt[0]), float(pt[1]), float(pt[2]))
+    o, d = np.broadcast_arrays(o, d)
+    return _intersect(o, d, terrain).reshape(o.shape)
+
+
+def window_slopes(terrain, x, y, heading):
+    """(pente en long, dévers) en degrés du plan ajusté par `calibration.lidar_slopes` sous la photo (x, y, cap), ou None."""
+    h = math.radians(heading)
+    gx = np.array([x + a * math.sin(h) + c * math.cos(h) for a, c in calibration.LIDAR_GRID])
+    gy = np.array([y + a * math.cos(h) - c * math.sin(h) for a, c in calibration.LIDAR_GRID])
+    z = terrain.height(gx, gy)
+    return calibration.lidar_slopes([None if not math.isfinite(v) else float(v) for v in z])
+
+
+# --- Images ----------------------------------------------------------------------------------------------------------------------
+
+def _bilinear(img, x, y, wrap_x=True):
+    """Valeur bilinéaire de `img` aux coordonnées continues (x, y) (le centre du pixel (0, 0) est en (0, 0)) ; x boucle sur la largeur
+    (panorama), NaN hors de la hauteur."""
+    h, w = img.shape
+    x0, y0 = np.floor(x), np.floor(y)
+    tx, ty = (x - x0).astype(np.float32), (y - y0).astype(np.float32)
+    y0 = y0.astype(np.int64)
+    out_of_range = (y0 < 0) | (y0 >= h - 1)
+    y0 = np.clip(y0, 0, h - 2)
+    x0 = x0.astype(np.int64)
+    xa, xb = (x0 % w, (x0 + 1) % w) if wrap_x else (np.clip(x0, 0, w - 1), np.clip(x0 + 1, 0, w - 1))
+    v = ((img[y0, xa].astype(np.float32) * (1 - tx) + img[y0, xb].astype(np.float32) * tx) * (1 - ty)
+         + (img[y0 + 1, xa].astype(np.float32) * (1 - tx) + img[y0 + 1, xb].astype(np.float32) * tx) * ty)
+    return np.where(out_of_range, np.nan, v)
+
+
+def _highpass(p, valid, res):
+    """Passe-haut de la vue du dessus : moyenne de 3 px moins moyenne à grande échelle (0,4 m) ; hors zone valide : 0."""
+    fill = float(np.mean(p[valid])) if valid.any() else 0.0
+    q = np.where(valid, p, fill).astype(np.float32)
+    big = max(4, round(0.4 / res))
+    g = calage._box_filter_2d(q, 1) - calage._box_filter_2d(q, big)
+    return np.where(valid, g, 0.0).astype(np.float32)
+
+
+def _integral(a):
+    s = np.zeros((a.shape[0] + 1, a.shape[1] + 1), dtype=np.float64)
+    s[1:, 1:] = np.cumsum(np.cumsum(a, axis=0, dtype=np.float64), axis=1)
+    return s
+
+
+def _rect_sums(integral, y0, x0, size_y, size_x):
+    """Sommes sur les rectangles dont le coin haut-gauche est (y0, x0) (tableaux de même forme)."""
+    return integral[y0 + size_y, x0 + size_x] - integral[y0, x0 + size_x] - integral[y0 + size_y, x0] + integral[y0, x0]
+
+
+def match_blocks(a, b, centres, block, search):
+    """Corrélation normalisée par blocs : le bloc de `a` (côté `block` px) centré en chaque (cx, cy) entier est cherché dans `b` à
+    `search` px de part et d'autre (FFT, puis parabole sous-pixel). Rend (sx, sy, ncc) : décalage dans `b` du centre du bloc, en pixels
+    (ncc -1 : bloc sans texture ou hors image). Les centres doivent laisser `block / 2 + search` px de marge."""
+    centres = np.asarray(centres, dtype=np.int64).reshape(-1, 2)
+    n = len(centres)
+    sx = np.zeros(n)
+    sy = np.zeros(n)
+    ncc = np.full(n, -1.0)
+    if n == 0:
+        return sx, sy, ncc
+    h, w = block // 2, block // 2 + search
+    win = block + 2 * search
+    size = 1 << max(1, (win - 1).bit_length())
+    i1, i2 = _integral(b), _integral(b.astype(np.float64) ** 2)
+    ar_t, ar_w = np.arange(block), np.arange(win)
+    area = float(block * block)
+    for k0 in range(0, n, 64):
+        cx, cy = centres[k0:k0 + 64, 0], centres[k0:k0 + 64, 1]
+        tpl = a[(cy - h)[:, None, None] + ar_t[None, :, None], (cx - h)[:, None, None] + ar_t[None, None, :]].astype(np.float64)
+        tpl -= tpl.mean(axis=(1, 2), keepdims=True)
+        norm_t = np.sqrt((tpl ** 2).sum(axis=(1, 2)))
+        good = norm_t > MIN_TEXTURE * block
+        wnd = np.zeros((len(cx), size, size))
+        wnd[:, :win, :win] = b[(cy - w)[:, None, None] + ar_w[None, :, None], (cx - w)[:, None, None] + ar_w[None, None, :]]
+        tp = np.zeros((len(cx), size, size))
+        tp[:, :block, :block] = tpl
+        corr = np.fft.irfft2(np.fft.rfft2(wnd) * np.conj(np.fft.rfft2(tp)), s=(size, size))[:, :2 * search + 1, :2 * search + 1]
+        oy, ox = np.meshgrid(np.arange(2 * search + 1), np.arange(2 * search + 1), indexing="ij")
+        y0 = (cy - w)[:, None, None] + oy[None]
+        x0 = (cx - w)[:, None, None] + ox[None]
+        s1 = _rect_sums(i1, y0, x0, block, block)
+        s2 = _rect_sums(i2, y0, x0, block, block)
+        var = np.maximum(s2 - s1 * s1 / area, 1e-9)
+        score = corr / (norm_t[:, None, None] * np.sqrt(var) + 1e-12)
+        flat = score.reshape(len(cx), -1)
+        best = flat.argmax(axis=1)
+        by, bx = np.divmod(best, 2 * search + 1)
+        for m in range(len(cx)):
+            if not good[m]:
+                continue
+            c = score[m]
+            yb, xb = int(by[m]), int(bx[m])
+            fx, fy = float(xb), float(yb)
+            if 0 < xb < 2 * search:
+                dd = c[yb, xb - 1] - 2 * c[yb, xb] + c[yb, xb + 1]
+                if dd < -1e-12:
+                    fx += max(-0.5, min(0.5, (c[yb, xb - 1] - c[yb, xb + 1]) / (2 * dd)))
+            if 0 < yb < 2 * search:
+                dd = c[yb - 1, xb] - 2 * c[yb, xb] + c[yb + 1, xb]
+                if dd < -1e-12:
+                    fy += max(-0.5, min(0.5, (c[yb - 1, xb] - c[yb + 1, xb]) / (2 * dd)))
+            sx[k0 + m], sy[k0 + m], ncc[k0 + m] = fx - search, fy - search, float(c[yb, xb])
+    return sx, sy, ncc
+
+
+# --- Modèle de la fenêtre -----------------------------------------------------------------------------------------------------------
+
+class Rig:
+    """Photos de la fenêtre et état courant : positions et caps corrigés, tangage et roulis du montage, hauteur de caméra.
+
+    `photos` : liste de {"id", "x", "y" (m locaux), "heading" (°), "image" (niveaux de gris, tableau 2D)}."""
+
+    def __init__(self, photos, terrain, pitch=0.0, roll=0.0, height=1.95, roll_share=calibration.LIDAR_ROLL_SHARE, use_slopes=True):
+        self.photos = photos
+        self.terrain = terrain
+        self.n = len(photos)
+        self.given_x = np.array([p["x"] for p in photos], dtype=np.float64)
+        self.given_y = np.array([p["y"] for p in photos], dtype=np.float64)
+        self.given_psi = np.array([p["heading"] for p in photos], dtype=np.float64)
+        self.x, self.y, self.psi = self.given_x.copy(), self.given_y.copy(), self.given_psi.copy()
+        self.zt = terrain.height(self.given_x, self.given_y)
+        self.pitch, self.roll, self.height = float(pitch), float(roll), float(height)
+        self.roll_share = roll_share
+        self.slopes = []
+        for k in range(self.n):
+            sl = window_slopes(terrain, self.given_x[k], self.given_y[k], self.given_psi[k]) if use_slopes else (0.0, 0.0)
+            self.slopes.append(sl)
+
+    def usable(self):
+        return all(np.isfinite(self.zt)) and all(s is not None for s in self.slopes)
+
+    def matrix(self, k, pitch, roll, psi):
+        """Matrice 3x3 (repère vrai est-nord-haut -> repère de la photo k) pour ce montage et ce cap."""
+        up = calage.expected_up(self.slopes[k], psi, {"pitch": pitch, "pitch_sigma": 0.0, "roll": roll}, self.roll_share)
+        return calage._rotation_matrix(up)
+
+    def look(self, k, pts):
+        """(azimut relatif au cap en degrés, élévation en degrés) de points du monde (n, 3) vus de la photo k (état courant)."""
+        m = self.matrix(k, self.pitch, self.roll, self.psi[k])
+        cam = np.array([self.x[k], self.y[k], self.zt[k] + self.height])
+        v = (pts - cam) @ m.T
+        v = v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
+        az = np.degrees(np.arctan2(v[:, 0], v[:, 1])) - self.psi[k]
+        return (az + 180.0) % 360.0 - 180.0, np.degrees(np.arcsin(np.clip(v[:, 2], -1, 1)))
+
+    def sample(self, k, az, el):
+        img = self.photos[k]["image"]
+        h, w = img.shape
+        u = (az / 360.0 + 0.5) % 1.0 * w - 0.5
+        v = (0.5 - el / 180.0) * h - 0.5
+        return _bilinear(img, u, v)
+
+
+def _ground_points(rig, e, n):
+    return np.stack([e, n, rig.terrain.height(e, n)], axis=-1)
+
+
+def collect_observations(rig, res=VIEW_RES):
+    """Correspondances de toutes les paires de la fenêtre (état courant du `rig`) : dictionnaire de tableaux (une ligne par
+    observation) {i, j, az_i, el_i, az_j, el_j, t (position le long de la fenêtre par rapport au milieu de la paire), dist (distance à la
+    photo i), ncc}. Les directions (azimut relatif au cap courant, élévation) sont figées : elles ne dépendent pas des inconnues."""
+    cols = {k: [] for k in ("i", "j", "az_i", "el_i", "az_j", "el_j", "t", "dist", "ncc")}
+    span = np.array([rig.x[-1] - rig.x[0], rig.y[-1] - rig.y[0]])
+    span = span / max(float(np.hypot(*span)), 1e-9)
+    block, search, step = (max(8, round(v / res)) for v in (BLOCK, SEARCH, BLOCK_STEP))
+    block -= block % 2
+    for i in range(rig.n):
+        for j in range(i + 1, rig.n):
+            g = float(np.hypot(rig.x[j] - rig.x[i], rig.y[j] - rig.y[i]))
+            if not PAIR_GAP[0] <= g <= PAIR_GAP[1]:
+                continue
+            u = np.array([rig.x[j] - rig.x[i], rig.y[j] - rig.y[i]]) / g
+            v = np.array([-u[1], u[0]])
+            lo, hi = g - VIEW_RANGE[1], VIEW_RANGE[1]
+            margin = search + block // 2  # la grille déborde de la zone pour que la recherche des blocs de bord ait des pixels
+            nx, ny = math.ceil((hi - lo) / res) + 2 * margin, math.ceil(2 * VIEW_HALF_WIDTH / res) + 2 * margin
+            a0, c0 = lo - margin * res, -VIEW_HALF_WIDTH - margin * res
+            aa = a0 + (np.arange(nx) + 0.5) * res
+            cc = c0 + (np.arange(ny) + 0.5) * res
+            ga, gc = np.meshgrid(aa, cc)
+            e = rig.x[i] + ga * u[0] + gc * v[0]
+            nn = rig.y[i] + ga * u[1] + gc * v[1]
+            pts = _ground_points(rig, e, nn).reshape(-1, 3)
+            az_i, el_i = rig.look(i, pts)
+            az_j, el_j = rig.look(j, pts)
+            r_i = np.hypot(pts[:, 0] - rig.x[i], pts[:, 1] - rig.y[i])
+            r_j = np.hypot(pts[:, 0] - rig.x[j], pts[:, 1] - rig.y[j])
+            pa = rig.sample(i, az_i, el_i)
+            pb = rig.sample(j, az_j, el_j)
+            vis_a = np.isfinite(pts[:, 2]) & (el_i > VEHICLE_ELEVATION) & (el_i < -3) & np.isfinite(pa)
+            vis_b = np.isfinite(pts[:, 2]) & (el_j > VEHICLE_ELEVATION) & (el_j < -3) & np.isfinite(pb)
+            zone = (vis_a & vis_b & (r_i >= VIEW_RANGE[0]) & (r_i <= VIEW_RANGE[1]) & (r_j >= VIEW_RANGE[0]) & (r_j <= VIEW_RANGE[1])
+                    & (np.abs(gc.ravel()) <= VIEW_HALF_WIDTH))
+            shape = (ny, nx)
+            ha = _highpass(np.nan_to_num(pa.reshape(shape)), vis_a.reshape(shape), res)
+            hb = _highpass(np.nan_to_num(pb.reshape(shape)), vis_b.reshape(shape), res)
+            zone = zone.reshape(shape)
+            ha_t, hb_t = ha * zone, hb * zone  # gabarits : seulement dans la zone vue des deux photos ; recherche dans toute l'image vue
+            cx = np.arange(margin, nx - margin + 1, step)
+            cy = np.arange(margin, ny - margin + 1, step)
+            mx, my = np.meshgrid(cx, cy)
+            centres = np.stack([mx.ravel(), my.ravel()], axis=1)
+            integral_ok = _integral(zone.astype(np.float64))
+            full = _rect_sums(integral_ok, centres[:, 1] - block // 2, centres[:, 0] - block // 2, block, block) >= MIN_BLOCK_VALID * block * block
+            centres = centres[full]
+            if len(centres) == 0:
+                continue
+            sx, sy, ncc = match_blocks(ha_t, hb, centres, block, search)
+            keep = ncc >= MIN_NCC
+            centres, sx, sy, ncc = centres[keep], sx[keep], sy[keep], ncc[keep]
+            if len(centres) == 0:
+                continue
+            back = np.stack([centres[:, 0] + np.round(sx).astype(np.int64), centres[:, 1] + np.round(sy).astype(np.int64)], axis=1)
+            inside = ((back[:, 0] >= margin) & (back[:, 0] <= nx - margin) & (back[:, 1] >= margin) & (back[:, 1] <= ny - margin))
+            centres, sx, sy, ncc, back = centres[inside], sx[inside], sy[inside], ncc[inside], back[inside]
+            if len(centres) == 0:
+                continue
+            seen = _rect_sums(integral_ok, back[:, 1] - block // 2, back[:, 0] - block // 2, block, block) >= MIN_BLOCK_VALID * block * block
+            bx, by, bncc = match_blocks(hb_t, ha, back, block, search)
+            err_x = sx + bx  # le retour doit annuler l'aller
+            err_y = sy + by
+            good = seen & (bncc >= MIN_NCC) & (np.hypot(err_x, err_y) <= ROUND_TRIP_PX)
+            centres, sx, sy, ncc = centres[good], sx[good], sy[good], ncc[good]
+            if len(centres) == 0:
+                continue
+            a_pt = a0 + centres[:, 0] * res
+            c_pt = c0 + centres[:, 1] * res
+            a_pt2 = a0 + (centres[:, 0] + sx) * res
+            c_pt2 = c0 + (centres[:, 1] + sy) * res
+            pa_w = _ground_points(rig, rig.x[i] + a_pt * u[0] + c_pt * v[0], rig.y[i] + a_pt * u[1] + c_pt * v[1])
+            pb_w = _ground_points(rig, rig.x[i] + a_pt2 * u[0] + c_pt2 * v[0], rig.y[i] + a_pt2 * u[1] + c_pt2 * v[1])
+            fin = np.isfinite(pa_w).all(axis=1) & np.isfinite(pb_w).all(axis=1)
+            pa_w, pb_w, ncc, a_pt = pa_w[fin], pb_w[fin], ncc[fin], a_pt[fin]
+            if len(pa_w) == 0:
+                continue
+            ai, ei = rig.look(i, pa_w)
+            aj, ej = rig.look(j, pb_w)
+            mid = np.array([(rig.x[i] + rig.x[j]) / 2, (rig.y[i] + rig.y[j]) / 2])
+            cols["i"].append(np.full(len(ai), i))
+            cols["j"].append(np.full(len(ai), j))
+            cols["az_i"].append(ai)
+            cols["el_i"].append(ei)
+            cols["az_j"].append(aj)
+            cols["el_j"].append(ej)
+            cols["t"].append((pa_w[:, 0] - mid[0]) * span[0] + (pa_w[:, 1] - mid[1]) * span[1])
+            cols["dist"].append(np.hypot(pa_w[:, 0] - rig.x[i], pa_w[:, 1] - rig.y[i]))
+            cols["ncc"].append(ncc)
+    return {k: (np.concatenate(v) if v else np.zeros(0)) for k, v in cols.items()}
+
+
+# --- Ajustement ---------------------------------------------------------------------------------------------------------------------
+
+def _direction(az, el, psi):
+    a, e = np.radians(az + psi), np.radians(el)
+    return np.stack([np.sin(a) * np.cos(e), np.cos(a) * np.cos(e), np.sin(e)], axis=-1)
+
+
+class Problem:
+    """Moindres carrés d'une fenêtre : paramètres x = [tangage, roulis, (hauteur), puis (dE, dN, dcap) de chaque photo sauf la première]
+    (les décalages sont des incréments de l'état courant du `rig`)."""
+
+    def __init__(self, rig, obs, free_height):
+        self.rig, self.obs, self.free_height = rig, obs, free_height
+        self.n_global = 3 if free_height else 2
+        self.size = self.n_global + 3 * (rig.n - 1)
+        self.x0 = np.zeros(self.size)
+        self.x0[0], self.x0[1] = rig.pitch, rig.roll
+        if free_height:
+            self.x0[2] = rig.height
+
+    def _state(self, x):
+        rig = self.rig
+        pitch, roll = x[0], x[1]
+        height = x[2] if self.free_height else rig.height
+        inc = np.zeros((rig.n, 3))
+        inc[1:] = x[self.n_global:].reshape(-1, 3)
+        return pitch, roll, height, inc
+
+    def residuals(self, x):
+        """(écarts horizontaux des observations (n, 2) en m, pseudo-observations de l'a priori normalisées)."""
+        rig, obs = self.rig, self.obs
+        pitch, roll, height, inc = self._state(x)
+        mats = np.stack([rig.matrix(k, pitch, roll, rig.psi[k] + inc[k, 2]) for k in range(rig.n)])
+        cam = np.stack([rig.x + inc[:, 0], rig.y + inc[:, 1], rig.zt + height], axis=1)
+        ends = []
+        for side in ("i", "j"):
+            idx = obs[side].astype(np.int64)
+            r = _direction(obs["az_" + side], obs["el_" + side], rig.psi[idx] + inc[idx, 2])
+            world = np.einsum("nba,nb->na", mats[idx], r)
+            ends.append(_intersect(cam[idx], world, rig.terrain)[:, :2])
+        diff = ends[0] - ends[1]
+        prior = []
+        for k in range(1, rig.n):
+            prior.extend([(rig.x[k] + inc[k, 0] - rig.given_x[k]) / PRIOR_POSITION, (rig.y[k] + inc[k, 1] - rig.given_y[k]) / PRIOR_POSITION,
+                          (rig.psi[k] + inc[k, 2] - rig.given_psi[k]) / PRIOR_HEADING])
+        prior.extend([(pitch - self.x0[0]) / PRIOR_ATTITUDE, (roll - self.x0[1]) / PRIOR_ATTITUDE])
+        if self.free_height:
+            prior.append((height - self.x0[2]) / PRIOR_HEIGHT)
+        return diff, np.array(prior)
+
+    def jacobian(self, x, base):
+        steps = np.empty(self.size)
+        steps[:2] = 0.02
+        steps[2:self.n_global] = 0.01
+        steps[self.n_global::3] = 0.005
+        steps[self.n_global + 1::3] = 0.005
+        steps[self.n_global + 2::3] = 0.02
+        cols = []
+        for p in range(self.size):
+            xp = x.copy()
+            xp[p] += steps[p]
+            d, pr = self.residuals(xp)
+            cols.append(np.concatenate([(d - base[0]).ravel(), pr - base[1]]) / steps[p])
+        return np.stack(cols, axis=1)
+
+
+def solve(rig, obs, free_height=False, max_iter=10):
+    """Gauss-Newton avec poids de Huber sur les observations de `obs`, à partir de l'état du `rig`. Met `rig` à jour (tangage, roulis, hauteur,
+    positions, caps). Rend {pitch, roll, height, sigma_pitch, sigma_roll, rms, n_obs, converged, iterations}."""
+    prob = Problem(rig, obs, free_height)
+    x = prob.x0.copy()
+    finite = np.isfinite(prob.residuals(x)[0]).all(axis=1)  # observations dont les deux rayons touchent le relief au départ
+    for key in obs:
+        obs[key] = obs[key][finite]
+    n_obs = int(finite.sum())
+    if n_obs == 0:
+        return {"n_obs": 0, "converged": False, "iterations": 0}
+    converged = False
+    iterations = 0
+    cov = None
+    for iterations in range(1, max_iter + 1):
+        base = prob.residuals(x)
+        d, pr = base
+        ok = np.isfinite(d).all(axis=1)
+        mag = np.hypot(d[:, 0], d[:, 1])
+        sigma = max(MIN_SIGMA, float(np.median(mag[ok])) / 1.1774) if ok.any() else MIN_SIGMA
+        w = np.where(ok, np.minimum(1.0, HUBER_K * sigma / np.maximum(mag, 1e-12)), 0.0)
+        jac = prob.jacobian(x, base)
+        row_w = np.concatenate([np.repeat(w, 2) / sigma ** 2, np.ones(len(pr))])
+        res_vec = np.concatenate([np.where(ok[:, None], d, 0.0).ravel(), pr])
+        # observations en mètres (poids 1/sigma²), a priori déjà normalisés (poids 1) : les deux blocs de jac sont dans leurs unités
+        jac = np.nan_to_num(jac)
+        a = jac.T @ (jac * row_w[:, None])
+        b = jac.T @ (row_w * res_vec)
+        a_damped = a + 1e-9 * np.trace(a) / len(a) * np.eye(len(a))
+        step = -np.linalg.solve(a_damped, b)
+        x = x + step
+        cov = np.linalg.inv(a_damped)
+        if np.abs(step).max() < 0.002:
+            converged = True
+            break
+    d, pr = prob.residuals(x)
+    ok = np.isfinite(d).all(axis=1)
+    mag = np.hypot(d[:, 0], d[:, 1])
+    sigma = max(MIN_SIGMA, float(np.median(mag[ok])) / 1.1774) if ok.any() else MIN_SIGMA
+    w = np.where(ok, np.minimum(1.0, HUBER_K * sigma / np.maximum(mag, 1e-12)), 0.0)
+    dof = max(1.0, 2.0 * float(ok.sum()) - prob.size)
+    variance = max(1.0, float(np.sum(w * mag ** 2)) / (sigma ** 2 * dof)) * CORRELATION_INFLATION
+    cov = cov * variance
+    pitch, roll, height, inc = prob._state(x)
+    rig.pitch, rig.roll, rig.height = float(pitch), float(roll), float(height)
+    rig.x = rig.x + inc[:, 0]
+    rig.y = rig.y + inc[:, 1]
+    rig.psi = rig.psi + inc[:, 2]
+    return {"pitch": rig.pitch, "roll": rig.roll, "height": rig.height,
+            "sigma_pitch": float(math.sqrt(max(cov[0, 0], 0.0))), "sigma_roll": float(math.sqrt(max(cov[1, 1], 0.0))),
+            "sigma_height": float(math.sqrt(max(cov[2, 2], 0.0))) if free_height else None,
+            "rms": float(math.sqrt(np.mean(mag[ok] ** 2))) if ok.any() else None, "n_obs": int(ok.sum()),
+            "converged": converged, "iterations": iterations}
+
+
+def fit_window(photos, terrain, pitch=0.0, roll=0.0, height=1.95, free_height=False, rounds=2, roll_share=calibration.LIDAR_ROLL_SHARE,
+               res=VIEW_RES, log=None):
+    """Ajuste le tangage et le roulis du montage (convention des profils) sur une fenêtre de `photos` (voir `Rig`) posées sur `terrain`,
+    à partir du montage `pitch`, `roll` et de la hauteur `height` (m) de départ. `rounds` : ajustements successifs, les correspondances
+    étant refaites avec les paramètres du précédent. Rend {pitch, roll, height, sigma_pitch, sigma_roll, n_obs, rms, spread (m), dist
+    (min, max), ahead, behind, corrections (par photo : dE, dN, dcap), ok, reason}."""
+    rig = Rig(photos, terrain, pitch, roll, height, roll_share, use_slopes=not isinstance(terrain, PlaneTerrain))
+    if not rig.usable():
+        return {"ok": False, "reason": "terrain LiDAR HD incomplet sous les photos", "n_obs": 0}
+    out, obs = {}, {}
+    for r in range(rounds):
+        obs = collect_observations(rig, res)
+        if len(obs["i"]) == 0:
+            return {"ok": False, "reason": "aucune correspondance", "n_obs": 0}
+        out = solve(rig, obs, free_height)
+        if log:
+            log(f"tour {r + 1} : {out['n_obs']} observations, tangage {out.get('pitch', float('nan')):+.3f}°, roulis {out.get('roll', float('nan')):+.3f}°")
+        if out["n_obs"] == 0:
+            return {"ok": False, "reason": "aucune correspondance exploitable", "n_obs": 0}
+    dist = obs["dist"]
+    t = obs["t"]
+    ahead, behind = int((t > 1.0).sum()), int((t < -1.0).sum())
+    lo, hi = (float(np.percentile(dist, 5)), float(np.percentile(dist, 95))) if len(dist) else (0.0, 0.0)
+    out.update({"spread": hi - lo, "dist": (lo, hi), "ahead": ahead, "behind": behind,
+                "corrections": [(float(rig.x[k] - rig.given_x[k]), float(rig.y[k] - rig.given_y[k]), float(rig.psi[k] - rig.given_psi[k]))
+                                for k in range(rig.n)]})
+    reasons = []
+    if out["n_obs"] < MIN_OBS:
+        reasons.append(f"moins de {MIN_OBS} observations ({out['n_obs']})")
+    side_min = max(MIN_SIDE, MIN_SIDE_SHARE * max(1, out["n_obs"]))
+    if ahead < side_min or behind < side_min:
+        reasons.append(f"observations d'un seul côté (devant {ahead}, derrière {behind})")
+    if out["spread"] < MIN_SPREAD:
+        reasons.append(f"étendue des distances inférieure à {MIN_SPREAD:g} m ({out['spread']:.1f} m)")
+    if out["sigma_pitch"] > MAX_SIGMA_PITCH:
+        reasons.append(f"incertitude du tangage supérieure à {MAX_SIGMA_PITCH:g}° ({out['sigma_pitch']:.2f}°)")
+    out["ok"] = not reasons
+    out["reason"] = "; ".join(reasons)
+    return out
+
+
+# --- Données réelles --------------------------------------------------------------------------------------------------------------------
+
+def _cache_path(cache, name):
+    p = Path(cache)
+    p.mkdir(parents=True, exist_ok=True)
+    return p / name
+
+
+def cached_items(api, collection_id, cache):
+    """Photos d'une séquence, triées par date, avec cache disque."""
+    path = _cache_path(cache, f"items-{collection_id}.json")
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    feats = calage.fetch_sequence_items(api, collection_id)
+    feats.sort(key=lambda f: str((f.get("properties") or {}).get("datetime") or ""))
+    path.write_text(json.dumps(feats), encoding="utf-8")
+    return feats
+
+
+def load_image(feat, quality, cache):
+    """Panorama en niveaux de gris (uint8) d'une photo STAC, `quality` « hd » ou « sd », avec cache disque des octets."""
+    path = _cache_path(cache, f"img-{feat['id']}-{quality}.jpg")
+    if not path.exists():
+        href = ((feat.get("assets") or {}).get(quality) or {}).get("href")
+        if not href:
+            return None
+        path.write_bytes(calage._fetch_bytes(href, timeout=90))
+    return np.asarray(Image.open(io.BytesIO(path.read_bytes())).convert("L"))
+
+
+def load_terrain(positions, origin, geo, cache):
+    """Terrain LiDAR HD au pas de 1 m dans un couloir de ±12 m autour de la trajectoire `positions` (mètres locaux, origine (lon, lat))."""
+    xs, ys = [p[0] for p in positions], [p[1] for p in positions]
+    pad = TERRAIN_REACH + 2.0
+    x0, y0 = math.floor(min(xs) - pad), math.floor(min(ys) - pad)
+    nx, ny = math.ceil(max(xs) + pad) - x0 + 1, math.ceil(max(ys) + pad) - y0 + 1
+    key = hashlib.sha1(f"{origin[0]:.6f},{origin[1]:.6f},{x0},{y0},{nx},{ny},{[(round(x, 1), round(y, 1)) for x, y in positions]}".encode()).hexdigest()[:16]
+    path = _cache_path(cache, f"terrain-{key}.npy")
+    if path.exists():
+        return Terrain(x0, y0, TERRAIN_STEP, np.load(path))
+    gx, gy = np.meshgrid(x0 + np.arange(nx) * TERRAIN_STEP, y0 + np.arange(ny) * TERRAIN_STEP)
+    near = np.full(gx.shape, np.inf)
+    segs = list(itertools.pairwise(positions)) or [(positions[0], positions[0])]
+    for (ax, ay), (bx, by) in segs:
+        dx, dy = bx - ax, by - ay
+        length2 = max(dx * dx + dy * dy, 1e-9)
+        s = np.clip(((gx - ax) * dx + (gy - ay) * dy) / length2, 0.0, 1.0)
+        near = np.minimum(near, np.hypot(gx - (ax + s * dx), gy - (ay + s * dy)))
+    mask = near <= TERRAIN_REACH + 1.0
+    pts = [triangulation.geographic(float(x), float(y), origin[0], origin[1]) for x, y in zip(gx[mask], gy[mask])]
+    zs = geo.post_elevations(pts)
+    z = np.full(gx.shape, np.nan)
+    z[mask] = [np.nan if v is None else v for v in zs]
+    np.save(path, z)
+    return Terrain(x0, y0, TERRAIN_STEP, z)
+
+
+def pick_window(items, start):
+    """Fenêtre de 5 à 7 photos de `items` à partir de l'indice `start` : photos gardées si elles sont à au moins 4 m de la précédente
+    gardée (les séquences serrées sont sous-échantillonnées), jusqu'à 28 m ou 7 photos. Rend la liste des photos, ou None."""
+    kept = []
+    for feat in items[start:]:
+        pos = calage._lonlat(feat)
+        if pos is None or metadata.item_heading(feat) is None:
+            continue
+        if kept:
+            last = calage._lonlat(kept[-1])
+            dist = math.hypot(*triangulation.local(pos[0], pos[1], last[0], last[1]))
+            if dist > 15.0:
+                return None
+            if dist < WINDOW_MIN_STEP:
+                continue
+        kept.append(feat)
+        first = calage._lonlat(kept[0])
+        if len(kept) >= WINDOW_PHOTOS[1] or (len(kept) >= WINDOW_PHOTOS[0] and math.hypot(*triangulation.local(pos[0], pos[1], first[0], first[1])) >= WINDOW_SPAN):
+            break
+    if len(kept) < WINDOW_PHOTOS[0]:
+        return None
+    return kept
+
+
+def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None, no_filter=False):
+    """Ajuste une fenêtre de photos STAC (`feats`) : terrain, images, profil de départ, `fit_window`. Rend (résultat, ligne de contexte)."""
+    first = calage._lonlat(feats[0])
+    origin = first
+    pos = [triangulation.local(*calage._lonlat(f), *origin) for f in feats]
+    # Écarts de zone : virage, croisement, relief (pente, dévers) quand le filtre est actif (la fonction `zone` de l'outil de calage est locale à
+    # `_analyze_group` : elle n'est pas réutilisable ; on en reprend ici les seuils et `bend_angle`, `junction_reason`).
+    if not no_filter:
+        lonlats = [calage._lonlat(f) for f in feats]
+        for k in range(1, len(feats) - 1):
+            angle = calage.bend_angle(lonlats[:k][::-1], lonlats[k], lonlats[k + 1:])
+            if angle is not None and angle > calage.MAX_BEND_DEG:
+                return {"ok": False, "reason": f"écartée : virage > {calage.MAX_BEND_DEG:g}°", "n_obs": 0}, None
+        mid = lonlats[len(lonlats) // 2]
+        try:
+            data = geo.get_json(roads.wfs_url(roads._cell(*mid)))
+            reason = calage.junction_reason(roads.parse_sections(data), *mid)
+        except Exception:  # noqa: BLE001
+            reason = None
+        if reason:
+            return {"ok": False, "reason": "écartée : " + reason, "n_obs": 0}, None
+    terrain = load_terrain(pos, origin, geo, cache)
+    photos = []
+    for f, (x, y) in zip(feats, pos):
+        img = load_image(f, quality, cache)
+        if img is None:
+            return {"ok": False, "reason": "image absente", "n_obs": 0}, None
+        photos.append({"id": f["id"], "x": x, "y": y, "heading": metadata.item_heading(f), "image": img})
+    profile = web_profils.profile_of(feats[0], profiles)
+    pitch0, _ = web_profils.pitch_of(profile)
+    roll0 = float((profile or {}).get("roll") or 0.0)
+    height0 = float(profile["height"]) if profile else 1.95
+    rig = Rig(photos, terrain)
+    if not no_filter and rig.usable():
+        for sl in rig.slopes:
+            if abs(100.0 * math.tan(math.radians(sl[0]))) > MAX_SLOPE_PCT:
+                return {"ok": False, "reason": f"écartée : pente en long > {MAX_SLOPE_PCT:g} %".replace(".", ","), "n_obs": 0}, None
+            if abs(100.0 * math.tan(math.radians(sl[1]))) > MAX_CROSS_PCT:
+                return {"ok": False, "reason": f"écartée : dévers > {MAX_CROSS_PCT:g} %".replace(".", ","), "n_obs": 0}, None
+    res = fit_window(photos, terrain, pitch0, roll0, height0, free_height, log=log)
+    res["start"] = {"pitch": pitch0, "roll": roll0, "height": height0}
+    return res, profile
+
+
+def _fr(value, digits=2, signed=False):
+    if value is None:
+        return "—"
+    text = f"{value:+.{digits}f}" if signed else f"{value:.{digits}f}"
+    return text.replace(".", ",")
+
+
+def window_line(index, feats, res):
+    span = math.hypot(*triangulation.local(*calage._lonlat(feats[-1]), *calage._lonlat(feats[0])))
+    if res.get("n_obs", 0) == 0 or "pitch" not in res:
+        return f"| {index} | {feats[0]['id']} | {len(feats)} | {span:.0f} | — | — | — | — | — | — | {res.get('reason', '')} |"
+    verdict = "oui" if res["ok"] else "non : " + res["reason"]
+    return (f"| {index} | {feats[0]['id']} | {len(feats)} | {span:.0f} | {res['n_obs']} | {_fr(res['pitch'], 2, True)} ± {_fr(res['sigma_pitch'])} "
+            f"| {_fr(res['roll'], 2, True)} ± {_fr(res['sigma_roll'])} | {_fr(res['height'], 3)} | {_fr(100 * res['rms'], 1)} | "
+            f"{res['dist'][0]:.1f} à {res['dist'][1]:.1f} | {verdict} |")
+
+
+TABLE_HEAD = ("| n° | première photo | photos | longueur (m) | observations | tangage (°) | roulis (°) | hauteur (m) | rms (cm) | distances (m) | retenue |\n"
+              "|---|---|---|---|---|---|---|---|---|---|---|")
+
+
+def weighted_median(values, weights):
+    """Médiane pondérée (poids positifs) : plus petite valeur dont le poids cumulé atteint la moitié du total."""
+    pairs = sorted(zip(values, weights))
+    half = sum(w for _, w in pairs) / 2.0
+    acc = 0.0
+    for v, w in pairs:
+        acc += w
+        if acc >= half:
+            return v
+    return pairs[-1][0]
+
+
+def day_summary(results):
+    """Médianes pondérées (1 / sigma²) du tangage, du roulis et de la hauteur des fenêtres retenues."""
+    kept = [r for r in results if r.get("ok")]
+    if not kept:
+        return None
+    wp = [1.0 / max(r["sigma_pitch"], 0.01) ** 2 for r in kept]
+    wr = [1.0 / max(r["sigma_roll"], 0.01) ** 2 for r in kept]
+    return {"n": len(kept), "pitch": weighted_median([r["pitch"] for r in kept], wp), "roll": weighted_median([r["roll"] for r in kept], wr),
+            "height": statistics.median(r["height"] for r in kept),
+            "pitch_spread": statistics.pstdev([r["pitch"] for r in kept]) if len(kept) > 1 else 0.0,
+            "roll_spread": statistics.pstdev([r["roll"] for r in kept]) if len(kept) > 1 else 0.0}
+
+
+def day_windows(api, producer, day, count, cache):
+    """Positions de départ de `count` fenêtres réparties sur la journée : [(séquence, index)], plus des candidates de rechange."""
+    by_date = calage.list_producer_collections(producer, api)
+    cols = by_date.get(day) or []
+    seqs = []
+    for c in cols:
+        items = cached_items(api, c["id"], cache)
+        if len(items) >= 10:
+            seqs.append((c["id"], items))
+    total = sum(len(i) for _, i in seqs)
+    out = []
+    if not total:
+        return out
+    n_cand = count * 4
+    for w in range(n_cand):
+        pos = int((w + 0.5) / n_cand * total)
+        for cid, items in seqs:
+            if pos < len(items):
+                out.append((cid, items, pos))
+                break
+            pos -= len(items)
+    return out
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="Ajustement commun des raccords sur une fenêtre de photos (ticket #77).")
+    p.add_argument("--producer", default=web_profils.FLEET_PRODUCER, help="UUID producteur Panoramax (défaut : CD21)")
+    p.add_argument("--api", default=calage.DEFAULT_API)
+    p.add_argument("--day", help="Journée AAAA-MM-JJ : fenêtres réparties sur ses séquences")
+    p.add_argument("--windows", type=int, default=8, help="Nombre de fenêtres de la journée")
+    p.add_argument("--photos", nargs="+", metavar="UUID", help="Une fenêtre autour de ces photos")
+    p.add_argument("--sd", action="store_true", help="Images SD au lieu de HD")
+    p.add_argument("--free-height", action="store_true", help="Hauteur de caméra libre (sinon celle de la fiche)")
+    p.add_argument("--cache", default=str(DEFAULT_CACHE))
+    return p.parse_args(argv)
+
+
+def photos_window(api, ids, cache):
+    """Fenêtre autour des photos `ids` : leur séquence, de la première à la dernière, étendue à 5 photos et 25 m au moins."""
+    feats = []
+    for pid in ids:
+        data = calage._fetch_json(f"{api.rstrip('/')}/search?ids={pid}")
+        found = data.get("features") or []
+        if not found:
+            print(f"Photo {pid} introuvable", file=sys.stderr)
+            continue
+        feats.append(found[0])
+    if not feats:
+        return None
+    items = cached_items(api, feats[0]["collection"], cache)
+    index = {f["id"]: k for k, f in enumerate(items)}
+    picks = sorted(index[f["id"]] for f in feats if f["id"] in index)
+    if not picks:
+        return None
+    centre = (picks[0] + picks[-1]) // 2
+    for back in range(0, 60, 1):
+        win = pick_window(items, max(0, picks[0] - back))
+        if win and any(f["id"] in {items[k]["id"] for k in picks} for f in win):
+            return win
+    return pick_window(items, max(0, centre - 3))
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    quality = "sd" if args.sd else "hd"
+    profiles = web_profils.load_profiles()
+    geo = calage.GeoRateLimiter()
+    cache = Path(args.cache)
+    results, lines = [], []
+    if args.photos:
+        feats = photos_window(args.api, args.photos, cache)
+        if not feats:
+            print("Aucune fenêtre trouvée autour de ces photos", file=sys.stderr)
+            return 1
+        res, _ = run_window(feats, args.api, quality, args.free_height, geo, cache, profiles, log=lambda m: print(m, file=sys.stderr), no_filter=True)
+        results.append(res)
+        lines.append(window_line(1, feats, res))
+    elif args.day:
+        used = 0
+        seen = set()
+        for cid, items, pos in day_windows(args.api, args.producer, args.day, args.windows, cache):
+            if used >= args.windows:
+                break
+            feats = None
+            for start in range(pos, min(len(items), pos + 40), 3):
+                feats = pick_window(items, start)
+                if feats:
+                    break
+            if not feats or feats[0]["id"] in seen:
+                continue
+            seen.add(feats[0]["id"])
+            try:
+                res, _ = run_window(feats, args.api, quality, args.free_height, geo, cache, profiles, log=lambda m: print(m, file=sys.stderr))
+            except Exception as exc:  # noqa: BLE001
+                print(f"Fenêtre {feats[0]['id']} : {type(exc).__name__} : {exc}", file=sys.stderr)
+                continue
+            if res.get("reason", "").startswith("écartée"):
+                print(f"Fenêtre {feats[0]['id']} {res['reason']}", file=sys.stderr)
+                continue
+            used += 1
+            results.append(res)
+            lines.append(window_line(used, feats, res))
+    else:
+        print("Donner --day ou --photos", file=sys.stderr)
+        return 2
+    print(f"## Ajustement commun sur fenêtre ({'SD' if args.sd else 'HD'}, hauteur {'libre' if args.free_height else 'de la fiche'})\n")
+    print(TABLE_HEAD)
+    print("\n".join(lines))
+    summary = day_summary(results)
+    if summary:
+        print(f"\nMédiane pondérée de {summary['n']} fenêtre(s) retenue(s) : tangage {_fr(summary['pitch'], 2, True)}° (écart-type {_fr(summary['pitch_spread'])}°), "
+              f"roulis {_fr(summary['roll'], 2, True)}° (écart-type {_fr(summary['roll_spread'])}°), hauteur {_fr(summary['height'], 3)} m.")
+    else:
+        print("\nAucune fenêtre retenue.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

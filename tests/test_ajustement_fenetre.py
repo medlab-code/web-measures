@@ -1,0 +1,240 @@
+# SPDX-FileCopyrightText: 2026 Cédric COCHART
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Tests sans réseau de tools/ajustement_fenetre.py (ticket #77) : panoramas synthétiques d'une route bombée, à montage connu."""
+
+import importlib.util
+import math
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "py"))
+
+from core import calibration
+
+
+def _load_tool():
+    spec = importlib.util.spec_from_file_location("ajustement_fenetre", ROOT / "tools" / "ajustement_fenetre.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+aj = _load_tool()
+calage = aj.calage
+
+ROAD_HEADING = 30.0  # degrés
+FWD = (math.sin(math.radians(ROAD_HEADING)), math.cos(math.radians(ROAD_HEADING)))
+RIGHT = (math.cos(math.radians(ROAD_HEADING)), -math.sin(math.radians(ROAD_HEADING)))
+CAMERA_HEIGHT = 2.0
+TRUE_PITCH, TRUE_ROLL = 0.7, 0.5  # montage (convention des profils)
+OFFSET = 1.5  # m : la caméra roule à droite de l'axe de la route
+PHOTOS = 6
+SPACING = 5.0
+WIDTH, HEIGHT = 2048, 1024
+VIEW_RES = 0.05  # vue du dessus plus grossière qu'en production (3 cm) : essais plus rapides
+
+
+def _along(x, y):
+    return x * FWD[0] + y * FWD[1]
+
+
+def _across(x, y):
+    return x * RIGHT[0] + y * RIGHT[1]
+
+
+def road(x, y):
+    """Relief : pente en long de 1 %, bombé de 2,5 % de part et d'autre de l'axe."""
+    return 0.01 * _along(x, y) - 0.025 * np.abs(_across(x, y))
+
+
+class Texture:
+    """Sol texturé : bruit lissé (grain de quelques centimètres) et marquages (axe en tirets, deux rives)."""
+
+    def __init__(self, seed=7, lo=(-40.0, -40.0), hi=(60.0, 70.0), step=0.025):
+        rng = np.random.default_rng(seed)
+        self.lo, self.step = lo, step
+        shape = (round((hi[1] - lo[1]) / step), round((hi[0] - lo[0]) / step))
+        self.noise = calage._box_filter_2d(rng.normal(0.0, 1.0, shape).astype(np.float32), 2) * 4.0
+
+    def __call__(self, x, y):
+        v = 110.0 + 25.0 * aj._bilinear(self.noise, (x - self.lo[0]) / self.step - 0.5, (y - self.lo[1]) / self.step - 0.5, wrap_x=False)
+        s, c = _along(x, y), _across(x, y)
+        dash = np.where(np.mod(s, 6.0) < 3.0, 1.0, 0.0) * (np.abs(c) < 0.075)
+        edge = (np.abs(np.abs(c) - 3.0) < 0.06)
+        return v + 90.0 * dash + 90.0 * edge
+
+
+def true_cameras(rng):
+    """Positions et caps vrais (route), puis ceux annoncés : GPS décalé de ±2 cm, caps bruités de ±0,3°."""
+    true = []
+    for k in range(PHOTOS):
+        s = SPACING * k
+        true.append((s * FWD[0] + OFFSET * RIGHT[0], s * FWD[1] + OFFSET * RIGHT[1]))
+    given = [(x + rng.uniform(-0.02, 0.02), y + rng.uniform(-0.02, 0.02)) for x, y in true]
+    heads = [ROAD_HEADING + rng.uniform(-0.3, 0.3) for _ in true]
+    return true, given, heads
+
+
+def render_panorama(x, y, heading, up, terrain, texture):
+    """Panorama équirectangulaire (niveaux de gris, 8 bits) d'une caméra en (x, y) à CAMERA_HEIGHT du relief `terrain`, de verticale vraie `up`
+    et de cap `heading` : le sol vu entre -50° et -3° d'élévation, le reste uniforme."""
+    img = np.full((HEIGHT, WIDTH), 128, dtype=np.uint8)
+    rows = np.arange(int(HEIGHT * (0.5 + 3 / 180)), int(HEIGHT * (0.5 + 50 / 180)))
+    el = np.radians(90.0 - (rows + 0.5) / HEIGHT * 180.0)
+    az = np.radians(heading + ((np.arange(WIDTH) + 0.5) / WIDTH - 0.5) * 360.0)
+    el_g, az_g = np.meshgrid(el, az, indexing="ij")
+    photo = np.stack([np.sin(az_g) * np.cos(el_g), np.cos(az_g) * np.cos(el_g), np.sin(el_g)], axis=-1).reshape(-1, 3)
+    world = photo @ calage._rotation_matrix(up)  # M^T r
+    z0 = float(terrain.height(x, y))
+    hit = aj._intersect(np.tile([x, y, z0 + CAMERA_HEIGHT], (len(world), 1)), world, terrain, max_range=30.0)
+    ok = np.isfinite(hit[:, 0])
+    val = np.full(len(world), 128.0)
+    val[ok] = texture(hit[ok, 0], hit[ok, 1])
+    img[rows[0]:rows[-1] + 1, :] = np.clip(val, 0, 255).reshape(len(rows), WIDTH).astype(np.uint8)
+    return img
+
+
+def window_terrain(cameras, step):
+    xs, ys = [c[0] for c in cameras], [c[1] for c in cameras]
+    return aj.Terrain.from_function(road, min(xs) - 30, max(xs) + 30, min(ys) - 30, max(ys) + 30, step)
+
+
+class Scene:
+    """Fenêtre synthétique : photos prêtes pour `fit_window` (caps et positions annoncés bruités)."""
+
+    def __init__(self):
+        rng = np.random.default_rng(3)
+        true, given, heads = true_cameras(rng)
+        fine = window_terrain(true, 0.1)
+        texture = Texture()
+        self.photos = []
+        for (tx, ty), (gx, gy), h_given in zip(true, given, heads):
+            slopes = aj.window_slopes(fine, tx, ty, ROAD_HEADING)
+            up = calage.expected_up(slopes, ROAD_HEADING, {"pitch": TRUE_PITCH, "pitch_sigma": 0.0, "roll": TRUE_ROLL}, calibration.LIDAR_ROLL_SHARE)
+            img = render_panorama(tx, ty, ROAD_HEADING, up, fine, texture)
+            self.photos.append({"id": f"p{len(self.photos)}", "x": gx - given[0][0], "y": gy - given[0][1], "heading": h_given, "image": img})
+        # le terrain et les photos sont dans le repère local de la fenêtre (origine : première photo annoncée)
+        gx0, gy0 = given[0]
+        xs, ys = [g[0] - gx0 for g in given], [g[1] - gy0 for g in given]
+        self.terrain = aj.Terrain.from_function(lambda x, y: road(x + gx0, y + gy0), min(xs) - 30, max(xs) + 30, min(ys) - 30, max(ys) + 30, 1.0)
+
+
+def half_blind(photos):
+    """Mêmes photos dont tout ce qui est derrière la caméra est effacé (gris uniforme) : seules des observations devant."""
+    out = []
+    for p in photos:
+        img = p["image"].copy()
+        img[:, :WIDTH // 4] = 128
+        img[:, 3 * WIDTH // 4:] = 128
+        out.append({**p, "image": img})
+    return out
+
+
+_SCENE = None
+
+
+def scene():
+    global _SCENE
+    if _SCENE is None:
+        _SCENE = Scene()
+    return _SCENE
+
+
+class IntersectionTests(unittest.TestCase):
+    def test_plane(self):
+        hit = aj.intersect_ground((0.0, 0.0, 2.0), (1.0, 0.0, -1.0), aj.PlaneTerrain(0.0))
+        self.assertAlmostEqual(hit[0], 2.0, places=6)
+        self.assertAlmostEqual(hit[2], 0.0, places=6)
+
+    def test_no_crossing(self):
+        flat = aj.PlaneTerrain(0.0)
+        self.assertIsNone(aj.intersect_ground((0.0, 0.0, 2.0), (1.0, 0.0, 0.2), flat))  # monte
+        self.assertIsNone(aj.intersect_ground((0.0, 0.0, 2.0), (1.0, 0.0, -0.05), flat))  # touche à 40 m
+
+    def test_tilted_ground(self):
+        terrain = aj.Terrain.from_function(lambda x, y: 0.1 * x, -30, 30, -30, 30)
+        hit = aj.intersect_ground((0.0, 0.0, 2.0), (1.0, 0.0, -1.0), terrain)
+        # 2 - t = 0.1 t (direction non normalisée : t en abscisse)
+        self.assertAlmostEqual(hit[0], 2.0 / 1.1, places=5)
+        self.assertAlmostEqual(hit[2], 0.1 * hit[0], places=5)
+
+    def test_crowned_road(self):
+        terrain = aj.Terrain.from_function(lambda x, y: -0.025 * np.abs(y), -30, 30, -30, 30)
+        for direction in ((0.3, 1.0, -0.9), (0.3, -1.0, -0.9)):
+            hit = aj.intersect_ground((0.0, 1.5, 2.0), direction, terrain)
+            self.assertIsNotNone(hit)
+            self.assertAlmostEqual(hit[2], float(terrain.height(hit[0], hit[1])), places=3)
+        # côté droit : 2 - 0,9 t / n = -0,025 (1,5 + t / n), n = norme de la direction
+        n = math.sqrt(0.3 ** 2 + 1 + 0.9 ** 2)
+        t = (2.0 + 0.025 * 1.5) / (0.9 / n - 0.025 / n)
+        hit = aj.intersect_ground((0.0, 1.5, 2.0), (0.3, 1.0, -0.9), terrain)
+        self.assertAlmostEqual(hit[1], 1.5 + t / n, places=3)
+
+    def test_arrays(self):
+        pts = aj.intersect_ground(np.array([[0.0, 0.0, 2.0], [0.0, 0.0, 2.0]]), np.array([[1.0, 0.0, -1.0], [1.0, 0.0, 1.0]]), aj.PlaneTerrain(0.0))
+        self.assertAlmostEqual(pts[0, 0], 2.0, places=6)
+        self.assertTrue(np.isnan(pts[1]).all())
+
+
+class FenetreTests(unittest.TestCase):
+    def fit(self, photos=None, terrain=None, **kw):
+        sc = scene()
+        return aj.fit_window(photos or sc.photos, terrain or sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES, **kw)
+
+    def test_recovers_mount(self):
+        res = self.fit()
+        self.assertTrue(res["ok"], res["reason"])
+        self.assertAlmostEqual(res["pitch"], TRUE_PITCH, delta=0.1)
+        self.assertAlmostEqual(res["roll"], TRUE_ROLL, delta=0.2)
+        self.assertGreater(res["n_obs"], 100)
+        self.assertLess(res["rms"], 0.05)
+        self.assertGreater(res["ahead"], 10)
+        self.assertGreater(res["behind"], 10)
+
+    def test_flat_ground_is_biased(self):
+        """Même scène ajustée avec un sol plan : le roulis est faussé (la bombe de la route compte pour du roulis) et les résidus restent
+        vingt fois plus grands. Le tangage, lui, n'est pas faussé dans cette scène (pente en long constante)."""
+        sc = scene()
+        relief = self.fit()
+        plane = self.fit(terrain=aj.PlaneTerrain(float(sc.terrain.height(0.0, 0.0))))
+        print(f"\n  sol plan : tangage {plane['pitch']:+.2f}° roulis {plane['roll']:+.2f}° rms {100 * plane['rms']:.1f} cm ; "
+              f"relief : {relief['pitch']:+.2f}° {relief['roll']:+.2f}° rms {100 * relief['rms']:.1f} cm")
+        self.assertGreater(abs(plane["roll"] - TRUE_ROLL), abs(relief["roll"] - TRUE_ROLL) + 0.3)
+        self.assertGreater(plane["rms"], 5 * relief["rms"])
+
+    def test_free_height(self):
+        res = aj.fit_window(scene().photos, scene().terrain, pitch=0.0, roll=0.0, height=2.15, free_height=True, res=VIEW_RES)
+        self.assertAlmostEqual(res["height"], CAMERA_HEIGHT, delta=0.03)
+        self.assertAlmostEqual(res["pitch"], TRUE_PITCH, delta=0.15)
+
+    def test_one_side_refused(self):
+        res = aj.fit_window(half_blind(scene().photos), scene().terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES)
+        self.assertFalse(res["ok"])
+        self.assertIn("un seul côté", res["reason"])
+
+    def test_few_observations_refused(self):
+        blank = [{**p, "image": np.full_like(p["image"], 128)} for p in scene().photos]
+        res = aj.fit_window(blank, scene().terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["n_obs"], 0)
+
+    def test_weighted_median(self):
+        self.assertEqual(aj.weighted_median([1.0, 2.0, 10.0], [1.0, 1.0, 5.0]), 10.0)
+        self.assertEqual(aj.weighted_median([1.0, 2.0, 3.0], [1.0, 1.0, 1.0]), 2.0)
+
+    def test_day_summary(self):
+        results = [{"ok": True, "pitch": 0.2, "roll": 1.0, "height": 2.07, "sigma_pitch": 0.05, "sigma_roll": 0.1},
+                   {"ok": True, "pitch": 0.4, "roll": 1.2, "height": 2.05, "sigma_pitch": 0.2, "sigma_roll": 0.2},
+                   {"ok": False, "reason": "refus", "n_obs": 3}]
+        summary = aj.day_summary(results)
+        self.assertEqual(summary["n"], 2)
+        self.assertEqual(summary["pitch"], 0.2)  # la fenêtre la plus précise pèse plus
+        self.assertIsNone(aj.day_summary([results[2]]))
+
+
+if __name__ == "__main__":
+    unittest.main()
