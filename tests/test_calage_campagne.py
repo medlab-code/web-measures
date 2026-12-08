@@ -230,7 +230,7 @@ class CalageCampagneTests(unittest.TestCase):
             groups, message = calage.load_day_cache(f, autre)
             self.assertIsNone(groups)
             self.assertIn("max_photos", message)
-            self.assertEqual(calage.CACHE_VERSION, 7)
+            self.assertEqual(calage.CACHE_VERSION, 8)
 
     def test_parallax_on_plane_synthetic(self):
         """Deux panoramas synthétiques inclinés à hauteur vraie 2,05 m sur pente 3 % donnent ~2,05 m."""
@@ -517,12 +517,12 @@ class AnalyseDeGroupeTests(unittest.TestCase):
             })
         return feats
 
-    def _run(self, feats, geo, extra=()):
+    def _run(self, feats, geo, extra=(), group_ids=None):
         buf = io.BytesIO()
         Image.fromarray(_render_pano(0, 0, 2.0, 0.0, (0.0, 0.0, 1.0)).astype(np.uint8)).convert("RGB").save(buf, format="JPEG")
         by_href = {f"item{k}": f for k, f in enumerate(feats)}
         args = calage.parse_args(["--max-photos", "7", "--parallax-pairs", "2", "--seam-photos", "2", "--mount-photos", "2", "--target-vert", "1", *extra])
-        grp = [{"id": "seq", "feats": feats, "signature": {"n": 12, "hood_rgb": [100.0, 100.0, 100.0], "roof_rgb": [100.0, 100.0, 100.0]},
+        grp = [{"id": "seq", "feats": [f for f in feats if group_ids is None or f["id"] in group_ids], "signature": {"n": 12, "hood_rgb": [100.0, 100.0, 100.0], "roof_rgb": [100.0, 100.0, 100.0]},
                 "sample_photo": "p0", "camera_model": None}]
         with mock.patch.object(calage, "_fetch_json", side_effect=lambda url, **kw: by_href[url]), \
                 mock.patch.object(calage, "_fetch_bytes", return_value=buf.getvalue()), \
@@ -547,6 +547,30 @@ class AnalyseDeGroupeTests(unittest.TestCase):
         self.assertIn("Photos et paires écartées", out.getvalue())
         self.assertIn("roulis du montage", out.getvalue())
         json.dumps(unit)
+
+    def test_seuils_de_pente_et_nombre_de_photos(self):
+        self.assertEqual((calage.MAX_SLOPE_PCT, calage.MAX_CROSS_PCT), (6.0, 5.0))
+        self.assertEqual(calage.parse_args([]).seam_photos, 30)
+
+    def test_detail_par_photo(self):
+        unit = self._run(self._feats(), self.FakeGeo())
+        for key in ("seam_detail", "mount_roll_detail"):
+            self.assertIn(key, unit)
+        for d in unit["seam_detail"]:
+            self.assertEqual(set(d), {"photo", "pitch", "voisines", "height"})
+            self.assertTrue(d["photo"].startswith("p") and all(v.startswith("p") for v in d["voisines"]))
+        with mock.patch.object(sys, "stdout", new=io.StringIO()) as out:
+            calage.print_report({"2025-06-23": []}, [unit], calage.segment_days([unit]), [])
+        self.assertIn("Détail par photo", out.getvalue())
+        json.dumps(unit)
+
+    def test_option_photos_sans_filtre_de_zone(self):
+        feats = self._feats()
+        # un giratoire écarterait tout en mode normal ; avec --photos, seules les photos nommées sont mesurées
+        unit = self._run(feats, self.FakeGeo(nature="Rond-point"), extra=("--photos", "p2", "p3"), group_ids={"p2", "p3"})
+        mesurees = {d["photo"] for d in unit["seam_detail"]} | {d["photo"] for d in unit["mount_roll_detail"]}
+        self.assertTrue(mesurees and mesurees <= {"p2", "p3"})
+        self.assertNotIn("verticales", unit["rejects"])
 
     def test_croisement_et_virage_ecartent_toute_mesure(self):
         unit = self._run(self._feats(), self.FakeGeo(nature="Rond-point"))

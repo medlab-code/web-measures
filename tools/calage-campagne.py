@@ -116,8 +116,8 @@ JUNCTION_RADIUS = 30.0  # m autour de la photo : tronçons BD TOPO regardés
 JUNCTION_NEAR = 25.0  # m : un tronçon autre que celui de la photo à moins de cette distance compte pour un carrefour
 JUNCTION_MIN_OTHERS = 2  # tronçons autres que celui de la photo (le plus proche) à moins de JUNCTION_NEAR : carrefour
 JUNCTION_NATURES = ("Rond-point", "Bretelle", "Route à 2 chaussées")  # nature d'un tronçon à moins de JUNCTION_RADIUS : zone écartée
-MAX_SLOPE_PCT = 4.0  # % : pente en long LiDAR HD au-delà de laquelle la photo est écartée
-MAX_CROSS_PCT = 3.0  # % : dévers LiDAR HD
+MAX_SLOPE_PCT = 6.0  # % : pente en long LiDAR HD au-delà de laquelle la photo est écartée
+MAX_CROSS_PCT = 5.0  # % : dévers LiDAR HD
 MAX_BEND_DEG = 3.0  # degrés : changement de direction de la trajectoire autour de la photo
 MIN_BEND_GAP = 2.0  # m : photos plus proches l'une de l'autre, on prend la suivante pour mesurer la direction
 MOUNT_MIN_SIN = 0.5  # le roulis se lit sur les azimuts où |sin| ≥ cette valeur (30° à 150° de l'avant)
@@ -923,8 +923,11 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
     if not all_feats:
         return None
 
-    stride = max(1, len(all_feats) // max(args.max_photos, 1))
-    picked = all_feats[::stride][:args.max_photos]
+    if getattr(args, "photos", None):
+        picked = list(all_feats)
+    else:
+        stride = max(1, len(all_feats) // max(args.max_photos, 1))
+        picked = all_feats[::stride][:args.max_photos]
     tally = Tally()
     json_cache, sections_cache, zones, chains = {}, {}, {}, {}
     contrasts = []
@@ -969,10 +972,17 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
             zones[pid] = _zone_of(feat)
         return zones[pid]
 
+    only = bool(getattr(args, "photos", None))  # mode --photos : aucun filtre de zone (seules les pentes LiDAR sont nécessaires)
+
     def _zone_of(feat):
         heading, pos = metadata.item_heading(feat), _lonlat(feat)
         if heading is None or pos is None:
             return None, "cap ou position inconnus"
+        if only:
+            pts = calibration.lidar_points(pos[0], pos[1], heading, calibration.LIDAR_GRID)
+            z_grid = precision._ground(_fetch_json_geo(geo, precision.lidar_url(pts, precision.LIDAR_RESOURCE)))
+            slopes = calibration.lidar_slopes(z_grid, calibration.LIDAR_GRID) if z_grid else None
+            return (slopes, None) if slopes else (None, "LiDAR absent")
         prev, nxt = chain_of(feat)
         angle = bend_angle([_lonlat(f) for f in prev if _lonlat(f)], pos, [_lonlat(f) for f in nxt if _lonlat(f)])
         if angle is not None and angle > MAX_BEND_DEG:
@@ -1033,7 +1043,13 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
             tally.kept("hauteur")
         return not reason
 
-    for feat, rank, f2 in select_parallax_pairs(all_feats, args.parallax_pairs, zone_ok, lambda f: chain_of(f)[1], pos_distance):
+    if only:
+        pairs = select_parallax_pairs(all_feats, len(all_feats), zone_ok, lambda f: chain_of(f)[1], pos_distance,
+                                      max_candidates=len(all_feats), ranks=("k+1",))
+    else:
+        pairs = select_parallax_pairs(all_feats, args.parallax_pairs, zone_ok, lambda f: chain_of(f)[1], pos_distance)
+    parallax_detail = []
+    for feat, rank, f2 in pairs:
         measure = f"hauteur {rank}"
         tally.tried(measure)
         slopes, _ = zone(feat)
@@ -1055,6 +1071,7 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
             contrasts.append(res["contrast"])
         if "height" in res:
             par_heights.append(res["height"])
+            parallax_detail.append({"photo": feat["id"], "rang": rank, "voisine": f2["id"], "height": round(float(res["height"]), 3)})
             par_by_rank[rank] = par_by_rank.get(rank, 0) + 1
             tally.kept(measure)
         else:
@@ -1068,8 +1085,13 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
         seam_height = {"value": float(first_profile["height"]), "source": f"fiche {first_profile['id']}"}
     else:
         seam_height = {"value": 1.95, "source": "valeur par défaut"}
-    seam_pitches = []
-    for feat in picked:
+    seam_pitches, seam_detail = [], []
+    if only:
+        seam_feats = picked
+    else:  # comme la parallaxe : tirage réparti sur toutes les photos du groupe, jusqu'à `seam_photos` retenues
+        limit = max(10, 5 * args.seam_photos)
+        seam_feats = (all_feats[i] for i in spread_order(len(all_feats))[:limit])
+    for feat in seam_feats:
         if len(seam_pitches) >= args.seam_photos:
             break
         slopes, reason = usable("tangage", feat)
@@ -1103,12 +1125,14 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
             contrasts.append(res["contrast"])
         if "pitch" in res:
             seam_pitches.append(res["pitch"])
+            seam_detail.append({"photo": feat["id"], "pitch": round(float(res["pitch"]), 3), "voisines": [f["id"] for f in behind + ahead],
+                                "height": seam_height["value"]})
             tally.kept("tangage")
         else:
             tally.rejected("tangage", res["error"])
 
     # 3. Roulis du montage : symétrie du contour du véhicule dans le bas des panoramas SD
-    mount_rolls = []
+    mount_rolls, mount_roll_detail = [], []
     for feat in picked:
         if len(mount_rolls) >= args.mount_photos:
             break
@@ -1121,11 +1145,12 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
             tally.rejected("roulis du montage", "contour illisible")
             continue
         mount_rolls.append(roll)
+        mount_roll_detail.append({"photo": feat["id"], "roll": round(float(roll), 3)})
         tally.kept("roulis du montage")
 
     # 4. Source secondaire : verticales non fragiles comparées au LiDAR HD (tangage et roulis par rapport à la route)
     d_pitches, d_rolls = [], []
-    for feat in picked:
+    for feat in ([] if only else picked):
         if len(d_pitches) >= args.target_vert:
             break
         slopes, reason = usable("verticales", feat)
@@ -1148,7 +1173,7 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
 
     rtk_step = max(1, len(all_feats) // 20)
     rtk_pts = []
-    for feat in all_feats[::rtk_step][:20]:
+    for feat in ([] if only else all_feats[::rtk_step][:20]):
         pos = _lonlat(feat)
         if pos is None:
             continue
@@ -1181,6 +1206,10 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
         "height_ranks": {r: par_by_rank.get(r, 0) for r in ("k+1", "k+2")},
         "pitch": _trimmed_stats(seam_pitches, 2),
         "seam_height": seam_height,
+        "seam_detail": seam_detail,
+        "mount_roll_detail": mount_roll_detail,
+        "parallax_detail": parallax_detail,
+        "slopes": {pid: [round(v, 3) for v in sl] for pid, (sl, _) in zones.items() if sl},
         "roll_mount": _trimmed_stats(mount_rolls, 2),
         "pitch_vert": _trimmed_stats(d_pitches, 2),
         "roll": _trimmed_stats(d_rolls, 2),
@@ -1191,7 +1220,7 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
     }
 
 
-CACHE_VERSION = 7
+CACHE_VERSION = 8
 CACHE_SETTINGS = ("max_photos", "target_vert", "parallax_pairs", "seam_photos", "mount_photos", "outline_photos", "max_seqs", "roll_share", "car_elev_min", "car_elev_max")
 
 
@@ -1501,6 +1530,24 @@ def print_report(by_date, reports, segments, missing_cols):
             why = ", ".join(f"{reason} : {n}" for reason, n in sorted(m["ecartes"].items(), key=lambda kv: -kv[1])) or "aucune"
             print(f"  - {measure} : {m['essais']} essai(s), {m['retenues']} retenu(s) ; écartés : {why}")
 
+    print("\n### Détail par photo")
+    for r in sorted(reports, key=lambda x: (x["date"], x.get("group", 1))):
+        tag = f"{r['date']} (g{r['group']})" if r.get("multi_vehicle_day") else r["date"]
+        print(f"- **{tag}**")
+        slopes = r.get("slopes") or {}
+
+        def sl(pid, slopes=slopes):
+            if pid not in slopes:
+                return "pente inconnue"
+            return f"pente en long {100 * math.tan(math.radians(slopes[pid][0])):+.1f} %, dévers {100 * math.tan(math.radians(slopes[pid][1])):+.1f} %"
+
+        for d in r.get("seam_detail") or []:
+            print(f"  - tangage `{d['photo']}` : {d['pitch']:+.3f}° (hauteur {d['height']:.3f} m ; {sl(d['photo'])} ; voisines {', '.join(d['voisines'])})")
+        for d in r.get("mount_roll_detail") or []:
+            print(f"  - roulis du montage `{d['photo']}` : {d['roll']:+.3f}°")
+        for d in r.get("parallax_detail") or []:
+            print(f"  - hauteur {d['rang']} `{d['photo']}` : {d['height']:.3f} m (voisine `{d['voisine']}`)")
+
     multi = [r for r in reports if r.get("multi_vehicle_day")]
     if multi:
         print("\n### Alertes multi-véhicules (discrimination par séquence)")
@@ -1526,7 +1573,7 @@ def parse_args(argv=None):
     p.add_argument("--max-photos", type=int, default=20, help="Photos échantillonnées par groupe")
     p.add_argument("--target-vert", type=int, default=8, help="Photos verticales non fragiles visées par groupe")
     p.add_argument("--parallax-pairs", type=int, default=36, help="Paires de parallaxe visées par groupe (photo suivante k+1 et celle d'après k+2)")
-    p.add_argument("--seam-photos", type=int, default=8, help="Photos principales visées par groupe pour le tangage sur les raccords")
+    p.add_argument("--seam-photos", type=int, default=30, help="Photos principales visées par groupe pour le tangage sur les raccords")
     p.add_argument("--mount-photos", type=int, default=8, help="Photos visées par groupe pour le roulis du montage (contour)")
     p.add_argument("--outline-photos", type=int, default=12, help="Photos SD par séquence pour la signature de couleur du véhicule")
     p.add_argument("--by-sequence", action="store_true", help="Génère des fiches avec le champ sequences même sans multi-véhicules")
@@ -1535,13 +1582,38 @@ def parse_args(argv=None):
     p.add_argument("--roll-share", type=float, default=calibration.LIDAR_ROLL_SHARE, help="Part du dévers en roulis")
     p.add_argument("--cache", default=str(DEFAULT_CACHE), help="Dossier de cache disque par journée")
     p.add_argument("--no-fetch", action="store_true", help="Relit uniquement le cache disque sans appel réseau")
+    p.add_argument("--photos", nargs="+", metavar="UUID", help="Ne mesure que ces photos (tangage des raccords, roulis du montage, parallaxe avec la suivante), sans filtre de zone ni cache, et imprime le détail")
     p.add_argument("--propose", help="Chemin JSON des propositions (ou '-' pour stdout)")
     return p.parse_args(argv)
+
+
+def run_photos(args, profiles):
+    """Mode `--photos` : ne mesure que ces photos (sans filtre de zone ni cache) et imprime le détail par photo."""
+    feats = []
+    for pid in args.photos:
+        data = _fetch_json(f"{args.api.rstrip('/')}/search?ids={pid}")
+        found = (data.get("features") or [])
+        if not found:
+            print(f"Photo {pid} introuvable", file=sys.stderr)
+            continue
+        feats.append(found[0])
+    if not feats:
+        return 1
+    host.decode_band = _decode_band
+    date = str((feats[0].get("properties") or {}).get("datetime") or "")[:10] or "photos"
+    grp = [{"id": "photos", "feats": feats, "signature": None, "sample_photo": feats[0]["id"], "camera_model": None}]
+    geoid_grid = geoid.Grid((ROOT / "donnees" / "fr_ign_RAF20.tif").read_bytes())
+    unit = _analyze_group(date, grp, 1, False, args, GeoRateLimiter(), geoid_grid, {}, load_reference_outlines(), profiles)
+    print_report({date: []}, [unit], [], [])
+    return 0
 
 
 def main(argv=None):
     args = parse_args(argv)
     profiles = web_profils.load_profiles()
+
+    if args.photos:
+        return run_photos(args, profiles)
 
     if args.no_fetch:
         cache_dir = Path(args.cache) / args.producer
