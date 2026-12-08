@@ -516,11 +516,11 @@ class Ponts:
             terrain = triangulation.RGE_ALTI_ERROR if source == "RGE ALTI" else triangulation.LIDAR_ERROR
             # Mesurée sur la séquence : tablier = altitude RTK moins (altitude RTK moins sol LiDAR) des photos voisines, le
             # biais vertical du GPS s'annule ; restent la dispersion de cette hauteur et le sol sous ces photos. Calée ou
-            # réglage : l'altitude RTK elle-même compte (VERIFIED_ACCURACY), avec l'incertitude de la hauteur
+            # réglage : l'altitude RTK elle-même compte (VERIFIED_VERTICAL_ACCURACY, dérive verticale), avec l'incertitude de la hauteur
             if camera_source == "séquence":
                 sigma = math.hypot(camera_error, triangulation.LIDAR_ERROR, terrain)
             else:
-                sigma = math.hypot(precision.VERIFIED_ACCURACY, camera_error, terrain)
+                sigma = math.hypot(precision.VERIFIED_VERTICAL_ACCURACY, camera_error, terrain)
             self._cache_put(self.falls, key, {
                 "text": f"Hauteur de chute max : {measures._num(best[0], 1)} m (±{measures._num(sigma, 1)} m), RTK",
                 "title": ("Plus grande hauteur entre le tablier (altitude GPS RTK moins hauteur de caméra) et le "
