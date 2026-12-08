@@ -457,29 +457,55 @@ const Choix = {
     // MapLibre redessine par window.requestAnimationFrame de la PAGE (map.triggerRepaint : « browser.frame » sans fenêtre
     // cible, le « window.requestAnimationFrame » est cherché à chaque appel, pas gardé au chargement). Page réduite ou cachée,
     // Chrome suspend ces rappels et la carte de la fenêtre détachée se figerait : tant que la carte est détachée, les appels
-    // passent par la fenêtre détachée quand la page n'est pas visible. Le rappel reçoit l'horloge de la PAGE (origine de temps
-    // différente de celle de l'autre fenêtre).
+    // passent par la fenêtre détachée quand la page n'est pas visible, et les rappels en attente sont reportés sur la fenêtre
+    // visible à chaque changement de visibilité. Le rappel reçoit l'horloge de la PAGE (origine de temps différente).
     function enveloppeRaf(win) {
       const natifRaf = window.requestAnimationFrame, natifCancel = window.cancelAnimationFrame;
-      const ids = new Map();  // identifiant propre -> [fenêtre source, identifiant natif]
+      const entrees = new Map();  // identifiant propre -> { source, natif, rappel }
       let compteur = 0;
+      const choisirSource = () => (!win.closed && document.visibilityState !== "visible" ? win : window);
+      const programmer = (source, appel) => (source === window ? natifRaf.call(window, appel) : source.requestAnimationFrame(appel));
+      const annuler = (entree) => {
+        if (entree.source === window) natifCancel.call(window, entree.natif);
+        else if (!entree.source.closed) entree.source.cancelAnimationFrame(entree.natif);
+      };
+      const demander = (id, rappel) => {
+        const source = choisirSource();
+        const appel = () => { entrees.delete(id); rappel(performance.now()); };
+        entrees.set(id, { source, natif: programmer(source, appel), rappel });
+      };
+      const migrer = () => {
+        const source = choisirSource();
+        for (const [id, entree] of [...entrees]) {
+          if (entree.source === source) continue;
+          annuler(entree);
+          demander(id, entree.rappel);
+        }
+      };
       window.requestAnimationFrame = (rappel) => {
-        const source = !win.closed && document.visibilityState !== "visible" ? win : window;
         const id = ++compteur;
-        const appel = () => { ids.delete(id); rappel(performance.now()); };
-        ids.set(id, [source, source === window ? natifRaf.call(window, appel) : source.requestAnimationFrame(appel)]);
+        demander(id, rappel);
         return id;
       };
       window.cancelAnimationFrame = (id) => {
-        const entree = ids.get(id);
+        const entree = entrees.get(id);
         if (!entree) return;
-        ids.delete(id);
-        if (entree[0] === window) natifCancel.call(window, entree[1]);
-        else if (!entree[0].closed) entree[0].cancelAnimationFrame(entree[1]);
+        entrees.delete(id);
+        annuler(entree);
       };
+      document.addEventListener("visibilitychange", migrer);
+      win.document.addEventListener("visibilitychange", migrer);  // disparaît avec la fenêtre
       return () => {
         window.requestAnimationFrame = natifRaf;
         window.cancelAnimationFrame = natifCancel;
+        document.removeEventListener("visibilitychange", migrer);
+        // La fenêtre se ferme : ses rappels en attente seraient perdus, ils repassent par la page
+        for (const [id, entree] of [...entrees]) {
+          if (entree.source === window) continue;
+          annuler(entree);
+          const appel = () => { entrees.delete(id); entree.rappel(performance.now()); };
+          entrees.set(id, { source: window, natif: natifRaf.call(window, appel), rappel: entree.rappel });
+        }
       };
     }
 
@@ -623,25 +649,23 @@ const Choix = {
       detachButton.classList.toggle("actif", detached);
     }
 
-    {
-      detachButton.type = "button";
-      detachButton.className = "detacher-carte";
-      detachButton.addEventListener("click", toggleMapWindow);
-      showDetached(false);
-      map.addControl({  // même étiquette que le zoom et l'échange des vues (voir resultats.js)
-        onAdd: () => {
-          (map.getContainer().querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group") || Object.assign(document.createElement("div"),
-            { className: "maplibregl-ctrl maplibregl-ctrl-group" })).append(detachButton);
-          return Object.assign(document.createElement("div"), { hidden: true });
-        },
-        onRemove: () => {},
-      }, "top-left");
-      $("#rattacher-carte").addEventListener("click", toggleMapWindow);
-      // Pas de carte détachée en mode mobile (bouton masqué par style.css) : si l'on y passe avec la carte détachée, elle revient dans la page
-      window.matchMedia("(orientation: portrait) and (max-width: 900px)").addEventListener("change", (event) => {
-        if (event.matches) etat.mapWindow?.close();  // pagehide : carte remise en place
-      });
-    }
+    detachButton.type = "button";
+    detachButton.className = "detacher-carte";
+    detachButton.addEventListener("click", toggleMapWindow);
+    showDetached(false);
+    map.addControl({  // même étiquette que le zoom et l'échange des vues (voir resultats.js)
+      onAdd: () => {
+        (map.getContainer().querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group") || Object.assign(document.createElement("div"),
+          { className: "maplibregl-ctrl maplibregl-ctrl-group" })).append(detachButton);
+        return Object.assign(document.createElement("div"), { hidden: true });
+      },
+      onRemove: () => {},
+    }, "top-left");
+    $("#rattacher-carte").addEventListener("click", toggleMapWindow);
+    // Pas de carte détachée en mode mobile (bouton masqué par style.css) : si l'on y passe avec la carte détachée, elle revient dans la page
+    window.matchMedia("(orientation: portrait) and (max-width: 900px)").addEventListener("change", (event) => {
+      if (event.matches) etat.mapWindow?.close();  // pagehide : carte remise en place
+    });
 
     // Bouton « Ici » (mode mobile, style.css) : centre la carte et la visionneuse sur la position du mobile
     const locateButton = Object.assign(document.createElement("button"), {
