@@ -74,6 +74,7 @@ class Check(unittest.TestCase):
         res = self.check(photos[0], FakeServices(photos))
         self.assertTrue(res["precise"])
         self.assertEqual(res["accuracy"], precision.VERIFIED_ACCURACY)
+        self.assertEqual(res["accuracy"], 0.15)  # dérive verticale RTK de ±10 à 15 cm (#88)
         self.assertAlmostEqual(res["height"], CAMERA, delta=0.03)
         self.assertLess(res["spread"], precision.MAX_SPREAD)
         self.assertFalse(precision.degraded(res))

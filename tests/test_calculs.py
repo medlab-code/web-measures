@@ -1330,7 +1330,7 @@ class ChuteTablier(unittest.TestCase):
     MNT LiDAR HD le contient (tablier classé sol : D114 sur le ruisseau de la Gironde, photo
     e375c98e-31c5-426a-ba93-c63ac344d675), sinon la demi-largeur type (la largeur BD TOPO n'est plus lue)."""
 
-    def fall(self, z):
+    def fall(self, z, source="séquence", error=0.05):
         lon, lat = 5.0, 47.0
         geo = lambda x, y: web_app.triangulation._geographic(x, y, lon, lat)
         chain = [{"line": [geo(0.0, -15.0), geo(0.0, 15.0)], "level": 1, "width": 7.0, "importance": "3",
@@ -1345,9 +1345,13 @@ class ChuteTablier(unittest.TestCase):
         calc = _chutes()
         calc._terrain = lambda points, done: done(
             [z(web_app.triangulation._local(p[0], p[1], lon, lat)[0]) for p in points], web_app.triangulation.LIDAR_NAME, None)
-        key = ("c", (0.0, 0.0), (1.9, "séquence", 0.05))
+        key = ("c", (0.0, 0.0), (1.9, source, error))
         calc._compute_fall(key, chain, {"collection": "c"}, lon, lat)
         return calc.falls[key]
+
+    def test_sigma_rtk_dérive_verticale(self):  # #88 : hauteur calée ou réglée, l'altitude RTK compte pour 0,15 m (0,10 m : « ±0,1 m »)
+        res = self.fall(lambda x: 100.0 if abs(x) <= 4.0 else 96.0, source="réglage", error=0.0)
+        self.assertIn("(±0,2 m), RTK", res["text"])
 
     def test_tablier_dans_le_mnt(self):  # tablier à 4 m de l'axe, rive à 0,5 m sous lui, chenal de 4 m étroit juste au-delà
         def z(x):

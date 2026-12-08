@@ -34,7 +34,7 @@ celle du GPS de la photo.
 
 ### 1.2 Position vérifiée (voyant RTK)
 
-Panoramax annonce souvent une précision générique. La séquence est jugée précise à **±0,10 m**
+Panoramax annonce souvent une précision générique. La séquence est jugée précise à **±0,15 m**
 si l'EXIF déclare 0,20 m ou moins. Sinon, il faut une position corrigée (`GPSDifferential`) et
 une hauteur de caméra constante sur les photos voisines (jusqu'à 20, à moins de 60 m). Cette
 hauteur vaut l'altitude GPS, convertie en NGF-IGN69 par la grille RAF20, moins le sol LiDAR HD.
@@ -421,7 +421,7 @@ qui se touchent à 1 m près forment un seul ouvrage.
 - **Hauteur** : la plus grande différence entre les deux. Incertitude : hauteur mesurée sur la
   séquence, le biais vertical du GPS s'annule (tablier = altitude moins (altitude moins sol)) et
   restent la dispersion de cette hauteur, le sol sous les photos et le terrain sous le pont ;
-  hauteur calée ou réglage, l'altitude RTK compte (0,10 m), avec l'incertitude de la hauteur
+  hauteur calée ou réglage, l'altitude RTK compte (0,15 m), avec l'incertitude de la hauteur
   (calage, ou 0,15 m pour le réglage). Au-dessus de l'eau, c'est le niveau de l'eau le jour du
   relevé LiDAR.
 
