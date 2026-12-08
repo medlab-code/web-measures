@@ -2074,7 +2074,8 @@ class Parcours(unittest.TestCase):
         along = (b[0] - a[0]) * math.sin(axis) + (b[1] - a[1]) * math.cos(axis)  # droite perpendiculaire à l'axe
         self.assertLess(abs(math.degrees(math.asin(along / math.hypot(b[0] - a[0], b[1] - a[1])))), 1.0)
         self.assertGreater(next(p[1] for p in line["points"] if p[0] == 3.0), 0)  # à droite : cap relatif positif
-        self.assertEqual(json.loads(self.app.nose_line())["d"], 4.5)  # défaut hors CD21
+        self.assertEqual(json.loads(self.app.nose_line())["d"], 5.0)  # défaut : 5 m devant la caméra
+        self.assertEqual(json.loads(self.app.nose_line())["d_min"], 4.5)  # butée près hors CD21
         self.assertIn("error", json.loads(App(lambda *args: None).nose_line()))  # sans photo
         host.install(**HOST)
 
@@ -2671,7 +2672,7 @@ class Parcours(unittest.TestCase):
         self.assertEqual((line["d_min"], line["d_max"], line["d"]), (4.5, 10.5, 9.0))  # sans suivante : nez + 6 m
         self.assertEqual(json.loads(self.app.nose_line(2.0))["d"], 4.5)  # plus près que le nez : butée
         self.assertEqual(json.loads(self.app.nose_line(99.0))["d"], 10.5)
-        self.assertEqual(json.loads(self.app.nose_line())["d"], 4.5)
+        self.assertEqual(json.loads(self.app.nose_line())["d"], 5.0)  # défaut : 5 m
         for x, yaw, pitch in line["points"][::60]:
             self.assertAlmostEqual(yaw, math.atan2(x, 9.0), delta=1e-5)
             self.assertAlmostEqual(pitch, -math.atan(self.CAMERA / math.hypot(x, 9.0)), delta=1e-5)

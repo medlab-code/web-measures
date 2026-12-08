@@ -14,6 +14,7 @@ NOSE_STEP = 0.05  # m : pas des points de la droite
 NOSE_REACH = 12.0  # m : de part et d'autre du droit de la caméra
 NOSE_DISTANCE = {1.93: 4.4, 2.07: 4.8}  # m : capot du CD21 (visible à 4,1 m et 4,5 m, src/dessus.js OUTLINES) plus 0,3 m
 NOSE_DISTANCE_DEFAULT = 4.5  # m : autres véhicules
+NOSE_START = 5.0  # m : distance de la droite à son affichage (sans distance choisie), ramenée dans les butées si besoin
 NOSE_OVERLAP = 1.0  # m : recouvrement au-delà de la photo suivante, butée lointaine de la droite glissée en profondeur
 NOSE_FAR_DEFAULT = 6.0  # m : butée lointaine au-delà du nez quand la photo suivante n'est pas connue (écart de 5 m et recouvrement de 1 m)
 NOSE_GROUND_STEP = 0.5  # m : pas des points où le relief est lu (pas du MNT LiDAR HD), interpolé linéairement entre eux
@@ -275,7 +276,7 @@ class Largeur:
                 "ecart_roulis": None if got["d_roll"] is None else round(got["d_roll"], 2)}
 
     def nose_line(self, distance=None, rotation=0.0, relief=True):
-        """JSON de la droite au sol à `distance` m devant la caméra (None ou 0 : au-delà du capot, NOSE_DISTANCE ; sinon bornée par _nose_range, rendue
+        """JSON de la droite au sol à `distance` m devant la caméra (None ou 0 : NOSE_START, 5 m, ramenée dans les butées ; sinon bornée par _nose_range, rendue
         dans `d`, `d_min` et `d_max` : glissement de la droite en profondeur), perpendiculaire
         à l'axe de la séquence à l'endroit de la droite (_nose_axis_at) : {d, virage (écart en degrés entre l'axe à la photo et à la droite, si > 3°, pas affiché), lonlat: [[lon, lat] à -NOSE_REACH, [lon, lat] à +NOSE_REACH] (position recalée de la photo), hauteur, hauteur_source, sigma_h, roulis_campagne, inclinaison_source (_nose_tilt : vue du dessus, clics, verticales, verticales (seuil élargi), lidar, roulis par défaut de la campagne, aucune), inclinaison_sigma (degrés ou None), inclinaison_en_calcul (verticales pas encore arrivées : droite refaite à leur arrivée), points: [[décalage en m (positif à
         droite de l'axe de la droite), yaw, pitch]]} (radians, repère de la photo affichée), de -NOSE_REACH à +NOSE_REACH tous les
@@ -296,7 +297,7 @@ class Largeur:
         height, source, sigma = self._nose_height(item)
         mount = self.app.pose._fleet_mount(item)
         d_min, d_max = self._nose_range(mount)
-        d = min(max(float(distance), d_min), d_max) if distance else d_min
+        d = min(max(float(distance or NOSE_START), d_min), d_max)
         roll = round(self.app.pose._roll_default(item, item.get("id")), 2)  # roulis par défaut du véhicule (positif : à droite)
         tilt_source, tilt_sigma = self._nose_tilt()
         axis = self._nose_axis()  # cap de la caméra : le centre de la droite est à d devant

@@ -140,7 +140,7 @@ const Largeur = {
     let active = false, raw = null, line = null;  // raw : dernière réponse de nose_line (texte), line : son contenu
     let photoId = null;
     let handles = { gauche: -FALLBACK, droit: FALLBACK }, moved = { gauche: false, droit: false };
-    let depth = null;  // m : distance de la droite devant la caméra (null : au nez, d_min)
+    let depth = null;  // m : distance de la droite devant la caméra (null : 5 m par défaut, NOSE_START en Python, dans les butées)
     let rotation = 0, keep = false;  // rotation (degrés, positif = sens trigonométrique vu du dessus), keep : droite gardée affichée pendant la relecture du relief
     let frame = null;  // image d'animation en attente (recalcul de la droite pendant la rotation)
     let ghost = null;  // droite d'avant le glissement de rotation : points [yaw, pitch], gardée en pointillés pendant le glissement
