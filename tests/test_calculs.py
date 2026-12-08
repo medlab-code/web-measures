@@ -216,6 +216,14 @@ class VueDessus(unittest.TestCase):
             self.assertEqual(a._roll_defect(photo(producer, date)), 0.0)
         self.assertEqual(a._roll_defect({}), 0.0)  # sans producteur ni date
 
+    def test_contours_connus_egaux_aux_cles_de_vehicle_outlines(self):
+        """KNOWN_OUTLINES (py/web_profils.py) = clés de VEHICLE_OUTLINES (src/dessus-terrain.js) ; contour inconnu refusé."""
+        src = (Path(__file__).resolve().parent.parent / "src" / "dessus-terrain.js").read_text(encoding="utf-8")
+        block = re.search(r"VEHICLE_OUTLINES\s*=\s*\{([^}]*)\}", src).group(1)
+        self.assertEqual(set(web_profils.KNOWN_OUTLINES), set(re.findall(r'"([^"]+)"\s*:', block)))
+        profile = web_profils.CAMPAIGN_PROFILES[0]
+        self.assertTrue(any("contour inconnu" in p for p in web_profils.check_profiles([dict(profile, outline="captur")])))
+
     def test_profils_de_campagne(self):
         """Table des profils datés (#70) : valide ; contrôle qui détecte champ manquant et chevauchement ; profil par producteur et date
         (Renault Clio 5 blanche jusqu'au 23/06/2025, Renault Captur bleu du 24/06 au 09/07, Renault Captur bicolore dès le 10/07, Renault Clio 5 blanche 2026) ; rien ailleurs (#75)."""

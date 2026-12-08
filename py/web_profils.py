@@ -17,7 +17,7 @@ Champs d'une fiche :
 - pitch, pitch_sigma : défaut de tangage de la caméra par rapport à la route (degrés ; convention de la réglette de tangage de la vue du
   dessus : positif = caméra relevée vers l'avant) et son incertitude (degrés) ; None (tous deux) : inconnu, rien appliqué. Appliqué
   seulement faute de tangage lu (raccords, verticales, clics, réglage à la main) : voir web_pose._pitch_default ;
-- outline : contour du véhicule masqué dans la vue du dessus (clé de OUTLINES, src/dessus.js) : un par véhicule, pas par hauteur (#76) ;
+- outline : contour du véhicule masqué dans la vue du dessus (clé de VEHICLE_OUTLINES, src/dessus-terrain.js ; KNOWN_OUTLINES) : un par véhicule, pas par hauteur (#76) ;
 - method, provenance : comment les valeurs ont été obtenues, d'où elles viennent."""
 
 import json
@@ -25,6 +25,8 @@ from pathlib import Path
 
 FLEET_PRODUCER = "8f943f10-a781-4e03-a18c-de035be6f6f8"  # CD21 : imajbox sur Renault Clio 5 puis Renault Captur
 PROFILES_FILE = "donnees/profils-campagnes.json"
+
+KNOWN_OUTLINES = ("clio5-blanche", "captur-bleu", "captur-bicolore")  # clés de VEHICLE_OUTLINES (src/dessus-terrain.js), vérifié par un test
 
 HEIGHT_SIGMA_DEFAULT = 0.04  # m : incertitude de la hauteur d'un véhicule sans profil à lire (producteur sans fiche)
 ROLL_SIGMA_DEFAULT = 1.0  # degrés : dispersion du roulis d'une photo à l'autre sans profil (docs/BIRDEYE.md : ±1°)
@@ -59,6 +61,8 @@ def check_profiles(profiles):
         seen.add(p.get("id"))
         if (p.get("pitch") is None) != (p.get("pitch_sigma") is None):
             problems.append(f"{name} : pitch et pitch_sigma vont ensemble (tous deux renseignés, ou tous deux None)")
+        if p.get("outline") is not None and p["outline"] not in KNOWN_OUTLINES:
+            problems.append(f"{name} : contour inconnu ({p['outline']}), attendu l'un de {', '.join(KNOWN_OUTLINES)}")
         if not missing and p["first"] >= p["end"]:
             problems.append(f"{name} : le premier jour ({p['first']}) n'est pas avant la fin ({p['end']})")
         seqs = p.get("sequences")

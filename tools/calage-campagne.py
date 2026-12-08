@@ -11,6 +11,15 @@ Calcule par journée pour un producteur Panoramax (CD21 par défaut) :
 3. signature visuelle du véhicule dans le bas des panoramas SD (couleur carrosserie, contour, asymétrie) ;
 4. contrôle indicatif ``RTK − sol LiDAR HD`` (simple témoin comparatif, sujet à dérive RTK, voir #88).
 
+Limites assumées : aucune valeur n'est inventée. Une grandeur sans mesure dans un segment (hauteur, roulis, tangage) reprend
+la valeur et l'incertitude de la fiche existante qui couvre le segment, ou, sans fiche, une valeur par défaut à incertitude
+large (hauteur 1,95 ± 0,10 m, roulis 0 ± 1,5°) ou un tangage inconnu ; la fiche le dit dans `method`, liste les grandeurs
+dans `unmeasured` et l'outil avertit sur stderr. Les paires de parallaxe sans verticales mesurées utilisent les pentes LiDAR HD
+sous la photo et le tangage et le roulis du profil existant (`expected_up`), jamais caméra de niveau ni sol plat ; sans pente,
+la paire est écartée. Le nom de contour proposé est une clé de VEHICLE_OUTLINES (src/dessus-terrain.js) ; si deux véhicules
+partagent le contour (Captur bleu ou bicolore), il est laissé à l'auteur. Par défaut, toutes les séquences de chaque journée
+sont analysées (`--max-seqs 0`), avec la pagination des photos ; le cache d'une journée garde les réglages qui changent le résultat.
+
 Puis détecte les ruptures (hauteur, tangage, roulis, couleur, contour) et génère des propositions de
 fiches ``donnees/profils-campagnes.json`` validées par ``web_profils.check_profiles``.
 
@@ -77,7 +86,6 @@ MIN_GAP_GEOPF = 0.30  # s entre deux requêtes Géoplateforme (< 5 req/s)
 BREAK_HEIGHT_M = 0.08
 BREAK_PITCH_DEG = 0.45
 BREAK_ROLL_DEG = 0.60
-BREAK_COLOR_RGB = 30.0  # conservé pour compatibilité ; la comparaison utilise la chrominance (BREAK_CHROMA)
 BREAK_CHROMA = 0.06  # distance de chrominance (r/s, g/s, b/s) : insensible à l'ombre et au soleil
 BREAK_OUTLINE_DEG = 1.8
 OUTLINE_WARN_DEG = 1.5
@@ -221,25 +229,52 @@ _REF_OUTLINES_CACHE = None
 
 
 def load_reference_outlines():
-    """Lit OUTLINES (1.93 -> clio5-blanche, 2.07 -> captur) dans src/dessus-terrain.js et sous-échantillonne à 32 secteurs."""
+    """Lit OUTLINES (classes « 1.93 » et « 2.07 » : hauteur du véhicule) dans src/dessus-terrain.js et les sous-échantillonne
+    à 32 secteurs. Les références gardent un nom de classe : le nom de contour d'une fiche (clé de VEHICLE_OUTLINES) se choisit
+    ensuite par `outline_names_for`."""
     global _REF_OUTLINES_CACHE
     if _REF_OUTLINES_CACHE is not None:
         return _REF_OUTLINES_CACHE
     src = (ROOT / "src" / "dessus-terrain.js").read_text(encoding="utf-8")
     refs = {}
-    for key, label in (("1.93", "clio5-blanche"), ("2.07", "captur")):
+    for key in ("1.93", "2.07"):
         m = re.search(rf"{re.escape(key)}:\s*\[([^\]]+)\]", src)
         if m:
             vals = [float(v.strip()) for v in m.group(1).split(",") if v.strip()]
             if len(vals) >= 32:
                 step = len(vals) / 32
-                refs[label] = [round(vals[int(k * step)], 2) for k in range(32)]
+                refs[key] = [round(vals[int(k * step)], 2) for k in range(32)]
     _REF_OUTLINES_CACHE = refs
     return refs
 
 
+def load_vehicle_outlines(src=None):
+    """Clés de VEHICLE_OUTLINES (src/dessus-terrain.js) -> classe de contour (« 1.93 », « 2.07 »), lues par expression régulière."""
+    if src is None:
+        src = (ROOT / "src" / "dessus-terrain.js").read_text(encoding="utf-8")
+    block = re.search(r"VEHICLE_OUTLINES\s*=\s*\{([^}]*)\}", src)
+    if not block:
+        return {}
+    return {name: cls for name, cls in re.findall(r'"([^"]+)"\s*:\s*OUTLINES\[([\d.]+)\]', block.group(1))}
+
+
+def outline_names_for(cls, existing=None, vehicle_outlines=None):
+    """(nom de contour, remarque) pour la classe de contour `cls` : la clé de VEHICLE_OUTLINES si elle est seule, sinon celle de la
+    fiche existante si elle est de cette classe ; (None, remarque) si le choix revient à l'auteur ; (None, None) sans classe."""
+    vo = load_vehicle_outlines() if vehicle_outlines is None else vehicle_outlines
+    names = [n for n, c in vo.items() if c == cls]
+    if not cls or not names:
+        return None, None
+    if len(names) == 1:
+        return names[0], None
+    current = (existing or {}).get("outline")
+    if current in names:
+        return current, None
+    return None, f"contour {cls.replace('.', ',')} m : {' ou '.join(names)}, à choisir"
+
+
 def match_outline(outline, refs=None):
-    """Compare un contour (32 élévations) aux contours de référence et renvoie {name, diff_deg, alert}."""
+    """Compare un contour (32 élévations) aux contours de référence et renvoie {name (classe « 1.93 » ou « 2.07 »), diff_deg, alert}."""
     refs = load_reference_outlines() if refs is None else refs
     if not outline or not refs:
         return None
@@ -495,7 +530,6 @@ def vehicle_signature(sd_bytes_list, elev_color_min=-40.0, elev_color_max=-29.0,
     outline = [round(max(outline_raw[k], outline_raw[(32 - k) % 32]), 2) for k in range(32)]
     return {
         "n": n,
-        "color_rgb": hood_rgb,
         "hood_rgb": hood_rgb,
         "roof_rgb": roof_rgb,
         "outline": outline,
@@ -565,7 +599,7 @@ def _aggregate_signatures(sigs, refs=None):
     valid = [s for s in sigs if s]
     if not valid:
         return None
-    hoods = [s.get("hood_rgb") or s.get("color_rgb") for s in valid if s.get("hood_rgb") or s.get("color_rgb")]
+    hoods = [s["hood_rgb"] for s in valid if s.get("hood_rgb")]
     roofs = [s.get("roof_rgb") for s in valid if s.get("roof_rgb")]
     outlines = [s.get("outline") for s in valid if s.get("outline")]
     asyms = [s.get("asymmetry") for s in valid if s.get("asymmetry") is not None]
@@ -575,7 +609,6 @@ def _aggregate_signatures(sigs, refs=None):
     asym = round(float(statistics.median(asyms)), 2) if asyms else 0.0
     return {
         "n": sum(s.get("n", 0) for s in valid),
-        "color_rgb": hood_rgb,
         "hood_rgb": hood_rgb,
         "roof_rgb": roof_rgb,
         "outline": outline,
@@ -600,8 +633,33 @@ def _trimmed_stats(vals, unit_digits=2):
     }
 
 
-def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_cache, refs):
+def expected_up(slopes, heading, profile, roll_share):
+    """Verticale vraie attendue (repère de la photo) pour une photo sans verticales mesurées : pentes LiDAR HD `slopes`
+    (pente en long, dévers) et profil de campagne existant (tangage, roulis). Convention du cœur (`tilt_components`) :
+    avant = pente en long + tangage du profil ; droite = roulis du dévers (`lidar_roll`) + (0 - roulis du profil), le roulis du
+    profil étant positif véhicule penché à droite (`web_pose.roulis_vehicule_depuis_camera`). Sans profil : tangage et roulis 0."""
+    pitch, _ = web_profils.pitch_of(profile)
+    roll_profile = float((profile or {}).get("roll") or 0.0)
+    forward = slopes[0] + pitch
+    right = calibration.lidar_roll(slopes[1], roll_share) + (0.0 - roll_profile)
+    return calibration.up_from_components(forward, right, heading)
+
+
+def fetch_sequence_items(api, collection_id, page_limit=500):
+    """Toutes les photos d'une séquence : `/collections/{id}/items?limit=100`, en suivant les liens `next` (pagination)."""
+    url = f"{api.rstrip('/')}/collections/{collection_id}/items?limit=100"
+    feats, seen = [], set()
+    while url and url not in seen and len(seen) < page_limit:
+        seen.add(url)
+        data = _fetch_json(url)
+        feats.extend(data.get("features") or [])
+        url = next((lk.get("href") for lk in (data.get("links") or []) if lk.get("rel") == "next"), None)
+    return feats
+
+
+def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_cache, refs, profiles=None):
     """Calcule verticales+LiDAR, parallaxe et RTK−sol pour un groupe homogène de séquences d'une journée."""
+    profiles = web_profils.CAMPAIGN_PROFILES if profiles is None else profiles
     all_feats = [f for entry in grp for f in entry["feats"]]
     if not all_feats:
         return None
@@ -659,7 +717,7 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
             if all(feat["id"] != r[0]["id"] for r in pair_candidates):
                 hd = metadata.item_heading(feat)
                 if hd is not None:
-                    pair_candidates.append((feat, None, (0.0, 0.0), hd))
+                    pair_candidates.append((feat, None, None, hd))
             if len(pair_candidates) >= args.parallax_pairs:
                 break
 
@@ -675,15 +733,29 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
         h2 = metadata.item_heading(f2)
         if h2 is None:
             continue
-        up2 = None
         if up1 is not None:
             hd2_href = ((f2.get("assets") or {}).get("hd") or {}).get("href")
             if not hd2_href:
                 continue
             est2 = autotilt.estimate(_fetch_bytes(hd2_href, timeout=60), h2)
-            if not est2:
+            if not est2 or est2.get("fragile"):
                 continue
             up2 = est2["up"]
+        else:
+            # Pas de verticales mesurées : ni caméra de niveau ni sol plat. Pentes LiDAR HD sous la photo 1, tangage et roulis
+            # du profil existant ; sans pentes, la paire est écartée.
+            lon1, lat1 = (float(v) for v in feat["geometry"]["coordinates"][:2])
+            pts = calibration.lidar_points(lon1, lat1, h1, calibration.LIDAR_GRID)
+            z_grid = precision._ground(_fetch_json_geo(geo, precision.lidar_url(pts, precision.LIDAR_RESOURCE)))
+            slopes1 = calibration.lidar_slopes(z_grid, calibration.LIDAR_GRID) if z_grid else None
+            if not slopes1:
+                print(f"Parallaxe : paire écartée (pas de pente LiDAR HD sous {feat['id']})", file=sys.stderr)
+                continue
+            profile = web_profils.profile_of(feat, profiles)
+            if profile is None or profile.get("pitch") is None:
+                print(f"Parallaxe : {feat['id']} sans profil ou sans tangage connu : tangage 0 supposé", file=sys.stderr)
+            up1 = expected_up(slopes1, h1, profile, args.roll_share)
+            up2 = expected_up(slopes1, h2, profile, args.roll_share)
         b1, b2 = get_sd(feat), get_sd(f2)
         if not b1 or not b2:
             continue
@@ -741,13 +813,40 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
     }
 
 
-def analyze_day(date, col_infos, args, geo, geoid_grid):
+CACHE_VERSION = 5
+CACHE_SETTINGS = ("max_photos", "target_vert", "parallax_pairs", "outline_photos", "max_seqs", "roll_share", "car_elev_min", "car_elev_max")
+
+
+def cache_settings(args):
+    """Réglages qui changent le résultat d'une journée : enregistrés avec le cache, comparés à la relecture."""
+    return {k: getattr(args, k) for k in CACHE_SETTINGS}
+
+
+def load_day_cache(cache_file, args):
+    """(groupes, message) du cache d'une journée : groupes None si absent, d'une autre version ou calculé avec d'autres réglages
+    (le message le dit) ; avec `--no-fetch`, des réglages différents ne bloquent pas la relecture (message seul)."""
+    if not cache_file.exists():
+        return None, None
+    cached = json.loads(cache_file.read_text(encoding="utf-8"))
+    if cached.get("version") != CACHE_VERSION:
+        return None, "cache d'une autre version, recalcul"
+    old, new = cached.get("settings") or {}, cache_settings(args)
+    diff = sorted(k for k in new if old.get(k) != new[k])
+    if diff and not args.no_fetch:
+        return None, f"réglages différents du cache ({', '.join(diff)}), recalcul"
+    if diff:
+        return cached.get("groups") or [], f"réglages différents du cache ({', '.join(diff)}), cache relu tel quel (--no-fetch)"
+    return cached.get("groups") or [], None
+
+
+def analyze_day(date, col_infos, args, geo, geoid_grid, profiles=None):
     """Analyse chaque séquence d'une journée, regroupe par véhicule et calcule les métriques par groupe."""
     cache_file = Path(args.cache) / args.producer / f"{date}.json"
-    if cache_file.exists():
-        cached = json.loads(cache_file.read_text(encoding="utf-8"))
-        if cached.get("version") == 4:
-            return cached.get("groups") or []
+    groups, message = load_day_cache(cache_file, args)
+    if message:
+        print(f"{date} : {message}", file=sys.stderr)
+    if groups is not None:
+        return groups
     if args.no_fetch:
         return []
 
@@ -763,10 +862,10 @@ def analyze_day(date, col_infos, args, geo, geoid_grid):
         return sd_cache[pid]
 
     seq_cols = col_infos if args.max_seqs <= 0 else col_infos[:args.max_seqs]
+    skipped = [c["id"] for c in col_infos[len(seq_cols):]]
     seq_entries = []
     for c in seq_cols:
-        d = _fetch_json(f"{args.api.rstrip('/')}/collections/{c['id']}/items?limit=100")
-        feats = d.get("features") or []
+        feats = fetch_sequence_items(args.api, c["id"])
         if not feats:
             continue
         step_sig = max(1, len(feats) // max(args.outline_photos, 1))
@@ -786,14 +885,17 @@ def analyze_day(date, col_infos, args, geo, geoid_grid):
 
     clusters = cluster_day_sequences(seq_entries)
     multi = len(clusters) > 1
+    if multi and skipped:
+        print(f"{date} : plusieurs véhicules détectés mais {len(skipped)} séquence(s) non analysée(s) (--max-seqs {args.max_seqs}), "
+              f"elles retomberaient sur la fiche de la période : {', '.join(skipped)}", file=sys.stderr)
     groups = []
     for g_idx, grp in enumerate(clusters, 1):
-        unit = _analyze_group(date, grp, g_idx, multi, args, geo, geoid_grid, sd_cache, refs)
+        unit = _analyze_group(date, grp, g_idx, multi, args, geo, geoid_grid, sd_cache, refs, profiles)
         if unit:
             groups.append(unit)
 
     cache_file.parent.mkdir(parents=True, exist_ok=True)
-    cache_file.write_text(json.dumps({"version": 4, "date": date, "groups": groups}, ensure_ascii=False, indent=2), encoding="utf-8")
+    cache_file.write_text(json.dumps({"version": CACHE_VERSION, "date": date, "settings": cache_settings(args), "groups": groups}, ensure_ascii=False, indent=2), encoding="utf-8")
     return groups
 
 
@@ -819,8 +921,8 @@ def detect_break(prev_day, cur_day):
     r1 = (cur_day.get("roll") or {}).get("med")
     if r0 is not None and r1 is not None and abs(r1 - r0) >= BREAK_ROLL_DEG:
         reasons.append(f"roulis ({r0:+.2f}° -> {r1:+.2f}°)")
-    c0 = (prev_day.get("signature") or {}).get("hood_rgb") or (prev_day.get("signature") or {}).get("color_rgb")
-    c1 = (cur_day.get("signature") or {}).get("hood_rgb") or (cur_day.get("signature") or {}).get("color_rgb")
+    c0 = (prev_day.get("signature") or {}).get("hood_rgb")
+    c1 = (cur_day.get("signature") or {}).get("hood_rgb")
     if c0 and c1 and chroma_distance(c0, c1) >= BREAK_CHROMA:
         reasons.append("couleur véhicule")
     rf0 = (prev_day.get("signature") or {}).get("roof_rgb")
@@ -863,8 +965,27 @@ def segment_days(day_reports):
     return segments
 
 
-def build_proposals(segments, producer, vehicle="Véhicule à identifier", camera="caméra 360°", outline=None, by_sequence=False):
-    """Génère des fiches candidates conformes à `donnees/profils-campagnes.json` et validées par `check_profiles`."""
+def _fallback(cover, name, label, default, default_sigma, unmeasured, notes):
+    """(valeur, sigma) d'une grandeur sans mesure : celles de la fiche `cover` si elle la donne, sinon la valeur par défaut à
+    incertitude large ; ajoute `name` à `unmeasured` et la phrase pour `method` à `notes`."""
+    unmeasured.append(name)
+    accord = "e" if label == "hauteur" else ""
+    if cover is not None and cover.get(name) is not None:
+        notes.append(f"{label} non mesuré{accord} : reprise de la fiche {cover['id']}")
+        return float(cover[name]), float(cover[f"{name}_sigma"])
+    notes.append(f"{label} non mesuré{accord} : valeur par défaut")
+    return default, default_sigma
+
+
+def build_proposals(segments, producer, vehicle="Véhicule à identifier", camera="caméra 360°", outline=None, by_sequence=False, existing=None,
+                    vehicle_outlines=None):
+    """Génère des fiches candidates conformes à `donnees/profils-campagnes.json` et validées par `check_profiles`.
+
+    Aucune valeur inventée : une grandeur (hauteur, roulis, tangage) sans mesure dans le segment reprend la valeur et l'incertitude
+    de la fiche `existing` qui couvre le segment (dite dans `method`) ; sans fiche, une valeur par défaut à incertitude large
+    (hauteur ±0,10 m, roulis ±1,5°) ou un tangage inconnu (None). Les grandeurs non mesurées sont listées dans `unmeasured`
+    et signalées sur stderr."""
+    existing = web_profils.CAMPAIGN_PROFILES if existing is None else existing
     proposals = []
     for idx, seg in enumerate(segments, 1):
         days = seg["days"]
@@ -875,12 +996,31 @@ def build_proposals(segments, producer, vehicle="Véhicule à identifier", camer
         rs = [d["roll"]["med"] for d in days if (d.get("roll") or {}).get("med") is not None]
         r_stds = [d["roll"]["std"] for d in days if (d.get("roll") or {}).get("std") is not None]
 
-        height = round(float(statistics.median(hs)), 2) if hs else 1.95
-        height_sigma = round(max(0.04, float(statistics.median(h_stds)) if h_stds else 0.05), 2)
-        pitch = round(float(statistics.median(ps)), 2) if ps else None
-        pitch_sigma = round(max(0.25, float(statistics.median(p_stds)) if p_stds else 0.3), 2) if pitch is not None else None
-        roll = round(float(statistics.median(rs)), 2) if rs else 0.0
-        roll_sigma = round(max(0.3, float(statistics.median(r_stds)) if r_stds else 0.5), 2)
+        seqs = sorted({s for d in days for s in (d.get("sequences") or [])})
+        first_seq = next((s for s in (days[0].get("sequences") or []) if s), None)
+        cover = web_profils.profile_of({"collection": first_seq, "providers": [{"id": producer}],
+                                        "properties": {"datetime": f"{days[0]['date']}T12:00:00Z"}}, existing)
+        unmeasured, notes = [], []
+
+        if hs:
+            height = round(float(statistics.median(hs)), 2)
+            height_sigma = round(max(0.04, float(statistics.median(h_stds)) if h_stds else 0.05), 2)
+        else:
+            height, height_sigma = _fallback(cover, "height", "hauteur", 1.95, 0.10, unmeasured, notes)
+        if rs:
+            roll = round(float(statistics.median(rs)), 2)
+            roll_sigma = round(max(0.3, float(statistics.median(r_stds)) if r_stds else 0.5), 2)
+        else:
+            roll, roll_sigma = _fallback(cover, "roll", "roulis", 0.0, 1.5, unmeasured, notes)
+        if ps:
+            pitch = round(float(statistics.median(ps)), 2)
+            pitch_sigma = round(max(0.25, float(statistics.median(p_stds)) if p_stds else 0.3), 2)
+        elif cover is not None and cover.get("pitch") is not None:
+            pitch, pitch_sigma = _fallback(cover, "pitch", "tangage", None, None, unmeasured, notes)
+        else:
+            unmeasured.append("pitch")
+            notes.append("tangage non mesuré : laissé inconnu")
+            pitch = pitch_sigma = None
 
         witnesses = []
         for d in days:
@@ -888,11 +1028,13 @@ def build_proposals(segments, producer, vehicle="Véhicule à identifier", camer
             if len(witnesses) >= 2:
                 break
 
-        seqs = sorted({s for d in days for s in (d.get("sequences") or [])})
         use_seqs = bool(seqs and (by_sequence or any(d.get("multi_vehicle_day") for d in days)))
         models = sorted({d["camera_model"] for d in days if d.get("camera_model")})
         matches = [((d.get("signature") or {}).get("outline_match") or {}) for d in days]
         matched = next((m.get("name") for m in matches if m.get("name") and not m.get("alert")), None)
+        outline_name, outline_note = (outline, None) if outline else outline_names_for(matched, cover, vehicle_outlines)
+        if outline_note:
+            notes.append(outline_note)
 
         entry = {
             "id": f"{producer[:8]}-{seg['first']}-p{idx}",
@@ -912,6 +1054,7 @@ def build_proposals(segments, producer, vehicle="Véhicule à identifier", camer
                 f"calage automatique ({len(days)} u., tools/calage-campagne.py) : "
                 "parallaxe sur plan LiDAR HD (hauteur), verticales non fragiles vs LiDAR HD G5x16 (tangage, roulis), "
                 "vérification contour & couleur par séquence"
+                + "".join(f" ; {n}" for n in notes)
             ),
             "provenance": (
                 f"du {seg['first']} au {days[-1]['date']}, photos témoins : "
@@ -920,8 +1063,12 @@ def build_proposals(segments, producer, vehicle="Véhicule à identifier", camer
         }
         if use_seqs:
             entry["sequences"] = seqs
-        if outline or matched:
-            entry["outline"] = outline or matched
+        if outline_name:
+            entry["outline"] = outline_name
+        if unmeasured:
+            entry["unmeasured"] = unmeasured
+            print(f"Avertissement : {entry['id']} : non mesuré ({', '.join(unmeasured)}), "
+                  f"voir « method » : {' ; '.join(notes)}", file=sys.stderr)
         proposals.append(entry)
 
     problems = web_profils.check_profiles(proposals)
@@ -948,7 +1095,7 @@ def print_report(by_date, reports, segments, missing_cols):
         ro = f"{r['roll']['med']:+.2f}° ±{r['roll']['std']:.2f}" if r.get("roll") else "—"
         m = (r.get("signature") or {}).get("outline_match")
         out_str = f"{m['name']} ({m['diff_deg']:.1f}°{' !' if m.get('alert') else ''})" if m else "—"
-        hood = (r.get("signature") or {}).get("hood_rgb") or (r.get("signature") or {}).get("color_rgb")
+        hood = (r.get("signature") or {}).get("hood_rgb")
         roof = (r.get("signature") or {}).get("roof_rgb")
         fmt_rgb = lambda c: ",".join(str(round(v)) for v in c) if c else "—"
         col = f"{fmt_rgb(hood)} / {fmt_rgb(roof)}"
@@ -977,7 +1124,7 @@ def parse_args(argv=None):
     p.add_argument("--from", dest="date_from", help="Première date incluse (AAAA-MM-JJ)")
     p.add_argument("--to", dest="date_to", help="Dernière date incluse (AAAA-MM-JJ)")
     p.add_argument("--days", nargs="+", help="Liste explicite de journées (AAAA-MM-JJ)")
-    p.add_argument("--max-seqs", type=int, default=12, help="Nombre maximal de séquences analysées par journée (0 = toutes)")
+    p.add_argument("--max-seqs", type=int, default=0, help="Nombre maximal de séquences analysées par journée (0 = toutes)")
     p.add_argument("--max-photos", type=int, default=14, help="Photos échantillonnées par groupe")
     p.add_argument("--target-vert", type=int, default=8, help="Photos verticales non fragiles visées par groupe")
     p.add_argument("--parallax-pairs", type=int, default=6, help="Paires de parallaxe visées par groupe")
@@ -1028,13 +1175,13 @@ def main(argv=None):
     geo = GeoRateLimiter()
     reports = []
     for d in selected:
-        reports.extend(analyze_day(d, by_date.get(d, []), args, geo, geoid_grid))
+        reports.extend(analyze_day(d, by_date.get(d, []), args, geo, geoid_grid, profiles))
 
     segments = segment_days(reports)
     print_report(by_date or {d: [] for d in dates}, reports, segments, missing_cols)
 
     if args.propose and segments:
-        proposals = build_proposals(segments, args.producer, by_sequence=args.by_sequence)
+        proposals = build_proposals(segments, args.producer, by_sequence=args.by_sequence, existing=profiles)
         text = json.dumps({"version": 1, "profiles": proposals}, ensure_ascii=False, indent=2)
         if args.propose == "-":
             print("\n### Propositions JSON\n" + text)
