@@ -60,7 +60,7 @@ def wfs_url(cell):
 
 def parse_sections(data):
     """Tronçons d'une réponse WFS (GeoJSON) : liste de dicts line ([(lon, lat)]), name, level
-    (position par rapport au sol : 1 ou plus sur un pont, -1 en tunnel), drivable (voie carrossable ouverte, ni privée,
+    (position par rapport au sol : 1 ou plus sur un pont, -1 en tunnel), nature (nature BD TOPO du tronçon, ou None), drivable (voie carrossable ouverte, ni privée,
     ni chemin d'après son nom s'il n'a pas de numéro)."""
     out = []
     for feat in (data or {}).get("features") or []:
@@ -82,7 +82,7 @@ def parse_sections(data):
             except (TypeError, ValueError, IndexError):
                 continue
             if len(pts) >= 2:
-                out.append({"line": pts, "name": str(name), "level": level,
+                out.append({"line": pts, "name": str(name), "level": level, "nature": props.get("nature"),
                             "drivable": props.get("nature") in DRIVABLE_NATURES and not props.get("prive")
                             and props.get("acces_vehicule_leger") not in CLOSED_ACCESS
                             and str(name).split(" ")[0] not in PATH_NAMES})
