@@ -243,18 +243,41 @@ class FenetreTests(unittest.TestCase):
         self.assertEqual(res["n_obs"], 0)
 
     def test_rms_refused(self):
-        """Écart quadratique trop grand : refus (seuil abaissé sous l'écart de la scène, 0,4 cm)."""
+        """Écart robuste trop grand : refus (seuil abaissé sous l'écart de la scène)."""
         self.assertTrue(self.fit()["ok"])
         with mock.patch.object(aj, "MAX_RMS", 0.001):
             res = self.fit()
         self.assertFalse(res["ok"])
-        self.assertIn("écart quadratique", res["reason"])
+        self.assertIn("écart robuste", res["reason"])
 
     def test_roll_uncertainty_refused(self):
         with mock.patch.object(aj, "MAX_SIGMA_ROLL", 0.001):
             res = self.fit()
         self.assertFalse(res["ok"])
         self.assertIn("incertitude du roulis", res["reason"])
+
+    def test_false_matches_do_not_refuse(self):
+        """20 % de fausses correspondances (directions de la photo j décalées de 1 à 4°) : le rms brut grossit, l'écart robuste reste faible,
+        la fenêtre est retenue et le montage est retrouvé ; le détail par tranche de distance est rendu."""
+        real = aj.collect_observations
+        rng = np.random.default_rng(11)
+
+        def corrupted(rig, res=aj.VIEW_RES):
+            obs = real(rig, res)
+            bad = rng.random(len(obs["i"])) < 0.2
+            for key in ("az_j", "el_j"):
+                obs[key] = obs[key] + np.where(bad, rng.uniform(1.0, 4.0, len(bad)) * rng.choice([-1.0, 1.0], len(bad)), 0.0)
+            return obs
+
+        with mock.patch.object(aj, "collect_observations", corrupted):
+            res = self.fit()
+        self.assertTrue(res["ok"], res["reason"])
+        self.assertAlmostEqual(res["pitch"], TRUE_PITCH, delta=0.1)
+        self.assertAlmostEqual(res["roll"], TRUE_ROLL, delta=0.2)
+        self.assertGreater(res["rms"], 2 * res["rms_robust"])
+        self.assertLess(res["rms_robust"], aj.MAX_RMS)
+        self.assertGreater(res["outlier_share"], 0.1)
+        self.assertEqual(len(res["bands"]), len(aj.RMS_BANDS))
 
     def test_default_limits(self):
         self.assertEqual(aj.MAX_RMS, 0.10)

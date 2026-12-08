@@ -27,7 +27,9 @@ Méthode :
 
 Refus (`ok` faux, `reason`) : moins de 30 observations, observations d'un seul côté (devant ou derrière le milieu de la paire),
 étendue des distances inférieure à 3 m, incertitude du tangage au-dessus de 0,3°, incertitude du roulis au-dessus de 0,5°, écart
-quadratique (rms) des observations au-dessus de 10 cm.
+robuste des observations au-dessus de 10 cm : 1,4826 x médiane des |composantes| des résidus horizontaux (les fausses correspondances
+lointaines, que Huber pondère, gonflent le rms brut mais pas cet écart). Le résultat donne aussi le rms brut, la part d'observations
+aberrantes (poids de Huber < 1) et le rms brut et robuste par tranche de distance (`bands`).
 
 Convention du roulis : celle des fiches de campagne (`donnees/profils-campagnes.json`, `web_pose.roulis_vehicule_depuis_camera`) :
 positif = véhicule penché à DROITE (côté droit plus bas, vu dans le sens de la marche). Le cœur (`tilt_components`) compte l'inverse
@@ -98,7 +100,8 @@ MIN_SIDE_SHARE = 0.05
 MIN_SPREAD = 3.0  # m
 MAX_SIGMA_PITCH = 0.3  # degrés
 MAX_SIGMA_ROLL = 0.5  # degrés
-MAX_RMS = 0.10  # m : écart horizontal quadratique des observations ; au-delà, le modèle (relief, appariement) ne tient pas
+MAX_RMS = 0.10  # m : écart robuste des observations (1,4826 x médiane des |composantes| des résidus) ; au-delà, le modèle ne tient pas
+RMS_BANDS = ((5.0, 8.0), (8.0, 11.0), (11.0, 14.0))  # m : tranches de distance du détail des résidus
 MAX_SLOPE_PCT = calage.MAX_SLOPE_PCT
 MAX_CROSS_PCT = calage.MAX_CROSS_PCT
 WINDOW_MIN_STEP = 4.0  # m : photos plus proches l'une de l'autre sautées pour que la fenêtre couvre 25 à 35 m
@@ -557,7 +560,18 @@ def solve(rig, obs, free_height=False, max_iter=10):
     rig.x = rig.x + inc[:, 0]
     rig.y = rig.y + inc[:, 1]
     rig.psi = rig.psi + inc[:, 2]
+    comp = np.abs(d[ok]).ravel()
+    robust = 1.4826 * float(np.median(comp)) if comp.size else None
+    bands = []
+    for lo, hi in RMS_BANDS:
+        sel = ok & (obs["dist"] >= lo) & (obs["dist"] < hi)
+        if sel.any():
+            bc = np.abs(d[sel]).ravel()
+            bands.append((lo, hi, int(sel.sum()), float(math.sqrt(np.mean(mag[sel] ** 2))), 1.4826 * float(np.median(bc))))
+        else:
+            bands.append((lo, hi, 0, None, None))
     return {"pitch": rig.pitch, "roll": rig.roll, "height": rig.height,
+            "rms_robust": robust, "outlier_share": float(np.mean(w[ok] < 1.0)) if ok.any() else None, "bands": bands,
             "sigma_pitch": float(math.sqrt(max(cov[0, 0], 0.0))), "sigma_roll": float(math.sqrt(max(cov[1, 1], 0.0))),
             "sigma_height": float(math.sqrt(max(cov[2, 2], 0.0))) if free_height else None,
             "rms": float(math.sqrt(np.mean(mag[ok] ** 2))) if ok.any() else None, "n_obs": int(ok.sum()),
@@ -602,10 +616,10 @@ def fit_window(photos, terrain, pitch=0.0, roll=0.0, height=1.95, free_height=Fa
         reasons.append(f"incertitude du tangage supérieure à {MAX_SIGMA_PITCH:g}° ({out['sigma_pitch']:.2f}°)")
     if out["sigma_roll"] > MAX_SIGMA_ROLL:
         reasons.append(f"incertitude du roulis supérieure à {MAX_SIGMA_ROLL:g}° ({out['sigma_roll']:.2f}°)")
-    if out["rms"] is not None and out["rms"] > MAX_RMS:
-        reasons.append(f"écart quadratique supérieur à {100 * MAX_RMS:g} cm ({100 * out['rms']:.1f} cm)")
+    if out["rms_robust"] is not None and out["rms_robust"] > MAX_RMS:
+        reasons.append(f"écart robuste supérieur à {100 * MAX_RMS:g} cm ({100 * out['rms_robust']:.1f} cm)")
     out["ok"] = not reasons
-    out["only_rms"] = len(reasons) == 1 and reasons[0].startswith("écart quadratique")
+    out["only_rms"] = len(reasons) == 1 and reasons[0].startswith("écart robuste")
     out["reason"] = "; ".join(reasons)
     return out
 
@@ -748,12 +762,21 @@ def window_line(index, feats, res):
         return f"| {index} | {feats[0]['id']} | {len(feats)} | {span:.0f} | — | — | — | — | — | — | {res.get('reason', '')} |"
     verdict = "oui" if res["ok"] else "non : " + res["reason"]
     return (f"| {index} | {feats[0]['id']} | {len(feats)} | {span:.0f} | {res['n_obs']} | {_fr(res['pitch'], 2, True)} ± {_fr(res['sigma_pitch'])} "
-            f"| {_fr(res['roll'], 2, True)} ± {_fr(res['sigma_roll'])} | {_fr(res['height'], 3)} | {_fr(100 * res['rms'], 1)} | "
+            f"| {_fr(res['roll'], 2, True)} ± {_fr(res['sigma_roll'])} | {_fr(res['height'], 3)} | {_fr(100 * res['rms'], 1)} / {_fr(100 * res['rms_robust'], 1)} / {_fr(100 * res['outlier_share'], 0)} | "
             f"{res['dist'][0]:.1f} à {res['dist'][1]:.1f} | {verdict} |")
 
 
-TABLE_HEAD = ("| n° | première photo | photos | longueur (m) | observations | tangage (°) | roulis (°, fiche : + = véhicule penché à droite) | hauteur (m) | rms (cm) | distances (m) | retenue |\n"
+TABLE_HEAD = ("| n° | première photo | photos | longueur (m) | observations | tangage (°) | roulis (°, fiche : + = véhicule penché à droite) | hauteur (m) | rms brut / robuste (cm) / aberrantes (%) | distances (m) | retenue |\n"
               "|---|---|---|---|---|---|---|---|---|---|---|")
+
+
+def band_lines(index, res):
+    """Détail par tranche de distance d'une fenêtre : observations, rms brut et robuste (cm)."""
+    if not res.get("bands"):
+        return []
+    parts = [f"{lo:g}–{hi:g} m : {n} obs., brut {_fr(100 * raw, 1)}, robuste {_fr(100 * rob, 1)}" if n else f"{lo:g}–{hi:g} m : aucune"
+             for lo, hi, n, raw, rob in res["bands"]]
+    return [f"- fenêtre {index} : " + " ; ".join(parts)]
 
 
 def weighted_median(values, weights):
@@ -849,7 +872,7 @@ def main(argv=None):
     profiles = web_profils.load_profiles()
     geo = calage.GeoRateLimiter()
     cache = Path(args.cache)
-    results, lines = [], []
+    results, lines, details = [], [], []
     if args.photos:
         feats = photos_window(args.api, args.photos, cache)
         if not feats:
@@ -858,6 +881,7 @@ def main(argv=None):
         res, _ = run_window(feats, args.api, quality, args.free_height, geo, cache, profiles, log=lambda m: print(m, file=sys.stderr), no_filter=True)
         results.append(res)
         lines.append(window_line(1, feats, res))
+        details.extend(band_lines(1, res))
     elif args.day:
         used = 0
         seen = set()
@@ -883,12 +907,16 @@ def main(argv=None):
             used += 1
             results.append(res)
             lines.append(window_line(used, feats, res))
+            details.extend(band_lines(used, res))
     else:
         print("Donner --day ou --photos", file=sys.stderr)
         return 2
     print(f"## Ajustement commun sur fenêtre ({'SD' if args.sd else 'HD'}, hauteur {'libre' if args.free_height else 'de la fiche'})\n")
     print(TABLE_HEAD)
     print("\n".join(lines))
+    if details:
+        print("\nRésidus par tranche de distance à la photo i :\n")
+        print("\n".join(details))
     summary = day_summary(results)
     if summary:
         print(f"\nMédiane pondérée de {summary['n']} fenêtre(s) retenue(s) : tangage {_fr(summary['pitch'], 2, True)}° (écart-type {_fr(summary['pitch_spread'])}°), "
@@ -897,7 +925,7 @@ def main(argv=None):
         print("\nAucune fenêtre retenue.")
     wide = day_summary([{**r, "ok": True} for r in results if r.get("ok") or r.get("only_rms")])
     if wide and not (summary and wide["n"] == summary["n"]):
-        print(f"Sans le refus sur l'écart quadratique : {wide['n']} fenêtre(s), tangage {_fr(wide['pitch'], 2, True)}° (écart-type {_fr(wide['pitch_spread'])}°), "
+        print(f"Sans le refus sur l'écart robuste : {wide['n']} fenêtre(s), tangage {_fr(wide['pitch'], 2, True)}° (écart-type {_fr(wide['pitch_spread'])}°), "
               f"roulis {_fr(wide['roll'], 2, True)}° (écart-type {_fr(wide['roll_spread'])}°), hauteur {_fr(wide['height'], 3)} m.")
     return 0
 
