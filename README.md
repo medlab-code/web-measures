@@ -91,6 +91,7 @@ rubrique « Précision ».
 | [docs/BIRDEYE.md](docs/BIRDEYE.md) | Construction de la vue du dessus et ses recalages |
 | [docs/MESURES.md](docs/MESURES.md) | Modèle de caméra et moteur de calcul |
 | [docs/VERSIONS.md](docs/VERSIONS.md) | Historique des versions |
+| [docs/FEUILLE-DE-ROUTE.md](docs/FEUILLE-DE-ROUTE.md) | Feuille de route : calage par campagne, ajustement des raccords |
 | [LICENCES-TIERCES.md](LICENCES-TIERCES.md) | Bibliothèques, données et services tiers |
 
 ## Version

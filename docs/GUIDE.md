@@ -1016,7 +1016,7 @@ Un fichier Python ajouté sous `py/` s'ajoute à `PY_FILES` (`src/calcul.js`) : 
 
 ## Choix
 
-D'après la feuille de route du 12/10/2026 :
+D'après la feuille de route du 12/10/2026 (les suites actuelles sont dans [FEUILLE-DE-ROUTE.md](FEUILLE-DE-ROUTE.md)) :
 
 - **Site statique** : pas d'installation sur des postes verrouillés ; les services publics
   sont appelés directement depuis le navigateur.

@@ -1,0 +1,88 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- © Cédric COCHART -->
+
+# Feuille de route
+
+Date : 08/12/2026. Statut de chaque point : fait, en cours ou à faire.
+
+## 1. Outil de calage par campagne (#77) : état
+
+**Fait** (commits f31d25d, 20e6ee2, f6f934f, 13c7795) :
+
+- profils rangés dans `donnees/profils-campagnes.json`, outil `tools/calage-campagne.py` ;
+- valeurs non mesurées reprises de la fiche (champ `unmeasured`) ;
+- noms de contour = clés de `VEHICLE_OUTLINES` (`KNOWN_OUTLINES`) ;
+- parallaxe avec la pente LiDAR HD et le tangage du profil, sur toutes les séquences et toutes les photos ;
+- contour retiré de la discrimination des véhicules (le 23/06/2025, une même Clio était coupée à tort par le contour) ;
+- filtres de zones douteuses : ombres et contraste, carrefours, îlots, giratoires et bretelles de la BD TOPO, pente et dévers, virages ;
+- 36 paires de parallaxe par groupe (k+1 et k+2) ;
+- tangage sur les raccords (portage simplifié de `learnPitch`) ;
+- roulis du montage par symétrie du contour (refait : le code de l'étude du 28/11 était perdu).
+
+**Constats du 24/06/2025 (Captur bleu)** :
+
+- hauteur 2,04 m ± 0,12 (14 paires) pour 2,07 m attendu ;
+- tangage −0,27° sur 2 photos pour +0,2° attendu (signe suspect) ;
+- roulis du montage +0,06° ± 0,66 pour −0,4° attendu (étude) ;
+- verticales : aucune mesure ;
+- filtres de pente trop sévères (60 % de la route ordinaire écartée) : passés à 5 % de dévers et 6 % de pente.
+
+**En cours** : comparaison du tangage de l'outil avec celui de la vue du dessus sur des photos du 24/06 (signe, et coefficient 2 contre 0,9).
+
+**À faire** :
+
+- relancer les journées du 23/06, du 24/06 et du 10/07/2025 ;
+- caler les seuils provisoires sur les décomptes du rapport ;
+- contrôler par les mires (passages piétons, flèches) ;
+- corriger par journée si la dérive du montage le justifie.
+
+## 2. Raccords : ajustement commun sur une fenêtre de photos (proposition du 08/12/2026)
+
+### Mécanisme actuel
+
+Il est dans `alignJoin` (`src/dessus-cv.js`) et `learnPitch` (`src/dessus.js:842`). Pour chaque voisine, une pose à 6 termes (décalages avant et gauche, tangage, lacet, échelle, roulis) est ajustée sur des correspondances de blocs. Le tangage est lu indirectement sur la pente du terme d'échelle en fonction de la position de la voisine : échelle = e + 0,9·δ·a/H.
+
+### Problèmes
+
+1. **Lecture indirecte** : l'échelle absorbe aussi l'erreur de hauteur, le relief mal modélisé et le tangage déjà porté par l'autre terme ; le 0,9 est empirique.
+2. **Sol plan** : le bombement et le dévers réels de la chaussée déforment l'image selon la distance, comme un tangage ; d'où le besoin d'écarter les forts dévers.
+3. **Lecture par photo** : il faut au moins un raccord accepté devant et un derrière (écart d'au plus 5 cm) ; les lectures manquent souvent (2 sur 20 le 24/06/2025).
+4. **Circularité** : chaque voisine est projetée avec un tangage issu des lectures précédentes ; il faut plusieurs passes et les erreurs se propagent.
+
+### Proposition
+
+1. Prendre une fenêtre de 5 à 7 photos consécutives (25 à 35 m), avec les correspondances entre toutes les paires qui se recouvrent (bases d'environ 5 et 10 m), devant et derrière.
+2. Inconnues communes à la fenêtre : tangage et roulis du montage (constants sur une journée d'après les études). Par photo : petit décalage GPS (a priori ± 3 cm) et cap (± 0,5°). La hauteur est fixée (parallaxe ou profil).
+3. Modèle direct : chaque point du sol apparié est le croisement des deux rayons avec le relief LiDAR HD réel (grille de 1 m, et non un plan) ; moindres carrés robustes sur l'écart des points au sol. Le tangage est explicite dans la projection : plus de terme d'échelle ni de 0,9.
+4. Hauteur et tangage séparés par leur signature : une erreur de hauteur agrandit tout uniformément, une erreur de tangage croît avec la distance. Avec des points de 4 à 10 m et deux longueurs de base, ils se séparent. L'ajustement donne son incertitude (covariance) et refuse une fenêtre mal conditionnée (points d'un seul côté, peu d'étendue en distance).
+5. Correspondances sûres : vérification aller-retour (A→B puis B→A), corrélation minimale, HD dans l'outil, au-delà de 10 m écarté (flou).
+6. Par journée : médiane pondérée des fenêtres, avec un contrôle indépendant par le tangage lu sur les lignes de marquage (`learnLines`, déjà dans la page).
+7. Validation sur les photos de mire (flèches de 6,00 m, passages piétons) avant tout usage.
+
+### Gains attendus (à mesurer)
+
+Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombement ; tangage et roulis stables parce que communs ; incertitude calculée.
+
+### Étapes
+
+1. Dans l'outil (Python, numpy), hors de la page : module séparé, tests synthétiques (en cours depuis le 08/12/2026).
+2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
+3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
+
+### Version réduite possible en attendant
+
+Regrouper sur toute la journée les mesures d'échelle de tous les raccords (le tangage du montage est commun) et remplacer le plan par la grille LiDAR HD. Cela règle déjà le manque de lectures.
+
+## 3. Hauteur par parallaxe : pistes
+
+- **Fait** : 36 paires (k+1, k+2), diagnostic des échecs par cause.
+- **Constats du 24/06/2025** : 22 échecs sur 36 : 9 dus aux ombres ou au contraste, 7 à une corrélation inférieure à 0,25, 6 à l'absence de convergence.
+- **À faire** si les corrélations faibles dominent : images HD pour la parallaxe (sol plus net, calcul plus lent).
+
+## 4. Précision RTK (#88)
+
+**Fait** (028a6df, 25d6d54) : `VERIFIED_ACCURACY` à 0,10 m pour la position horizontale ; `VERIFIED_VERTICAL_ACCURACY` à 0,15 m pour l'altitude GPS (dérive verticale de ± 10 à 15 cm au fil d'une journée), utilisée pour la hauteur de chute sous un pont.
+
+## 5. Carte détachée (#102)
+
+**Fait** (d775b72, b806789) ; ticket fermé.
