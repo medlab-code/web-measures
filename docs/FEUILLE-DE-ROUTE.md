@@ -78,6 +78,16 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
    Contrôle par les passages piétons (`tools/echelle_passages.py`, testé) : la mesure automatique des bandes n'est fiable que sur une
    minorité de photos (5 sur 34 avec au moins un côté exploitable : passages de carrefour, intervalle de 1,2 m au lieu de 1,0 m sur d'autres) ;
    échelle moyenne fiche environ 1,02, ajustement environ 1,00 sur 3 photos : indice, pas une preuve.
+   Pose à la main et profil par séquence (09/12/2026) : l'auteur précise que la caméra CD21 est posée à la main sur le toit par des
+   ventouses triples, sans calage précis, et refixée probablement chaque jour : la hauteur en dépend peu (Clio environ 1,89 m, Captur
+   environ 2,04 m, à 1 ou 2 cm près), le tangage et le roulis changent à chaque pose. Le profil utile est donc par séquence, pas par date.
+   Fait : `tools/ajustement_fenetre.py --by-sequence --day AAAA-MM-JJ [--day …] --out DOSSIER` (fenêtres réparties sur toute la longueur
+   de chaque séquence, min(12, longueur / 35 m) visées et au moins 4 ; séquence « insuffisante » sous 4 fenêtres retenues : valeur de la
+   journée, à défaut la fiche ; hauteur mise en commun par véhicule ; repose détectée si |Δtangage| > max(0,15°, 3·√(e1²+e2²)) ou
+   |Δroulis| > max(0,4°, …) entre séquences successives, regroupement des séquences compatibles). Sortie : `sortie.md` et
+   `propositions-sequences.json` (fiches à clé `sequences`, vérifiées par `check_profiles`, jamais écrites dans
+   `donnees/profils-campagnes.json`). Testé sans réseau (`tests/test_ajustement_fenetre.py`). Reste : valider les fiches proposées
+   (passes réelles du 23/06, 24/06, 10/07 et 11/07/2025), puis les intégrer au fichier des profils, et contrôler sur les passages piétons.
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
 

@@ -301,5 +301,121 @@ class FenetreTests(unittest.TestCase):
         self.assertIsNone(aj.day_summary([results[2]]))
 
 
+PRODUCER = "8f943f10-a781-4e03-a18c-de035be6f6f8"
+BASE_PROFILE = {"id": "base", "outline": "captur-bleu", "label": "CD21 2025, Renault Captur bleu", "producer": PRODUCER,
+                "vehicle": "Renault Captur bleu", "camera": "imajbox", "first": "2025-06-24", "end": "2025-07-10", "height": 2.07,
+                "height_sigma": 0.04, "roll": 1.0, "roll_sigma": 1.0, "pitch": 0.2, "pitch_sigma": 0.3, "method": "m", "provenance": "p"}
+
+
+def _windows(pitch, roll, n, height=2.04, jitter=0.1):
+    """n fenêtres retenues autour de (tangage, roulis), dispersion symétrique."""
+    return [{"ok": True, "pitch": pitch + jitter * ((k % 3) - 1), "roll": roll + jitter * ((k % 3) - 1), "height": height + 0.01 * ((k % 3) - 1),
+             "sigma_pitch": 0.1, "sigma_roll": 0.1} for k in range(n)]
+
+
+def _seq(sid, start, pitch, roll, n, day="2025-06-24", vehicle="captur-bleu", **kw):
+    return {"id": sid, "day": day, "start": f"{day}T{start}:00Z", "vehicle": vehicle, "photos": 100, "length": 300.0, "target": 8,
+            "windows": _windows(pitch, roll, n, **kw), "profile": BASE_PROFILE, "fiche": (0.2, 1.0)}
+
+
+class SequenceProfileTest(unittest.TestCase):
+    def test_target(self):
+        self.assertEqual(aj.windows_target(50), 4)
+        self.assertEqual(aj.windows_target(280), 8)
+        self.assertEqual(aj.windows_target(5000), 12)
+
+    def test_candidate_order(self):
+        order = aj.candidate_order(12, 4)
+        self.assertEqual(sorted(order), list(range(12)))
+        self.assertEqual(order[:4], [1, 4, 7, 10])
+        self.assertEqual(aj.candidate_order(3, 5), [0, 1, 2])
+
+    def test_repose_detection(self):
+        a = {"pitch": 0.40, "roll": 0.2, "pitch_sem": 0.03, "roll_sem": 0.05}
+        self.assertFalse(aj.repose_between(a, {**a, "pitch": 0.50, "roll": 0.5}))
+        self.assertTrue(aj.repose_between(a, {**a, "pitch": 0.60}))  # 0,20 > 0,15
+        self.assertTrue(aj.repose_between(a, {**a, "roll": 0.7}))  # 0,5 > 0,4
+        big = {**a, "pitch_sem": 0.2}
+        self.assertFalse(aj.repose_between(big, {**big, "pitch": 0.95}))  # 3 x racine(0,2² + 0,2²) = 0,85 > 0,55
+
+    def test_groups_and_repose(self):
+        seqs = [_seq("s1", "08:00", 0.40, 0.2, 6), _seq("s2", "09:00", 0.45, 0.25, 5), _seq("s3", "14:00", -0.20, 0.2, 6)]
+        out, groups = aj.assess_sequences(seqs)
+        self.assertEqual([s["group"] for s in out], ["2025-06-24-captur-bleu-1"] * 2 + ["2025-06-24-captur-bleu-2"])
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(groups[0]["sequences"], ["s1", "s2"])
+        self.assertAlmostEqual(groups[0]["pitch"], 0.42, delta=0.05)
+        self.assertTrue(all(s["origin"] == "mesurée" for s in out))
+
+    def test_insufficient_takes_day_value(self):
+        seqs = [_seq("s1", "08:00", 0.40, 0.2, 6), _seq("s2", "09:00", 0.40, 0.2, 2), _seq("s3", "10:00", 0.40, 0.2, 3)]
+        out, groups = aj.assess_sequences(seqs)
+        self.assertEqual([s["status"] for s in out], ["mesurée", "insuffisante", "insuffisante"])
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(out[1]["origin"], "journée")  # 6 + 2 + 3 fenêtres : la journée est suffisante
+        self.assertAlmostEqual(out[1]["pitch"], 0.40, delta=0.05)
+
+    def test_insufficient_after_repose_takes_neighbour_group(self):
+        seqs = [_seq("s1", "08:00", 0.40, 0.2, 6), _seq("s2", "10:00", -0.30, 0.2, 6), _seq("s3", "11:00", -0.30, 0.2, 1)]
+        out, groups = aj.assess_sequences(seqs)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(out[2]["origin"], "groupe voisin")
+        self.assertEqual(out[2]["group"], groups[1]["key"])
+
+    def test_nothing_measured_falls_back(self):
+        out, groups = aj.assess_sequences([_seq("s1", "08:00", 0.4, 0.2, 1), _seq("s2", "09:00", 0.4, 0.2, 2, day="2025-06-25")])
+        self.assertEqual([s["origin"] for s in out], ["fiche", "fiche"])
+        self.assertEqual((out[0]["pitch"], out[0]["roll"]), (0.2, 1.0))
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(aj.proposed_profiles(groups, aj.vehicle_heights(out), [BASE_PROFILE], out), [])
+
+    def test_day_group_without_measured_sequence(self):
+        out, groups = aj.assess_sequences([_seq("s1", "08:00", 0.4, 0.2, 3), _seq("s2", "09:00", 0.4, 0.2, 3)])
+        self.assertEqual([s["origin"] for s in out], ["journée", "journée"])
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["sequences"], ["s1", "s2"])
+
+    def test_vehicle_height(self):
+        seqs = [_seq("s1", "08:00", 0.4, 0.2, 6, height=2.04), _seq("s2", "08:00", 0.4, 0.2, 6, day="2025-07-10", vehicle="captur-bicolore", height=2.10)]
+        heights = aj.vehicle_heights(seqs)
+        self.assertAlmostEqual(heights["captur-bleu"]["height"], 2.04)
+        self.assertAlmostEqual(heights["captur-bicolore"]["height"], 2.10)
+        self.assertEqual(heights["captur-bleu"]["n"], 6)
+        self.assertAlmostEqual(heights["captur-bleu"]["sem"], heights["captur-bleu"]["sd"] / math.sqrt(6))
+
+    def test_proposals_accepted_by_check_profiles(self):
+        from web_profils import check_profiles, profile_of
+        seqs = [_seq("seq-a", "08:00", 0.43, 0.22, 6), _seq("seq-b", "14:00", -0.20, 0.2, 6)]
+        out, groups = aj.assess_sequences(seqs)
+        proposals = aj.proposed_profiles(groups, aj.vehicle_heights(out), [BASE_PROFILE], out)
+        self.assertEqual(len(proposals), 2)
+        self.assertEqual(aj.check_proposals(proposals, [BASE_PROFILE]), [])
+        self.assertEqual(check_profiles([BASE_PROFILE] + proposals), [])
+        first = proposals[0]
+        self.assertEqual(first["sequences"], ["seq-a"])
+        self.assertEqual(first["height"], 2.04)
+        self.assertEqual(first["outline"], "captur-bleu")
+        self.assertAlmostEqual(first["pitch"] / aj.ATTITUDE_ROUND, round(first["pitch"] / aj.ATTITUDE_ROUND))
+        item = {"collection": "seq-b", "providers": [{"id": PRODUCER}], "properties": {"datetime": "2025-06-24T12:00:00Z"}}
+        self.assertEqual(profile_of(item, [BASE_PROFILE] + proposals)["id"], proposals[1]["id"])
+        # une fiche proposée qui oublierait un champ obligatoire serait refusée
+        broken = {k: v for k, v in proposals[0].items() if k != "height"}
+        self.assertTrue(aj.check_proposals([broken], [BASE_PROFILE]))
+
+    def test_report_mentions_full_uuid(self):
+        sid = "7d66f208-acb4-46f6-bb23-65d8717557a7"
+        out, groups = aj.assess_sequences([_seq(sid, "08:00", 0.4, 0.2, 6)])
+        text = aj.report_markdown(out, groups, aj.vehicle_heights(out), [], [], ["2025-06-24"], "hd")
+        self.assertIn(sid, text)
+        self.assertIn("aucun problème", text)
+
+    def test_result_store_roundtrip(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "f.jsonl"
+            aj.ResultStore(path).put("a|hd|libre", {"ok": True, "pitch": np.float64(0.3), "dist": (1.0, 2.0)})
+            self.assertEqual(aj.ResultStore(path).get("a|hd|libre")["pitch"], 0.3)
+
+
 if __name__ == "__main__":
     unittest.main()

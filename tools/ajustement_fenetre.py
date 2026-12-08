@@ -40,9 +40,22 @@ positif = caméra penchée vers l'avant (cœur et fiche concordent).
 Exemples :
     python3 tools/ajustement_fenetre.py --day 2025-06-24 --windows 8 [--sd] [--free-height]
     python3 tools/ajustement_fenetre.py --photos UUID [UUID…]
+    python3 tools/ajustement_fenetre.py --by-sequence --day 2025-06-24 [--day 2025-07-10 …] --out DOSSIER
+
+Profil par séquence (`--by-sequence`, hauteur libre) : la caméra est posée à la main sur le toit (ventouses), sans calage précis, et
+refixée probablement chaque jour : la hauteur dépend peu de la pose (elle est mise en commun par véhicule), le tangage et le roulis
+changent à chaque pose. Pour chaque séquence des journées données : des fenêtres réparties sur toute sa longueur (min(12, longueur / 35 m),
+au moins 4 visées), mêmes filtres de zone et refus que ci-dessus ; médiane pondérée du tangage et du roulis, écart-type entre fenêtres et
+erreur de la moyenne. Moins de 4 fenêtres retenues : séquence « insuffisante », elle prend la valeur de sa journée (toutes les séquences
+du jour du même véhicule), à défaut la fiche actuelle. Une repose est détectée entre deux séquences successives d'un même jour quand
+|Δtangage| > max(0,15°, 3·√(e1² + e2²)) ou |Δroulis| > max(0,4°, 3·√(e1² + e2²)) (e : erreur de la moyenne) ; les séquences successives
+compatibles forment un groupe. Sortie : `sortie.md` et `propositions-sequences.json` (fiches à clé `sequences`, au format de
+`donnees/profils-campagnes.json`, jamais écrites dans ce fichier).
 """
 
 import argparse
+import bisect
+import datetime
 import hashlib
 import importlib.util
 import io
@@ -51,6 +64,7 @@ import json
 import math
 import statistics
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -107,6 +121,14 @@ MAX_CROSS_PCT = calage.MAX_CROSS_PCT
 WINDOW_MIN_STEP = 4.0  # m : photos plus proches l'une de l'autre sautées pour que la fenêtre couvre 25 à 35 m
 WINDOW_PHOTOS = (5, 7)
 WINDOW_SPAN = 28.0  # m
+SEQ_MIN_WINDOWS = 4  # fenêtres retenues au moins, faute de quoi la séquence est « insuffisante »
+SEQ_MAX_WINDOWS = 12
+SEQ_WINDOW_LENGTH = 35.0  # m de séquence par fenêtre visée
+SEQ_CANDIDATE_LENGTH = 30.0  # m : écart minimal entre deux fenêtres candidates (elles ne se recouvrent guère)
+REPOSE_PITCH, REPOSE_ROLL, REPOSE_FACTOR = 0.15, 0.4, 3.0  # degrés ; facteur de l'erreur de la moyenne
+ATTITUDE_ROUND = 0.05  # degrés : arrondi du tangage et du roulis des fiches proposées
+SEM_FLOOR = 0.02  # degrés : plancher de l'erreur de la moyenne dans les pondérations
+PITCH_SIGMA_FLOOR, ROLL_SIGMA_FLOOR = 0.1, 0.2  # degrés : planchers des sigma des fiches proposées
 
 
 # --- Terrain -------------------------------------------------------------------------------------------------------------------
@@ -839,11 +861,369 @@ def day_windows(api, producer, day, count, cache):
     return out
 
 
+# --- Profil par séquence ----------------------------------------------------------------------------------------------------------------
+
+def windows_target(length):
+    """Nombre de fenêtres visées pour une séquence de `length` m : un pour 35 m, entre 4 et 12."""
+    return max(SEQ_MIN_WINDOWS, min(SEQ_MAX_WINDOWS, int(length // SEQ_WINDOW_LENGTH)))
+
+
+def candidate_order(n_cand, target):
+    """Ordre d'essai de `n_cand` positions candidates régulièrement réparties : d'abord `target` positions espacées, puis les autres
+    (rechanges si une fenêtre est écartée ou refusée)."""
+    first = []
+    for k in range(min(target, n_cand)):
+        c = int((k + 0.5) * n_cand / min(target, n_cand))
+        if c not in first:
+            first.append(c)
+    return first + [c for c in range(n_cand) if c not in first]
+
+
+def _sem(sd, n):
+    return sd / math.sqrt(n) if n else 0.0
+
+
+def pool_summary(windows):
+    """`day_summary` de fenêtres retenues (liste de résultats) ou None si aucune."""
+    return day_summary([{**w, "ok": True} for w in windows])
+
+
+def repose_between(a, b):
+    """Vrai si deux séquences successives (dicts à `pitch`, `roll`, `pitch_sem`, `roll_sem`) ont des montages différents : une repose."""
+    err_p = REPOSE_FACTOR * math.hypot(a["pitch_sem"], b["pitch_sem"])
+    err_r = REPOSE_FACTOR * math.hypot(a["roll_sem"], b["roll_sem"])
+    return abs(b["pitch"] - a["pitch"]) > max(REPOSE_PITCH, err_p) or abs(b["roll"] - a["roll"]) > max(REPOSE_ROLL, err_r)
+
+
+def _weighted_mean(values, sems):
+    weights = [1.0 / max(s, SEM_FLOOR) ** 2 for s in sems]
+    return sum(v * w for v, w in zip(values, weights)) / sum(weights), math.sqrt(1.0 / sum(weights))
+
+
+def assess_sequences(seqs):
+    """Évalue les séquences (liste de dicts : id, day, start, vehicle, photos, length, target, windows retenues, fiche = (tangage, roulis)),
+    triées par jour, véhicule puis début. Ajoute à chacune `summary` (None sans fenêtre retenue), `status` (« mesurée » ou
+    « insuffisante »), `pitch`, `roll` (valeur retenue), `pitch_sem`, `roll_sem`, `pitch_sd`, `roll_sd`, `origin` (« mesurée », « journée »,
+    « groupe voisin » ou « fiche ») et `group` (clé du groupe). Rend (séquences, groupes) ; groupe : key, day, vehicle, sequences (identifiants),
+    pitch, roll, pitch_err, roll_err, pitch_sd, roll_sd, origin, n_windows."""
+    seqs = sorted(seqs, key=lambda s: (s["day"], s["vehicle"], s["start"]))
+    for s in seqs:
+        s["summary"] = pool_summary(s["windows"])
+        s["status"] = "mesurée" if s["summary"] and s["summary"]["n"] >= SEQ_MIN_WINDOWS else "insuffisante"
+    groups = []
+    by_day = {}
+    for s in seqs:
+        by_day.setdefault((s["day"], s["vehicle"]), []).append(s)
+    for (day, vehicle), members in by_day.items():
+        pool = pool_summary([w for s in members for w in s["windows"]])
+        pool = pool if pool and pool["n"] >= SEQ_MIN_WINDOWS else None
+        measured = [s for s in members if s["status"] == "mesurée"]
+        for s in measured:
+            sm = s["summary"]
+            s.update(pitch=sm["pitch"], roll=sm["roll"], pitch_sem=sm["pitch_sem"], roll_sem=sm["roll_sem"],
+                     pitch_sd=sm["pitch_spread"], roll_sd=sm["roll_spread"], origin="mesurée")
+        day_groups = []
+        for s in measured:
+            if day_groups and not repose_between(day_groups[-1]["last"], s):
+                day_groups[-1]["members"].append(s)
+            else:
+                day_groups.append({"members": [s]})
+            day_groups[-1]["last"] = s
+        for k, g in enumerate(day_groups):
+            ms = g["members"]
+            pitch, pitch_err = _weighted_mean([m["pitch"] for m in ms], [m["pitch_sem"] for m in ms])
+            roll, roll_err = _weighted_mean([m["roll"] for m in ms], [m["roll_sem"] for m in ms])
+            g.update(pitch=pitch, roll=roll, pitch_err=pitch_err, roll_err=roll_err,
+                     pitch_sd=statistics.fmean(m["pitch_sd"] for m in ms), roll_sd=statistics.fmean(m["roll_sd"] for m in ms),
+                     origin="mesurée", n_windows=sum(m["summary"]["n"] for m in ms))
+        if not day_groups:
+            if pool:
+                day_groups.append({"members": [], "pitch": pool["pitch"], "roll": pool["roll"], "pitch_err": pool["pitch_sem"],
+                                   "roll_err": pool["roll_sem"], "pitch_sd": pool["pitch_spread"], "roll_sd": pool["roll_spread"],
+                                   "origin": "journée", "n_windows": pool["n"]})
+            else:
+                fp, fr = members[0]["fiche"]
+                day_groups.append({"members": [], "pitch": fp, "roll": fr, "pitch_err": None, "roll_err": None, "pitch_sd": None,
+                                   "roll_sd": None, "origin": "fiche", "n_windows": 0})
+        # Séquences insuffisantes : valeur de la journée (pool), à défaut la fiche ; rattachées au groupe mesuré précédent (ou au premier).
+        for s in members:
+            if s["status"] == "mesurée":
+                continue
+            before = [g for g in day_groups if g["members"] and g["members"][0]["start"] <= s["start"]]
+            g = before[-1] if before else day_groups[0]
+            if g["origin"] == "fiche" or (not g["members"] and g["origin"] == "journée"):
+                src, origin = g, g["origin"]
+            elif len(day_groups) > 1:
+                src, origin = g, "groupe voisin"
+            elif pool:
+                src, origin = {"pitch": pool["pitch"], "roll": pool["roll"], "pitch_err": pool["pitch_sem"], "roll_err": pool["roll_sem"],
+                               "pitch_sd": pool["pitch_spread"], "roll_sd": pool["roll_spread"]}, "journée"
+            else:
+                src, origin = {"pitch": s["fiche"][0], "roll": s["fiche"][1], "pitch_err": None, "roll_err": None, "pitch_sd": None,
+                               "roll_sd": None}, "fiche"
+            s.update(pitch=src["pitch"], roll=src["roll"], pitch_sem=src["pitch_err"], roll_sem=src["roll_err"],
+                     pitch_sd=src["pitch_sd"], roll_sd=src["roll_sd"], origin=origin)
+            g.setdefault("others", []).append(s)
+        for k, g in enumerate(day_groups):
+            g["key"] = f"{day}-{vehicle}-{k + 1}"
+            g["day"], g["vehicle"] = day, vehicle
+            g["sequences"] = [s["id"] for s in sorted(g["members"] + g.get("others", []), key=lambda s: s["start"])]
+            if not g["members"]:  # groupe sans séquence mesurée : toutes les séquences du jour y sont rattachées
+                g["sequences"] = [s["id"] for s in members]
+            for s in g["members"] + g.get("others", []):
+                s["group"] = g["key"]
+            if not g["members"]:
+                for s in members:
+                    s["group"] = g["key"]
+            g.pop("last", None)
+            groups.append(g)
+    for g in groups:
+        g.pop("members", None)
+        g.pop("others", None)
+    return seqs, groups
+
+
+def vehicle_heights(seqs):
+    """Hauteur par véhicule (clé `outline`) sur toutes les fenêtres retenues : {véhicule: {n, height, sd, sem}} (médiane, écart-type
+    entre fenêtres, erreur de la moyenne)."""
+    values = {}
+    for s in seqs:
+        values.setdefault(s["vehicle"], []).extend(w["height"] for w in s["windows"])
+    return {v: {"n": len(h), "height": statistics.median(h), "sd": (statistics.stdev(h) if len(h) > 1 else 0.0),
+                "sem": _sem(statistics.stdev(h) if len(h) > 1 else 0.0, len(h))} for v, h in values.items() if h}
+
+
+def _round_to(value, step):
+    return round(round(value / step) * step, 10)
+
+
+def _ceil_to(value, step):
+    return round(math.ceil(value / step - 1e-9) * step, 10)
+
+
+def proposed_profiles(groups, heights, profiles, seqs):
+    """Fiches proposées (format de `donnees/profils-campagnes.json`, clé `sequences`) : une par groupe mesuré ou de journée (pas de fiche
+    pour un groupe qui n'a que la fiche actuelle). `profiles` : fiches existantes, dont celle de la date donne véhicule, caméra, contour."""
+    by_id = {s["id"]: s for s in seqs}
+    out = []
+    for g in groups:
+        if g["origin"] == "fiche" or g["vehicle"] not in heights:
+            continue
+        base = by_id[g["sequences"][0]]["profile"]
+        h = heights[g["vehicle"]]
+        day_after = (datetime.date.fromisoformat(g["day"]) + datetime.timedelta(days=1)).isoformat()
+        n_seq = len(g["sequences"])
+        pitch_sigma = _ceil_to(max(PITCH_SIGMA_FLOOR, math.hypot(g["pitch_sd"] or 0.0, g["pitch_err"] or 0.0)), ATTITUDE_ROUND)
+        roll_sigma = _ceil_to(max(ROLL_SIGMA_FLOOR, math.hypot(g["roll_sd"] or 0.0, g["roll_err"] or 0.0)), ATTITUDE_ROUND)
+        method = (f"ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre) : "
+                  f"{g['n_windows']} fenêtres retenues sur {n_seq} séquence(s) du {g['day']} ; tangage {_fr(g['pitch'], 2, True)}° "
+                  f"(erreur de la moyenne {_fr(g['pitch_err'])}°), roulis {_fr(g['roll'], 2, True)}° (erreur de la moyenne {_fr(g['roll_err'])}°), "
+                  f"valeurs arrondies à {_fr(ATTITUDE_ROUND)}° ; hauteur : médiane de {h['n']} fenêtres du véhicule, écart-type "
+                  f"{_fr(100 * h['sd'], 1)} cm" + ("" if g["origin"] == "mesurée" else " ; valeur de la journée entière (séquences insuffisantes)"))
+        out.append({
+            "id": f"cd21-seq-{g['key']}",
+            "outline": base["outline"],
+            "label": f"{base['label'].replace(' 2025,', '').replace(' 2026,', '')} : séquence(s) du {g['day']} ({g['key'].rsplit('-', 1)[1]})",
+            "producer": base["producer"],
+            "vehicle": base["vehicle"],
+            "camera": base["camera"],
+            "first": g["day"],
+            "end": day_after,
+            "sequences": list(g["sequences"]),
+            "height": round(h["height"], 2),
+            "height_sigma": max(0.02, _ceil_to(h["sd"], 0.01)),
+            "roll": _round_to(g["roll"], ATTITUDE_ROUND),
+            "roll_sigma": roll_sigma,
+            "pitch": _round_to(g["pitch"], ATTITUDE_ROUND),
+            "pitch_sigma": pitch_sigma,
+            "method": method,
+            "provenance": "proposition générée par tools/ajustement_fenetre.py --by-sequence (ticket #77), à valider avant intégration à "
+                          "donnees/profils-campagnes.json ; la caméra est posée à la main sur le toit, le tangage et le roulis valent pour la pose du jour",
+        })
+    return out
+
+
+def check_proposals(proposals, profiles):
+    """Problèmes de `web_profils.check_profiles` pour les fiches existantes et proposées fusionnées en mémoire."""
+    return web_profils.check_profiles(list(profiles) + list(proposals))
+
+
+def sequence_table(seqs):
+    lines = ["| séquence | début | photos | longueur (m) | fenêtres retenues / visées | tangage (°) | écart-type | erreur moy. | roulis (°) | écart-type | erreur moy. | origine | groupe |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for s in seqs:
+        n = s["summary"]["n"] if s["summary"] else 0
+        note = " (passe interrompue)" if s.get("interrupted") else ""
+        lines.append(f"| {s['id']} | {s['start'][:16].replace('T', ' ')} | {s['photos']} | {s['length']:.0f} | {n} / {s['target']} | "
+                     f"{_fr(s['pitch'], 2, True)} | {_fr(s['pitch_sd'])} | {_fr(s['pitch_sem'])} | {_fr(s['roll'], 2, True)} | {_fr(s['roll_sd'])} | "
+                     f"{_fr(s['roll_sem'])} | {s['origin']}{' (' + s['status'] + ')' if s['status'] == 'insuffisante' else ''}{note} | {s['group']} |")
+    return "\n".join(lines)
+
+
+def group_table(groups):
+    lines = ["| groupe | jour | véhicule | séquences | fenêtres | tangage (°) | erreur | roulis (°) | erreur | origine |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for g in groups:
+        lines.append(f"| {g['key']} | {g['day']} | {g['vehicle']} | {len(g['sequences'])} | {g['n_windows']} | {_fr(g['pitch'], 2, True)} | {_fr(g['pitch_err'])} | "
+                     f"{_fr(g['roll'], 2, True)} | {_fr(g['roll_err'])} | {g['origin']} |")
+    return "\n".join(lines)
+
+
+def height_table(heights):
+    lines = ["| véhicule | fenêtres | hauteur (m) | écart-type (cm) | erreur de la moyenne (cm) |", "|---|---|---|---|---|"]
+    for v, h in sorted(heights.items()):
+        lines.append(f"| {v} | {h['n']} | {_fr(h['height'], 3)} | {_fr(100 * h['sd'], 1)} | {_fr(100 * h['sem'], 1)} |")
+    return "\n".join(lines)
+
+
+def report_markdown(seqs, groups, heights, proposals, problems, days, quality):
+    reposes = {}
+    for g in groups:
+        reposes.setdefault((g["day"], g["vehicle"]), []).append(g)
+    repose_lines = [f"- {day} ({vehicle}) : {len(gs)} groupes, {len(gs) - 1} repose(s) détectée(s)" for (day, vehicle), gs in sorted(reposes.items())]
+    return "\n".join([
+        f"## Profil par séquence ({', '.join(days)}, images {quality.upper()}, hauteur libre)\n",
+        ("Tangage et roulis : médiane pondérée des fenêtres retenues de la séquence ; écart-type entre fenêtres ; erreur de la moyenne = écart-type / racine de n. "
+         "Convention des fiches : tangage + = caméra relevée vers l'avant, roulis + = véhicule penché à droite.\n"),
+        sequence_table(seqs), "\n### Groupes (séquences successives sans repose)\n", group_table(groups), "\n### Reposes\n", "\n".join(repose_lines),
+        "\n### Hauteur par véhicule\n", height_table(heights),
+        f"\n### Fiches proposées : {len(proposals)} (voir propositions-sequences.json)\n",
+        "Vérification par `web_profils.check_profiles` avec les fiches existantes : " + ("aucun problème." if not problems else "problèmes : " + " ; ".join(problems)),
+    ]) + "\n"
+
+
+def sequence_length(items):
+    """(longueur en m, indices des photos placées, distances cumulées) d'une séquence triée."""
+    idx, cum, last, total = [], [], None, 0.0
+    for k, f in enumerate(items):
+        pos = calage._lonlat(f)
+        if pos is None:
+            continue
+        if last is not None:
+            total += math.hypot(*triangulation.local(pos[0], pos[1], last[0], last[1]))
+        last = pos
+        idx.append(k)
+        cum.append(total)
+    return total, idx, cum
+
+
+class ResultStore:
+    """Résultats de fenêtres déjà calculés, en JSON lignes (une passe interrompue ou une passe commune les réutilise)."""
+
+    def __init__(self, path):
+        self.path, self.data = Path(path) if path else None, {}
+        if self.path and self.path.exists():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    self.data[rec["key"]] = rec["res"]
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def put(self, key, res):
+        res = json.loads(json.dumps(res, default=float))
+        self.data[key] = res
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"key": key, "res": res}, ensure_ascii=False) + "\n")
+
+
+def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline, log):
+    """Fenêtres d'une séquence réparties sur sa longueur : jusqu'à `target` retenues. Rend (résultats retenus, essais, interrompue)."""
+    length, idx, cum = sequence_length(items)
+    n_cand = max(target, min(3 * target, int(length // SEQ_CANDIDATE_LENGTH)))
+    kept, tried, seen = [], 0, set()
+    for c in candidate_order(n_cand, target):
+        if len(kept) >= target:
+            break
+        if time.monotonic() > deadline:
+            return kept, tried, True
+        at = bisect.bisect_left(cum, (c + 0.5) / n_cand * length)
+        pos = idx[min(at, len(idx) - 1)]
+        feats = None
+        for start in range(pos, min(len(items), pos + 40), 3):
+            feats = pick_window(items, start)
+            if feats:
+                break
+        if not feats or feats[0]["id"] in seen:
+            continue
+        seen.add(feats[0]["id"])
+        key = f"{feats[0]['id']}|{'sd' if args.sd else 'hd'}|libre"
+        res = store.get(key)
+        if res is None:
+            try:
+                res, _ = run_window(feats, args.api, "sd" if args.sd else "hd", True, geo, cache, profiles)
+            except Exception as exc:  # noqa: BLE001
+                log(f"  fenêtre {feats[0]['id']} : {type(exc).__name__} : {exc}")
+                continue
+            store.put(key, res)
+        if res.get("reason", "").startswith("écartée"):
+            log(f"  fenêtre {feats[0]['id']} {res['reason']}")
+            continue
+        tried += 1
+        if res.get("ok"):
+            kept.append(res)
+        else:
+            log(f"  fenêtre {feats[0]['id']} refusée : {res.get('reason')}")
+    return kept, tried, False
+
+
+def by_sequence(args, profiles):
+    """Passe `--by-sequence` : toutes les séquences des journées `args.day`. Écrit sortie.md et propositions-sequences.json dans `args.out`."""
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    cache = Path(args.cache)
+    geo = calage.GeoRateLimiter()
+    store = ResultStore(args.results_cache or out / "fenetres.jsonl")
+    deadline = time.monotonic() + 60.0 * args.max_minutes
+    log = lambda m: print(m, file=sys.stderr, flush=True)
+    by_date = calage.list_producer_collections(args.producer, args.api)
+    seqs = []
+    for day in args.day:
+        for c in by_date.get(day) or []:
+            items = cached_items(args.api, c["id"], cache)
+            if len(items) < 10:
+                continue
+            length, _, _ = sequence_length(items)
+            profile = web_profils.profile_of(items[0], profiles)
+            if profile is None:
+                log(f"{c['id']} : aucune fiche pour cette date, ignorée")
+                continue
+            target = windows_target(length)
+            log(f"{day} {c['id']} : {len(items)} photos, {length:.0f} m, {target} fenêtres visées ({time.strftime('%H:%M:%S')})")
+            kept, tried, interrupted = run_sequence(c["id"], items, target, args, geo, cache, profiles, store, deadline, log)
+            log(f"  {len(kept)} retenue(s) sur {tried} ajustée(s)")
+            seqs.append({"id": c["id"], "day": day, "start": str((items[0].get("properties") or {}).get("datetime") or day),
+                         "vehicle": profile["outline"], "photos": len(items), "length": length, "target": target, "windows": kept,
+                         "interrupted": interrupted, "profile": profile,
+                         "fiche": (web_profils.pitch_of(profile)[0], float(profile.get("roll") or 0.0))})
+    seqs, groups = assess_sequences(seqs)
+    heights = vehicle_heights(seqs)
+    proposals = proposed_profiles(groups, heights, profiles, seqs)
+    problems = check_proposals(proposals, profiles)
+    for p in proposals:  # chaque séquence du groupe doit retrouver sa fiche proposée
+        for sid in p["sequences"]:
+            item = {"collection": sid, "providers": [{"id": p["producer"]}], "properties": {"datetime": f"{p['first']}T12:00:00Z"}}
+            found = web_profils.profile_of(item, list(profiles) + proposals)
+            if found is None or found["id"] != p["id"]:
+                problems.append(f"{p['id']} : la séquence {sid} ne retrouve pas sa fiche")
+    text = report_markdown(seqs, groups, heights, proposals, problems, args.day, "sd" if args.sd else "hd")
+    (out / "sortie.md").write_text(text, encoding="utf-8")
+    (out / "propositions-sequences.json").write_text(json.dumps({"version": 1, "profiles": proposals}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(text)
+    return 0
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="Ajustement commun des raccords sur une fenêtre de photos (ticket #77).")
     p.add_argument("--producer", default=web_profils.FLEET_PRODUCER, help="UUID producteur Panoramax (défaut : CD21)")
     p.add_argument("--api", default=calage.DEFAULT_API)
-    p.add_argument("--day", help="Journée AAAA-MM-JJ : fenêtres réparties sur ses séquences")
+    p.add_argument("--day", action="append", help="Journée AAAA-MM-JJ : fenêtres réparties sur ses séquences (répétable avec --by-sequence)")
+    p.add_argument("--by-sequence", action="store_true", help="Profil par séquence des journées données (hauteur libre), avec --out")
+    p.add_argument("--out", help="Dossier de sortie de --by-sequence (sortie.md, propositions-sequences.json, fenetres.jsonl)")
+    p.add_argument("--results-cache", help="Fichier JSON lignes des fenêtres déjà ajustées, partagé entre passes (défaut : fenetres.jsonl de --out)")
+    p.add_argument("--max-minutes", type=float, default=40.0, help="Durée maximale des ajustements d'une passe --by-sequence")
     p.add_argument("--windows", type=int, default=8, help="Nombre de fenêtres de la journée")
     p.add_argument("--photos", nargs="+", metavar="UUID", help="Une fenêtre autour de ces photos")
     p.add_argument("--sd", action="store_true", help="Images SD au lieu de HD")
@@ -884,6 +1264,14 @@ def main(argv=None):
     geo = calage.GeoRateLimiter()
     cache = Path(args.cache)
     results, lines, details = [], [], []
+    if args.by_sequence:
+        if not args.day or not args.out:
+            print("--by-sequence demande --day (une ou plusieurs fois) et --out", file=sys.stderr)
+            return 2
+        return by_sequence(args, profiles)
+    if args.day and len(args.day) > 1:
+        print("Plusieurs --day : seulement avec --by-sequence", file=sys.stderr)
+        return 2
     if args.photos:
         feats = photos_window(args.api, args.photos, cache)
         if not feats:
@@ -896,7 +1284,7 @@ def main(argv=None):
     elif args.day:
         used = 0
         seen = set()
-        for cid, items, pos in day_windows(args.api, args.producer, args.day, args.windows, cache):
+        for cid, items, pos in day_windows(args.api, args.producer, args.day[0], args.windows, cache):
             if used >= args.windows:
                 break
             feats = None
