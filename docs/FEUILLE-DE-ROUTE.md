@@ -71,6 +71,13 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
    incertitude du roulis au-dessus de 0,5°, écart quadratique au-dessus de 10 cm. Le roulis est rendu dans la convention des fiches
    (positif : véhicule penché à droite), vérifié par un test. Reste : l'écart quadratique réel plafonne vers 10 à 20 cm (médiane des
    résidus 10 cm, même à forte corrélation), donc le seuil de 10 cm refuse presque toutes les fenêtres réelles ; cause à chercher.
+   État du 08/12/2026 (soir) : seuil porté à 13 cm (plancher réel de 8 à 17 cm, cause inconnue). Sur 20 fenêtres, 17 à 18 retenues par journée :
+   23/06/2025 tangage +0,69° (écart-type 0,11), roulis +0,56° (0,59), hauteur 1,894 m ; 24/06 +0,40° / +0,75° (0,57) / 2,026 m ; 10/07 -0,20° /
+   +0,45° / 2,047 m. La dispersion entre fenêtres (roulis 0,4 à 0,6°) est l'incertitude réelle ; les sigma par fenêtre sont internes, optimistes.
+   Le tangage varie d'un jour à l'autre pour un même véhicule (Captur : +0,40° le 24/06, -0,08° le 07/07, -0,20° le 10/07, -0,82° le 11/07).
+   Contrôle par les passages piétons (`tools/echelle_passages.py`, testé) : la mesure automatique des bandes n'est fiable que sur une
+   minorité de photos (5 sur 34 avec au moins un côté exploitable : passages de carrefour, intervalle de 1,2 m au lieu de 1,0 m sur d'autres) ;
+   échelle moyenne fiche environ 1,02, ajustement environ 1,00 sur 3 photos : indice, pas une preuve.
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
 
