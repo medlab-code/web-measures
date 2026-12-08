@@ -230,7 +230,7 @@ class CalageCampagneTests(unittest.TestCase):
             groups, message = calage.load_day_cache(f, autre)
             self.assertIsNone(groups)
             self.assertIn("max_photos", message)
-            self.assertEqual(calage.CACHE_VERSION, 6)
+            self.assertEqual(calage.CACHE_VERSION, 7)
 
     def test_parallax_on_plane_synthetic(self):
         """Deux panoramas synthétiques inclinés à hauteur vraie 2,05 m sur pente 3 % donnent ~2,05 m."""
@@ -300,6 +300,38 @@ def _pt(x, y):
 
 def _sec(xy, nature="Route à 1 chaussée", level=0, drivable=True, name="D16"):
     return {"line": [_pt(x, y) for x, y in xy], "name": name, "level": level, "nature": nature, "drivable": drivable}
+
+
+class ParallaxPairsTests(unittest.TestCase):
+    def test_spread_order_repartit_les_indices(self):
+        order = calage.spread_order(10)
+        self.assertEqual(sorted(order), list(range(10)))
+        self.assertEqual(order[0], 0)
+        self.assertGreaterEqual(order[1], 4)
+        self.assertEqual(calage.spread_order(0), [])
+
+    def test_selection_k1_k2_zone_et_ecart(self):
+        feats = [{"id": f"p{k}", "x": 5.0 * k} for k in range(12)]
+        chain = lambda f: [g for g in feats if g["x"] > f["x"]][:2]
+        dist = lambda a, b: abs(b["x"] - a["x"])
+        bad = {"p0", "p4"}
+        pairs = calage.select_parallax_pairs(feats, 6, lambda f: f["id"] not in bad, chain, dist)
+        self.assertEqual(len(pairs), 6)
+        self.assertTrue(all(f["id"] not in bad for f, _, _ in pairs))
+        by_feat = {}
+        for f, rank, f2 in pairs:
+            by_feat.setdefault(f["id"], []).append((rank, f2["id"]))
+        for fid, got in by_feat.items():
+            k = int(fid[1:])
+            self.assertEqual(got[0], ("k+1", f"p{k + 1}"))
+            if len(got) > 1:
+                self.assertEqual(got[1], ("k+2", f"p{k + 2}"))
+        # écart hors [2, 12] m : k+2 à 15 m écartée, k+1 à 5 m gardée
+        near = calage.select_parallax_pairs(feats, 100, lambda f: True, chain, lambda a, b: abs(b["x"] - a["x"]) * 1.5)
+        self.assertTrue(all(2.0 <= abs(f2["x"] - f["x"]) * 1.5 <= 12.0 for f, _, f2 in near))
+        self.assertFalse(any(rank == "k+2" for _, rank, _ in near))
+        # trop peu de candidates : s'arrête
+        self.assertEqual(calage.select_parallax_pairs(feats, 10, lambda f: False, chain, dist), [])
 
 
 class ZonesDouteusesTests(unittest.TestCase):
@@ -501,7 +533,7 @@ class AnalyseDeGroupeTests(unittest.TestCase):
     def test_photos_ecartees_comptees_par_raison(self):
         unit = self._run(self._feats(), self.FakeGeo())
         rejects = unit["rejects"]
-        self.assertEqual(set(rejects), {"hauteur", "tangage", "roulis du montage", "verticales"})
+        self.assertTrue({"hauteur", "tangage", "roulis du montage", "verticales"} <= set(rejects))
         for measure, m in rejects.items():
             self.assertEqual(m["essais"], m["retenues"] + sum(m["ecartes"].values()), measure)
         self.assertEqual(unit["seam_height"], {"value": 1.95, "source": "valeur par défaut"})  # ni hauteur mesurée ni fiche

@@ -875,6 +875,46 @@ def _norm_reason(reason):
     return reason.split(" (")[0]
 
 
+def spread_order(n):
+    """Indices 0..n-1 dans un ordre qui répartit régulièrement les premiers (bit-reversal) : les k premiers indices couvrent
+    toute la plage au lieu de s'entasser au début."""
+    if n <= 0:
+        return []
+    size = 1
+    while size < n:
+        size *= 2
+    bits = max(1, (size - 1).bit_length())
+    out, seen = [], set()
+    for k in sorted(range(size), key=lambda k: int(format(k, f"0{bits}b")[::-1], 2)):
+        i = k * n // size
+        if i not in seen:
+            seen.add(i)
+            out.append(i)
+    return out
+
+
+def select_parallax_pairs(feats, want_pairs, zone_ok, next_chain, distance, max_candidates=None, ranks=("k+1", "k+2")):
+    """Paires de parallaxe : pour chaque photo candidate (tirée sur toutes les photos `feats`, réparties régulièrement) qui passe
+    `zone_ok(feat)`, une paire avec la suivante (k+1) et une avec celle d'après (k+2), tant que l'écart `distance(feat, voisine)`
+    reste dans [2, 12] m. `next_chain(feat)` rend les voisines suivantes dans l'ordre. S'arrête à `want_pairs` paires ou après
+    `max_candidates` photos examinées (défaut : 5 fois le nombre de photos nécessaire). Rend [(photo, rang, voisine)]."""
+    pairs = []
+    if want_pairs <= 0:
+        return pairs
+    limit = max_candidates if max_candidates is not None else max(10, 5 * ((want_pairs + len(ranks) - 1) // len(ranks)))
+    for examined, idx in enumerate(spread_order(len(feats))):
+        if len(pairs) >= want_pairs or examined >= limit:
+            break
+        feat = feats[idx]
+        if not zone_ok(feat):
+            continue
+        chain = next_chain(feat)
+        for r, rank in enumerate(ranks):
+            if r < len(chain) and 2.0 <= distance(feat, chain[r]) <= 12.0 and len(pairs) < want_pairs:
+                pairs.append((feat, rank, chain[r]))
+    return pairs
+
+
 def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_cache, refs, profiles=None):
     """Calcule hauteur, tangage (raccords), roulis du montage, verticales (secondaires) et RTK−sol pour un groupe homogène de séquences
     d'une journée. Chaque photo passe d'abord les filtres de zones douteuses (`zone`), les photos écartées sont comptées par raison."""
@@ -980,25 +1020,30 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
                 out.append(f)
         return out[:want]
 
-    # 1. Hauteur : parallaxe entre la photo et sa voisine suivante, sur le plan LiDAR HD, inclinaison attendue du profil existant
-    par_heights = []
-    for feat in picked:
-        if len(par_heights) >= args.parallax_pairs:
-            break
-        slopes, reason = usable("hauteur", feat)
-        if reason:
-            continue
-        near = neighbours(feat, "next", 1) or chain_of(feat)[1][:1]
-        if not near:
-            tally.rejected("hauteur", "pas de voisine")
-            continue
-        f2, h1, h2 = near[0], metadata.item_heading(feat), metadata.item_heading(near[0])
-        if h2 is None:
-            tally.rejected("hauteur", "cap inconnu")
+    # 1. Hauteur : parallaxe sur le plan LiDAR HD entre une photo et les deux suivantes (k+1, k+2), inclinaison attendue du profil existant
+    par_heights, par_by_rank = [], {}
+
+    def pos_distance(a, b):
+        pa, pb = _lonlat(a), _lonlat(b)
+        return math.hypot(*triangulation.local(pb[0], pb[1], pa[0], pa[1])) if pa and pb else float("inf")
+
+    def zone_ok(feat):
+        _, reason = usable("hauteur", feat)
+        if not reason:
+            tally.kept("hauteur")
+        return not reason
+
+    for feat, rank, f2 in select_parallax_pairs(all_feats, args.parallax_pairs, zone_ok, lambda f: chain_of(f)[1], pos_distance):
+        measure = f"hauteur {rank}"
+        tally.tried(measure)
+        slopes, _ = zone(feat)
+        h1, h2 = metadata.item_heading(feat), metadata.item_heading(f2)
+        if h1 is None or h2 is None:
+            tally.rejected(measure, "cap inconnu")
             continue
         im1, im2 = gray(feat), gray(f2)
         if im1 is None or im2 is None:
-            tally.rejected("hauteur", "image SD absente")
+            tally.rejected(measure, "image SD absente")
             continue
         profile = web_profils.profile_of(feat, profiles)
         up1, up2 = expected_up(slopes, h1, profile, args.roll_share), expected_up(slopes, h2, profile, args.roll_share)
@@ -1010,9 +1055,10 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
             contrasts.append(res["contrast"])
         if "height" in res:
             par_heights.append(res["height"])
-            tally.kept("hauteur")
+            par_by_rank[rank] = par_by_rank.get(rank, 0) + 1
+            tally.kept(measure)
         else:
-            tally.rejected("hauteur", res["error"])
+            tally.rejected(measure, res["error"])
 
     # 2. Tangage sur les raccords, hauteur fixée : mesurée de la journée (au moins MIN_HEIGHT_PAIRS paires), sinon de la fiche existante
     first_profile = web_profils.profile_of(picked[0], profiles) if picked else None
@@ -1132,6 +1178,7 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
         "sample_photos": [e["sample_photo"] for e in grp if e.get("sample_photo")][:2] or [f["id"] for f in picked[:2]],
         "camera_model": ", ".join(models) if models else None,
         "height": _trimmed_stats(par_heights, 3),
+        "height_ranks": {r: par_by_rank.get(r, 0) for r in ("k+1", "k+2")},
         "pitch": _trimmed_stats(seam_pitches, 2),
         "seam_height": seam_height,
         "roll_mount": _trimmed_stats(mount_rolls, 2),
@@ -1144,7 +1191,7 @@ def _analyze_group(date, grp, g_idx, multi_vehicle, args, geo, geoid_grid, sd_ca
     }
 
 
-CACHE_VERSION = 6
+CACHE_VERSION = 7
 CACHE_SETTINGS = ("max_photos", "target_vert", "parallax_pairs", "seam_photos", "mount_photos", "outline_photos", "max_seqs", "roll_share", "car_elev_min", "car_elev_max")
 
 
@@ -1432,7 +1479,9 @@ def print_report(by_date, reports, segments, missing_cols):
     for r in sorted(reports, key=lambda x: (x["date"], x.get("group", 1))):
         tag = f"{r['date']} (g{r['group']})" if r.get("multi_vehicle_day") else r["date"]
         nseq = len(r.get("sequences") or [])
-        h = f"{r['height']['med']:.3f} m (n={r['height']['n']})" if r.get("height") else "—"
+        hr = r.get("height_ranks") or {}
+        h = (f"{r['height']['med']:.3f} m ±{r['height']['std']:.3f} (n={r['height']['n']} ; k+1 : {hr.get('k+1', 0)}, k+2 : {hr.get('k+2', 0)})"
+             if r.get("height") else "—")
         p = f"{r['pitch']['med']:+.2f}° ±{r['pitch']['std']:.2f} (n={r['pitch']['n']})" if r.get("pitch") else "—"
         mo = f"{r['roll_mount']['med']:+.2f}° ±{r['roll_mount']['std']:.2f} (n={r['roll_mount']['n']})" if r.get("roll_mount") else "—"
         cv = f"{r['contrast']:.2f}" if r.get("contrast") is not None else "—"
@@ -1476,7 +1525,7 @@ def parse_args(argv=None):
     p.add_argument("--max-seqs", type=int, default=0, help="Nombre maximal de séquences analysées par journée (0 = toutes)")
     p.add_argument("--max-photos", type=int, default=20, help="Photos échantillonnées par groupe")
     p.add_argument("--target-vert", type=int, default=8, help="Photos verticales non fragiles visées par groupe")
-    p.add_argument("--parallax-pairs", type=int, default=6, help="Paires de parallaxe visées par groupe")
+    p.add_argument("--parallax-pairs", type=int, default=36, help="Paires de parallaxe visées par groupe (photo suivante k+1 et celle d'après k+2)")
     p.add_argument("--seam-photos", type=int, default=8, help="Photos principales visées par groupe pour le tangage sur les raccords")
     p.add_argument("--mount-photos", type=int, default=8, help="Photos visées par groupe pour le roulis du montage (contour)")
     p.add_argument("--outline-photos", type=int, default=12, help="Photos SD par séquence pour la signature de couleur du véhicule")
