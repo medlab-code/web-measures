@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Cédric COCHART
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Contrôles à chaque commit, sur les seuls fichiers indexés. Nouvelle machine : `lefthook install`.
+# Ne pas contourner par `--no-verify`.
+pre-commit:
+  parallel: true
+  commands:
+    biome:
+      glob: "*.{js,mjs,css,html}"
+      run: biome lint --no-errors-on-unmatched {staged_files}
+    ruff:
+      glob: "*.py"
+      run: ruff check {staged_files}
+    shellcheck:
+      glob: "tools/*.sh"
+      run: shellcheck {staged_files}
+    lychee:
+      glob: "*.md"
+      run: lychee --offline --no-progress {staged_files}

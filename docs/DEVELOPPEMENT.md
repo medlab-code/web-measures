@@ -10,6 +10,11 @@ Complément d'`AGENTS.md`, à lire au besoin seulement (consignes chargées à c
 - GDAL (`ogr2ogr`, `gdalinfo`), `pdal` (LiDAR `.laz`), `sqlite3`.
 - Python : `pyproj`, `shapely`, `rasterio`, `websockets` (pilotage de Chrome par son port de débogage).
 - `shellcheck` (scripts de `tools/`), `ruff` (Python), `tidy` (HTML), `entr`, `fd`, `hyperfine`, `pdftotext`.
+- `pytest` + `pytest-xdist` (`pip install --user`) : `tools/essais.sh py` les utilise s'ils sont là (≈ 65 s).
+- `lefthook` (contrôles à chaque commit, `lefthook.yml` ; `lefthook install` sur une nouvelle machine) et `lychee`
+  (liens des `.md`, binaire GitHub dans `~/.local/bin`, absent de dnf).
+- `ast-grep` (`npm i -g --prefix ~/.local @ast-grep/cli`, commande `ast-grep`, pas `sg` qui est l'outil système) ;
+  `ccusage` (`ccusage daily` : consommation de tokens de Claude Code).
 - Node 22, pour les outils seulement (la page n'en dépend pas) : `node --check`, ou
   `node --input-type=module --check < fichier` pour `src/` ; `gjs` aussi.
 - `biome` (dans `~/.local`, installé par `npm i -g --prefix ~/.local`) : `biome lint` à la racine contrôle `src/`,

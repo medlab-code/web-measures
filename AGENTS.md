@@ -93,9 +93,11 @@ Du plus rapide au plus long ; s'arrêter au premier niveau qui suffit.
 - `biome lint` à la racine : erreurs JavaScript, CSS et HTML (règles « correctness » et « suspicious »).
   Une bibliothèque de CDN s'ajoute à `javascript.globals` de `biome.json`, les globaux des essais à l'override `tests/**`.
 - Calculs Python : `tools/essais.sh py-rapide [module…]` (cœur et modules visés, bilan seul) pendant la mise au
-  point ; `tools/essais.sh py` (suite complète, ≈ 1 min 40) avant de publier. Un cas court par correctif dans
+  point ; `tools/essais.sh py` (suite complète, ≈ 1 min avec pytest + xdist, ≈ 1 min 40 sans) avant de publier. Un cas court par correctif dans
   le fichier du thème, `tests/test_calculs_<thème>.py` (carte, dessus, bords, ponts) ; mesure de bout en bout : classe
   `Parcours` de `tests/aide_calculs.py` (aides communes), sous-classes dans `tests/test_calculs_parcours_*.py`.
+- Chaque commit lance les contrôles de lefthook (biome, ruff, shellcheck, lychee) sur les fichiers indexés ; sur une
+  nouvelle machine, `lefthook install` ; ne pas contourner par `--no-verify`.
 - Pages d'essai dans le navigateur (minutes, réseau) : `tools/essais.sh <page>` pendant la mise au point,
   `rapide|birdeye|passages|complet|video` seulement avant une fusion. Un seul essai à la fois (ports et dossiers
   partagés ; verrou dans `essais.sh`) : avant un Chrome lancé à la main, `pgrep -af 'essais.sh|serveur-essai'` et
