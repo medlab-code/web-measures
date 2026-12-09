@@ -93,6 +93,13 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
    saut de tangage, ce qui est plus probablement du bruit que des reposes. Hauteur par véhicule : Clio 1,901 m (76 fenêtres), Captur
    bleu 2,017 m (12), bicolore 2,041 m (145), écart-type 2 cm. Sept fiches proposées (`propositions-sequences.json`), acceptées par
    `check_profiles`, non intégrées. Reste : décider du seuil de roulis, intégrer les fiches, contrôler sur les passages piétons.
+   Décision de l'auteur (09/12/2026) : repose détectée sur le tangage seul (|Δtangage| > max(0,15°, 3·√(e1²+e2²))), roulis du groupe =
+   moyenne pondérée de toutes les fenêtres retenues du groupe, avec l'erreur de la moyenne. Passe commune relancée (cache de fenêtres,
+   sans nouvel ajustement) sur les 4 jours : un seul groupe par jour, aucune repose. Groupes : Clio 23/06 (7 séquences, 76 fenêtres,
+   tangage +0,74°, roulis +0,60° ± 0,05), Captur bleu 24/06 (1 séquence, +0,33° / +0,59° ± 0,14), bicolore 10/07 (7 séquences, 72
+   fenêtres, -0,13° / +0,48° ± 0,05) et 11/07 (7 séquences, 73 fenêtres, -0,83° / +0,74° ± 0,06). Fiches des 4 journées appliquées dans
+   `donnees/profils-campagnes.json` sur la branche dev (tangage et roulis arrondis à 0,05°, hauteur Clio 1,90 m, Captur 2,04 m, sigma
+   de roulis 0,3° au moins, de tangage 0,1° au moins) ; à vérifier par l'auteur avec son outil de calage visuel.
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
 

@@ -250,6 +250,11 @@ provenance) et `cd21-2026-renault-clio5-blanche` « CD21 2026, Renault Clio 5 bl
 exclue au 12/06 : seul le 11/06/2026 est observé, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 ; 1,93 m ±0,05, roulis +1,0° ±1,0
 repris de 2025, non mesuré en 2026 ; à étendre quand d'autres séquences 2026 seront publiées). Les hauteurs possibles de relevé hors campagne connue (`pose.mounts`) sont les hauteurs distinctes des fiches du producteur
 (1,93 et 2,07 m, sans doublon) ; l'incertitude de la hauteur (`pose.mount_sigma`) est celle de la fiche de la photo (±0,04 m en 2025, ±0,05 m en 2026) ; hors campagne connue, `fleet_height_sigma`, la plus grande des fiches du producteur (±0,05 m).
+Fiches par séquence (#77, 09/12/2026) : la caméra étant posée à la main sur le toit (ventouses) et refixée chaque jour, les journées
+des 23/06, 24/06, 10/07 et 11/07/2025 ont chacune une fiche à clé `sequences` (`cd21-seq-AAAA-MM-JJ-véhicule-1`), issue de
+l'ajustement commun des raccords de `tools/ajustement_fenetre.py --by-sequence` : tangage et roulis du jour, hauteur par véhicule (Clio 1,90 m,
+Captur bleu et bicolore 2,04 m). Ces fiches priment sur les fiches par date pour leurs séquences (`profile_of`) ; la repose est détectée
+sur le seul tangage, le roulis du groupe étant la moyenne pondérée de toutes ses fenêtres. Valeurs à vérifier avec l'outil de calage visuel.
 
 ## 2. Point triangulé
 

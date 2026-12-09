@@ -334,7 +334,7 @@ class SequenceProfileTest(unittest.TestCase):
         a = {"pitch": 0.40, "roll": 0.2, "pitch_sem": 0.03, "roll_sem": 0.05}
         self.assertFalse(aj.repose_between(a, {**a, "pitch": 0.50, "roll": 0.5}))
         self.assertTrue(aj.repose_between(a, {**a, "pitch": 0.60}))  # 0,20 > 0,15
-        self.assertTrue(aj.repose_between(a, {**a, "roll": 0.7}))  # 0,5 > 0,4
+        self.assertFalse(aj.repose_between(a, {**a, "roll": 2.0}))  # le roulis seul ne coupe plus
         big = {**a, "pitch_sem": 0.2}
         self.assertFalse(aj.repose_between(big, {**big, "pitch": 0.95}))  # 3 x racine(0,2² + 0,2²) = 0,85 > 0,55
 
@@ -346,6 +346,14 @@ class SequenceProfileTest(unittest.TestCase):
         self.assertEqual(groups[0]["sequences"], ["s1", "s2"])
         self.assertAlmostEqual(groups[0]["pitch"], 0.42, delta=0.05)
         self.assertTrue(all(s["origin"] == "mesurée" for s in out))
+
+    def test_roll_alone_does_not_split_group(self):
+        seqs = [_seq("s1", "08:00", 0.40, 0.2, 6), _seq("s2", "09:00", 0.42, 1.2, 6)]
+        _out, groups = aj.assess_sequences(seqs)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["sequences"], ["s1", "s2"])
+        self.assertAlmostEqual(groups[0]["roll"], 0.7, delta=0.05)  # moyenne sur toutes les fenêtres du groupe
+        self.assertAlmostEqual(groups[0]["roll_err"], groups[0]["roll_sd"] / math.sqrt(12))
 
     def test_insufficient_takes_day_value(self):
         seqs = [_seq("s1", "08:00", 0.40, 0.2, 6), _seq("s2", "09:00", 0.40, 0.2, 2), _seq("s3", "10:00", 0.40, 0.2, 3)]

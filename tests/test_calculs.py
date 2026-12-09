@@ -412,7 +412,7 @@ class VueDessus(unittest.TestCase):
                          [(1.93, 0.04), (2.07, 0.04)])
         self.assertEqual(pose_on("2024-05-28T05:40:22Z")["height"], 2.1)
         low, high = pose_on("2025-05-28T05:40:22Z"), pose_on("2025-07-07T05:56:32Z")  # montures et profil transmis à la vue (src/dessus.js)
-        self.assertEqual((low["mounts"], low["mount_sigma"], low["profile"]["id"]), ([1.93, 2.07], 0.04, "cd21-2025-renault-clio5-blanche"))
+        self.assertEqual((low["mounts"], low["mount_sigma"], low["profile"]["id"]), ([1.9, 1.93, 2.04, 2.07], 0.04, "cd21-2025-renault-clio5-blanche"))  # dont 1,90 et 2,04 : fiches par séquence
         self.assertEqual(high["profile"]["label"], "CD21 2025, Renault Captur bleu")
         self.assertIsNone(pose_on("2024-05-28T05:40:22Z")["profile"])
         p26 = pose_on("2026-06-11T08:00:00Z")  # fiche 2026 : sigma de la fiche (0,05) ; hors campagne connue : le plus grand du producteur
@@ -2446,7 +2446,9 @@ class Parcours(unittest.TestCase):
     def test_profils_tangage(self):
         """Profils : tangage et incertitude vont ensemble ; CD21 : +0,7 ± 0,3 (Renault Clio 5 blanche 2025 et 2026), +0,2 ± 0,3 (Renault Captur)."""
         profiles = {p["id"]: p for p in web_profils.CAMPAIGN_PROFILES}
-        self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values()], [(0.7, 0.3), (0.2, 0.3), (0.2, 0.3), (0.4, 0.3)])
+        self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values() if not p.get("sequences")], [(0.7, 0.3), (0.2, 0.3), (0.2, 0.3), (0.4, 0.3)])
+        # fiches par séquence (#77, ajustement commun du 09/12/2026) : 23/06, 24/06, 10/07, 11/07/2025
+        self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values() if p.get("sequences")], [(0.75, 0.1), (0.35, 0.1), (-0.15, 0.1), (-0.85, 0.1)])
         self.assertEqual(web_profils.pitch_of(None), (0.0, None))
         self.assertEqual(web_profils.pitch_of(dict(profiles["cd21-2025-renault-clio5-blanche"], pitch=None, pitch_sigma=None)), (0.0, None))
         self.assertTrue(any("vont ensemble" in p for p in web_profils.check_profiles([dict(profiles["cd21-2025-renault-clio5-blanche"], pitch_sigma=None)])))

@@ -48,8 +48,10 @@ changent à chaque pose. Pour chaque séquence des journées données : des fen�
 au moins 4 visées), mêmes filtres de zone et refus que ci-dessus ; médiane pondérée du tangage et du roulis, écart-type entre fenêtres et
 erreur de la moyenne. Moins de 4 fenêtres retenues : séquence « insuffisante », elle prend la valeur de sa journée (toutes les séquences
 du jour du même véhicule), à défaut la fiche actuelle. Une repose est détectée entre deux séquences successives d'un même jour quand
-|Δtangage| > max(0,15°, 3·√(e1² + e2²)) ou |Δroulis| > max(0,4°, 3·√(e1² + e2²)) (e : erreur de la moyenne) ; les séquences successives
-compatibles forment un groupe. Sortie : `sortie.md` et `propositions-sequences.json` (fiches à clé `sequences`, au format de
+|Δtangage| > max(0,15°, 3·√(e1² + e2²)) (e : erreur de la moyenne) ; le roulis n'y entre pas : bruité par séquence (écart-type entre
+fenêtres de 0,3 à 0,7°), il ne ferait que couper les groupes à tort. Les séquences successives compatibles forment un groupe, dont le
+tangage est la moyenne pondérée des séquences et le roulis la moyenne pondérée (1 / sigma²) de toutes les fenêtres retenues du groupe, avec
+l'erreur de la moyenne (écart-type entre fenêtres / √n). Sortie : `sortie.md` et `propositions-sequences.json` (fiches à clé `sequences`, au format de
 `donnees/profils-campagnes.json`, jamais écrites dans ce fichier).
 """
 
@@ -125,7 +127,7 @@ SEQ_MIN_WINDOWS = 4  # fenêtres retenues au moins, faute de quoi la séquence e
 SEQ_MAX_WINDOWS = 12
 SEQ_WINDOW_LENGTH = 35.0  # m de séquence par fenêtre visée
 SEQ_CANDIDATE_LENGTH = 30.0  # m : écart minimal entre deux fenêtres candidates (elles ne se recouvrent guère)
-REPOSE_PITCH, REPOSE_ROLL, REPOSE_FACTOR = 0.15, 0.4, 3.0  # degrés ; facteur de l'erreur de la moyenne
+REPOSE_PITCH, REPOSE_FACTOR = 0.15, 3.0  # degrés ; facteur de l'erreur de la moyenne
 ATTITUDE_ROUND = 0.05  # degrés : arrondi du tangage et du roulis des fiches proposées
 SEM_FLOOR = 0.02  # degrés : plancher de l'erreur de la moyenne dans les pondérations
 PITCH_SIGMA_FLOOR, ROLL_SIGMA_FLOOR = 0.1, 0.2  # degrés : planchers des sigma des fiches proposées
@@ -889,10 +891,9 @@ def pool_summary(windows):
 
 
 def repose_between(a, b):
-    """Vrai si deux séquences successives (dicts à `pitch`, `roll`, `pitch_sem`, `roll_sem`) ont des montages différents : une repose."""
-    err_p = REPOSE_FACTOR * math.hypot(a["pitch_sem"], b["pitch_sem"])
-    err_r = REPOSE_FACTOR * math.hypot(a["roll_sem"], b["roll_sem"])
-    return abs(b["pitch"] - a["pitch"]) > max(REPOSE_PITCH, err_p) or abs(b["roll"] - a["roll"]) > max(REPOSE_ROLL, err_r)
+    """Vrai si deux séquences successives (dicts à `pitch`, `pitch_sem`) ont des montages différents : une repose, détectée sur le seul
+    tangage (le roulis par séquence est trop bruité)."""
+    return abs(b["pitch"] - a["pitch"]) > max(REPOSE_PITCH, REPOSE_FACTOR * math.hypot(a["pitch_sem"], b["pitch_sem"]))
 
 
 def _weighted_mean(values, sems):
@@ -932,9 +933,12 @@ def assess_sequences(seqs):
         for k, g in enumerate(day_groups):
             ms = g["members"]
             pitch, pitch_err = _weighted_mean([m["pitch"] for m in ms], [m["pitch_sem"] for m in ms])
-            roll, roll_err = _weighted_mean([m["roll"] for m in ms], [m["roll_sem"] for m in ms])
-            g.update(pitch=pitch, roll=roll, pitch_err=pitch_err, roll_err=roll_err,
-                     pitch_sd=statistics.fmean(m["pitch_sd"] for m in ms), roll_sd=statistics.fmean(m["roll_sd"] for m in ms),
+            rolls = [w["roll"] for m in ms for w in m["windows"]]
+            weights = [1.0 / max(w["sigma_roll"], 0.01) ** 2 for m in ms for w in m["windows"]]
+            roll = sum(r * w for r, w in zip(rolls, weights)) / sum(weights)
+            roll_sd = statistics.stdev(rolls) if len(rolls) > 1 else 0.0
+            g.update(pitch=pitch, roll=roll, pitch_err=pitch_err, roll_err=_sem(roll_sd, len(rolls)),
+                     pitch_sd=statistics.fmean(m["pitch_sd"] for m in ms), roll_sd=roll_sd,
                      origin="mesurée", n_windows=sum(m["summary"]["n"] for m in ms))
         if not day_groups:
             if pool:

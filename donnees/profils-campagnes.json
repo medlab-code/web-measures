@@ -72,6 +72,108 @@
       "pitch_sigma": 0.3,
       "method": "hauteur lue entre photos (parallaxe, 33 photos le 11/06/2026) : médiane 1,929 m, IC 95 % [1,888 ; 1,940] ; écart RTK − sol médiane 1,94 m (69 photos) ; tangage (+0,40° ± 0,23°) et roulis (+0,32° ± 0,35° à 70 % du dévers) mesurés le 07/12/2026 sur 33 photos verticales non fragiles (tools/banc-inclinaison-lidar.py)",
       "provenance": "étude du 27/11/2026 et banc du 07/12/2026, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 (11/06/2026, nord de Dijon) ; seule séquence 2026 publiée ; véhicule reconnu par l'auteur (Renault Clio 5 blanche, caméra à 1,94 m mesurée) ; dates de montage inconnues ; une seule sangle pour tous les véhicules (#75)"
+    },
+    {
+      "id": "cd21-seq-2025-06-23-clio5-blanche-1",
+      "outline": "clio5-blanche",
+      "label": "CD21 Renault Clio 5 blanche : séquence(s) du 2025-06-23 (1)",
+      "producer": "8f943f10-a781-4e03-a18c-de035be6f6f8",
+      "vehicle": "Renault Clio 5 blanche",
+      "camera": "imajbox 360 HD, sur sangle",
+      "first": "2025-06-23",
+      "end": "2025-06-24",
+      "sequences": [
+        "19671140-294e-4d93-b8a9-01bccd9f9909",
+        "1eda5685-58d9-49cd-be81-cd69ba27b089",
+        "9c0fb74a-9b21-4148-88d3-1d3a4df18817",
+        "dc44e325-ffa3-47e0-8e1b-9ecc7efcc1ab",
+        "2817fd62-2969-4697-a875-7dbf0aebc5c6",
+        "8f899911-1c05-4c0b-90a0-789bd9cd6cfd",
+        "50d2ed4e-bdc5-4af2-a910-3aba9c78e7f2"
+      ],
+      "height": 1.9,
+      "height_sigma": 0.03,
+      "roll": 0.6,
+      "roll_sigma": 0.3,
+      "pitch": 0.75,
+      "pitch_sigma": 0.1,
+      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026) : 76 fenêtres retenues sur 7 séquence(s) du 2025-06-23 ; tangage +0,74° (erreur de la moyenne 0,01°), roulis +0,60° (erreur de la moyenne 0,05°), valeurs arrondies à 0,05° ; hauteur retenue 1,9 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
+      "provenance": "ajustement commun des raccords, 09/12/2026 (tools/ajustement_fenetre.py --by-sequence, ticket #77) ; la caméra est posée à la main sur le toit par ventouses et refixée chaque jour : tangage et roulis valent pour la pose du jour (repose détectée sur le seul tangage) ; à vérifier avec l'outil de calage visuel"
+    },
+    {
+      "id": "cd21-seq-2025-06-24-captur-bleu-1",
+      "outline": "captur-bleu",
+      "label": "CD21 Renault Captur bleu : séquence(s) du 2025-06-24 (1)",
+      "producer": "8f943f10-a781-4e03-a18c-de035be6f6f8",
+      "vehicle": "Renault Captur bleu (1re génération probable)",
+      "camera": "imajbox 360 HD, sur sangle",
+      "first": "2025-06-24",
+      "end": "2025-06-25",
+      "sequences": [
+        "5d3a76ea-5271-4435-b622-b31319b01763"
+      ],
+      "height": 2.04,
+      "height_sigma": 0.03,
+      "roll": 0.6,
+      "roll_sigma": 0.3,
+      "pitch": 0.35,
+      "pitch_sigma": 0.1,
+      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026) : 12 fenêtres retenues sur 1 séquence(s) du 2025-06-24 ; tangage +0,33° (erreur de la moyenne 0,04°), roulis +0,59° (erreur de la moyenne 0,14°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
+      "provenance": "ajustement commun des raccords, 09/12/2026 (tools/ajustement_fenetre.py --by-sequence, ticket #77) ; la caméra est posée à la main sur le toit par ventouses et refixée chaque jour : tangage et roulis valent pour la pose du jour (repose détectée sur le seul tangage) ; à vérifier avec l'outil de calage visuel"
+    },
+    {
+      "id": "cd21-seq-2025-07-10-captur-bicolore-1",
+      "outline": "captur-bicolore",
+      "label": "CD21 Renault Captur bicolore (2019) : séquence(s) du 2025-07-10 (1)",
+      "producer": "8f943f10-a781-4e03-a18c-de035be6f6f8",
+      "vehicle": "Renault Captur bicolore (2019)",
+      "camera": "imajbox 360 HD, sur sangle",
+      "first": "2025-07-10",
+      "end": "2025-07-11",
+      "sequences": [
+        "26c02c29-708b-4186-af1e-412b446926b1",
+        "fa5d3e3d-422f-4d6a-b806-e4eb309656a0",
+        "977431d6-5497-43ab-9de9-ce7224ed98f7",
+        "5100e2d8-6f45-47e2-a2fc-d7f426be0141",
+        "6f7e55ef-307c-48c3-b169-18749e1f6bf7",
+        "a3b60bcb-34d3-4c7f-939a-80956abccac7",
+        "9d45adb7-c744-45e1-86ae-c0119727302b"
+      ],
+      "height": 2.04,
+      "height_sigma": 0.02,
+      "roll": 0.5,
+      "roll_sigma": 0.3,
+      "pitch": -0.15,
+      "pitch_sigma": 0.1,
+      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026) : 72 fenêtres retenues sur 7 séquence(s) du 2025-07-10 ; tangage -0,13° (erreur de la moyenne 0,01°), roulis +0,48° (erreur de la moyenne 0,05°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
+      "provenance": "ajustement commun des raccords, 09/12/2026 (tools/ajustement_fenetre.py --by-sequence, ticket #77) ; la caméra est posée à la main sur le toit par ventouses et refixée chaque jour : tangage et roulis valent pour la pose du jour (repose détectée sur le seul tangage) ; à vérifier avec l'outil de calage visuel"
+    },
+    {
+      "id": "cd21-seq-2025-07-11-captur-bicolore-1",
+      "outline": "captur-bicolore",
+      "label": "CD21 Renault Captur bicolore (2019) : séquence(s) du 2025-07-11 (1)",
+      "producer": "8f943f10-a781-4e03-a18c-de035be6f6f8",
+      "vehicle": "Renault Captur bicolore (2019)",
+      "camera": "imajbox 360 HD, sur sangle",
+      "first": "2025-07-11",
+      "end": "2025-07-12",
+      "sequences": [
+        "bab0ffaa-4aeb-4bb5-a6cc-60b5492d32f0",
+        "50e5136c-5121-40ab-8c7c-9662ca9712f8",
+        "a2b97006-5a95-454f-bea5-0162e0c8631b",
+        "c2b321ad-c7da-4ffa-af42-60aeb7f3dc53",
+        "db98b6b1-4173-49ee-9c24-d81cf0d2c525",
+        "d14cbdac-64fc-494f-9d9e-d47d31608f2f",
+        "fc3df512-f1b7-44e0-a59d-f1044de692fd"
+      ],
+      "height": 2.04,
+      "height_sigma": 0.02,
+      "roll": 0.75,
+      "roll_sigma": 0.3,
+      "pitch": -0.85,
+      "pitch_sigma": 0.1,
+      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026) : 73 fenêtres retenues sur 7 séquence(s) du 2025-07-11 ; tangage -0,83° (erreur de la moyenne 0,01°), roulis +0,74° (erreur de la moyenne 0,06°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
+      "provenance": "ajustement commun des raccords, 09/12/2026 (tools/ajustement_fenetre.py --by-sequence, ticket #77) ; la caméra est posée à la main sur le toit par ventouses et refixée chaque jour : tangage et roulis valent pour la pose du jour (repose détectée sur le seul tangage) ; à vérifier avec l'outil de calage visuel"
     }
   ]
 }
