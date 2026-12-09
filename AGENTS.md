@@ -13,9 +13,10 @@ Auteur : Cédric COCHART.
 
 ## Économie de contexte
 
-- Ne jamais lire en entier les gros fichiers : `index.html` (≈ 100 Ko), `docs/GUIDE.md`, `docs/CALCULS.md`,
-  `docs/MESURES.md`, `docs/BIRDEYE.md`, `docs/VERSIONS.md`, `tests/test_calculs.py`, `src/dessus.js`,
+- Ne jamais lire en entier les gros fichiers : `index.html` (≈ 100 Ko), `docs/MESURES.md`, `docs/BIRDEYE.md`, `docs/VERSIONS.md`, `src/dessus.js`,
   `py/web_app.py`, `src/style.css`. Chercher le titre ou le symbole, puis lire la plage de lignes voulue.
+  `docs/GUIDE.md` et `docs/CALCULS.md` ne sont plus que des sommaires : lire le chapitre voulu dans `docs/guide/`
+  ou `docs/calculs/` (un fichier par chapitre, sous-titres et ancres listés dans le sommaire).
 - Code JavaScript et Python : CodeGraph (`codegraph_explore`) pour comprendre un flux ou l'impact d'un changement ;
   quand l'emplacement est déjà connu, lire directement la plage de lignes.
 - Sorties d'outils : passer par `tools/essais.sh`, qui ne montre que les bilans ; les journaux complets sont dans
@@ -43,7 +44,8 @@ Auteur : Cédric COCHART.
 - Bouton ou liste déroulante grisé (`disabled`) tant qu'il ne peut pas, ou plus, avoir d'effet (rien à exporter, à
   annuler…). Grisé plutôt que masqué ; état recalculé à chaque changement qui le concerne.
 - Quand la manière de calculer une mesure change, mettre à jour dans le même changement les commentaires qui la
-  décrivent, `docs/GUIDE.md` (« Utilisation », « Précision ») et `docs/CALCULS.md`.
+  décrivent, le guide (`docs/guide/01-…` à `06-…` pour « Utilisation », `docs/guide/07-precision.md` pour « Précision ») et
+  `docs/calculs/` (chapitre de la mesure ; sommaire dans `docs/CALCULS.md`).
 - Version mobile retirée le 27/11/2026 (#65) ; à recréer peut-être plus tard.
 
 ## Contrôles et essais
@@ -55,7 +57,8 @@ Du plus rapide au plus long ; s'arrêter au premier niveau qui suffit.
   Une bibliothèque de CDN s'ajoute à `javascript.globals` de `biome.json`, les globaux des essais à l'override `tests/**`.
 - Calculs Python : `tools/essais.sh py-rapide [module…]` (cœur et modules visés, bilan seul) pendant la mise au
   point ; `tools/essais.sh py` (suite complète, ≈ 1 min 40) avant de publier. Un cas court par correctif dans
-  `tests/test_calculs.py` ; mesure de bout en bout : classe `Parcours`.
+  le fichier du thème, `tests/test_calculs_<thème>.py` (carte, dessus, bords, ponts) ; mesure de bout en bout : classe
+  `Parcours` de `tests/aide_calculs.py` (aides communes), sous-classes dans `tests/test_calculs_parcours_*.py`.
 - Pages d'essai dans le navigateur (minutes, réseau) : `tools/essais.sh <page>` pendant la mise au point,
   `rapide|birdeye|passages|complet|video` seulement avant une fusion. Un seul essai à la fois (ports et dossiers
   partagés). Code commun : `tests/commun.js` (`Essai` : `until`, `expect`, `expectSoon`, bilan par `fin()`) ;
@@ -63,6 +66,10 @@ Du plus rapide au plus long ; s'arrêter au premier niveau qui suffit.
 - Chrome : celui du paquet Fedora, profil temporaire, dans un scope limité en mémoire ; n'arrêter que ce Chrome-là,
   jamais tous les Chrome par nom (détails : `docs/DEVELOPPEMENT.md`).
 - Retirer les essais qui ne servent plus.
+
+## Priorité du dépôt
+
+À définir par l'auteur (voir `docs/FEUILLE-DE-ROUTE.md`).
 
 ## Git
 

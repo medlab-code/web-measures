@@ -14,7 +14,7 @@
 #   tools/essais.sh py            # suite Python complète (tests/ et tests/coeur/, environ 100 s), sortie muette :
 #                                 # bilan seul, plus les traces des tests en échec ; journal : py.log
 #   tools/essais.sh py-rapide [module…]   # tests/coeur plus les modules donnés (test_calage_campagne, test_echelle_passages…) ;
-#                                 # sans argument : coeur, test_calculs, test_etats, test_js, test_calage_campagne (environ 15 s)
+#                                 # sans argument : coeur, test_calculs_* (tests/test_calculs_*.py), test_etats, test_js, test_calage_campagne (environ 15 s)
 #   tools/essais.sh essai-ponts essai-dessus-reference#rapide   # pages choisies (#… : passé à la page)
 #
 # Verrou global (flock sur ${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock, commun à tous les dossiers et worktrees) :
@@ -83,7 +83,11 @@ case "${1:-}" in
     else
       noms=()
       for f in tests/coeur/test_*.py; do f=${f%.py}; noms+=("${f//\//.}"); done
-      [ $# -gt 0 ] || set -- test_calculs test_etats test_js test_calage_campagne
+      if [ $# -eq 0 ]; then
+        set --
+        for f in tests/test_calculs_*.py; do set -- "$@" "$(basename "$f" .py)"; done
+        set -- "$@" test_etats test_js test_calage_campagne
+      fi
       for m in "$@"; do m=${m#tests.}; m=${m#tests/}; m=${m%.py}; noms+=("tests.$m"); done
     fi
     debut=$(date +%s)

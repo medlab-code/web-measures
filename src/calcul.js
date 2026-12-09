@@ -3,7 +3,7 @@
 //
 // Cœur de calcul (py/core/, repris du plugin Visionneuse Panoramax),
 // exécuté dans le navigateur par Pyodide, et piloté par py/web_app.py. Les fichiers Python
-// sont lus par fetch (liste PY_FILES, vérifiée par tests/test_calculs.py) pendant le chargement de
+// sont lus par fetch (liste PY_FILES, vérifiée par tests/test_calculs_carte.py) pendant le chargement de
 // Pyodide, puis écrits dans son système de fichiers. Après une mise en ligne (tools/construire.sh),
 // leur adresse porte ?v=<commit> (balise version-fichiers d'index.html) : jamais d'anciens fichiers
 // mêlés aux nouveaux dans le cache.

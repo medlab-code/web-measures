@@ -10,4 +10,3 @@
 - Consigne d'un sous-agent : citer les règles d'`AGENTS.md` utiles (français, SPDX, un seul essai à la fois) et une
   limite de longueur du rapport.
 - Serveur local de travail (port 8765) lancé et arrêté par les hooks de session de `.claude/settings.local.json`.
-- Priorité du dépôt : à définir par l'auteur (voir `docs/FEUILLE-DE-ROUTE.md`).

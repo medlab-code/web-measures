@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # © Cédric COCHART
 """Essai à base de modèle (Hypothesis, RuleBasedStateMachine) : enchaîne au hasard les actions d'un utilisateur sur
-l'App pilotée sans navigateur (classe Parcours de test_calculs.py : deux photos 360° et une troisième à 120 m,
+l'App pilotée sans navigateur (classe Parcours de aide_calculs.py : deux photos 360° et une troisième à 120 m,
 sol plat) et vérifie des invariants après chaque action.
 
 Actions : importer ou retirer une couche, changer de photo, mesurer (clics, garder, annuler, rétablir), et réseau
@@ -42,8 +42,8 @@ import traceback
 import unittest
 from unittest import mock
 
-import test_calculs
-from test_calculs import triangulation
+import aide_calculs
+from aide_calculs import triangulation
 
 try:
     from hypothesis import settings
@@ -141,12 +141,12 @@ else:
     class Etats(RuleBasedStateMachine):
         def __init__(self):
             super().__init__()
-            self.p = test_calculs.Parcours("setUp")
+            self.p = aide_calculs.Parcours("setUp")
             self.nord = dict(NORD)
             self.p.NORTH = self.nord
             self.p.setUp()
             self.app = self.p.app
-            self.hote = test_calculs.web_app.host
+            self.hote = aide_calculs.web_app.host
             self.fetch_json, self.fetch = self.hote.fetch_json, self.hote.fetch
             self.hote.fetch_json, self.hote.fetch = self.fausse_lecture, self.faux_octets
             self.app.notify = self.rafraichir_apres_notify
