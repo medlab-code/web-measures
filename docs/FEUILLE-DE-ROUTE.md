@@ -9,7 +9,7 @@ Date : 08/12/2026, mise à jour le 09/12/2026. Statut de chaque point : fait, en
 
 - Le calage par séquence est **fait et validé** : l'auteur a vérifié sur le site dev (09/12/2026) les fiches par séquence des 23/06, 24/06, 10/07 et 11/07/2025, écrites dans `donnees/profils-campagnes.json` (84bb146).
 - Le tangage par raccord photo par photo de `tools/calage-campagne.py` est abandonné (non fiable) ; le tangage et le roulis viennent de l'ajustement commun (`tools/ajustement_fenetre.py`).
-- **Planifié pour la nuit du jeudi 10 au vendredi 11/12/2026** (décision de l'auteur) : campagne 2025 entière (voir la fin de la section 2).
+- **Passe sur la campagne 2025 entière** : après les corrections de méthode (section 2), la nuit du jeudi 10 au vendredi 11/12/2026 si elles sont prêtes, sinon reportée (décision de l'auteur).
 
 ## 1. Outil de calage par campagne (#77) : état
 
@@ -119,14 +119,67 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
 
-### Suite planifiée : nuit du jeudi 10 au vendredi 11/12/2026 (décision de l'auteur)
+### Suite planifiée (révisée le 09/12/2026 : corriger les méthodes avant de lancer, décision de l'auteur)
 
-1. Lancer la nuit du 10 au 11/12 `--by-sequence` sur toutes les journées de la campagne 2025 : plusieurs heures (une journée chargée, environ 40 min) ; le cache `fenetres.jsonl` est réutilisable ; une passe à la fois.
-2. Relire les reposes détectées et les séquences insuffisantes.
-3. Écrire les fiches dans `donnees/profils-campagnes.json` sur dev.
-4. Faire vérifier par l'auteur quelques photos par véhicule sur le site dev.
+1. D'abord les améliorations A, B (diagnostic), C, D et G (fenêtre courte) de la sous-section « Améliorations de méthode » ci-dessous.
+2. Si B débouche sur un modèle de décalage des objectifs réalisable rapidement, l'intégrer avant la passe.
+3. Puis passe `--by-sequence` sur toutes les journées de la campagne 2025, la nuit du jeudi 10 au vendredi 11/12/2026 si les corrections sont prêtes, sinon reportée ; une passe à la fois.
+4. Recalculer les 4 journées déjà validées (23/06, 24/06, 10/07, 11/07/2025) avec la nouvelle méthode et les comparer aux fiches validées.
+5. Relire les reposes détectées et les séquences insuffisantes ; écrire les fiches dans `donnees/profils-campagnes.json` sur dev ; faire vérifier par l'auteur quelques photos par véhicule sur le site dev.
 
-Plus tard : Clio 2026 ; intégrer l'ajustement dans `tools/calage-campagne.py` ; éventuellement le porter dans la page (`src/dessus-cv.js`) ; chercher la cause du plancher d'écart.
+Plus tard : Clio 2026 ; intégrer l'ajustement dans `tools/calage-campagne.py` ; éventuellement le porter dans la page (`src/dessus-cv.js`).
+
+### Enseignements des premiers essais (09/12/2026)
+
+1. **Un raccord seul ne suffit pas pour le tangage** : tangage et hauteur se compensent (2 cm de hauteur donnent jusqu'à 1,5° de tangage). Il faut des points de sol à plusieurs distances, sur plusieurs photos (fenêtre). Le tangage lu photo par photo dans la page (`learnPitch`) a la même structure et est probablement bruité.
+2. **La caméra change à chaque pose** (ventouses, refixée chaque jour), pas en cours de journée : une fiche par pose (en pratique par journée), hauteur par véhicule.
+3. **Hauteur « utile » environ 2 % sous la hauteur physique** (Clio 1,90 m contre 1,94 m ; Captur 2,04 m contre 2,055 m), cohérente avec les mires du 03/12 (longueurs +2,5 % avec les anciennes fiches) ; c'est elle qui rend les mesures justes ; cause de l'écart inconnue.
+4. **Le roulis reste faible** : dispersion de 0,3 à 0,7° entre fenêtres, utilisable en moyenne par journée seulement, sans référence indépendante. Les incertitudes internes sont optimistes : seule la dispersion entre fenêtres compte.
+
+### Améliorations de méthode, à faire AVANT la passe sur la campagne entière
+
+Dans l'ordre.
+
+**A. Garder les observations brutes en cache** (nouveau, décidé le 09/12/2026)
+
+- Avant : le cache `fenetres.jsonl` ne garde que les résultats ajustés.
+- Problème : tout changement de méthode oblige à refaire les rendus et les appariements (le plus long).
+- Gain : correspondances (directions dans i et j, paires, poses initiales, relief local) gardées par fenêtre ; un changement de modèle se réajuste en minutes sur toute la campagne.
+
+**B. Cause du plancher d'écart (8 à 17 cm en réel, 0,4 cm en synthèse)**
+
+- Avant et problème : erreur de modèle, pas du bruit ; piste principale : caméra à plusieurs objectifs dont les centres ne coïncident pas (jonctions du panorama) ; ce serait aussi la cause du roulis bruité et peut-être de l'écart de 2 % de hauteur.
+- Gain : résidus tracés selon l'azimut dans le panorama ; s'ils se groupent aux jonctions, modéliser le décalage par objectif.
+
+**C. Second tour à hauteur fixée**
+
+- Avant : hauteur libre par fenêtre, mise en commun après coup.
+- Problème : la compensation tangage/hauteur reste dans chaque fenêtre.
+- Gain : tangage et roulis réajustés à la hauteur du véhicule, plus resserrés.
+
+**D. Vitesse**
+
+- Avant : 20 à 40 min par journée, fenêtres l'une après l'autre.
+- Problème : environ 40 journées en 2025, soit 15 à 25 h, ce qui ne tient pas dans une nuit.
+- Gain : fenêtres en parallèle sur les cœurs, 6 à 8 fenêtres par séquence (suffisant pour une moyenne à la journée), reprise par le cache : 4 à 6 h.
+
+**E. Page : faire confiance à la fiche issue de l'ajustement plutôt qu'au raccord photo par photo** (À DÉCIDER par l'auteur : change le comportement de la page)
+
+- Avant : la vue du dessus apprend son tangage sur les raccords de chaque photo.
+- Problème : écarts d'environ 0,4° avec l'outil sur 2 photos sur 3, alors que les fiches sont à ± 0,05°.
+- Gain : vue du dessus stable ; raccords gardés comme contrôle.
+
+**F. Référence pour le roulis**
+
+- Avant : aucune référence indépendante du roulis ; la période des bandes de passage piéton (intervalles parfois de 0,70 m) est trop irrégulière.
+- Problème : le roulis n'est ni contrôlable ni calable (dispersion de 0,3 à 0,7°).
+- Gain : mesurer la largeur des bandes de passage (0,50 m) plutôt que leur période, deux côtés sur la photo voisine ; ou noter les corrections faites à la main avec l'outil de calage visuel comme référence.
+
+**G. Petits défauts**
+
+- Avant : séquence courte sans fenêtre (`a3b60bcb-34d3-4c7f-939a-80956abccac7`, 25 photos) ; part du dévers dans le roulis (`lidar_roll`, 70 %) jamais mesurée ; la page a une fois chargé une autre photo que celle demandée (`8625c7ff-90c1-4865-b936-fd8952ac908f` au lieu de `74788e6e-5845-4d46-a837-cdb9d8b819f3`).
+- Problème : la séquence de 25 photos est perdue pour l'ajustement ; la part du dévers peut fausser le roulis ; la cause du chargement d'une autre photo est inconnue.
+- Gain : fenêtre plus courte pour les séquences courtes ; mesure de la part du dévers ; cause du chargement à chercher.
 
 ### Version réduite possible en attendant
 
