@@ -9,7 +9,7 @@ Date : 08/12/2026, mise à jour le 09/12/2026. Statut de chaque point : fait, en
 
 - Le calage par séquence est **fait et validé** : l'auteur a vérifié sur le site dev (09/12/2026) les fiches par séquence des 23/06, 24/06, 10/07 et 11/07/2025, écrites dans `donnees/profils-campagnes.json` (84bb146).
 - Le tangage par raccord photo par photo de `tools/calage-campagne.py` est abandonné (non fiable) ; le tangage et le roulis viennent de l'ajustement commun (`tools/ajustement_fenetre.py`).
-- **Planifié pour le vendredi 11/12/2026** (décision de l'auteur) : campagne 2025 entière (voir la fin de la section 2).
+- **Planifié pour la nuit du jeudi 10 au vendredi 11/12/2026** (décision de l'auteur) : campagne 2025 entière (voir la fin de la section 2).
 
 ## 1. Outil de calage par campagne (#77) : état
 
@@ -39,7 +39,7 @@ Date : 08/12/2026, mise à jour le 09/12/2026. Statut de chaque point : fait, en
 
 **À faire** :
 
-- campagne 2025 entière par `--by-sequence`, prévue le vendredi 11/12/2026 (section 2) ;
+- campagne 2025 entière par `--by-sequence`, à lancer la nuit du jeudi 10 au vendredi 11/12/2026 (section 2) ;
 - intégrer l'ajustement commun dans `tools/calage-campagne.py` ;
 - caler les seuils provisoires sur les décomptes du rapport.
 
@@ -119,9 +119,9 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
 
-### Suite planifiée : vendredi 11/12/2026 (décision de l'auteur)
+### Suite planifiée : nuit du jeudi 10 au vendredi 11/12/2026 (décision de l'auteur)
 
-1. Lancer `--by-sequence` sur toutes les journées de la campagne 2025 : plusieurs heures (une journée chargée, environ 40 min) ; le cache `fenetres.jsonl` est réutilisable ; une passe à la fois.
+1. Lancer la nuit du 10 au 11/12 `--by-sequence` sur toutes les journées de la campagne 2025 : plusieurs heures (une journée chargée, environ 40 min) ; le cache `fenetres.jsonl` est réutilisable ; une passe à la fois.
 2. Relire les reposes détectées et les séquences insuffisantes.
 3. Écrire les fiches dans `donnees/profils-campagnes.json` sur dev.
 4. Faire vérifier par l'auteur quelques photos par véhicule sur le site dev.
