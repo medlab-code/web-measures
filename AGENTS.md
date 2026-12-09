@@ -27,7 +27,7 @@ Auteur : Cédric COCHART.
 - Français partout : interface, messages, commentaires, documentation, messages de commit. Typographie française
   (« », espace avant `:`, `;`, `?`).
 - En-tête SPDX dans chaque fichier (`GPL-2.0-or-later`, © Cédric COCHART).
-- Identifiants de photos : toujours l'UUID entier, jamais 8 caractères.
+- Identifiants de photos : toujours l'UUID entier, jamais 8 caractères (même dans une liste de pistes).
 - Site statique : HTML, CSS, JavaScript, sans compilation, servi par un serveur web (Cloudflare, ou
   `tools/serveur-essai.py` en local), jamais en `file://` (#62). Modules ES, point d'entrée `src/app.js` (seule balise
   `<script type="module">` d'`index.html`), pas d'objet global. `window.modules` (posé par `src/app.js`) donne les
@@ -48,6 +48,43 @@ Auteur : Cédric COCHART.
   `docs/calculs/` (chapitre de la mesure ; sommaire dans `docs/CALCULS.md`).
 - Version mobile retirée le 27/11/2026 (#65) ; à recréer peut-être plus tard.
 
+## Interface
+
+- Carte en grand (body `carte-en-grand`) et carte détachée (`fenetre-carte`) : même configuration (fonctions,
+  étiquettes, présentation, boutons). Une demande sur l'une vaut pour l'autre (sélecteurs
+  `:is(.carte-en-grand, .fenetre-carte)`), vérifiée dans les deux.
+- Visionneuse en petit (carte en grand) : seule l'étiquette de localisation s'y affiche ; toute autre étiquette,
+  y compris future, est masquée (de préférence par une règle générale « tout sauf la localisation »).
+- Mention « Version expérimentale X.Y.Z » : au moins une fois à l'écran, sur le plus grand élément (visionneuse, ou
+  carte quand elle est en grand), sans doublon ; pas sur la carte détachée (#51). À revérifier à chaque changement
+  de disposition.
+
+## Données et références
+
+- BD TOPO : sert à qualifier les voies (nature, importance, numéro, chaussées séparées, ponts, PR), jamais à caler
+  la position de la vue du dessus ni à fonder un calcul sur `largeur_de_chaussee` (médiane 2 m d'erreur mesurée).
+  Un repli sur elle se présente comme une hypothèse.
+- Références du banc (`tools/banc-bords.py`) : estimations de l'auteur sur la photo ou en vue du dessus, pas des
+  mesures de terrain. Dire « référence estimée », jamais « vrai bord » ni « fait foi » ; garder une marge de 0,1 à
+  0,4 m avant de conclure qu'un calcul est faux ; ne pas régler un seuil sur ces seules références.
+- Documentation générale : pas de noms de lieux, d'organismes ni de marque de caméra, mais les noms des véhicules
+  (Renault Clio 5 blanche, Captur bleu, Captur bicolore) restent : tout le calage est par véhicule.
+
+## Travail avec l'auteur
+
+- Commit : quand l'auteur dit être en remote (il ne voit pas 127.0.0.1), committer et pousser sur `dev` chaque
+  modification terminée sans demander, et donner https://web-measures-dev.medlab-code.workers.dev/ pour l'essai.
+  Sinon, committer seulement à sa demande. « ok » de l'auteur : le point est clos.
+- Contrôles proportionnés : syntaxe et lint des fichiers touchés, `py-rapide` si `py/` change, au plus une page
+  d'essai ciblée. Quand l'auteur valide (« OK », « ok pousse »), ne lancer aucun essai : les essais complets se font
+  à la fusion `dev` → `main`, ou à sa demande.
+- Listes de pistes : garder les explications (« Avant », « Problème », « Piste », « Gain », « Attention »), même pour
+  les pistes faites (marquer *Fait (commit).*, sans rien retirer ni changer la forme). Après chaque modification
+  validée qui touche une liste, renvoyer la liste à jour (fait / commencé / à faire, ordre proposé).
+- Vérification de photos une à une : après chaque réponse de l'auteur, « Noté : … — Suivante : <date> <UUID> ».
+- Navigateur avec fenêtre (Claude in Chrome, Chrome DevTools d'Antigravity) : permis pour reproduire à la main un
+  bug d'interface ; les essais automatiques restent sans fenêtre.
+
 ## Contrôles et essais
 
 Du plus rapide au plus long ; s'arrêter au premier niveau qui suffit.
@@ -61,7 +98,8 @@ Du plus rapide au plus long ; s'arrêter au premier niveau qui suffit.
   `Parcours` de `tests/aide_calculs.py` (aides communes), sous-classes dans `tests/test_calculs_parcours_*.py`.
 - Pages d'essai dans le navigateur (minutes, réseau) : `tools/essais.sh <page>` pendant la mise au point,
   `rapide|birdeye|passages|complet|video` seulement avant une fusion. Un seul essai à la fois (ports et dossiers
-  partagés). Code commun : `tests/commun.js` (`Essai` : `until`, `expect`, `expectSoon`, bilan par `fin()`) ;
+  partagés ; verrou dans `essais.sh`) : avant un Chrome lancé à la main, `pgrep -af 'essais.sh|serveur-essai'` et
+  `systemctl --user list-units 'essai*' --no-legend` doivent être vides. Code commun : `tests/commun.js` (`Essai` : `until`, `expect`, `expectSoon`, bilan par `fin()`) ;
   attendre une condition, pas une durée (attente fixe seulement pour un contrôle « rien ne change »).
 - Chrome : celui du paquet Fedora, profil temporaire, dans un scope limité en mémoire ; n'arrêter que ce Chrome-là,
   jamais tous les Chrome par nom (détails : `docs/DEVELOPPEMENT.md`).
