@@ -86,8 +86,13 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
    journée, à défaut la fiche ; hauteur mise en commun par véhicule ; repose détectée si |Δtangage| > max(0,15°, 3·√(e1²+e2²)) ou
    |Δroulis| > max(0,4°, …) entre séquences successives, regroupement des séquences compatibles). Sortie : `sortie.md` et
    `propositions-sequences.json` (fiches à clé `sequences`, vérifiées par `check_profiles`, jamais écrites dans
-   `donnees/profils-campagnes.json`). Testé sans réseau (`tests/test_ajustement_fenetre.py`). Reste : valider les fiches proposées
-   (passes réelles du 23/06, 24/06, 10/07 et 11/07/2025), puis les intégrer au fichier des profils, et contrôler sur les passages piétons.
+   `donnees/profils-campagnes.json`). Testé sans réseau (`tests/test_ajustement_fenetre.py`). Passes réelles du 09/12/2026 (4 jours, 17 séquences de 10 photos ou plus, 12 fenêtres retenues par séquence en général,
+   environ 40 min par jour) : tangage stable dans une journée (Clio +0,72 à +0,78° le 23/06 ; Captur bleu +0,33° le 24/06 ; bicolore
+   -0,08 à -0,24° le 10/07 et -0,81 à -0,90° le 11/07), donc une seule pose par jour pour le tangage ; roulis dispersé (écart-type
+   entre fenêtres 0,3 à 0,7°) : le détecteur de repose (seuil 0,4°) coupe 2 fois le 23/06 et 1 fois le 10/07 sur le roulis seul, sans
+   saut de tangage, ce qui est plus probablement du bruit que des reposes. Hauteur par véhicule : Clio 1,901 m (76 fenêtres), Captur
+   bleu 2,017 m (12), bicolore 2,041 m (145), écart-type 2 cm. Sept fiches proposées (`propositions-sequences.json`), acceptées par
+   `check_profiles`, non intégrées. Reste : décider du seuil de roulis, intégrer les fiches, contrôler sur les passages piétons.
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
 
