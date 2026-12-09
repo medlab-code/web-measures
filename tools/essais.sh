@@ -11,6 +11,10 @@
 #                                 (vue du dessus : 3 photos de référence ; les 7 : tools/essais.sh essai-dessus-reference)
 #   tools/essais.sh passages      # vue du dessus sur 17 passages piétons de l'auteur (environ 6 min) : avant une
 #                                 fusion qui touche l'inclinaison, la hauteur ou l'incertitude de la vue du dessus
+#   tools/essais.sh py            # suite Python complète (tests/ et tests/coeur/, environ 100 s), sortie muette :
+#                                 # bilan seul, plus les traces des tests en échec ; journal : py.log
+#   tools/essais.sh py-rapide [module…]   # tests/coeur plus les modules donnés (test_calage_campagne, test_echelle_passages…) ;
+#                                 # sans argument : coeur, test_calculs, test_etats, test_js, test_calage_campagne (environ 15 s)
 #   tools/essais.sh essai-ponts essai-dessus-reference#rapide   # pages choisies (#… : passé à la page)
 #
 # Verrou global (flock sur ${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock, commun à tous les dossiers et worktrees) :
@@ -70,6 +74,29 @@ voies=${ESSAIS_VOIES:-$voies}
 base=${XDG_CACHE_HOME:-$HOME/.cache}/web-measures-essais
 journaux=${TMPDIR:-/tmp}/web-measures-essais
 mkdir -p "$journaux"
+# Tests Python seuls (sans Chrome) : sortie et erreurs dans le journal, bilan et traces des échecs à l'écran.
+case "${1:-}" in
+  py | py-rapide)
+    cible=$1; shift
+    if [ "$cible" = py ]; then
+      noms=(discover -s tests)
+    else
+      noms=()
+      for f in tests/coeur/test_*.py; do f=${f%.py}; noms+=("${f//\//.}"); done
+      [ $# -gt 0 ] || set -- test_calculs test_etats test_js test_calage_campagne
+      for m in "$@"; do m=${m#tests.}; m=${m#tests/}; m=${m%.py}; noms+=("tests.$m"); done
+    fi
+    debut=$(date +%s)
+    PYTHONPATH=tests${PYTHONPATH:+:$PYTHONPATH} python3 -m unittest "${noms[@]}" > "$journaux/py.log" 2>&1 && statut=OK || statut=ÉCHEC
+    if [ "$statut" = ÉCHEC ]; then
+      # traces des échecs : du premier bloc « ====== » jusqu'au bilan
+      sed -n '/^======/,$p' "$journaux/py.log"
+    fi
+    echo "$(grep -E '^Ran ' "$journaux/py.log" | tail -1) ; $(( $(date +%s) - debut )) s ; $statut (journal : $journaux/py.log)"
+    [ "$statut" = OK ]
+    exit
+    ;;
+esac
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost" no_proxy="${no_proxy:+$no_proxy,}127.0.0.1,localhost"
 # Proxy HTTPS local avec certificat CA dédié (ex. SSL_CERT_FILE=/tmp/proxy_cert_*.pem sous Antigravity) : Chrome sous

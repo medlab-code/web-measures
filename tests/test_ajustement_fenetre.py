@@ -221,8 +221,6 @@ class FenetreTests(unittest.TestCase):
         sc = scene()
         relief = self.fit()
         plane = self.fit(terrain=aj.PlaneTerrain(float(sc.terrain.height(0.0, 0.0))))
-        print(f"\n  sol plan : tangage {plane['pitch']:+.2f}° roulis {plane['roll']:+.2f}° rms {100 * plane['rms']:.1f} cm ; "
-              f"relief : {relief['pitch']:+.2f}° {relief['roll']:+.2f}° rms {100 * relief['rms']:.1f} cm")
         self.assertGreater(abs(plane["roll"] - TRUE_ROLL), abs(relief["roll"] - TRUE_ROLL) + 0.3)
         self.assertGreater(plane["rms"], 5 * relief["rms"])
 

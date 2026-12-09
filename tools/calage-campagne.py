@@ -70,6 +70,7 @@ import datetime as dt
 import io
 import json
 import math
+import os
 import re
 import statistics
 import sys
@@ -99,7 +100,7 @@ from core import (
 )
 
 DEFAULT_API = "https://panoramax.ign.fr/api"
-DEFAULT_CACHE = ROOT / ".cache" / "calage-campagne"
+DEFAULT_CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "web-measures" / "calage-campagne"
 ELEVATION_URL = "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json"
 MIN_GAP_GEOPF = 0.30  # s entre deux requêtes Géoplateforme (< 5 req/s)
 

@@ -64,6 +64,7 @@ import io
 import itertools
 import json
 import math
+import os
 import statistics
 import sys
 import time
@@ -88,7 +89,7 @@ def _load_calage():
 
 calage = _load_calage()
 
-DEFAULT_CACHE = ROOT / ".cache" / "ajustement-fenetre"
+DEFAULT_CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "web-measures" / "ajustement-fenetre"
 TERRAIN_STEP = 1.0  # m : maille du terrain
 TERRAIN_REACH = 12.0  # m : couloir autour de la trajectoire
 RAY_RANGE = 18.0  # m : portée horizontale d'un rayon vers le sol
