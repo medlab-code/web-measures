@@ -3,7 +3,13 @@
 
 # Feuille de route
 
-Date : 08/12/2026. Statut de chaque point : fait, en cours ou à faire.
+Date : 08/12/2026, mise à jour le 09/12/2026. Statut de chaque point : fait, en cours ou à faire.
+
+## État au 09/12/2026
+
+- Le calage par séquence est **fait et validé** : l'auteur a vérifié sur le site dev (09/12/2026) les fiches par séquence des 23/06, 24/06, 10/07 et 11/07/2025, écrites dans `donnees/profils-campagnes.json` (84bb146).
+- Le tangage par raccord photo par photo de `tools/calage-campagne.py` est abandonné (non fiable) ; le tangage et le roulis viennent de l'ajustement commun (`tools/ajustement_fenetre.py`).
+- **Planifié pour le vendredi 11/12/2026** (décision de l'auteur) : campagne 2025 entière (voir la fin de la section 2).
 
 ## 1. Outil de calage par campagne (#77) : état
 
@@ -19,7 +25,7 @@ Date : 08/12/2026. Statut de chaque point : fait, en cours ou à faire.
 - tangage sur les raccords (portage simplifié de `learnPitch`) ;
 - roulis du montage par symétrie du contour (refait : le code de l'étude du 28/11 était perdu).
 
-**Constats du 24/06/2025 (Captur bleu)** :
+**Constats du 24/06/2025 (Captur bleu)** (état au 09/12/2026 : la hauteur par parallaxe tient, 2,05 m ± 0,11 le 24/06 ; le tangage par raccord photo par photo est **non fiable**, car très sensible à la hauteur, jusqu'à 1,5° pour 2 cm d'écart ; il est remplacé, pour le tangage et le roulis, par l'ajustement commun de la section 2) :
 
 - hauteur 2,04 m ± 0,12 (14 paires) pour 2,07 m attendu ;
 - tangage −0,27° sur 2 photos pour +0,2° attendu (signe suspect) ;
@@ -27,14 +33,15 @@ Date : 08/12/2026. Statut de chaque point : fait, en cours ou à faire.
 - verticales : aucune mesure ;
 - filtres de pente trop sévères (60 % de la route ordinaire écartée) : passés à 5 % de dévers et 6 % de pente.
 
-**En cours** : comparaison du tangage de l'outil avec celui de la vue du dessus sur des photos du 24/06 (signe, et coefficient 2 contre 0,9).
+**Abandonné** : comparaison du tangage de l'outil avec celui de la vue du dessus sur des photos du 24/06 (signe, et coefficient 2 contre 0,9), devenue sans objet avec l'ajustement commun.
+
+**Fait depuis** (09/12/2026) : journées du 23/06, 24/06, 10/07 et 11/07/2025 relancées par l'ajustement commun ; contrôle par les mires (voir section 2) ; profil par séquence, la caméra étant refixée à chaque pose.
 
 **À faire** :
 
-- relancer les journées du 23/06, du 24/06 et du 10/07/2025 ;
-- caler les seuils provisoires sur les décomptes du rapport ;
-- contrôler par les mires (passages piétons, flèches) ;
-- corriger par journée si la dérive du montage le justifie.
+- campagne 2025 entière par `--by-sequence`, prévue le vendredi 11/12/2026 (section 2) ;
+- intégrer l'ajustement commun dans `tools/calage-campagne.py` ;
+- caler les seuils provisoires sur les décomptes du rapport.
 
 ## 2. Raccords : ajustement commun sur une fenêtre de photos (proposition du 08/12/2026)
 
@@ -100,8 +107,26 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
    fenêtres, -0,13° / +0,48° ± 0,05) et 11/07 (7 séquences, 73 fenêtres, -0,83° / +0,74° ± 0,06). Fiches des 4 journées appliquées dans
    `donnees/profils-campagnes.json` sur la branche dev (tangage et roulis arrondis à 0,05°, hauteur Clio 1,90 m, Captur 2,04 m, sigma
    de roulis 0,3° au moins, de tangage 0,1° au moins) ; à vérifier par l'auteur avec son outil de calage visuel.
+   Constat de fond (auteur, 09/12/2026) : caméra posée à la main par ventouses triples et refixée chaque jour ; la hauteur est stable par
+   véhicule, le tangage et le roulis changent à chaque pose, d'où des fiches par séquence ou par journée. Le tangage est stable dans une
+   journée (au plus 0,06° entre séquences) et change d'un jour à l'autre (Captur bicolore -0,15° le 10/07, -0,85° le 11/07) ; le roulis par
+   séquence est bruité (0,3 à 0,7° entre fenêtres) et n'est utilisable que moyenné sur la journée. Hauteur par véhicule : Clio 1,90 m,
+   Captur 2,04 m (fiches précédentes 1,93 et 2,07), en accord avec l'essai des mires du 03/12 (échelle +2,5 % avec les anciennes fiches).
+   Contrôle par les passages piétons (`tools/echelle_passages.py`, cc18d8d) : trop pauvre (5 photos sur 34 mesurables ; échelle moyenne
+   1,042 puis 1,003 sur 3 photos ; gauche et droite non contrôlables) ; la vérification se fait par l'outil de calage visuel de l'auteur.
+   **Validé le 09/12/2026** : l'auteur a vérifié les fiches par séquence des 4 journées sur le site dev (84bb146).
+   Plancher d'écart robuste de 8 à 17 cm, cause inconnue (pistes : assemblage du panorama, MNT, objets au sol).
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
+
+### Suite planifiée : vendredi 11/12/2026 (décision de l'auteur)
+
+1. Lancer `--by-sequence` sur toutes les journées de la campagne 2025 : plusieurs heures (une journée chargée, environ 40 min) ; le cache `fenetres.jsonl` est réutilisable ; une passe à la fois.
+2. Relire les reposes détectées et les séquences insuffisantes.
+3. Écrire les fiches dans `donnees/profils-campagnes.json` sur dev.
+4. Faire vérifier par l'auteur quelques photos par véhicule sur le site dev.
+
+Plus tard : Clio 2026 ; intégrer l'ajustement dans `tools/calage-campagne.py` ; éventuellement le porter dans la page (`src/dessus-cv.js`) ; chercher la cause du plancher d'écart.
 
 ### Version réduite possible en attendant
 
