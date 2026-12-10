@@ -641,10 +641,10 @@ const Dessus = (() => {
   let abort = null, measuringOn = false, fine = false, trace = [], tool = "longueur", hover = null, live = null;  // trace : points posés ; live : valeur affichée au pointeur
   // Roulis ajouté et tangage ajouté (degrés), réglés à la main (options d'essai) et retenus par séquence dans le
   // navigateur : la fixation de la caméra ne change pas au cours d'une séquence (A38 du 09/10/2025 : même tangage à deux endroits)
-  // ROLL_SHARE_DEFAULT : part du dévers prise en roulis (70 %, donnée par la pose : roll_share, py/web_pose.py ROLL_SHARE, qui s'en sert aussi pour le roulis par défaut des mesures ; fixe depuis le 26/11/2026 : le réglage est un roulis ajouté, en degrés,
+  // ROLL_SHARE_DEFAULT : part du dévers prise en roulis (100 % depuis le 10/12/2026, 70 % avant : mesure sur 236 fenêtres de la campagne 2025, voir py/core/calibration.py ; donnée par la pose : roll_share, py/web_pose.py ROLL_SHARE, qui s'en sert aussi pour le roulis par défaut des mesures ; fixe depuis le 26/11/2026 : le réglage est un roulis ajouté, en degrés,
   // comme le tangage ; 0° donne exactement l'ancien réglage par défaut). Réglage de la séquence : clé « rollDeg » (l'ancienne
   // clé « roll », en part du dévers, est ignorée).
-  const ROLL_SHARE_DEFAULT = 0.7, ROLL_PITCH_LIMIT = 3, DEFAULT_ROLL = 0, DEFAULT_PITCH = 0, SETTINGS_KEY = "web-measures/dessus-reglages";
+  const ROLL_SHARE_DEFAULT = 1.0, ROLL_PITCH_LIMIT = 3, DEFAULT_ROLL = 0, DEFAULT_PITCH = 0, SETTINGS_KEY = "web-measures/dessus-reglages";
   const rollShareOf = (pose) => pose?.roll_share ?? ROLL_SHARE_DEFAULT;
   /** Tangage par défaut de la caméra (degrés, positif : relevée vers l'avant, relatif à la route) : celui du profil de campagne de la
    * photo (pose.pitch_default, py/web_profils.py), 0 sans profil. Valeur de départ de la réglette quand aucun tangage n'est lu : un

@@ -3,7 +3,9 @@
 """Tests de calibration.py : inclinaison, hauteur de caméra, recalage du cap et de la position."""
 
 import math
+import re
 import unittest
+from pathlib import Path
 
 from support import LAT0, LON0, bearing, distance, module, point
 
@@ -100,6 +102,23 @@ class Tilt(unittest.TestCase):
         far = tilted_up(15.0, 0.0)
         with self.assertRaises(CalibrationError):  # inclinaison invraisemblable
             calibration.tilt_from_verticals([vertical_object(far, 10, 8), vertical_object(far, 100, 8)])
+
+
+class RollShare(unittest.TestCase):
+    """Part du dévers prise en roulis : 1,0 depuis le 10/12/2026 (mesure sur 236 fenêtres de la campagne 2025 ; 0,7 avant)."""
+
+    def test_part_du_devers(self):
+        self.assertEqual(calibration.LIDAR_ROLL_SHARE, 1.0)
+        for cross in (-3.0, 0.5, 2.0):  # lidar_roll suit le dévers en entier (le signe du roulis du véhicule est celui de web_pose : −lidar_roll)
+            self.assertAlmostEqual(calibration.lidar_roll(cross), cross, places=9)
+        self.assertAlmostEqual(calibration.lidar_roll(2.0, 0.7), 1.4, delta=0.01)  # une part passée explicitement reste respectée
+
+    def test_copie_de_secours_de_la_vue_du_dessus(self):
+        """src/dessus.js garde une copie de la part (ROLL_SHARE_DEFAULT, quand la pose ne la donne pas) : même valeur que le cœur."""
+        source = (Path(__file__).resolve().parents[2] / "src" / "dessus.js").read_text(encoding="utf-8")
+        found = re.search(r"ROLL_SHARE_DEFAULT\s*=\s*([0-9.]+)", source)
+        self.assertIsNotNone(found)
+        self.assertEqual(float(found.group(1)), calibration.LIDAR_ROLL_SHARE)
 
 
 class TiltOrder(unittest.TestCase):

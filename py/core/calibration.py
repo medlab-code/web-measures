@@ -49,7 +49,10 @@ REACH = 300.0  # portée du recalage (m) autour des photos qui l'ont servi : le 
 # verticales.
 LIDAR_ALONG, LIDAR_ACROSS = 2.5, 0.8
 LIDAR_GRID = [(a * LIDAR_ALONG, c * LIDAR_ACROSS) for a in (-1, -0.5, 0, 0.5, 1) for c in (-1, 0, 1)]
-LIDAR_ROLL_SHARE = 0.7  # part du dévers prise en roulis (unifiée avec web_pose.ROLL_SHARE et src/dessus.js)
+# Part du dévers prise en roulis (unifiée avec web_pose.ROLL_SHARE et src/dessus.js). 1,0 depuis le 10/12/2026 (0,7 avant) : régression
+# roulis/dévers sur 236 fenêtres de l'ajustement par fenêtre (23/06, 24/06, 10/07, 11/07/2025) = 0,95 [0,89 ; 1,00], 1,02 [0,97 ; 1,06] avec
+# l'accélération latérale ; dispersion du roulis entre fenêtres 0,47° à 0,7 contre 0,37° à 1,0 ; un véhicule à l'arrêt repose sur le plan de la route.
+LIDAR_ROLL_SHARE = 1.0
 LIDAR_MIN_PHOTOS = 3  # photos de la séquence calées par leurs verticales pour valider le modèle sans prior
 LIDAR_MAX_SIGMA = 0.8  # au-delà, la caméra ne suit pas le véhicule (portée à pied, stabilisée)
 LIDAR_MIN_SIGMA_PITCH = 0.4  # plancher tangage (degrés), calibré sur banc réel

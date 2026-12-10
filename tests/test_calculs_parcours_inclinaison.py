@@ -91,7 +91,7 @@ class ParcoursInclinaison(Parcours):
         self.assertIsNone(cal.tilt(pic))
 
     @staticmethod
-    def _share(cross, share=0.7):
+    def _share(cross, share=1.0):
         """Part du dévers en roulis du véhicule (degrés, positif : à droite) : route qui monte vers la droite -> penché à gauche."""
         return -math.degrees(math.atan(share * math.tan(math.radians(cross))))
 
@@ -105,11 +105,11 @@ class ParcoursInclinaison(Parcours):
         return None if t is None else (t["source"], round(-math.degrees(math.atan2(t["up"][0], t["up"][2])), 9))
 
     def test_roulis_par_defaut_devers(self):
-        """Rang 6 : défaut de campagne + 70 % du dévers du LiDAR HD (route qui monte à droite de 2° : véhicule penché à gauche, roulis
+        """Rang 6 : défaut de campagne + 100 % du dévers du LiDAR HD (route qui monte à droite de 2° : véhicule penché à gauche, roulis
         négatif) ; le dévers est écarté sur un pont et avec le terrain RGE ALTI ; rangs 1 à 5 inchangés."""
         a, cal, pic = self.app, self.app.calibration, "p1"
         want = self._share(2.0)
-        self.assertAlmostEqual(want, -1.4, delta=0.01)  # penché à gauche : négatif
+        self.assertAlmostEqual(want, -2.0, delta=0.01)  # penché à gauche : négatif
         self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         self.assertEqual(self._roll_of(pic), ("roulis de campagne", 1.0))  # sans dévers : le défaut seul
         self._lidar(pic, 2.0)
@@ -119,7 +119,7 @@ class ParcoursInclinaison(Parcours):
         self.assertAlmostEqual(a.pose._roll_default(a.item, pic), 1.0 + want, places=9)
         self.assertTrue(cal.tilt(pic)["fallback"])
         self.assertEqual(cal.tilt(pic)["sigma"], calibration.UNCALIBRATED)
-        self.assertEqual(a.pose._roll_label(a.item), "roulis par défaut (70 % du dévers + campagne 2025)")
+        self.assertEqual(a.pose._roll_label(a.item), "roulis par défaut (100 % du dévers + campagne 2025)")
         cal.set_bridge_photo(pic, True)  # pont : le sol sous l'ouvrage n'est pas la route
         self.assertEqual(self._roll_of(pic), ("roulis de campagne", 1.0))
         self.assertEqual(a.pose._roll_label(a.item), "roulis par défaut de la campagne 2025 seul")
@@ -146,7 +146,7 @@ class ParcoursInclinaison(Parcours):
         self.app.pose._flat_ground = lambda pose: False  # pas de pont à moins de BRIDGE_FLAT_RADIUS (BD TOPO non interrogée ici)
 
     @staticmethod
-    def _ground_up(slope, cross, pitch=0.0, defect=0.0, share=0.7):
+    def _ground_up(slope, cross, pitch=0.0, defect=0.0, share=1.0):
         """Verticale vraie vue de la caméra, cap nord : groundUp de src/dessus.js (tangentes ajoutées), d'après la pente et le dévers (degrés)."""
         ga = math.tan(math.radians(slope)) + math.tan(math.radians(pitch))
         gs = -(math.tan(math.radians(defect)) - share * math.tan(math.radians(cross)))
@@ -154,7 +154,7 @@ class ParcoursInclinaison(Parcours):
         return [gs / n, ga / n, 1 / n]
 
     def test_route_au_rang_6(self):
-        """Rang 6 « route (LiDAR HD) + profil » : pente LiDAR sous la caméra + tangage du profil, 70 % du dévers + défaut de roulis, incertitude
+        """Rang 6 « route (LiDAR HD) + profil » : pente LiDAR sous la caméra + tangage du profil, 100 % du dévers + défaut de roulis, incertitude
         ROUTE_* ; même verticale que la vue du dessus par la route (groundUp). Conditions : sol LiDAR HD, ni pont ni pont proche, relief non
         douteux ; sinon, le rang 6 d'avant (« roulis de campagne », UNCALIBRATED)."""
         a, cal, pic = self.app, self.app.calibration, "p1"
@@ -164,7 +164,7 @@ class ParcoursInclinaison(Parcours):
         self.assertEqual((t["source"], t["fallback"], t["sigma"]), ("route (LiDAR HD) + profil", True, 1.17))
         self.assertEqual((t["sigma_pitch"], t["sigma_roll"]), (0.5, 1.17))
         for got, want in zip(t["up"], self._ground_up(3.0, 2.0, pitch=0.2, defect=1.0)):
-            self.assertAlmostEqual(got, want, places=5)  # la vue du dessus par la route : la même verticale, à la précision des angles près
+            self.assertAlmostEqual(got, want, places=4)  # la vue du dessus par la route : la même verticale, à la précision des angles près (1e-5 de plus d'écart avec le roulis de 1°, 100 % du dévers)
         pitch, roll = calibration.tilt_components(t["up"], 0.0)
         self.assertAlmostEqual(pitch, math.degrees(math.atan(math.tan(math.radians(3.0)) + math.tan(math.radians(0.2)))), places=6)
         self.assertAlmostEqual(-roll, 1.0 + self._share(2.0), places=5)  # roulis du véhicule : défaut + part du dévers
@@ -217,7 +217,7 @@ class ParcoursInclinaison(Parcours):
         self.assertEqual((t["source"], t["sigma"], t["sigma_pitch"]), ("tangage lu sur les raccords", 1.17, Pose.RACCORD_PITCH_SIGMA))
         self.assertNotIn("fallback", t)
         for got, want in zip(t["up"], self._ground_up(3.0, 2.0, pitch=0.45, defect=1.0)):  # +0,45° lu, sans le +0,2° du profil
-            self.assertAlmostEqual(got, want, places=5)
+            self.assertAlmostEqual(got, want, places=4)
         self.assertFalse(a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45})))  # rien de changé
         self.assertIn("tangage lu sur les raccords", a.pose._tilt_line()[0])
         self.assertEqual(cal.tilt(pic, photo_only=True), None)  # la vue du dessus ne relit pas ce qu'elle a produit
@@ -314,7 +314,7 @@ class ParcoursInclinaison(Parcours):
         source, roll = self._roll_of(pic)
         self.assertEqual(source, "roulis de campagne")
         self.assertAlmostEqual(roll, self._share(2.0), places=6)
-        self.assertEqual(a.pose._roll_label(a.item), "roulis par défaut (70 % du dévers)")
+        self.assertEqual(a.pose._roll_label(a.item), "roulis par défaut (100 % du dévers)")
         self._lidar(pic, -2.0)  # route qui monte à gauche : penché à droite, positif
         self.assertAlmostEqual(self._roll_of(pic)[1], -self._share(2.0), places=6)
         self._lidar(pic, 2.0, "RGE ALTI")

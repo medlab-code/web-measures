@@ -67,7 +67,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_largeur.py`), que 
   hauteur apparente en moins sur 1,93 m.
 - **Inclinaison de la photo** (`Largeur._nose_tilt`, qui lit `Calibration.tilt` : l'ordre unique des mesures et de la droite, § 1.3) :
   d'abord celle que **la vue du dessus** applique à cette photo quand elle la tire de
-  la route (`groundTilt` de `src/dessus.js` : pente de la route sous le véhicule, part du dévers prise en roulis (70 %, plus un roulis réglé à la main en degrés, positif : penché à droite ; la part du dévers est affichée en degrés signés au-dessus de la réglette), tangage lu sur les
+  la route (`groundTilt` de `src/dessus.js` : pente de la route sous le véhicule, part du dévers prise en roulis (100 % depuis le 10/12/2026, 70 % avant, plus un roulis réglé à la main en degrés, positif : penché à droite ; la part du dévers est affichée en degrés signés au-dessus de la réglette), tangage lu sur les
   raccords ou les lignes, ou réglé à la main, roulis par défaut de la campagne 2025 ; `layerOf`, `groundUp`) : `src/dessus.js` l'annonce à
   la page à chaque image (`Dessus.onTilt`), `App.birdeye_tilt_set` la garde par photo (les 20 dernières), la droite est refaite
   quand elle change (même vue du dessus ouverte après la droite) **et les mesures déjà faites sur la photo sont recalculées**. Même convention que `Calibration.tilt` (verticale vraie vue de la
@@ -76,7 +76,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_largeur.py`), que 
   le roulis l'est. Quand la vue du dessus lit les verticales de la photo, elle n'annonce rien et la suite
   s'applique : calée à la main (« clics »), puis verticales calculées sur la photo HD, sinon pente et dévers du LiDAR, puis les verticales à seuil
   élargi (`birdeye_loose`, incertitude jusqu'à 0,5°, `web_tilt.LOOSE_SIGMA`, « verticales (seuil élargi) »), enfin la **route seule** (rang 6 : « route (LiDAR HD) + profil » quand le sol est du LiDAR HD sans pont proche ni relief douteux, sinon le **roulis par défaut de la campagne 2025** seul
-  (profil de campagne, champ `roll` : +1° pour les photos de relevé en 2025, véhicule penché à droite, plus 70 % du dévers du LiDAR HD hors pont, même effet que dans `groundUp` de
+  (profil de campagne, champ `roll` : +1° pour les photos de relevé en 2025, véhicule penché à droite, plus 100 % du dévers du LiDAR HD hors pont, même effet que dans `groundUp` de
   `src/dessus.js`, qui reçoit la part par `roll_share` de la pose ; source « roulis de campagne », tangage inconnu ou celui du profil de campagne, incertitude 2°)), sinon rien (« aucune »). Le tangage lu sur les raccords par la vue du dessus (rang 3 bis, `pitch_read`) précède le LiDAR. Le roulis par défaut n'est ajouté que seul (rang 6) : jamais aux
   verticales, au LiDAR ni au réglage de la vue du dessus, qui le contient déjà. La droite est projetée comme les mesures (`Session._view_of`).
   **Calage de la vue du dessus au déplacement d'une poignée** (`src/largeur.js` : `needCalage`, `calibrated`, `reanchor` ; `Dessus.update(…, silent)` et

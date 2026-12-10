@@ -93,11 +93,11 @@
       ],
       "height": 1.9,
       "height_sigma": 0.03,
-      "roll": 0.6,
-      "roll_sigma": 0.3,
+      "roll": 0.3,
+      "roll_sigma": 0.55,
       "pitch": 0.75,
       "pitch_sigma": 0.1,
-      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026) : 76 fenêtres retenues sur 7 séquence(s) du 2025-06-23 ; tangage +0,74° (erreur de la moyenne 0,01°), roulis +0,60° (erreur de la moyenne 0,05°), valeurs arrondies à 0,05° ; hauteur retenue 1,9 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
+      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026 ; roulis réajusté le 10/12/2026 avec la part du dévers 1,0) : 76 fenêtres retenues sur 7 séquence(s) du 2025-06-23 ; tangage +0,74° (erreur de la moyenne 0,01°), roulis +0,30° (erreur de la moyenne 0,06°), valeurs arrondies à 0,05° ; hauteur retenue 1,9 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
       "provenance": "ajustement commun des raccords, 09/12/2026 (tools/ajustement_fenetre.py --by-sequence, ticket #77) ; la caméra est posée à la main sur le toit par ventouses et refixée chaque jour : tangage et roulis valent pour la pose du jour (repose détectée sur le seul tangage) ; à vérifier avec l'outil de calage visuel"
     },
     {
@@ -114,11 +114,11 @@
       ],
       "height": 2.04,
       "height_sigma": 0.03,
-      "roll": 0.6,
+      "roll": 0.3,
       "roll_sigma": 0.3,
       "pitch": 0.35,
       "pitch_sigma": 0.1,
-      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026) : 12 fenêtres retenues sur 1 séquence(s) du 2025-06-24 ; tangage +0,33° (erreur de la moyenne 0,04°), roulis +0,59° (erreur de la moyenne 0,14°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
+      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026 ; roulis réajusté le 10/12/2026 avec la part du dévers 1,0) : 12 fenêtres retenues sur 1 séquence(s) du 2025-06-24 ; tangage +0,33° (erreur de la moyenne 0,04°), roulis +0,32° (erreur de la moyenne 0,08°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
       "provenance": "ajustement commun des raccords, 09/12/2026 (tools/ajustement_fenetre.py --by-sequence, ticket #77) ; la caméra est posée à la main sur le toit par ventouses et refixée chaque jour : tangage et roulis valent pour la pose du jour (repose détectée sur le seul tangage) ; à vérifier avec l'outil de calage visuel"
     },
     {
@@ -141,11 +141,11 @@
       ],
       "height": 2.04,
       "height_sigma": 0.02,
-      "roll": 0.5,
-      "roll_sigma": 0.3,
+      "roll": 0.1,
+      "roll_sigma": 0.35,
       "pitch": -0.15,
       "pitch_sigma": 0.1,
-      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026) : 72 fenêtres retenues sur 7 séquence(s) du 2025-07-10 ; tangage -0,13° (erreur de la moyenne 0,01°), roulis +0,48° (erreur de la moyenne 0,05°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
+      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026 ; roulis réajusté le 10/12/2026 avec la part du dévers 1,0) : 72 fenêtres retenues sur 7 séquence(s) du 2025-07-10 ; tangage -0,13° (erreur de la moyenne 0,01°), roulis +0,10° (erreur de la moyenne 0,04°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
       "provenance": "ajustement commun des raccords, 09/12/2026 (tools/ajustement_fenetre.py --by-sequence, ticket #77) ; la caméra est posée à la main sur le toit par ventouses et refixée chaque jour : tangage et roulis valent pour la pose du jour (repose détectée sur le seul tangage) ; à vérifier avec l'outil de calage visuel"
     },
     {
@@ -168,11 +168,11 @@
       ],
       "height": 2.04,
       "height_sigma": 0.02,
-      "roll": 0.75,
-      "roll_sigma": 0.3,
+      "roll": 0.5,
+      "roll_sigma": 0.4,
       "pitch": -0.85,
       "pitch_sigma": 0.1,
-      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026) : 73 fenêtres retenues sur 7 séquence(s) du 2025-07-11 ; tangage -0,83° (erreur de la moyenne 0,01°), roulis +0,74° (erreur de la moyenne 0,06°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
+      "method": "ajustement commun par séquence (tools/ajustement_fenetre.py --by-sequence, relief LiDAR HD, hauteur libre, 09/12/2026 ; roulis réajusté le 10/12/2026 avec la part du dévers 1,0) : 73 fenêtres retenues sur 7 séquence(s) du 2025-07-11 ; tangage -0,83° (erreur de la moyenne 0,01°), roulis +0,49° (erreur de la moyenne 0,04°), valeurs arrondies à 0,05° ; hauteur retenue 2,04 m (Clio : médiane des fenêtres de la Clio ; Captur bleu et bicolore : valeur du bicolore, le bleu n'ayant qu'une séquence mesurée)",
       "provenance": "ajustement commun des raccords, 09/12/2026 (tools/ajustement_fenetre.py --by-sequence, ticket #77) ; la caméra est posée à la main sur le toit par ventouses et refixée chaque jour : tangage et roulis valent pour la pose du jour (repose détectée sur le seul tangage) ; à vérifier avec l'outil de calage visuel"
     }
   ]

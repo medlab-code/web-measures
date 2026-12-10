@@ -16,7 +16,7 @@ Calcule par journée (ou par groupe de séquences d'un même véhicule) pour un 
 4. signature de couleur du véhicule (capot, toit arrière) dans le bas des panoramas SD, seule base de la discrimination des
    véhicules (le contour n'y entre plus : il coupait à tort une même Clio en deux, 23/06/2025) ;
 5. en source secondaire, tangage et roulis par les verticales non fragiles (`autotilt.estimate`) comparées au MNT LiDAR HD
-   `G5x16` (`ROLL_SHARE = 0,7`, filtre `core/relief.py`), qui ne donnent rien sur la campagne CD21 de 2025 ;
+   `G5x16` (`ROLL_SHARE = 0,7` (alors), filtre `core/relief.py`), qui ne donnent rien sur la campagne CD21 de 2025 ;
 6. contrôle indicatif ``RTK − sol LiDAR HD`` (simple témoin comparatif, sujet à dérive RTK, voir #88).
 
 Zones douteuses écartées pour toute mesure (la photo est écartée, avec une raison comptée dans le rapport de l'unité) : ombres
@@ -52,7 +52,7 @@ Généralisation hors CD21 :
 - MNT et géoïde : les calculs terrain utilisent l'API altimétrique IGN (``ign_lidar_hd_mnt_mono_wld``)
   et la grille ``donnees/fr_ign_RAF20.tif`` (France métropolitaine uniquement). Hors France ou sans LiDAR HD,
   ``--no-lidar`` ou l'ajout d'un autre fournisseur altimétrique serait nécessaire.
-- Part du dévers en roulis (``--roll-share``) : ``0,7`` par défaut pour caméra solidaire du véhicule (imajbox).
+- Part du dévers en roulis (``--roll-share``) : ``1,0`` par défaut (0,7 avant le 10/12/2026) pour caméra solidaire du véhicule (imajbox).
   Pour une caméra stabilisée à l'horizontale ou un autre montage, vérifier la pente empirique sur les données
   (``tools/banc-inclinaison-lidar.py``) et ajuster ``roll_share``.
 - Hypothèse « 1 véhicule / 1 montage par journée » : si un producteur publie plusieurs véhicules le

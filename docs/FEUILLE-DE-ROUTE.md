@@ -98,7 +98,7 @@ Dans l'ordre.
 - Problème : environ 40 journées en 2025, soit 15 à 25 h, ce qui ne tient pas dans une nuit.
 - Gain : fenêtres en parallèle sur les cœurs, 6 à 8 fenêtres par séquence (suffisant pour une moyenne à la journée), reprise par le cache : 4 à 6 h.
 
-**E. Page : faire confiance à la fiche issue de l'ajustement plutôt qu'au raccord photo par photo** (À DÉCIDER par l'auteur : change le comportement de la page)
+**E. Page : faire confiance à la fiche issue de l'ajustement plutôt qu'au raccord photo par photo** (À DÉCIDER par l'auteur : change le comportement de la page ; 10/12/2026 : décision à la fin de la feuille de route, adopté si la fiche fait mieux par défaut sur plus d'une part de photos à définir ; critère : écart de la vue du dessus sur les photos de référence (mires, passages piétons), tangage de la fiche contre tangage des raccords ; le relief LiDAR reste appliqué photo par photo dans les deux cas)
 
 - Avant : la vue du dessus apprend son tangage sur les raccords de chaque photo.
 - Problème : écarts d'environ 0,4° avec l'outil sur 2 photos sur 3, alors que les fiches sont à ± 0,05°.
@@ -112,7 +112,7 @@ Dans l'ordre.
 
 **G. Petits défauts**
 
-- Avant : séquence courte sans fenêtre (`a3b60bcb-34d3-4c7f-939a-80956abccac7`, 25 photos) ; part du dévers dans le roulis (`lidar_roll`, 70 %) jamais mesurée ; la page a une fois chargé une autre photo que celle demandée (`8625c7ff-90c1-4865-b936-fd8952ac908f` au lieu de `74788e6e-5845-4d46-a837-cdb9d8b819f3`).
+- Avant : séquence courte sans fenêtre (`a3b60bcb-34d3-4c7f-939a-80956abccac7`, 25 photos) ; part du dévers dans le roulis (`lidar_roll`, 70 %) jamais mesurée *(Fait le 10/12/2026 : mesurée sur 236 fenêtres de l'ajustement par fenêtre des 23/06, 24/06, 10/07 et 11/07/2025, régression roulis/dévers 0,95 [0,89 ; 1,00] et 1,02 [0,97 ; 1,06] avec l'accélération latérale, dispersion du roulis entre fenêtres 0,47° à 0,7 contre 0,37° à 1,0 ; part portée à 1,0, fiches des 4 journées réajustées)* ; la page a une fois chargé une autre photo que celle demandée (`8625c7ff-90c1-4865-b936-fd8952ac908f` au lieu de `74788e6e-5845-4d46-a837-cdb9d8b819f3`).
 - Problème : la séquence de 25 photos est perdue pour l'ajustement ; la part du dévers peut fausser le roulis ; la cause du chargement d'une autre photo est inconnue.
 - Gain : fenêtre plus courte pour les séquences courtes ; mesure de la part du dévers ; cause du chargement à chercher.
 

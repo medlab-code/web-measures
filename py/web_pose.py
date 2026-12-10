@@ -548,8 +548,8 @@ class Pose:
         return defect + (share or 0.0)
 
     def _roll_label(self, item, pic=None):
-        """Nom du roulis par défaut de la photo : « roulis par défaut (70 % du dévers + campagne 2025) » ; sans défaut de campagne, « roulis
-        par défaut (70 % du dévers) » ; sans dévers, « roulis par défaut de la campagne 2025 seul » (année de début du profil de campagne
+        """Nom du roulis par défaut de la photo : « roulis par défaut (100 % du dévers + campagne 2025) » ; sans défaut de campagne, « roulis
+        par défaut (100 % du dévers) » ; sans dévers, « roulis par défaut de la campagne 2025 seul » (année de début du profil de campagne
         qui s'applique ; sans entrée, « roulis par défaut de la campagne seul »)."""
         item = item or {}
         pic = pic or item.get("id")
@@ -618,7 +618,7 @@ class Pose:
     # 0,3 à 0,4° près ; passages piétons : roulis à ±1° près) ; à caler sur d'autres mires. L'incertitude d'une inclinaison est un seul nombre
     # (Calibration.tilt) : celui de l'axe le moins sûr, le roulis, sert aux deux ; chaque valeur est aussi rendue seule (sigma_pitch, sigma_roll).
     ROUTE_PITCH_SIGMA = 0.5  # degrés : tangage de la route (pente LiDAR HD sous la caméra) plus tangage du profil de campagne
-    ROUTE_ROLL_SIGMA = 1.0  # degrés : roulis de la route (70 % du dévers) plus défaut de roulis du profil
+    ROUTE_ROLL_SIGMA = 1.0  # degrés : roulis de la route (100 % du dévers) plus défaut de roulis du profil
     RACCORD_PITCH_SIGMA = 0.2  # degrés : tangage lu sur les raccords, relatif à la route (flèches de rabattement : juste à 0,1 à 0,2° près)
     ROUTE_SOURCE = "route (LiDAR HD) + profil"
     SEAM_SOURCE = "tangage lu sur les raccords"

@@ -730,7 +730,7 @@ def _refit(raw, free_height=None, height=None):
         terrain = Terrain(raw["terrain_x0"], raw["terrain_y0"], raw["terrain_step"], raw["terrain_z"])
     photos = [{"id": str(pid), "x": float(x), "y": float(y), "heading": float(h), "image": None}
               for pid, x, y, h in zip(raw["ids"], raw["given_x"], raw["given_y"], raw["given_psi"])]
-    rig = Rig(photos, terrain, raw["pitch"], raw["roll"], raw["height"] if height is None else height, raw["roll_share"], use_slopes=bool(raw["use_slopes"]))
+    rig = Rig(photos, terrain, raw["pitch"], raw["roll"], raw["height"] if height is None else height, calibration.LIDAR_ROLL_SHARE, use_slopes=bool(raw["use_slopes"]))
     rig.x, rig.y, rig.psi = np.array(raw["x"], dtype=np.float64), np.array(raw["y"], dtype=np.float64), np.array(raw["psi"], dtype=np.float64)
     obs = {k: np.array(raw["obs_" + k]) for k in OBS_KEYS}
     free = bool(raw["free_height"]) if free_height is None else bool(free_height)

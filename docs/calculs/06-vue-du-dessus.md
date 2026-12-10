@@ -87,7 +87,7 @@ peinture retrouvés à moins de 4 cm, aussi sous le véhicule et par-delà le ra
 Sans verticale à lire (rase campagne), l'inclinaison vient de la route : le véhicule est supposé posé sur le
 plan ajusté au MNT sur ±2,5 m en long et ±1,5 m en travers. L'A38 penche d'environ 2,5 % en travers et 1,2 %
 en long, ce qui expliquait l'écart entre tirets devant et derrière. Les verticales gardent la priorité.
-Le roulis ne suit qu'une part du dévers (70 %, fixe, `ROLL_SHARE` de `py/web_pose.py` repris par `src/dessus.js` ; elle sert aussi au roulis par défaut des mesures hors vue du dessus, rang 6 du § 1.3 ; l'option d'essai « Roulis » y ajoute un roulis en degrés, ±2°, 0° par défaut, positif : penché à droite, côté droit plus bas ; `groundUp` compte positif vers la gauche, d'où `gs = 0,7 × dévers + tan(défaut de campagne − réglage)`) : sur la RD 1074
+Le roulis ne suit qu'une part du dévers (100 % depuis le 10/12/2026, 70 % avant ; fixe, `ROLL_SHARE` de `py/web_pose.py` repris par `src/dessus.js` ; elle sert aussi au roulis par défaut des mesures hors vue du dessus, rang 6 du § 1.3 ; l'option d'essai « Roulis » y ajoute un roulis en degrés, ±2°, 0° par défaut, positif : penché à droite, côté droit plus bas ; `groundUp` compte positif vers la gauche, d'où `gs = 1,0 × dévers + tan(défaut de campagne − réglage)`) : sur la RD 1074
 (`81049c82-2ea6-481f-b0d0-a6a1864e5ea0`, véhicule dans la voie de droite), l'écart entre lignes de rive vaut 6,37 m sans roulis et 6,90 m
 avec tout le dévers, pour 6,58 m sur l'orthophoto (environ 40 % du dévers) ; sur l'A38, environ 75 %. Le roulis
 déplace surtout la ligne la plus éloignée de la caméra, d'où l'impression d'un milieu étiré. Le tangage suit la

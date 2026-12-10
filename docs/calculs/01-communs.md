@@ -83,7 +83,7 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    derrière, lecture de 2° au plus ; la vue l'applique et l'affiche « lu sur les raccords de la photo ») et l'annonce avec le reste (champ `pitch_read` de
    `App.birdeye_tilt_set`, gardé dans `birdeye_pitch` : 60 photos, il survit à une annonce nulle de la vue, pas au rechargement de la page ; absent si le
    tangage est réglé à la main ou sans « Véhicule masqué »). Le tangage lu est **relatif à la route** : la pente du LiDAR HD sous la caméra s'y ajoute
-   (tangentes ajoutées, comme `groundUp`), sans le tangage du profil de campagne (la lecture est absolue). Roulis : celui de la route, défaut du profil + 70 %
+   (tangentes ajoutées, comme `groundUp`), sans le tangage du profil de campagne (la lecture est absolue). Roulis : celui de la route, défaut du profil + 100 %
    du dévers (rang 6). Elle ne s'applique que si la route est lisible (mêmes conditions que le rang 6 « route », ci-dessous) : sinon la pente à lui ajouter est
    inconnue. Incertitude : tangage `RACCORD_PITCH_SIGMA` = 0,2° (provisoire, mires du 27/11/2026 : tangage lu sur les raccords juste à 0,1 à 0,2° près), roulis
    `ROUTE_ROLL_SIGMA` = 1,0° ; le cœur n'a qu'une incertitude par inclinaison : l'axe le moins sûr, le roulis, la donne (`sigma` = 1,0°) ; `sigma_pitch` et `sigma_roll`
@@ -115,7 +115,7 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    **« route (LiDAR HD) + profil »** (depuis le 27/11/2026 ; `_route_ground`, `_campaign_tilt`, `_route_up` de `py/web_pose.py`) : la même inclinaison que la vue
    du dessus par la route (`groundUp` de `src/dessus.js`). Tangage = pente du LiDAR HD le long du cap sous la caméra (`auto[pic]["lidar"][0]`, plan de 15 points,
    `LIDAR_GRID`, la lecture déjà faite pour le dévers : aucune requête de plus pour elle) + tangage du profil (0 sans), tangentes ajoutées ; roulis = défaut du
-   profil + 70 % du dévers (`_roll_default`). Incertitude : tangage `ROUTE_PITCH_SIGMA` = 0,5°, roulis `ROUTE_ROLL_SIGMA` = 1,0° (provisoires ; mires du 27/11/2026 :
+   profil + 100 % du dévers (`_roll_default`). Incertitude : tangage `ROUTE_PITCH_SIGMA` = 0,5°, roulis `ROUTE_ROLL_SIGMA` = 1,0° (provisoires ; mires du 27/11/2026 :
    flèches de rabattement, route seule avec tangage du profil, écart résiduel de 0,3 à 0,4° ; passages piétons, roulis à ±1°) ; `sigma` = 1,0° (l'axe le moins sûr),
    `sigma_pitch` et `sigma_roll` à côté. Conditions, toutes : sol **LiDAR HD** (ni RGE ALTI ni source inconnue), photo ni sur un pont ni à `BRIDGE_FLAT_RADIUS`
    (15 m) d'un pont (`flat_ground`, BD TOPO ; ponts encore inconnus : non), relief **non douteux** : le diagnostic #67 de la vue du dessus, porté dans `py/core/relief.py`
@@ -128,7 +128,7 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    **Sinon** (conditions non remplies), le rang 6 d'avant :
    **roulis par défaut seul** (`_roll_default` de `py/web_pose.py`, source « roulis de campagne » en interne), en degrés, véhicule penché à droite
    positif : **défaut de campagne** (champ `roll` du profil de campagne daté, `py/web_profils.py`, par exemple +1° pour les photos de relevé en 2025) **moins la part du dévers**, `−atan(ROLL_SHARE · tan(dévers))`
-   avec `ROLL_SHARE` = 0,7 et le dévers du LiDAR HD sous la photo (`auto[pic]["lidar"][1]`, positif : droite plus haute ; route qui monte vers la
+   avec `ROLL_SHARE` = 1,0 (0,7 avant le 10/12/2026 ; mesurée le 10/12/2026 sur 236 fenêtres de l'ajustement par fenêtre des 23/06, 24/06, 10/07 et 11/07/2025 : régression roulis/dévers 0,95 [0,89 ; 1,00], 1,02 [0,97 ; 1,06] avec l'accélération latérale ; dispersion du roulis entre fenêtres 0,47° à 0,7 contre 0,37° à 1,0 ; un véhicule à l'arrêt repose sur le plan de la route) et le dévers du LiDAR HD sous la photo (`auto[pic]["lidar"][1]`, positif : droite plus haute ; route qui monte vers la
    droite : véhicule penché à gauche, roulis négatif, comme `groundUp`). Le dévers n'est pris que si le sol vient du LiDAR HD (`lidar_source`
    de l'entrée `auto`, pas RGE ALTI ni une entrée sans source) et que la photo n'est pas sur un pont ; sinon le défaut de campagne seul. S'applique aussi
    en ville et hors campagne (défaut 0 : la part du dévers seule) ; rien (rang 7) si le roulis par défaut vaut 0 sans dévers. Ce sont les rangs 1 à 5 (3 bis comprise) qui priment :
@@ -142,8 +142,8 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    raccords, verticales, clics, LiDAR du rang 4, qui contient déjà le décalage de fixation appris sur la séquence, réglage à la main). Mire des flèches de rabattement thermocollées
    (27/11/2026, 17 photos de 8 flèches, cote IISR 6,00 m) : avec un tangage lu sur les raccords ou les verticales la flèche sort à 6,00 ± 0,1 m ; sans tangage lu (route seule),
    il manquait +0,7° (+0,65, +0,69, +0,83° sur 3 photos). Ce n'est pas une inclinaison calée : le
-   voyant « Inclinaison » reste rouge ou jaune et la ligne d'état dit « roulis par défaut (70 % du dévers + campagne 2025), tangage inconnu » (ou, avec un profil qui donne un tangage, « … tangage +0,7° de la campagne (profil, ±0,3°) » ; ou « … (70 % du dévers) » hors campagne, ou « … de la campagne 2025 seul (dévers
-   écarté : photo sur un pont, terrain RGE ALTI…) »). Le défaut de campagne 2025 a été estimé avec 70 % du dévers : il reste valable ;
+   voyant « Inclinaison » reste rouge ou jaune et la ligne d'état dit « roulis par défaut (100 % du dévers + campagne 2025), tangage inconnu » (ou, avec un profil qui donne un tangage, « … tangage +0,7° de la campagne (profil, ±0,3°) » ; ou « … (100 % du dévers) » hors campagne, ou « … de la campagne 2025 seul (dévers
+   écarté : photo sur un pont, terrain RGE ALTI…) »). Le défaut de campagne général 2025 (+1,0° ±1,0) a été estimé avec 70 % du dévers et n'a pas été réestimé avec 100 % : il reste une approximation (±1,0°) ; les fiches par séquence (champ `sequences` des profils), elles, ont été réajustées avec 100 % le 10/12/2026 ;
 7. **rien** : photo non inclinée, incertitude `UNCALIBRATED` (2°).
 
 **Convention du roulis** : dans l'application (`src/dessus.js`, profils de campagne, panneau de calage, lignes d'état, encart de la droite), le roulis du
@@ -183,7 +183,7 @@ sans elle.
 **Confiance de l'inclinaison** (`Calibration.tilt_sources`, `tilt_confidence`, `Calibration.confidence` ; 22/11/2026). Une
 inclinaison n'est sûre que si une source indépendante la retrouve. Seules deux familles le sont : **image** (verticales à la
 main, verticales automatiques, verticales à seuil élargi) et **terrain** (LiDAR HD par le modèle de la séquence, route de la
-vue du dessus = LiDAR + 0,7 × dévers + défaut de campagne). Le LiDAR brut n'est pas un témoin (sans le décalage de caméra
+vue du dessus = LiDAR + 1,0 × dévers + défaut de campagne). Le LiDAR brut n'est pas un témoin (sans le décalage de caméra
 appris sur la séquence) ; le roulis par défaut de la campagne 2025 est une constante, pas un témoin (famille « constante » ; « mixte » : clics
 complétés par le terrain, aucun témoin). `tilt_sources(pic, heading)` rend toutes les sources disponibles de la photo (nom,
 famille, `up`, `sigma`, tangage et roulis), pas seulement la retenue. Le **LiDAR modèle est calculé sans la photo** (leave-one-out :
