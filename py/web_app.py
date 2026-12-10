@@ -707,8 +707,8 @@ class App(session.Session):
         """Hauteur et relevé d'objets : l'inclinaison automatique de la photo n'est plus lancée d'elle-même (ni à
         l'activation de « Mesure », ni au clic). Elle reste à la demande : mode « Calage vertical » (clic ou activation),
         vue du dessus, largeur dans la visionneuse ; une fois calculée, ces modes l'utilisent. Sans elle, l'ordre de
-        Calibration.tilt continue par les autres sources (vue du dessus, tangage des raccords, seuil élargi, route et
-        profil de campagne), puis rien (UNCALIBRATED, ±2°)."""
+        Calibration.tilt continue par les autres sources (fiche avec la pente LiDAR, modèle LiDAR sans fiche, raccords si demandés, route
+        seule), puis rien (UNCALIBRATED, ±2°)."""
         return self.releve or self.mode == "height"
 
     def _check_tilt(self):
@@ -858,11 +858,11 @@ class App(session.Session):
         """JSON du calage de la photo affichée, pour le voyant et le panneau : manual (verticales tracées à la main : count, tilt,
         toward, sigma, partial, pitch, roll, scale, rows (angle, deviation, effect, verdict), outliers, doubtful ; null sans
         verticale), retained (inclinaison retenue par Calibration.tilt : source, sigma, pitch, roll ; null sans inclinaison) et auto
-        (calcul automatique par les verticales de la photo : available, off (écarté par l'utilisateur), count (null au seuil élargi),
-        loose, et sa propre inclinaison : pitch, roll, sigma, segments, et les indicateurs de qualité edges, gap, sigma_pitch, sigma_roll, fragile, fragile_reason : null sur les anciennes entrées) et confidence (confiance de l'inclinaison retenue, voir
+        (calcul automatique par les verticales de la photo : available, off (écarté par l'utilisateur), count,
+        et sa propre inclinaison : pitch, roll, sigma, segments, et les indicateurs de qualité edges, gap, sigma_pitch, sigma_roll, fragile, fragile_reason : null sur les anciennes entrées) et confidence (confiance de l'inclinaison retenue, voir
         tilt_confidence_of ; null sans inclinaison), roll_label et profile (profil de campagne de la photo affichée : id, label, first, end, method, provenance ; null sans profil)."""
         pic = self._calage_pic()
-        out = {"manual": None, "retained": None, "confidence": None, "roll_label": self.pose._roll_label(self.item), "pitch_label": self.pose._pitch_label(self.item), "profile": self.pose._profile_info(self.item), "auto": {"available": False, "off": False, "count": None, "loose": False}}
+        out = {"manual": None, "retained": None, "confidence": None, "roll_label": self.pose._roll_label(self.item), "pitch_label": self.pose._pitch_label(self.item), "profile": self.pose._profile_info(self.item), "auto": {"available": False, "off": False, "count": None}}
         if not pic:
             return json.dumps(out)
         report = self._calage_report()
@@ -881,10 +881,9 @@ class App(session.Session):
         out["confidence"] = self.tilt_confidence_of(pic, self.item)  # indicateur de confiance (Calibration.confidence)
         entry = self.calibration.auto.get(pic) or {}
         found = entry.get("verticals")
-        loose = self.pose.birdeye_loose.get(pic)
-        out["auto"] = {"available": bool(found or loose), "off": pic in self.calibration.auto_off,
-                       "count": found["count"] if found else None, "loose": not found and bool(loose)}
-        own = found or loose  # sa propre inclinaison, retenue ou non
+        out["auto"] = {"available": bool(found), "off": pic in self.calibration.auto_off,
+                       "count": found["count"] if found else None}
+        own = found  # sa propre inclinaison, retenue ou non
         if own:
             pitch, roll = calibration.tilt_components(own["up"], self._heading())
             out["auto"].update(pitch=pitch, roll=roulis_vehicule_depuis_camera(roll), sigma=own["sigma"],

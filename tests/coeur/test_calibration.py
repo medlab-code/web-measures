@@ -122,57 +122,114 @@ class RollShare(unittest.TestCase):
 
 
 class TiltOrder(unittest.TestCase):
-    """Calibration.tilt : un seul ordre de priorité (réglage de la vue du dessus, clics, verticales, LiDAR, verticales à seuil
-    élargi, roulis par défaut de la campagne seul, rien), les sources de l'hôte rangées par ses crochets ground_tilt, loose_tilt, campaign_tilt."""
+    """Calibration.tilt : un seul ordre de priorité (décision de l'auteur, 10/12/2026) : réglage à la main (vue du dessus, puis clics),
+    verticales, fiche de la séquence avec la pente LiDAR, modèle LiDAR (sans fiche), raccords (seulement demandés), route seule, rien.
+    Les sources de l'hôte sont rangées par ses crochets ground_tilt, sheet_tilt, has_sheet, seam_tilt, campaign_tilt."""
 
     def setUp(self):
         self.cal = calibration.Calibration()
         self.cal.auto["p"] = {"sequence": "s", "heading": 0.0, "lidar": None,
                               "verticals": {"up": tilted_up(1.0, 90.0), "count": 5, "sigma": 0.2}}
-        self.hosts = {"ground_tilt": ("vue du dessus", 0.8), "loose_tilt": ("verticales (seuil élargi)", 0.4),
-                      "campaign_tilt": ("roulis de campagne", 2.0)}
-        for hook, (source, sigma) in self.hosts.items():
-            extra = {"fallback": True} if hook == "campaign_tilt" else {}
+        self.hosts = {"ground_tilt": ("vue du dessus (réglée à la main)", 0.8, {}), "sheet_tilt": ("route (LiDAR HD) + profil", 0.9, {"fallback": True}),
+                      "seam_tilt": ("tangage lu sur les raccords", 0.2, {}), "campaign_tilt": ("roulis de campagne", 2.0, {"fallback": True})}
+        for hook, (source, sigma, extra) in self.hosts.items():
             setattr(self.cal, hook, lambda pic, a=source, b=sigma, e=extra: calibration.tilt_entry(tilted_up(3.0, 90.0), b, a, **e))
+        self.cal.set_seam_pitch(True)
         self.two_objects = [vertical_object(tilted_up(1.0, 90.0), 10, 8), vertical_object(tilted_up(1.0, 90.0), 100, 12)]
 
     def source(self, photo_only=False):
         return (self.cal.tilt("p", photo_only=photo_only) or {}).get("source")
 
+    def lidar_sequence(self, sheet):
+        """Photo p sans verticales, d'une séquence dont les autres photos donnent un modèle LiDAR ; sheet : la photo a une fiche (has_sheet)."""
+        cal = self.cal
+        cal.auto["p"]["verticals"] = None
+        cal.auto["p"]["lidar"] = (1.0, 0.5)
+        for i, pic in enumerate(("q1", "q2", "q3", "q4")):
+            cal.auto[pic] = {"sequence": "s", "heading": 0.0, "lidar": (0.2 * i, 0.1 * i),
+                             "verticals": {"up": calibration.up_from_components(0.2 * i + 0.3, 0.1 * i - 0.1, 0.0), "count": 4, "sigma": 0.3}}
+        cal.has_sheet = lambda pic: sheet
+        cal._models = {}  # cache du modèle de la séquence : les entrées ont été posées à la main
+
     def test_each_rank(self):
         cal = self.cal
-        self.assertEqual(self.source(), "vue du dessus")  # 1
+        self.assertEqual(self.source(), "vue du dessus (réglée à la main)")  # 1 : réglage à la main de la vue du dessus
         cal.ground_tilt = None
         for bottom, top in self.two_objects:
             cal.add_vertical("p", bottom, top)
-        self.assertEqual(self.source(), "clics")  # 2
+        self.assertEqual(self.source(), "clics")  # 1 : clics, sous le réglage à la main
         cal.clear_tilt("p")
-        self.assertEqual(self.source(), "verticales")  # 3
-        cal.auto_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.5, "lidar")
-        self.assertEqual(self.source(), "lidar")  # 4
-        cal.auto_tilt = lambda pic: None
-        self.assertEqual(self.source(), "verticales (seuil élargi)")  # 5, après le LiDAR
-        cal.loose_tilt = None
+        self.assertEqual(self.source(), "verticales")  # 2 : devant la fiche, les raccords et la route
+        cal.auto["p"]["verticals"] = None
+        self.assertEqual(self.source(), "route (LiDAR HD) + profil")  # 3 : la fiche, devant les raccords
+        cal.sheet_tilt = None
+        self.assertEqual(self.source(), "tangage lu sur les raccords")  # 5, puisque demandé
+        cal.seam_tilt = None
         t = cal.tilt("p")
         self.assertEqual((t["source"], t["sigma"], t["fallback"]), ("roulis de campagne", 2.0, True))  # 6
         cal.campaign_tilt = None
         self.assertIsNone(cal.tilt("p"))  # 7
 
-    def test_seam_rank(self):
-        """Rang 3 bis (tangage lu sur les raccords, hôte `seam_tilt`) : devant le LiDAR (4) et tout ce qui suit, derrière les clics et les
-        verticales de la photo, absent de photo_only ; un objet cliqué est complété par lui."""
+    def test_hand_over_everything(self):
+        """Le réglage à la main de la vue du dessus passe devant les clics et les verticales, le reste suit l'ordre."""
         cal = self.cal
-        cal.seam_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.2, "tangage lu sur les raccords")
+        for bottom, top in self.two_objects:
+            cal.add_vertical("p", bottom, top)
+        self.assertEqual(self.source(), "vue du dessus (réglée à la main)")
+        self.assertEqual(self.source(photo_only=True), "clics")  # photo_only : sans les sources de l'hôte
+
+    def test_lidar_model_without_sheet_only(self):
+        """Rang 4 : le modèle LiDAR de la séquence sert sans fiche, derrière les verticales et devant les raccords ; avec une fiche
+        (has_sheet), il n'est jamais pris, même sans pente lisible pour la fiche : les raccords, puis la route seule, suivent."""
+        cal = self.cal
+        cal.ground_tilt = cal.sheet_tilt = None
+        self.lidar_sequence(sheet=False)
+        self.assertEqual(self.source(), "lidar")  # 4, devant les raccords (5) et la route seule (6)
+        self.assertEqual(self.source(photo_only=True), "lidar")
+        cal.has_sheet = lambda pic: True  # fiche présente, mais sa route n'est pas lisible (sheet_tilt None)
+        self.assertEqual(self.source(), "tangage lu sur les raccords")  # le modèle n'est pas pris
+        self.assertIsNone(self.cal.tilt("p", photo_only=True))
+        cal.set_seam_pitch(False)
+        self.assertEqual(self.source(), "roulis de campagne")  # ni modèle ni raccords : la route seule
+        # le modèle reste un témoin de la confiance, même avec une fiche
+        self.assertIn("lidar", [x["source"] for x in cal.tilt_sources("p")])
+
+    def test_sheet_before_lidar_model(self):
+        cal = self.cal
         cal.ground_tilt = None
-        self.assertEqual(self.source(), "verticales")  # 3 : les verticales de la photo passent devant
+        self.lidar_sequence(sheet=True)
+        self.assertEqual(self.source(), "route (LiDAR HD) + profil")  # la fiche prime, le modèle n'est pas pris
+        cal.has_sheet = lambda pic: False
+        cal.sheet_tilt = None
+        self.assertEqual(self.source(), "lidar")
+
+    def test_verticals_before_sheet(self):
+        cal = self.cal
+        cal.ground_tilt = None
+        self.assertEqual(self.source(), "verticales")  # la fiche (3) ne passe pas devant les verticales fiables de la photo
+        cal.set_auto_off("p", True)
+        self.assertEqual(self.source(), "route (LiDAR HD) + profil")
+
+    def test_seam_rank(self):
+        """Rang 5 (tangage lu sur les raccords, hôte `seam_tilt`) : seulement si l'utilisateur l'a demandé (set_seam_pitch, éteint par
+        défaut), derrière les clics, les verticales, la fiche et le modèle LiDAR, devant la route seule ; absent de photo_only ; un objet
+        cliqué est complété par lui."""
+        cal = self.cal
+        cal.ground_tilt = cal.sheet_tilt = None
+        cal.set_seam_pitch(False)
+        self.assertFalse(calibration.Calibration().seam_pitch)  # éteint par défaut
+        self.assertEqual(self.source(), "verticales")
         cal.auto["p"]["verticals"] = None
-        cal.auto_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.5, "lidar")
-        self.assertEqual(self.source(), "tangage lu sur les raccords")  # 3 bis, devant le LiDAR (4), le seuil élargi (5) et la route (6)
-        self.assertEqual(self.source(photo_only=True), "lidar")  # ne vient pas de la photo : jamais relu par la vue du dessus
-        cal.auto_tilt = lambda pic: None
-        self.assertEqual(self.source(), "tangage lu sur les raccords")
+        self.assertEqual(self.source(), "roulis de campagne")  # non demandé : jamais pris, même lu
+        cal.set_seam_pitch(True)
+        self.assertEqual(self.source(), "tangage lu sur les raccords")  # demandé : devant la route seule (6)
+        self.assertIsNone(cal.tilt("p", photo_only=True))  # ne vient pas de la photo : jamais relu par la vue du dessus
+        self.lidar_sequence(sheet=False)
+        self.assertEqual(self.source(), "lidar")  # le modèle LiDAR (4) reste devant les raccords (5)
+        cal.has_sheet = None
+        cal.auto["p"]["lidar"] = None
         cal.seam_tilt = lambda pic: None  # pas de lecture : l'ordre d'avant
-        self.assertEqual(self.source(), "verticales (seuil élargi)")
+        self.assertEqual(self.source(), "roulis de campagne")
         cal.seam_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.2, "tangage lu sur les raccords")
         cal.add_vertical("p", *vertical_object(tilted_up(1.0, 90.0), 10, 8))
         self.assertEqual(self.source(), "clics + tangage lu sur les raccords")
@@ -185,8 +242,8 @@ class TiltOrder(unittest.TestCase):
         cal.add_vertical("p", *self.two_objects[0])
         self.assertEqual(self.source(), "clics + verticales")
         cal.auto.clear()
-        self.assertEqual(self.source(), "clics + verticales (seuil élargi)")  # a priori : la suite de la liste
-        cal.loose_tilt = cal.campaign_tilt = None
+        self.assertEqual(self.source(), "clics + route (LiDAR HD) + profil")  # a priori : la suite de la liste (la fiche)
+        cal.sheet_tilt = cal.seam_tilt = cal.campaign_tilt = None
         self.assertEqual(self.source(), "clics")  # seul, comme avant
 
     def test_photo_only_ignores_host_sources(self):
@@ -260,17 +317,16 @@ class AutoOff(unittest.TestCase):
     def setUp(self):
         self.cal = cal = calibration.Calibration()
         cal.auto["p"] = {"sequence": "s", "heading": 0.0, "verticals": {"up": list(self.UP), "count": 6, "sigma": 0.2}, "lidar": None}
-        cal.loose_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.5, "verticales (seuil élargi)")
         cal.campaign_tilt = lambda pic: calibration.tilt_entry(tilted_up(1.0, 90.0), 2.0, "roulis de campagne", fallback=True)
 
-    def test_off_skips_verticals_and_loose(self):
+    def test_off_skips_verticals(self):
         self.assertEqual(self.cal.tilt("p")["source"], "verticales")
         self.cal.set_auto_off("p", True)
-        self.assertEqual(self.cal.tilt("p")["source"], "roulis de campagne")  # ni verticales (3) ni seuil élargi (5)
+        self.assertEqual(self.cal.tilt("p")["source"], "roulis de campagne")  # pas de verticales (2) : la suite de l'ordre
         self.cal.auto["p"]["verticals"] = None
         self.assertEqual(self.cal.tilt("p")["source"], "roulis de campagne")
         self.cal.set_auto_off("p", False)
-        self.assertEqual(self.cal.tilt("p")["source"], "verticales (seuil élargi)")
+        self.assertEqual(self.cal.tilt("p")["source"], "roulis de campagne")
 
     def test_manual_still_wins_and_saved(self):
         self.cal.add_vertical("p", *vertical_object(self.UP, 0, 8))
@@ -565,7 +621,7 @@ class TiltConfidenceTest(unittest.TestCase):
 
     def test_familles(self):
         fam = calibration.tilt_family
-        self.assertEqual([fam(n) for n in ("clics", "clics + verticales", "verticales", "verticales (seuil élargi)")], ["image"] * 4)
+        self.assertEqual([fam(n) for n in ("clics", "clics + verticales", "verticales")], ["image"] * 3)
         self.assertEqual([fam(n) for n in ("lidar", "vue du dessus", "vue du dessus (réglée à la main)", "terrain web")], ["terrain"] * 4)
         self.assertEqual(fam("roulis de campagne"), "constante")
         self.assertEqual(fam("clics + lidar"), "mixte")

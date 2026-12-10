@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Web Worker des calculs CV de la vue du dessus (src/dessus-cv.js) : recalage des raccords entre photos voisines,
-// déformation sur les lignes, tangage sur les lignes et calage sur l'orthophoto, en arrière-plan pour
+// déformation sur les lignes et calage sur l'orthophoto, en arrière-plan pour
 // garder l'interface fluide. Worker module ES appelé par src/dessus.js.
 
 import {
-  alignJoin, allocSums, bendField, highPass, lineField, linesPitch,
+  alignJoin, allocSums, bendField, highPass, lineField,
   orthoShift, prepareRasterSums, roadHeading,
 } from "./dessus-cv.js";
 import { hidden } from "./dessus-terrain.js";
@@ -64,13 +64,6 @@ self.onmessage = (event) => {
         const view = viewSampler(msg.viewRgba, msg.viewSize, msg.viewReach);
         const ortho = orthoSampler(msg.orthoData, msg.px, msg.x0, msg.y0, msg.x1, msg.y1);
         const found = orthoShift(view, ortho, roadHeading(ortho, msg.heading));
-        self.postMessage({ id: msg.id, result: found });
-        break;
-      }
-      case "linesPitch": {
-        const view = viewSampler(msg.rgba, msg.size, msg.reach);
-        const theta = roadHeading(view, msg.heading);
-        const found = msg.far != null ? linesPitch(view, theta, msg.height, msg.far) : linesPitch(view, theta, msg.height);
         self.postMessage({ id: msg.id, result: found });
         break;
       }

@@ -282,7 +282,7 @@ def vertical_report(verticals, heading=None):
 
 
 def tilt_entry(up, sigma, source, **more):
-    """Inclinaison de la photo donnée par l'hôte (vue du dessus, verticales à seuil élargi, roulis par défaut de la campagne), sous la forme
+    """Inclinaison de la photo donnée par l'hôte (réglage de la vue du dessus, fiche, raccords, route seule), sous la forme
     des autres sources (voir Calibration.tilt) : up (verticale vraie vue de la caméra [est, nord, haut]), sigma (degrés)."""
     up = _unit(tuple(float(v) for v in up))
     return dict({"up": up, "tilt": math.degrees(math.acos(min(1.0, up[2]))),
@@ -413,12 +413,12 @@ def lidar_model(entries, prior=None):
 
 def tilt_family(source):
     """Famille d'une source d'inclinaison d'après son nom (le champ « source » de Calibration.tilt) : "image" (clics à la main,
-    verticales, seuil élargi), "terrain" (LiDAR HD, route de la vue du dessus, terrain web), "constante" (roulis par défaut de la campagne, route du rang 6 :
+    verticales), "terrain" (LiDAR HD, route de la vue du dessus, terrain web), "constante" (roulis par défaut de la campagne, fiche et route seule :
     pas une mesure de la photo) ou "mixte" (clics complétés par le terrain : ni l'une ni l'autre). Seules deux familles sont
     indépendantes : image et terrain."""
     name = source or ""
     if name.startswith(("roulis de campagne", "route (LiDAR HD)")):
-        return "constante"  # la route du rang 6 est une valeur par défaut, pas une mesure de la photo
+        return "constante"  # la fiche et la route seule sont des valeurs par défaut, pas une mesure de la photo
     if "raccords" in name:
         return "mixte"  # tangage lu sur les raccords (images) relatif à la pente LiDAR (terrain) : ni l'une ni l'autre
     image, terrain = name.startswith(("clics", "verticales")), any(k in name for k in ("lidar", "vue du dessus", "terrain"))
@@ -586,11 +586,14 @@ class Calibration:
         # manuel ») : tilt passe alors à la source suivante de son ordre (voir auto_tilt, tilt) ; enregistré avec le calage
         self.auto_off = set()
         self._tilts = {}
-        # Sources d'inclinaison de l'hôte (pic -> tilt_entry ou None), consultées par tilt dans son ordre unique : le réglage
-        # de la vue du dessus pour la photo (en premier), les verticales à seuil élargi, le roulis par défaut de la campagne seul (en dernier)
+        # Sources d'inclinaison de l'hôte (pic -> tilt_entry ou None), consultées par tilt dans son ordre unique : le réglage à la
+        # main de la vue du dessus (en premier : ground_tilt ne rend que lui), la fiche de la séquence avec la pente LiDAR (sheet_tilt),
+        # le tangage lu sur les raccords (seam_tilt, seulement si seam_pitch), la route seule (campaign_tilt, en dernier)
         self.ground_tilt = None
-        self.seam_tilt = None  # tangage lu sur les raccords de la vue du dessus (rang 3 bis)
-        self.loose_tilt = None
+        self.seam_tilt = None
+        self.seam_pitch = False  # tangage par les raccords demandé par l'utilisateur (set_seam_pitch) : sinon seam_tilt n'est jamais lu
+        self.sheet_tilt = None  # route (pente LiDAR HD) + tangage et roulis de la fiche de la séquence
+        self.has_sheet = None  # pic -> la séquence de la photo a une fiche (profil de campagne) : le modèle LiDAR ne s'applique pas
         self.campaign_tilt = None
         self.route_tilt = None  # route de la vue du dessus annoncée même quand les verticales priment (tilt_sources seulement)
         self.lidar_prior = None  # a priori de campagne (sequence -> dict pitch/pitch_sigma/roll/roll_sigma)
@@ -682,37 +685,39 @@ class Calibration:
 
     def tilt(self, pic, photo_only=False):
         """Inclinaison de la photo (dict de tilt_from_verticals, avec sigma en degrés), ou None : l'ordre de priorité UNIQUE des
-        mesures dans la visionneuse. Dans l'ordre :
-        1. réglée dans la vue du dessus pour cette photo (hôte, `ground_tilt` : "vue du dessus", "vue du dessus (réglée à la
-           main)"), qui contient déjà le roulis par défaut de la campagne ;
-        2. calée à la main sur deux objets ou plus (source "clics") ; sur un objet, complétée par la suite de la liste
-           ("clics + verticales", "clics + lidar"…) ;
-        3. calculée d'après les verticales de la photo ("verticales"), sauf si l'utilisateur l'a écartée pour cette photo (auto_off) ;
-        3 bis. tangage lu sur les raccords entre photos par la vue du dessus (hôte, `seam_tilt`, "tangage lu sur les raccords") : lu sur la
-           photo elle-même, relatif à la route (pente LiDAR HD ajoutée), roulis de la route et du profil ; avant le LiDAR HD et ce qui suit,
-           jamais devant les verticales de la photo ;
-        4. estimée par le LiDAR HD ("lidar"), jamais sur un pont (case « Sur un pont » ou photo marquée par set_bridge_photo : le
-           LiDAR décrit le sol sous l'ouvrage, pas le tablier), ou par le terrain (option de l'hôte : "terrain web") ;
-        5. verticales à seuil élargi (hôte, `loose_tilt`, incertitude au-delà de autotilt.MAX_SIGMA : "verticales (seuil
-           élargi)"), sauf auto_off comme le rang 3 ;
-        6. route seule (hôte, `campaign_tilt`), repérée par "fallback" (pas une inclinaison calée) : "route (LiDAR HD) + profil" quand le sol est du
-           LiDAR HD sans pont proche ni relief douteux (pente LiDAR sous la caméra et part du dévers, plus tangage et roulis du profil) ; sinon
-           "roulis de campagne" : roulis du profil et part du dévers sans pente lue, incertitude UNCALIBRATED ;
+        mesures dans la visionneuse et de la vue du dessus (décision de l'auteur, 10/12/2026). Dans l'ordre :
+        1. réglée à la main : tangage ou roulis réglés dans la vue du dessus ou calage sur l'orthophoto (hôte, `ground_tilt`, qui ne
+           rend QUE le réglage à la main : "vue du dessus (réglée à la main)" ; la route que la vue applique sans réglage n'en est pas
+           un), puis calée à la main sur deux objets ou plus (source "clics", mode « Calage vertical ») ; sur un objet, complétée par la suite
+           de la liste ("clics + verticales", "clics + lidar"…) ;
+        2. calculée d'après les verticales de la photo ("verticales", jugées fiables par autotilt : pas de seuil élargi), sauf si l'utilisateur l'a
+           écartée pour cette photo (auto_off) ;
+        3. la fiche de la séquence (hôte, `sheet_tilt` : "route (LiDAR HD) + profil", pente et dévers du LiDAR HD sous la photo plus tangage
+           et roulis du profil) ;
+        4. sans fiche (hôte, `has_sheet`), le modèle LiDAR de la séquence appris sur les verticales des autres photos ("lidar"), jamais sur un
+           pont (case « Sur un pont » ou photo marquée par set_bridge_photo : le LiDAR décrit le sol sous l'ouvrage, pas le tablier), ou par le
+           terrain (option de l'hôte : "terrain web") ; avec une fiche, jamais pris ;
+        5. tangage lu sur les raccords entre photos (hôte, `seam_tilt`, "tangage lu sur les raccords"), SEULEMENT si l'utilisateur l'a demandé
+           (`seam_pitch`, set_seam_pitch ; éteint par défaut) : lu sur la photo elle-même, relatif à la route (pente LiDAR HD ajoutée) ;
+        6. route seule (hôte, `campaign_tilt`), repérée par "fallback" (pas une inclinaison calée) : "route (LiDAR HD) + profil" quand le sol
+           est du LiDAR HD sans pont proche ni relief douteux (sans fiche : tangage nul), sinon "roulis de campagne" : roulis du profil et part
+           du dévers sans pente lue, incertitude UNCALIBRATED ;
         7. rien : None (UNCALIBRATED).
-        photo_only : seulement ce qui vient de la photo (rangs 2 à 4), sans les sources 1, 3 bis, 5 et 6 de l'hôte (la vue du dessus
-        s'appuie sur ce qu'elle ne produit pas elle-même)."""
+        photo_only : seulement ce qui vient de la photo (rangs 1 « clics », 2 et 4), sans les sources de l'hôte : la vue du dessus
+        applique elle-même le réglage à la main, la fiche, les raccords et la route."""
         if not photo_only:
-            ground = self.ground_tilt(pic) if self.ground_tilt else None
-            if ground:
-                return ground
-        manual, auto = self._tilts.get(pic), self.auto_tilt(pic)
+            hand = self.ground_tilt(pic) if self.ground_tilt else None
+            if hand:
+                return hand  # 1 : réglé à la main dans la vue du dessus
+        manual, auto = self._tilts.get(pic), self.auto_tilt(pic)  # 1 (clics), 2, 4
         if manual and not manual["partial"]:
             return dict(manual, source="clics")
-        if not photo_only and self.seam_tilt and (auto is None or auto.get("source") != "verticales"):
-            auto = self.seam_tilt(pic) or auto  # 3 bis : devant le LiDAR (rang 4), jamais devant les verticales de la photo
-        if auto is None and not photo_only:
-            hooks = [self.campaign_tilt] if pic in self.auto_off else [self.loose_tilt, self.campaign_tilt]  # seuil élargi : verticales
-            auto = next((t for t in (hook(pic) for hook in hooks if hook) if t), None)
+        if not photo_only and (auto is None or auto.get("source") != "verticales"):
+            auto = (self.sheet_tilt(pic) if self.sheet_tilt else None) or auto  # 3 : la fiche prime sur le modèle LiDAR (auto_tilt n'en rend pas avec une fiche)
+            if auto is None and self.seam_pitch and self.seam_tilt:
+                auto = self.seam_tilt(pic)  # 5 : seulement si l'utilisateur l'a demandé
+            if auto is None and self.campaign_tilt:
+                auto = self.campaign_tilt(pic)  # 6
         if manual:
             if auto is None:
                 return dict(manual, source="clics")
@@ -720,12 +725,18 @@ class Calibration:
             return dict(combined, source="clics + " + auto["source"])
         return auto
 
+    def set_seam_pitch(self, on):
+        """Autorise (on vrai) ou non le tangage lu sur les raccords (rang 5 de tilt) : demande de l'utilisateur, éteint par défaut."""
+        if self.seam_pitch != bool(on):
+            self.seam_pitch = bool(on)
+            self._notify()
+
     def tilt_sources(self, pic, heading=None):
         """Toutes les sources d'inclinaison disponibles de la photo, pas seulement la retenue par tilt : liste de dicts
         source (nom), family ("image", "terrain" ou "constante", voir tilt_family), up, sigma (degrés), et pitch, roll (degrés,
-        si heading est donné). Sources : clics à la main (complets), verticales de la photo, verticales à seuil élargi (hôte,
-        sans verticales), LiDAR HD par le modèle de la séquence, route de la vue du dessus (hôte, ground_tilt ; ou
-        route_tilt, la route annoncée même quand les verticales priment), roulis par défaut de la campagne (hôte, constante). Le modèle LiDAR
+        si heading est donné). Sources : clics à la main (complets), verticales de la photo, LiDAR HD par le modèle de la séquence
+        (témoin même avec une fiche, que tilt ne retient pas alors), route de la vue du dessus (hôte, route_tilt, la route
+        annoncée même quand les verticales priment ; ou ground_tilt), roulis par défaut de la campagne (hôte, constante). Le modèle LiDAR
         est calculé SANS la photo (leave-one-out : son décalage verticales − LiDAR ne contient pas ses propres verticales, sinon
         il les redonnerait et ne les vérifierait pas) ; jamais sur un pont (bridge_pics, case « Sur un pont »). Le LiDAR brut
         n'en est pas une : sans le décalage de monture appris sur la séquence, il n'est pas comparable."""
@@ -744,8 +755,6 @@ class Calibration:
         v = None if pic in self.auto_off else entry.get("verticals")
         if v:
             add("verticales", v["up"], v["sigma"])
-        elif pic not in self.auto_off and self.loose_tilt and (loose := self.loose_tilt(pic)):
-            add(loose["source"], loose["up"], loose["sigma"])
         if self.lidar and pic not in self.bridge_pics and _lidar_entry_ok(entry) and entry.get("sequence") is not None:
             prior = self.lidar_prior(entry["sequence"]) if self.lidar_prior else None
             model = lidar_model([e for p, e in self.auto.items()
@@ -778,7 +787,8 @@ class Calibration:
         return bool(manual) and not manual["partial"]
 
     def auto_tilt(self, pic):
-        """Inclinaison automatique de la photo (verticales, sinon LiDAR HD), ou None."""
+        """Inclinaison automatique de la photo (verticales, sinon modèle LiDAR HD de la séquence), ou None. Le modèle LiDAR n'est
+        pris que sans fiche de la séquence (has_sheet, hôte) : avec une fiche, c'est elle (tilt, rang 3)."""
         entry = self.auto.get(pic)
         if not entry:
             return None
@@ -789,7 +799,8 @@ class Calibration:
                     "toward": math.degrees(math.atan2(up[0], up[1])) % 360, "residual": None, "partial": False,
                     "count": v["count"], "sigma": v["sigma"], "source": "verticales"}
         # Sur un pont (case cochée, ou photo marquée par set_bridge_photo) : le LiDAR décrit le sol sous l'ouvrage, jamais retenu
-        model = self.lidar_model(entry.get("sequence")) if self.lidar and pic not in self.bridge_pics else None
+        sheet = bool(self.has_sheet and self.has_sheet(pic))
+        model = self.lidar_model(entry.get("sequence")) if self.lidar and pic not in self.bridge_pics and not sheet else None
         if model and _lidar_entry_ok(entry):
             f = entry["lidar"][0] + model["offset"][0]
             r = lidar_roll(entry["lidar"][1]) + model["offset"][1]
@@ -829,9 +840,8 @@ class Calibration:
             self._notify()
 
     def set_auto_off(self, pic, off):
-        """Écarte (off vrai) ou rétablit le calcul automatique de l'inclinaison par les verticales de la photo : son rang 3 et le rang 5
-        (verticales à seuil élargi) de tilt sont sautés, la source suivante prend le relais. Les verticales tracées à la main (rang 2)
-        ne sont pas touchées."""
+        """Écarte (off vrai) ou rétablit le calcul automatique de l'inclinaison par les verticales de la photo : son rang 2 de tilt est
+        sauté, la source suivante prend le relais. Les verticales tracées à la main (rang 1) ne sont pas touchées."""
         if (pic in self.auto_off) != bool(off):
             if off:
                 self.auto_off.add(pic)

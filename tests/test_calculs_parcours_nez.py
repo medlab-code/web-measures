@@ -107,27 +107,31 @@ class ParcoursNez(Parcours):
         host.install(**HOST)
 
     def test_droite_nez_verticales(self):
-        """Droite au nez : la verticale lue dans la photo (verticales à seuil élargi de la vue du dessus, birdeye_loose) change la
+        """Droite au nez : la verticale lue dans la photo (verticales fiables de Calibration.auto) change la
         projection de la droite ; sans elle, rien de changé (source « aucune »)."""
         self.show("p1")
         before = json.loads(self.app.nose_line(5.0))
         self.assertEqual(before["inclinaison_source"], "aucune")
         r = math.tan(math.radians(-3.5))
         norm = math.sqrt(1 + r * r)
-        self.app.pose.birdeye_loose["p1"] = {"up": [r / norm, 0.0, 1 / norm], "sigma": 0.3}  # cap 0 : penchée de 3,5° vers l'ouest
+        self.app.calibration.auto["p1"] = {"sequence": "s1", "heading": 0.0, "lidar": None, "count": 5,
+                                           "verticals": {"up": [r / norm, 0.0, 1 / norm], "count": 5, "sigma": 0.3}}  # cap 0 : penchée de 3,5° vers l'ouest
+        self.app.calibration._tilts.clear()
         after = json.loads(self.app.nose_line(5.0))
-        self.assertEqual((after["inclinaison_source"], after["inclinaison_sigma"]), ("verticales (seuil élargi)", 0.3))
+        self.assertEqual((after["inclinaison_source"], after["inclinaison_sigma"]), ("verticales", 0.3))
         gap = max(abs(a[2] - b[2]) for a, b in zip(before["points"], after["points"]))
         self.assertGreater(gap, 0.02)  # pitch à 12 m de côté : environ 3,5° x sin(angle) = plusieurs centièmes de radian
         host.install(**HOST)
 
     def test_droite_nez_vue_du_dessus(self):
-        """Droite au nez : l'inclinaison tirée de la route par la vue du dessus (birdeye_tilt_set) passe avant les verticales, pour sa
-        photo seulement ; « réglée à la main » signalé ; « null » la retire ; rien de changé (faux) si la valeur est la même."""
+        """Droite au nez : l'inclinaison réglée à la main dans la vue du dessus (birdeye_tilt_set, manual) passe avant les verticales, pour sa
+        photo seulement ; la route non réglée à la main n'est pas retenue ; « null » la retire ; rien de changé (faux) si la valeur est la même."""
         self.show("p1")
         r = math.tan(math.radians(-3.5))
         norm = math.sqrt(1 + r * r)
-        self.app.pose.birdeye_loose["p1"] = {"up": [r / norm, 0.0, 1 / norm], "sigma": 0.3}
+        self.app.calibration.auto["p1"] = {"sequence": "s1", "heading": 0.0, "lidar": None, "count": 5,
+                                           "verticals": {"up": [r / norm, 0.0, 1 / norm], "sigma": 0.3, "count": 5}}
+        self.app.calibration._tilts.clear()
         loose = json.loads(self.app.nose_line(5.0))
         r = math.tan(math.radians(2.0))
         norm = math.sqrt(1 + r * r)
@@ -135,14 +139,15 @@ class ParcoursNez(Parcours):
         self.assertTrue(self.app.birdeye_tilt_set("p1", tilt))
         self.assertFalse(self.app.birdeye_tilt_set("p1", tilt))
         self.assertFalse(self.app.birdeye_tilt_set("autre", "null"))
-        line = json.loads(self.app.nose_line(5.0))
-        self.assertEqual((line["inclinaison_source"], line["inclinaison_sigma"]), ("vue du dessus", 0.8))
-        self.assertGreater(max(abs(a[2] - b[2]) for a, b in zip(loose["points"], line["points"])), 0.02)
+        self.assertEqual(json.loads(self.app.nose_line(5.0)), loose)  # route non réglée à la main : les verticales restent
         self.assertTrue(self.app.birdeye_tilt_set("p1", tilt.replace("false", "true")))
+        line = json.loads(self.app.nose_line(5.0))
+        self.assertEqual((line["inclinaison_source"], line["inclinaison_sigma"]), ("vue du dessus (réglée à la main)", 0.8))
+        self.assertGreater(max(abs(a[2] - b[2]) for a, b in zip(loose["points"], line["points"])), 0.02)
         self.assertEqual(json.loads(self.app.nose_line(5.0))["inclinaison_source"], "vue du dessus (réglée à la main)")
         self.assertTrue(self.app.birdeye_tilt_set("p1", "null"))  # vue du dessus revenue aux verticales
         self.assertEqual(json.loads(self.app.nose_line(5.0)), loose)
-        self.app.birdeye_tilt_set("p2", tilt)  # une autre photo : sans effet sur celle-ci
+        self.app.birdeye_tilt_set("p2", tilt.replace("false", "true"))  # une autre photo : sans effet sur celle-ci
         self.assertEqual(json.loads(self.app.nose_line(5.0)), loose)
         host.install(**HOST)
 

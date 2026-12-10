@@ -211,7 +211,7 @@ fixation peut être un peu de travers.
    sous la caméra + tangage du profil, 100 % du dévers + défaut de roulis ; ±0,5° en tangage, ±1° en roulis, provisoire), mêmes conditions de route lisible
    (`docs/CALCULS.md` § 1.3). La pente est ajustée là sur le plan de 15 points de `LIDAR_GRID` (±1,5 m × ±0,8 m), dans la vue sur le terrain lissé de ±2,5 m × ±1,5 m :
    les deux inclinaisons s'accordent à la précision de la pente près, pas exactement.
-4. **Tangage lu sur les lignes et les bords de la route** (`linesPitch`, `learnLines`, depuis le 13/11/2026), sur la photo
+4. **Tangage lu sur les lignes et les bords de la route** (`linesPitch`, `learnLines`, depuis le 13/11/2026 ; **retiré le 10/12/2026** avec l'ordre unique des sources d'inclinaison, `docs/calculs/06-vue-du-dessus.md` ; description gardée pour mémoire), sur la photo
    seule, sans voisine : une erreur de tangage δ change l'échelle en travers selon la distance le long, 1 + a δ / H ; deux
    lignes parallèles s'écartent devant et se resserrent derrière (environ 7 % à 8 m pour 1° et 2 m de hauteur, contre
    ±4,8 % par degré sur les raccords). Par tranches de 1 m de 4 à 10 m devant et derrière le véhicule : lignes peintes
@@ -516,11 +516,7 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 | `PITCH_MAX` (`dessus.js:1708`) | 2 | degré | Tangage lu (raccords, lignes) au-delà duquel la lecture est écartée | réglage empirique (lectures aberrantes) | Plus petit : lectures valides écartées |
 | `PITCH_STEP` (`dessus.js:1707`) | 0,1 | degré | Écart de tangage en deçà duquel la vue n'est pas refaite | non documentée (à titre indicatif, 0,1° font 9 cm à 10 m, § 3) | Plus petit : vues refaites plus souvent |
 | `PITCH_PASSES` (`dessus.js:1708`) | 3 | passes | Nombre maximal de vues refaites par photo après relecture du tangage | choix technique | Plus grand : plus de recalculs, convergence plus fine |
-| `LINES_SPREAD` (`dessus.js:1718`) | 6 | m | Écart minimal des lignes extrêmes pour garder un tangage lu sur les lignes | mesure (D33 : lignes à 4,9 à 5,6 m, lectures de −0,7 à +2,2° ; A38 et RD 1074 à 6,5 m : à 0,2° des raccords) | Plus petit : lectures peu sûres retenues |
-| `LINES_SEQUENCE` (`dessus.js:1718`) | 3 | photos | Lectures sur les lignes nécessaires pour utiliser la médiane de la séquence | mesure (une photo seule s'est trompée de plus de 1° : RD 1074, D33) | Plus petit : photo isolée crue |
-| `LINES_WIDE` (`dessus.js:1718`) | 25 | m | Portée du terrain lu pour le tangage sur les lignes (une seule lecture pour toutes les portées) | mesure (pas sur 10 m : à plus de 1° deux fois) | Plus petit : lecture moins sensible au tangage ; plus grand : bruit du MNT |
-| `LINE_BIN`, `LINE_FAR`, `LINE_GAP`, `LINE_MIN`, `LINE_FIT` (`dessus.js:1103`) | 1 ; 10 ; 0,25 ; 3 ; 0,04 | m, m, m, tranches, m | Tranche, portée, écart de suivi, tranches minimales par ligne, écart admis à l'ajustement (peintures) | réglage empirique (non documentée plus avant) | Plus strict : moins de lignes retenues, lecture plus sûre ; plus lâche : lignes parasites |
-| `EDGE_HALF`, `EDGE_MIN`, `EDGE_FIT` (`dessus.js:1130`) | 5 ; 40 ; 0,06 | colonnes de 2 cm, somme RVB, m | Bords d'enrobé sans peinture : pente de lecture, marche minimale, écart admis | réglage empirique (demande de l'auteur, 13/11/2026 ; valeurs non documentées) | Idem |
+| `WIDE_REACH` (`dessus.js:1718`) | 25 | m | Portée de la grille lue d'un coup (une seule lecture pour toutes les portées) | mesure (pas sur 10 m : à plus de 1° deux fois) | Plus petit : lecture moins sensible au tangage ; plus grand : bruit du MNT |
 
 ### 8.5 Raccords entre photos et position
 
