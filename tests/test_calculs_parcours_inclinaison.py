@@ -267,7 +267,13 @@ class ParcoursInclinaison(Parcours):
         profiles = {p["id"]: p for p in web_profils.CAMPAIGN_PROFILES}
         self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values() if not p.get("sequences")], [(0.7, 0.3), (0.2, 0.3), (0.2, 0.3), (0.4, 0.3)])
         # fiches par séquence (#77, ajustement commun du 09/12/2026) : 23/06, 24/06, 10/07, 11/07/2025
-        self.assertEqual([(p["pitch"], p["pitch_sigma"]) for p in profiles.values() if p.get("sequences")], [(0.75, 0.1), (0.35, 0.1), (-0.15, 0.1), (-0.85, 0.1)])
+        validated = ("cd21-seq-2025-06-23-clio5-blanche-1", "cd21-seq-2025-06-24-captur-bleu-1", "cd21-seq-2025-07-10-captur-bicolore-1",
+                     "cd21-seq-2025-07-11-captur-bicolore-1")
+        self.assertEqual([(profiles[k]["pitch"], profiles[k]["pitch_sigma"]) for k in validated], [(0.75, 0.1), (0.35, 0.1), (-0.15, 0.1), (-0.85, 0.1)])
+        # autres journées (passe de campagne du 10/12/2026, première version) : tangage mesuré, incertitude de 0,1 à 0,3° (écart-type entre fenêtres)
+        others = [p for k, p in profiles.items() if p.get("sequences") and k not in validated]
+        self.assertEqual(len(others), 36)
+        self.assertTrue(all(abs(p["pitch"]) <= 2 and 0.1 <= p["pitch_sigma"] <= 0.3 for p in others))
         self.assertEqual(web_profils.pitch_of(None), (0.0, None))
         self.assertEqual(web_profils.pitch_of(dict(profiles["cd21-2025-renault-clio5-blanche"], pitch=None, pitch_sigma=None)), (0.0, None))
         self.assertTrue(any("vont ensemble" in p for p in web_profils.check_profiles([dict(profiles["cd21-2025-renault-clio5-blanche"], pitch_sigma=None)])))
