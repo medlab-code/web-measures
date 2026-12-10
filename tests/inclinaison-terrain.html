@@ -24,8 +24,7 @@ const { log, sleep, soon, ready, expect, fail, fin } = Essai;
     box.checked = true; box.dispatchEvent(new Event("change"));
     w.mesures.openPhoto(f);
     await soon(() => w.mesures.psv?.getPictureMetadata?.()?.id === f.id, 30000);
-    app.set_mode("tilt");  // calcul automatique à la demande : calage vertical (ni la hauteur ni le relevé ne le lancent)
-    doc.querySelector("#mesure").click();  // inclinaison calculée à l'activation de la mesure
+    app.birdeye_request();  // calcul automatique à la demande, comme la vue du dessus (ni la hauteur ni le relevé ne le lancent)
     const quality = () => JSON.parse(app.state()).quality || "";
     let last = "";
     const t1 = Date.now();

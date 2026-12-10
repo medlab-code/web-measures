@@ -132,9 +132,9 @@ main { flex: 1; display: flex; min-height: 0; }
   background: #000;
 }
 /* Liseré jaune, une seule couleur, autour de la vue où les clics font une mesure. Visionneuse (navigation désactivée) : visées
-   de triangulation, prise de mesure, largeur ↔ et calage. Carte ou vue du dessus pendant une longueur ou une surface (classe
+   de triangulation, prise de mesure et largeur ↔. Carte ou vue du dessus pendant une longueur ou une surface (classe
    « mesure-carte-liseree » de son conteneur, posée par Dessus.setMeasuring) : sous ses contrôles (z-index 1 ; ils sont à 2) */
-#vue.visee::after, #vue.prise::after, #vue.calage::after, .maplibregl-map.mesure-carte-liseree::after {
+#vue.visee::after, #vue.prise::after, .maplibregl-map.mesure-carte-liseree::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -699,8 +699,8 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 #fiche-action .corps-fiche > * + * { margin-top: 0.6rem; }
 #mode-mesure { font-size: 18.5px; font-weight: 600; line-height: 1.35; }
 #fiche-action button:not([hidden]) { display: block; width: 100%; padding: 0.32rem 0.6rem; font-size: 14px; }
-#garder, #valider-objet { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
-#garder:hover, #valider-objet:hover { filter: brightness(0.92); }
+#garder { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
+#garder:hover { filter: brightness(0.92); }
 #suite-mesure { display: flex; flex-direction: column; gap: 0.5rem; }
 #suite-mesure:not(:has(> :not([hidden]))) { display: none; }
 #suite-mesure button:not([hidden]) { white-space: normal; }
@@ -782,7 +782,6 @@ details.plus > .bascules, details.plus > label.reglette { margin-top: 0.5rem; }
 #inclinaison-valeur:empty, #inclinaison-source:empty { display: none; }
 #informations #inclinaison-message { color: var(--attente); font-size: 0.9em; }
 #calcul-inclinaison.manuel #inclinaison-message { color: var(--echec); }  /* calcul automatique sans résultat */
-#calcul-inclinaison.calage #inclinaison-message { color: var(--visee); }  /* calage de l'inclinaison : pas une mesure */
 #informations #fiche-lieu .nom-couche p, #informations #fiche-producteur #producteur-photo, #informations #fiche-build .nom-couche p { white-space: normal; }
 #fiche-producteur.fiche-couche:has(#producteur-photo[hidden]) { display: none; }
 #voyants { margin: 0; padding: 0; list-style: none; }
@@ -1683,13 +1682,7 @@ dialog.avertissement form button.oui:hover { background: rgba(255, 214, 0, 0.5);
 dialog.avertissement form button.destructif { color: #ff8a80; }
 dialog.avertissement form button.destructif:hover { background: rgba(255, 138, 128, 0.25); }
 dialog.avertissement form button:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
-/* Calage des verticales dans la visionneuse (src/calage.js) : fond du bouton (vert = automatique, jaune = manuel)
-   et panneau sous lui, au style unifié (fond --etiquette-fond-survol, texte blanc) */
-#reglage-image #calage-visionneuse.calage-auto { background: #2e9d4a; color: #fff; }
-#reglage-image #calage-visionneuse.calage-auto:not(:disabled):hover { background: #38b457; }
-#reglage-image #calage-visionneuse.calage-manuel { background: #f4c400; color: #1b1400; }
-#reglage-image #calage-visionneuse.calage-manuel:not(:disabled):hover { background: #ffd633; }
-#reglage-image #calage-visionneuse[aria-pressed="true"]:is(.calage-auto, .calage-manuel) { outline: 2px solid #fff; outline-offset: -2px; }
+/* Panneau d'information sur l'inclinaison (src/calage.js), au style unifié (fond --etiquette-fond-survol, texte blanc) */
 .invisible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #calage-panneau {
   position: absolute; z-index: 6; max-width: calc(100% - 1.6rem); box-sizing: border-box;
@@ -1697,31 +1690,15 @@ dialog.avertissement form button:focus-visible { outline: 2px solid #ffd600; out
   transition: background 0.2s;
 }
 #calage-panneau[hidden] { display: none; }
-/* Le panneau ne gêne pas la pose des verticales : les clics le traversent, sauf sur ses boutons, ses lignes et son en-tête ;
-   ouvert au survol du bouton (.survol), le panneau entier garde le pointeur pour y cliquer librement */
-#calage-panneau { pointer-events: none; max-width: min(26rem, calc(100% - 1.6rem)); overflow-y: auto; }  /* hauteur limitée par calage.js (au-dessus du bas de la vue) */
-#calage-panneau.survol, #calage-panneau :is(.entete, button, tbody tr) { pointer-events: auto; }
+#calage-panneau { max-width: min(26rem, calc(100% - 1.6rem)); overflow-y: auto; }  /* hauteur limitée par calage.js (au-dessus du bas de la vue) */
 #calage-panneau .entete { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
 #calage-panneau p { margin: 0.2rem 0; }
 #calage-panneau #calage-titre { font-weight: 700; color: #ffd600; }
-#calage-panneau #calage-note { color: #c8ccd0; font-size: 12px; }
 #calage-panneau button { border: 0; border-radius: 0.4rem; background: rgba(255, 255, 255, 0.12); color: inherit; font: inherit; padding: 0.15rem 0.5rem; }
 #calage-panneau button:not(:disabled) { cursor: pointer; }
 #calage-panneau button:not(:disabled):hover { background: rgba(255, 255, 255, 0.25); }
-#calage-panneau button:disabled { opacity: 0.45; }
 #calage-panneau button:focus-visible { outline: 2px solid #ffd600; outline-offset: 2px; }
-#calage-panneau .destructif { color: #ff8a80; }
 #calage-panneau #calage-fermer { background: none; padding: 0 0.3rem; font-size: 15px; }
-#calage-panneau table { border-collapse: collapse; width: 100%; margin: 0.3rem 0; text-align: right; font-variant-numeric: tabular-nums; }
-#calage-panneau th { font-weight: 500; color: #c8ccd0; font-size: 12px; padding: 0.1rem 0.4rem; }
-#calage-panneau td { padding: 0.15rem 0.4rem; }
-#calage-panneau td:first-child, #calage-panneau td:nth-child(5) { text-align: left; }
-#calage-panneau tbody tr { cursor: pointer; }
-#calage-panneau tbody tr:hover, #calage-panneau tbody tr.choisie { background: rgba(255, 255, 255, 0.15); }
-#calage-panneau tbody tr.choisie td:first-child { box-shadow: inset 3px 0 #ffd600; }
-#calage-panneau td.aberrante { color: #ff8a80; font-weight: 700; }
-#calage-panneau td.douteux { color: #ffb74d; font-weight: 600; }
-#calage-panneau .boutons { display: flex; gap: 0.5rem; justify-content: flex-end; }
 #calage-panneau #calage-auto { color: #9fd0ff; }
 #calage-panneau #calage-auto .fragile { color: #ffb74d; font-weight: 600; }  /* verticales automatiques fragiles */
 /* Confiance de l'inclinaison retenue : en tête du panneau (vert : confirmée, orange : désaccord, gris : non vérifiable ou pont) */
@@ -1733,7 +1710,6 @@ dialog.avertissement form button:focus-visible { outline: 2px solid #ffd600; out
 #calage-panneau #calage-auto-bloc { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin: 0.2rem 0; }
 #calage-panneau #calage-auto-bloc[hidden] { display: none; }
 #calage-panneau #calage-auto-bloc p { margin: 0; }
-#calage-panneau #calage-auto-bloc button { flex: none; }
 
 /* Résultats : confiance de l'inclinaison de la photo de la mesure, mention courte sous la valeur (cœur : Calibration.confidence) */
 #resultats .libelle .confiance { display: block; font-size: 0.75em; color: var(--discret, #6b7380); }

@@ -10,7 +10,6 @@ relie à sa visionneuse, à sa carte et à son panneau.
 - recalage d'un point (clic sur sa croix, nouvelle visée, flèches du clavier), consignes,
   repères de la visionneuse (photo affichée, projetés sur les autres photos), points à cadrer
   sur la carte ;
-- calages : inclinaison, cap et position (tools.CalibrationTool) ;
 - photo affichée : précision GPS vérifiée (precision.PrecisionChecker), inclinaison
   automatique (autotilt.TiltChecker), axe de la séquence entre les photos voisines.
 
@@ -39,8 +38,7 @@ from . import (
 )
 
 GROUND_MODES = ("height",)  # mesures appuyées sur un point de référence
-CALIBRATION_MODES = ("tilt",)  # calage du cap (« heading ») : plus d'entrée dans la page depuis le 16/10/2026
-MODES = GROUND_MODES + ("tri",) + CALIBRATION_MODES
+MODES = GROUND_MODES + ("tri",)  # (le mode « tilt », calage de l'inclinaison à la main, a été retiré le 10/12/2026)
 REF_MODES = ("height",)  # mesures appuyées sur un point de référence triangulé
 NUDGE = 0.01  # pas (m) d'un point de hauteur déplacé à la molette
 VERTICAL_LENGTH = 12.0  # m : verticale tracée au-dessus du point de référence d'une hauteur
@@ -65,11 +63,11 @@ BRIDGE_LEFT_ALERT = ("D'après la BD TOPO de l'IGN, cette photo n'est plus sur u
 
 
 class Session:
-    def __init__(self, notify=None, tool=None, triangulator=None, calibrator=None, calibration_store=None,
+    def __init__(self, notify=None, tool=None, triangulator=None, calibration_store=None,
                  precision_checker=None, tilt_checker=None):
         """notify : fonction de l'hôte, appelée quand une lecture réseau ou un calcul aboutit
-        après coup. tool, triangulator, calibrator : outils de l'hôte (sous-classes de
-        measures.MeasureTool, tools.Triangulator, tools.CalibrationTool qui dessinent sur sa
+        après coup. tool, triangulator : outils de l'hôte (sous-classes de
+        measures.MeasureTool, tools.Triangulator qui dessinent sur sa
         carte), sinon ceux du cœur ; calibration_store : calage de l'hôte (calibration.Calibration) ;
         precision_checker, tilt_checker : vérificateurs de l'hôte, partagés pour ne pas refaire ses
         requêtes (precision.PrecisionChecker, autotilt.TiltChecker)."""
@@ -91,8 +89,6 @@ class Session:
         self.triangulator.ground_changed = lambda: self.notify()
         self.ground_cache = {}  # (lon, lat) arrondis -> (altitude du sol ou None, incertitude, source)
         self.bridge = False  # « Sur un pont » : LiDAR HD ignoré (voir set_bridge)
-        self.calibrator = (calibrator if calibrator is not None
-                           else tools.CalibrationTool(self.calibration, self.current_ids))
         self.mode = "height"
         self.tool.set_mode("height")
         self.item = None  # fiche STAC de la photo affichée
@@ -138,13 +134,9 @@ class Session:
         return item.get("id"), item.get("collection")
 
     def _active(self):
-        """Outil du mode : MeasureTool, Triangulator ou CalibrationTool."""
+        """Outil du mode : MeasureTool ou Triangulator."""
         if self._aiming():
             return self.triangulator
-        if self.mode in CALIBRATION_MODES:
-            if self.calibrator.mode != self.mode:
-                self.calibrator.set_mode(self.mode)
-            return self.calibrator
         self.tool.set_mode(self.mode)
         return self.tool
 
@@ -372,7 +364,6 @@ class Session:
         if not keep_sightings:
             self.triangulator.clear()
         self.tool.finish()
-        self.calibrator.reset()
 
     def set_camera_height(self, value):
         self.tool.set_camera_height(float(value))
@@ -500,12 +491,7 @@ class Session:
             if self._locked():  # pas d'autre hauteur sans « Nouvelle mesure depuis A »
                 self.message = self._locked_text()
                 return self.status()
-        if self.mode == "height":
-            return self._height_click(click)
-        tool.add_click(click)  # calage de l'inclinaison ou du cap
-        self._after_calibration(tool)
-        self.refusal = bool(tool.error)
-        return self.status()
+        return self._height_click(click)
 
     def take_refusal(self):
         """Texte du dernier clic refusé (raison et consigne de l'étape), une seule fois ; "" sinon."""
@@ -906,11 +892,6 @@ class Session:
             triangulation._geographic(t * math.sin(a), t * math.cos(a), c["lon"], c["lat"])
         return lon, lat, ref["uncertainty"], ref["name"]
 
-    def _after_calibration(self, tool):
-        if tool is not self.calibrator:
-            return
-        self._calibration_changed()
-
     def aim(self, yaw, pitch):
         """Triangulation : visée de la direction cliquée (radians, dans le repère de la photo)."""
         if not self.active:
@@ -984,7 +965,7 @@ class Session:
         return self.status()
 
     def clear(self):
-        """« Effacer » : sélection d'un point, mesure en cours, visées, ou calage du mode."""
+        """« Effacer » : sélection d'un point, mesure en cours ou visées."""
         self.message = ""
         tool = self._active()
         if tool is self.tool and tool.cancel_selection():
@@ -999,8 +980,6 @@ class Session:
         if nothing_aimed or nothing_clicked:  # rien en cours : le dernier point posé
             return self._undo_point()
         tool.clear()
-        if tool is self.calibrator:
-            self._calibration_changed()
         return self.status()
 
     def _undo_point(self):
@@ -1040,7 +1019,6 @@ class Session:
         self.frame_request = None
         self.triangulator.clear()
         self.tool.clear_all()
-        self.calibrator.reset()
         self.points, self.named = [], 0
         self.point_views = {}
         self.ref_point = None
@@ -1100,8 +1078,6 @@ class Session:
             return ("{} de la hauteur sélectionné : cliquez sa position exacte sur la photo de la mesure, ou "
                     "molette : 1 cm ; Entrée pour terminer.").format(
                 "Pied" if self.tool.selected[1] == 0 else "Sommet")
-        if self.mode == "tilt":
-            return self._calibration_text()
         text = self._active().status()
         sequences = []
         if self._aiming():
@@ -1179,27 +1155,6 @@ class Session:
             m.provisional_name = _point_name(self.named)
             self.named += 1
         return m.provisional_name
-
-    def _calibration_text(self):
-        """Consigne du calage de l'inclinaison, étape par étape, avec ce qui est déjà fait."""
-        tool, pic = self.calibrator, (self.item or {}).get("id")
-        prefix = (tool.error + " ") if tool.error else ""
-        waiting = len(tool.clicks)
-        done = len(self.calibration.verticals.get(pic, []))
-        if waiting:
-            return prefix + (f"Calage de l'inclinaison, objet {done + 1} : cliquez maintenant son sommet, le plus haut "
-                             "possible sur la même verticale (zoomez pour être précis).")
-        if done == 0:
-            return prefix + ("Calage de l'inclinaison, objet 1 sur 2 : cliquez le pied d'un objet bien vertical "
-                             "(poteau, angle de façade, montant de panneau), au ras du sol, puis son sommet.")
-        if done == 1:
-            return prefix + ("1 objet calé : l'inclinaison n'est corrigée qu'en partie. Objet 2 sur 2 : cliquez le "
-                             "pied puis le sommet d'un autre objet vertical, à environ 90° du premier dans la "
-                             "photo (sur le côté si le premier est devant).")
-        tilt = self.calibration.tilt(pic, photo_only=True) or {}  # le calage fait à la main, pas la vue du dessus
-        sigma = " (±{}°)".format(measures._num(tilt["sigma"], 2)) if tilt.get("sigma") is not None else ""
-        return prefix + (f"Inclinaison calée sur {done} objets{sigma} : c'est fait pour cette photo. Un objet de plus "
-                         "l'affine ; sinon, passez à un mode de mesure.")
 
     def _rtk_warning(self, sequences):
         """RTK_WARNING si l'une des séquences n'a pas de position RTK vérifiée (vérification
@@ -1355,10 +1310,8 @@ class Session:
         if self.active and self._aiming():  # visées faites depuis cette photo
             marks = marks + [{"points": [{"pic": s["pic"], "yaw": s["view"][0], "pitch": s["view"][1]}
                                          for s in self.triangulator.sightings if "view" in s], "sighting": True}]
-        elif self.active and self.mode in GROUND_MODES:  # mesure ou calage en cours
+        elif self.active and self.mode in GROUND_MODES:  # mesure en cours
             marks = marks + [self.tool.viewer_marks()]
-        elif self.active and self.mode in CALIBRATION_MODES:
-            marks = marks + [self.calibrator.viewer_marks()]
         if self.active and self.mode in REF_MODES and self.ref_point and self.item:
             marks = marks + [m for m in [self._reference_mark()] if m]
         if self.item:  # noms des points triangulés (A, B…) à côté de leur croix
@@ -1386,7 +1339,7 @@ class Session:
         """Points à montrer ensemble sur la carte ([[lon, lat]]) pendant une mesure :
         photo affichée, photos des visées en cours et leur point, point de référence de la
         hauteur, mesure en cours ou dernière terminée (points et photos)."""
-        if not self.active or self.mode in CALIBRATION_MODES:
+        if not self.active:
             return []
         pts = []
         try:

@@ -44,7 +44,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_largeur.py`), que 
 - **Hauteur** `H` (`Largeur._nose_height`) et son incertitude `σH`, dans l'ordre de la vue du dessus (`layerOf`) : 1) celle que la vue du
   dessus **annonce** pour la photo (`height`, `height_sigma` de `App.birdeye_tilt_set`, avec l'inclinaison : calée, profil du véhicule de relevé, parallaxe
   entre photos ou RTK ; source « vue du dessus ») ; 2) sans calage de la vue du dessus, `Session.camera_of` : calée, **profil** du véhicule d'après la date
-  (1,93 ou 2,07 m, ±0,04 m), altitude GPS moins sol LiDAR, réglage (1,90 m par défaut). Depuis le 27/11/2026 (#59) c'est l'ordre de toutes
+  (1,90 ou 2,04 m, ±0,04 m), altitude GPS moins sol LiDAR, réglage (1,90 m par défaut). Depuis le 27/11/2026 (#59) c'est l'ordre de toutes
   les mesures : l'écart RTK − sol n'est qu'une borne (il saute aussi au 24/06/2025, 1,93 → 2,11 m, et surestime d'environ 5 cm la hauteur
   après). Sur la photo
   8625c7ff-90c1-4865-b936-fd8952ac908f, l'altitude GPS moins le sol donnait 1,80 m contre 1,93 m (profil, parallaxe 1,92 m) : 7 % de
@@ -74,7 +74,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_largeur.py`), que 
   caméra, `[est, nord, haut]`), sans conversion : mêmes signes, aucun roulis par défaut de la campagne 2025 ajouté en plus (déjà dedans). Incertitude :
   celle de la vue du dessus (route et virage, `LEAN`). Source « vue du dessus », ou « vue du dessus (réglée à la main) » si le tangage ou
   le roulis l'est. Quand la vue du dessus lit les verticales de la photo, elle n'annonce rien et la suite
-  s'applique : calée à la main (« clics »), puis verticales calculées sur la photo HD, sinon pente et dévers du LiDAR, puis les verticales à seuil
+  s'applique : verticales calculées sur la photo HD, sinon pente et dévers du LiDAR, puis les verticales à seuil
   élargi (`birdeye_loose`, incertitude jusqu'à 0,5°, `web_tilt.LOOSE_SIGMA`, « verticales (seuil élargi) »), enfin la **route seule** (rang 6 : « route (LiDAR HD) + profil » quand le sol est du LiDAR HD sans pont proche ni relief douteux, sinon le **roulis par défaut de la campagne 2025** seul
   (profil de campagne, champ `roll` : +1° pour les photos de relevé en 2025, véhicule penché à droite, plus 100 % du dévers du LiDAR HD hors pont, même effet que dans `groundUp` de
   `src/dessus.js`, qui reçoit la part par `roll_share` de la pose ; source « roulis de campagne », tangage inconnu ou celui du profil de campagne, incertitude 2°)), sinon rien (« aucune »). Le tangage lu sur les raccords par la vue du dessus (rang 3 bis, `pitch_read`) précède le LiDAR. Le roulis par défaut n'est ajouté que seul (rang 6) : jamais aux
@@ -105,7 +105,7 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_largeur.py`), que 
   arrivent après la première réponse (`inclinaison_en_calcul`) : la droite n'est tracée qu'à leur arrivée, poignées gardées. Source rendue dans `inclinaison_source`.
   Position définitive (`src/largeur.js`, `shown`) : la droite, les poignées, l'étiquette et le tracé de la carte ne sont affichés
   que lorsque plus rien n'est attendu (`voisines` vrai, `sol_en_lecture` faux, `inclinaison_en_calcul` faux), ou après 12 s d'attente au
-  plus (repli : meilleure droite disponible, l'encart dit ce qui manque). Une nouvelle attente (photo changée, clics de verticales) masque
+  plus (repli : meilleure droite disponible, l'encart dit ce qui manque). Une nouvelle attente (photo changée, inclinaison qui arrive) masque
   de nouveau la droite jusqu'à sa position définitive, poignées gardées. Les poignées ne se croisent pas : écart minimal de 0,10 m ; elles sont libres de part et d'autre de la caméra (trottoir, voie seule).
   **Incertitude de la largeur** : une seule règle, quel que soit le côté des bords. Les erreurs d'inclinaison, de roulis et de hauteur de la caméra sont communes aux deux bords : l'erreur de largeur due à chacune est `|f(s2) − f(s1)|` (différence signée des effets sur les deux bords, `s` négatif à gauche) ; l'altitude du MNT, lue en deux points, est indépendante par bord (quadrature) ; σ largeur = racine de la somme des carrés de tout (formules de `f` ci-dessous). L'étiquette de la photo et l'encart donnent la même valeur (arrondie au 0,05 m supérieur).
   Pourquoi : la droite est lue en distance latérale du bord ; une bande parallèle à l'axe, vue à travers un roulis ou un tangage faux,

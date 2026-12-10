@@ -91,8 +91,6 @@ import { pourUtilisateur } from "./erreurs.js";
     aiming: false,
     pointReady: false,  // visées qui donnent un point (bouton « Valider le point triangulé »)
     singleM: null,  // relevé, une seule visée : précision (m) de l'objet gardé sur cette photo
-    tiltPlaced: false,  // calage de l'inclinaison : pied et sommet placés (bouton « Valider l'objet vertical » montré)
-    tiltReady: false,  // et objet acceptable (bouton actif, sinon grisé)
     newMeasure: null,  // largeur faite : nom du point de référence (bouton « Nouvelle mesure depuis A »)
     recomputeRef: null,  // point de référence verrouillé à recalculer ({ name, shift }) si de nouvelles données changent sa position
     tilted: false,  // inclinaison de la photo affichée calée
@@ -476,7 +474,7 @@ import { pourUtilisateur } from "./erreurs.js";
     store.set("visite", "1");
     const steps = [
       ["#carte", "Cliquez sur le filaire orange de la carte (ou cherchez un lieu) pour ouvrir la photo la plus proche."],
-      ["#reglage-image", "Choisissez un outil de mesure (largeur, hauteur, relevé, calage…), puis cliquez dans la photo : "
+      ["#reglage-image", "Choisissez un outil de mesure (largeur, hauteur, relevé…), puis cliquez dans la photo : "
         + "l'onglet Informations s'ouvre alors et guide chaque étape. Pour mesurer sur la carte : « Mesurer sur la carte »."],
       ["#informations", "L'action en cours (consigne, étapes, boutons), les réglages de la vue du dessus et les informations de la photo (pont, inclinaison, lieu, producteur) sont ici."],
       ["#resultats", "Les mesures s'affichent ici avec leur incertitude ; exportez-les en CSV ou GeoJSON "
@@ -720,9 +718,8 @@ import { pourUtilisateur } from "./erreurs.js";
   /** « Exporter le calage » grisé tant qu'aucune photo ni séquence n'est calée (rien à exporter). */
   function showCalibrationExport() {
     const c = JSON.parse(etat.app.calibration_json());
-    $("#calage-exporter").disabled = !["verticals", "landmarks", "heights", "auto"]
+    $("#calage-exporter").disabled = !["landmarks", "heights", "auto"]
       .some((k) => c[k] && Object.keys(c[k]).length);
-    $("#calage-purger-tout").disabled = !Object.keys(c.verticals || {}).length;  // rien à purger sans verticale gardée
   }
 
   // Le calcul se charge en arrière-plan, sans pastille ni blocage : la carte reste libre, les outils de mesure sont grisés (infobulle « Démarrage ») jusqu'à ce qu'il soit prêt
@@ -732,6 +729,11 @@ import { pourUtilisateur } from "./erreurs.js";
     try { etat.app.load_releve(store.get("releve") || ""); } catch (error) { console.warn("Relevé gardé illisible :", error); }
     const saved = store.get("calage");
     if (saved && !etat.app.load_calibration(saved)) console.warn("Calage enregistré illisible : ignoré.");
+    const retire = etat.app.calibration_ignored();  // texte, ou "" : calage gardé par une version qui avait le calage vertical manuel
+    if (retire) {  // verticales ignorées au chargement : dit une seule fois
+      Bus.notice(retire);
+      store.set("calage", etat.app.calibration_json());  // réécrit sans les verticales : le message ne revient pas
+    }
     etat.savedCalibration = etat.app.calibration_version;
     for (const id of ["#mesure", "#mode", "#calage-importer"]) $(id).disabled = false;
     showCalibrationExport();
@@ -770,20 +772,16 @@ import { pourUtilisateur } from "./erreurs.js";
           + "peut manquer ou arriver en retard. Signalé jusqu'à leur prochaine réponse.",
       }));
     }
-    // Inclinaison : calcul en cours, ou calcul automatique sans résultat (calage à la main
-    // conseillé, sauf pendant ce calage)
+    // Inclinaison : calcul en cours, ou calcul automatique sans résultat
     const tilt = (lights.find(([name]) => name === "Inclinaison") || [])[1];
     const message = $("#inclinaison-message"), fiche = $("#calcul-inclinaison");
-    // En calage de l'inclinaison, rappel du mode : les clics calent la photo, ils ne mesurent pas
-    const calibrating = $("#mode").value === "tilt";
-    const manual = tilt === "non" && !calibrating;
-    const before = tilt === "avant" && !calibrating;  // calcul lancé au premier clic sur la photo
+    const manual = tilt === "non";
+    const before = tilt === "avant";  // calcul lancé au premier clic sur la photo
     // Longueur sur la carte : la vue du dessus a sa propre inclinaison (verticales ou pente de la route, voir sa barre d'état)
-    const shown = etat.measuring && $("#mode").value !== "carte" && (calibrating || tilt === "attente" || manual || before);
-    // Calcul automatique en cours (hors calage) : pas de message, l'animation d'attente au centre de la visionneuse suffit
-    message.hidden = !shown || (tilt === "attente" && !calibrating);
+    const shown = etat.measuring && $("#mode").value !== "carte" && (tilt === "attente" || manual || before);
+    // Calcul automatique en cours : pas de message, l'animation d'attente au centre de la visionneuse suffit
+    message.hidden = !shown || tilt === "attente";
     fiche.classList.toggle("manuel", manual);
-    fiche.classList.toggle("calage", calibrating);
     // Calcul en cours : animation d'attente au centre de la visionneuse (Attente) ; coche s'il aboutit, croix s'il ne donne rien
     const waitingTilt = shown && tilt === "attente";
     if (waitingTilt && !etat.tiltAnimation) {
@@ -798,14 +796,12 @@ import { pourUtilisateur } from "./erreurs.js";
       etat.tilted = tilt === "ok";
       applyMeasureUi();  // pointeur : cercle vert
     }
-    message.textContent = calibrating
-      ? "Calage vertical" + (tilt === "attente" ? " · calcul automatique en cours" : "")
-      : before
-        ? "Inclinaison calculée automatiquement au premier clic sur la photo"
-        : manual
-          ? `Inclinaison non calée${etat.tiltReason ? ` : ${etat.tiltReason}` : ""}. `
-            + "Les mesures sont moins précises ; leur incertitude en tient compte."
-          : "";  // calcul en cours : message masqué, animation au centre
+    message.textContent = before
+      ? "Inclinaison calculée automatiquement au premier clic sur la photo"
+      : manual
+        ? `Inclinaison non calée${etat.tiltReason ? ` : ${etat.tiltReason}` : ""}. `
+          + "Les mesures sont moins précises ; leur incertitude en tient compte."
+        : "";  // calcul en cours : message masqué, animation au centre
   }
 
   /** Grande zone principale (là où est la visionneuse sans échange) : la visionneuse elle-même, ou, carte et visionneuse
@@ -988,8 +984,6 @@ import { pourUtilisateur } from "./erreurs.js";
     }
     etat.pointReady = state.point;
     etat.singleM = state.single_m;
-    etat.tiltPlaced = state.tilt_placed;
-    etat.tiltReady = state.tilt_ready;
     etat.pointSelected = state.point_sel;
     const keptBefore = Boolean(etat.height?.validee);
     etat.height = state.height;  // hauteur terminée à valider (fiche d'action, src/mesure.js)
@@ -1025,7 +1019,7 @@ import { pourUtilisateur } from "./erreurs.js";
     $("#csv").disabled = !results;
     $("#geojson").disabled = !results;
     saveReleve(resultsList);
-    document.dispatchEvent(new Event("calage-maj"));  // voyant et panneau du calage manuel (src/calage.js)
+    document.dispatchEvent(new Event("calage-maj"));  // fiche et panneau d'information de l'inclinaison (src/calage.js)
   }
 
   /**
@@ -1103,7 +1097,7 @@ import { pourUtilisateur } from "./erreurs.js";
   } = hub.provide(Mesure.init(hub.extend({
     editReleve: (k, fresh) => hub.editReleve(k, fresh),  // relevé : déclaré plus bas (Releve.init)
   })));
-  Calage.init(hub);  // voyant et panneau du calage manuel, « Purger tout »
+  Calage.init(hub);  // panneau d'information de l'inclinaison
 
   // Filtre des photos -----------------------------------------------------------------------
 

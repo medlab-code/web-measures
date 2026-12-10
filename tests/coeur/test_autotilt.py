@@ -238,16 +238,7 @@ class LidarModel(unittest.TestCase):
         # Autre séquence, sans modèle : rien
         cal.set_auto("q", self.entry(0, 0, [1.5, -0.5], sequence="autre", verticals=False))
         self.assertIsNone(cal.tilt("q"))
-        # Calage à la main sur deux objets : prioritaire ; sur un seul, complété par l'automatique
-        up = calibration.up_from_components(0.5, 0.0, 0.0)
-        cal.add_vertical("p", seen(up, 10.0, -10.0), seen(up, 10.0, 20.0))
-        self.assertEqual(cal.tilt("p")["source"], "clics + lidar")
-        cal.add_vertical("p", seen(up, 100.0, -10.0), seen(up, 100.0, 20.0))
-        self.assertEqual(cal.tilt("p")["source"], "clics")
-        self.assertTrue(cal.manual_complete("p"))
-        cal.clear_tilt("p")
-        self.assertEqual(cal.tilt("p")["source"], "lidar")
-        # Correction appliquée aux clics
+        # Correction appliquée aux clics de mesure
         _yaw, elev = cal.untilted("v0", 30.0, -10.0)
         self.assertNotAlmostEqual(elev, -10.0, places=2)
 
@@ -276,28 +267,6 @@ class LidarModel(unittest.TestCase):
         self.assertIsNone(other.tilt("pont2"))
         other.set_bridge_photo("pont2", False)
         self.assertIsNotNone(other.lidar_model("seq"))
-
-    def test_one_object_completes_automatic(self):
-        """Un objet vertical cliqué corrige la composante qu'il voit ; l'autre reste celle du calcul
-        automatique, au lieu de revenir à zéro."""
-        truth = calibration.up_from_components(1.2, 0.8, 0.0)
-        cal = calibration.Calibration()
-        auto = calibration.up_from_components(1.0, 0.8, 0.0)  # tangage un peu faux, roulis juste
-        cal.set_auto("p", {"sequence": "s", "heading": 0.0, "lidar": None,
-                           "verticals": {"up": list(auto), "count": 80, "sigma": 0.15}})
-        # Objet à l'est : il voit le tangage (avant), pas le roulis
-        cal.add_vertical("p", seen(truth, 90.0, -10.0), seen(truth, 90.0, 25.0))
-        t = cal.tilt("p")
-        self.assertEqual(t["source"], "clics + verticales")
-        f, r = calibration.tilt_components(t["up"], 0.0)
-        self.assertAlmostEqual(r, 0.8, delta=0.02)  # roulis du calcul automatique conservé
-        self.assertGreater(f, 1.05)  # tangage tiré vers l'objet cliqué
-        self.assertLess(f, 1.2)
-        self.assertAlmostEqual(t["sigma"], 0.15, delta=0.01)  # roulis : l'a priori seul le contraint
-        alone = calibration.tilt_from_verticals(cal.verticals["p"])
-        self.assertTrue(alone["partial"])
-        self.assertAlmostEqual(calibration.tilt_components(alone["up"], 0.0)[1], 0.0, delta=0.05)  # sans a priori
-        self.assertEqual(alone["sigma"], calibration.UNCALIBRATED)
 
     def test_storage(self):
         cal = calibration.Calibration()

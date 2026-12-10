@@ -22,8 +22,7 @@ La précision dépend de la position et du cap des photos : les mesures sont fia
 à **position GPS RTK vérifiée** et avec le LiDAR HD sous la photo (l'état est dans la liste « Position »
 de l'onglet Informations). Ailleurs, elles restent possibles, mais la page prévient qu'elles
 seront probablement incohérentes. L'inclinaison de la photo (tangage, roulis) est calée
-automatiquement (verticales de la photo, sinon pente et dévers de la route), ou à la main sur deux
-objets verticaux.
+automatiquement (verticales de la photo, sinon pente et dévers de la route), ou réglée dans la vue du dessus.
 
 ## Grandes fonctions
 

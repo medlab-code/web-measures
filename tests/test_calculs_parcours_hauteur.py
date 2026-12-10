@@ -9,8 +9,8 @@ from unittest import mock
 
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
 import web_app
-from aide_calculs import HOST, App, Parcours
-from core import host, precision, triangulation
+from aide_calculs import Parcours
+from core import precision, triangulation
 
 
 class ParcoursHauteur(Parcours):
@@ -278,18 +278,6 @@ class ParcoursHauteur(Parcours):
         a.clear_all()  # « Tout effacer » hors relevé : objets relevés gardés
         self.assertEqual(len(json.loads(a.export_geojson(True))["features"]), 2)
 
-    def test_tout_effacer_objet_vertical_en_cours(self):
-        """« Tout effacer » efface les clics non validés de l'objet vertical, sans toucher aux calages validés."""
-        a = self.app
-        a.set_mode("tilt")
-        self.show("p1")
-        a.click(0.62, -0.12)
-        a.click(0.64, 0.35)
-        self.assertTrue(json.loads(a.state())["can_clear"])
-        a.clear_all()
-        self.assertEqual(a.tilt_clicks, [])
-        self.assertFalse(json.loads(a.state())["can_clear"])
-
     def test_tout_effacer_grise_sans_effet_hors_releve(self):
         """Un objet relevé reste hors du mode relevé : « Tout effacer » y est grisé, et actif dans le mode relevé."""
         a = self.app
@@ -385,55 +373,6 @@ class ParcoursHauteur(Parcours):
             precision.fetch_terrain = old
         self.assertEqual(redrawn, [1])
         self.assertAlmostEqual(p["pitch"], -math.atan2(self.CAMERA - 1.5 + 1.0, math.hypot(5.0, 3.5)), places=6)
-
-    def test_calage_objet_trop_court(self):
-        """Calage manuel : un objet dont le sommet est à moins de 3° au-dessus du pied n'est pas validable : consigne
-        avec la raison et la valeur, bouton grisé (tilt_ready faux), refus posé, rien d'enregistré ; à 5°, accepté."""
-        a = self.app
-        a.set_mode("tilt")
-        self.show("p1")
-        a.click(0.62, -0.12)
-        a.click(0.62, -0.12 + math.radians(1.5))
-        state = json.loads(a.state())
-        self.assertTrue(state["tilt_placed"])
-        self.assertFalse(state["tilt_ready"])
-        text = a.status()
-        self.assertIn("Sommet trop proche du pied (1,5° ; au moins 3°)", text)
-        a.validate_tilt()
-        self.assertIn("Sommet trop proche du pied", a.take_refusal())
-        self.assertEqual(a.take_refusal(), "")  # une seule fois
-        self.assertEqual(json.loads(a.calibration_json()).get("verticals", {}).get("p1", []), [])
-        self.assertTrue(json.loads(a.state())["tilt_placed"])  # clics gardés, croix déplaçable
-        a.click(0.62, -0.12 + math.radians(1.5), True)  # sélection de la croix du sommet
-        a.click(0.62, -0.12 + math.radians(5.0))
-        state = json.loads(a.state())
-        self.assertTrue(state["tilt_ready"])
-        self.assertIn("1 objet calé", a.validate_tilt())
-        self.assertEqual(a.take_refusal(), "")
-        self.assertEqual(len(json.loads(a.calibration_json())["verticals"]["p1"]), 1)
-
-    def test_calage_objet_vertical(self):
-        """Calage : pied, sommet, sommet sélectionné sur sa croix puis déplacé, validation (navigateur.html)."""
-        a = self.app
-        a.set_mode("tilt")
-        self.show("p1")
-        a.click(0.62, -0.12)
-        a.click(0.64, 0.35)
-        marks = lambda: [m["points"] for m in json.loads(a.viewer_marks()) if m.get("calage")]
-        self.assertEqual(marks(), [[[0.62, -0.12, False], [0.64, 0.35, False]]])
-        a.click(0.64 + 0.0029, 0.35, False)  # la page n'a pas vu de croix (à 10 px au zoom fort) : pas de sélection
-        self.assertFalse(marks()[0][1][2])
-        a.click(0.64, 0.35, True)  # sur la croix : sélectionné
-        self.assertTrue(marks()[0][1][2])
-        a.click(0.625, 0.35)  # nouvelle position
-        self.assertEqual(marks()[0][1], [0.625, 0.35, False])
-        self.assertIn("1 objet calé", a.validate_tilt())
-        self.assertEqual(marks(), [])  # croix effacées après validation
-        self.assertEqual(len(json.loads(a.calibration_json())["verticals"]["p1"]), 1)
-        other = App(lambda *args: None)  # calage gardé dans le navigateur, relu au chargement
-        host.install(**HOST)
-        self.assertTrue(other.load_calibration(a.calibration_json()))
-        self.assertEqual(json.loads(other.calibration_json())["verticals"], json.loads(a.calibration_json())["verticals"])
 
     def test_effacer_retablir(self):
         a = self.app

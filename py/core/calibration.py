@@ -3,13 +3,11 @@
 """Calage des photos : correction d'inclinaison et recalage du cap.
 
 - Inclinaison (par photo) : une caméra 360 est rarement parfaitement de niveau.
-  On clique le pied puis le sommet d'objets verticaux (poteau, angle de façade) :
-  chacun impose que la vraie verticale soit dans le plan qui contient la caméra
-  et l'objet. Un objet corrige la pente vue de côté dans sa direction ; deux
-  objets à peu près à angle droit corrigent l'inclinaison complète. Sans clic,
-  l'inclinaison est calculée d'après les verticales de la photo (autotilt.py), ou à
+  Elle est calculée d'après les verticales de la photo (autotilt.py), ou à
   défaut estimée par la pente et le dévers du LiDAR HD sous le véhicule, quand la
-  séquence a montré que la caméra penche avec lui (voir lidar_model).
+  séquence a montré que la caméra penche avec lui (voir lidar_model), ou donnée
+  par l'hôte (vue du dessus, raccords, roulis par défaut : voir Calibration.tilt).
+  Le calage à la main sur des verticales cliquées a été retiré le 10/12/2026.
 - Hauteur de caméra (par séquence) : on mesure une longueur connue, au sol
   (trait de marquage, place de stationnement) ou en hauteur (objet de hauteur
   connue). Les longueurs mesurées étant à peu près proportionnelles à la
@@ -34,11 +32,8 @@ from .triangulation import inverse3 as _inverse3
 from .triangulation import local as _local
 from .triangulation import offset
 
-OBJECT_ERROR = 0.2  # écart d'un objet vertical cliqué à la verticale vraie (degrés : clics, objet)
 UNCALIBRATED = 2.0  # inclinaison d'une photo non calée (degrés) : 1 à 3° mesurés sur l'imajbox
-MAX_TILT = 10.0  # au-delà, les clics sont sûrement faux (objet penché, pied/sommet inversés)
-MIN_SPAN = 3.0  # écart d'élévation minimal entre pied et sommet (degrés)
-MAX_LEAN = 30.0  # écart de cap maximal entre pied et sommet d'un même objet vertical
+MAX_TILT = 10.0  # au-delà, l'inclinaison est sûrement fausse (verticales à seuil élargi : objets penchés)
 AIM_ERROR = 0.1  # précision d'un clic dans la photo zoomée (degrés)
 MAP_ERROR = 0.5  # précision de position du repère sur la carte (m)
 REACH = 300.0  # portée du recalage (m) autour des photos qui l'ont servi : le GPS dérive au-delà
@@ -67,20 +62,6 @@ TILT_AGREE_ROLL = 0.7  # degrés : plancher de l'écart de roulis toléré
 TILT_AGREE_PITCH_MAX = 1.0  # degrés : plafond du seuil de tangage (au-delà, l'accord ne garantit plus une mesure utile)
 TILT_AGREE_ROLL_MAX = 1.2  # degrés : plafond du seuil de roulis (même raison : la route seule annonce ±1° et ouvrirait le seuil à 2°)
 TILT_AGREE_K = 2.0  # le seuil suit l'incertitude annoncée des deux sources (deux écarts-types)
-# Verticales tracées à la main : jugement de chacune (vertical_report). Une verticale fausse tire vers elle l'inclinaison qui sert à la
-# juger : l'écart se mesure donc à un consensus robuste, la verticale vraie ajustée sur les verticales qui s'accordent (la meilleure
-# des verticales vraies que donne chaque PAIRE de verticales, au sens d'une somme d'écarts tronqués à OUTLIER_FACTOR × JUDGE_FLOOR,
-# puis réajustée sur celles qui s'y accordent). L'écart d'une verticale est l'angle entre son plan (caméra, pied, sommet) et ce
-# consensus. Échelle de comparaison : 1,4826 × médiane des écarts (la médiane résiste à moins de la moitié de verticales fausses ;
-# 1,4826 la met à l'échelle d'un écart-type), jamais sous JUDGE_FLOOR (clics faits à l'écran : OBJECT_ERROR et précision du clic,
-# sinon des verticales très concordantes feraient juger « douteuse » la moins bonne). Douteuse au-delà de DOUBT_FACTOR échelles,
-# aberrante au-delà de OUTLIER_FACTOR. Il faut JUDGE_MIN verticales pour trancher : avec 2, l'inclinaison passe exactement par les
-# deux ; avec 3, les trois écarts sont les trois faces d'un même désaccord, et seule la plus éloignée peut être « douteuse »
-# (au-delà de DOUBT_FACTOR × JUDGE_FLOOR), jamais « aberrante ».
-JUDGE_FLOOR = 0.3  # degrés
-DOUBT_FACTOR, OUTLIER_FACTOR = 2.0, 3.0
-JUDGE_MIN = 4
-MAD_SCALE = 1.4826
 
 
 CAMERA_MIN, CAMERA_MAX = 0.3, 6.0  # plage de hauteurs de caméra admises (m)
@@ -113,172 +94,6 @@ def _dot(a, b):
 def _unit(v):
     n = math.sqrt(_dot(v, v))
     return (v[0] / n, v[1] / n, v[2] / n)
-
-
-def vertical_problem(bottom, top):
-    """Raison pour laquelle l'objet (pied, sommet : (cap, élévation) en degrés) est refusé, ou None s'il convient.
-    Règle unique : tilt_from_verticals la lève en erreur, la page la dit avant la validation."""
-    rise = top[1] - bottom[1]
-    if rise < MIN_SPAN:
-        txt = f"{max(rise, 0.0):.1f}".replace(".", ",")
-        return (f"Sommet trop proche du pied ({txt}° ; au moins {MIN_SPAN:.0f}°) : choisissez un objet plus haut ou plus proche, "
-                "ou déplacez la croix du sommet.")
-    if abs((top[0] - bottom[0] + 540) % 360 - 180) > MAX_LEAN:
-        return ("Le pied et le sommet ne semblent pas appartenir au même objet vertical : déplacez la croix du "
-                "sommet au-dessus du pied.")
-    return None
-
-
-def tilt_from_verticals(verticals, prior=None):
-    """Verticale vraie dans le repère de la photo, d'après des objets verticaux.
-
-    verticals : liste de ((cap, élév.) du pied, (cap, élév.) du sommet).
-    prior : (up, sigma en degrés), inclinaison déjà connue (calcul automatique) qui complète
-    les objets cliqués : chaque objet ne corrige que la composante qu'il voit, l'autre reste
-    celle de l'a priori.
-    Retourne un dict : up (vecteur unitaire), tilt (degrés), toward (cap vers
-    lequel le haut de la caméra penche), residual (écart moyen des objets à la
-    verticale retenue, degrés, None avec un seul objet), partial (vrai si un
-    seul objet ou des objets alignés, sans a priori : seule une composante est corrigée),
-    sigma (incertitude, degrés, dans la direction la moins contrainte).
-    """
-    normals = []
-    for bottom, top in verticals:
-        problem = vertical_problem(bottom, top)
-        if problem:
-            raise CalibrationError(problem)
-        normals.append(_unit(_cross(vector(*bottom), vector(*top))))
-    # Verticale vraie (a, b, 1) : n·(a, b, 1) = 0 pour chaque objet, moindres carrés.
-    # Un léger amortissement donne la plus petite correction compatible quand les objets
-    # ne suffisent pas (un seul objet, ou objets dans la même direction).
-    # Chaque objet pèse 1 / OBJECT_ERROR² ; l'a priori, 1 / sigma² sur chaque composante.
-    w = 1.0 / math.radians(OBJECT_ERROR) ** 2
-    a11 = a12 = a22 = r1 = r2 = 0.0
-    for nx, ny, nz in normals:
-        a11 += w * nx * nx
-        a12 += w * nx * ny
-        a22 += w * ny * ny
-        r1 -= w * nx * nz
-        r2 -= w * ny * nz
-    seen = (a11, a12, a22)  # information des seuls objets
-    if prior is not None:
-        pup, psigma = prior
-        wp = 1.0 / math.radians(max(psigma, 0.01)) ** 2
-        a11, a22 = a11 + wp, a22 + wp
-        r1, r2 = r1 + wp * pup[0] / pup[2], r2 + wp * pup[1] / pup[2]
-        damp = 0.0
-    else:
-        damp = 1e-6 * max(a11 + a22, 1e-12)
-        a11, a22 = a11 + damp, a22 + damp
-    det = a11 * a22 - a12 * a12
-    a, b = (a22 * r1 - a12 * r2) / det, (a11 * r2 - a12 * r1) / det
-    up = _unit((a, b, 1.0))
-    tilt = math.degrees(math.acos(min(1.0, up[2])))
-    if tilt > MAX_TILT:
-        raise CalibrationError(f"Inclinaison trouvée de {tilt:.0f}° : objet pas vraiment vertical ou clics "
-                               "imprécis. Recommencez sur un autre objet.")
-    # Partiel si les plans des objets se coupent mal (objets dans la même direction)
-    s11, s12, s22 = seen
-    partial = prior is None and (len(normals) < 2 or s11 * s22 - s12 * s12 < 0.1 * ((s11 + s22) / 2) ** 2)
-    lam = (a11 + a22) / 2 - math.sqrt(((a11 - a22) / 2) ** 2 + a12 * a12)  # moins contrainte
-    residual = None
-    if len(normals) > 1:
-        residual = math.degrees(math.sqrt(sum(math.asin(min(1.0, abs(_dot(n, up)))) ** 2
-                                              for n in normals) / len(normals)))
-    sigma = UNCALIBRATED if partial else math.degrees(1.0 / math.sqrt(max(lam, 1e-12)))
-    if residual is not None and not partial:
-        sigma = max(sigma, residual / math.sqrt(len(normals)))
-    return {"up": up, "tilt": tilt, "toward": math.degrees(math.atan2(up[0], up[1])) % 360,
-            "residual": residual, "partial": partial, "count": len(normals), "sigma": sigma}
-
-
-def _median(values):
-    values = sorted(values)
-    n = len(values)
-    return values[n // 2] if n % 2 else (values[n // 2 - 1] + values[n // 2]) / 2
-
-
-def _normal(vertical):
-    bottom, top = vertical
-    return _unit(_cross(vector(*bottom), vector(*top)))
-
-
-def _consensus(verticals, normals):
-    """Verticale vraie (vecteur) sur laquelle s'accordent le plus de verticales, ou None sans paire exploitable (voir
-    JUDGE_FLOOR) : meilleure paire au sens d'une somme d'écarts tronqués, réajustée sur les verticales qui s'y accordent."""
-    cap = OUTLIER_FACTOR * JUDGE_FLOOR
-
-    def gaps(up):
-        return [math.degrees(math.asin(min(1.0, abs(_dot(n, up))))) for n in normals]
-
-    best = None
-    for i in range(len(verticals)):
-        for j in range(i + 1, len(verticals)):
-            try:
-                pair = tilt_from_verticals([verticals[i], verticals[j]])
-            except CalibrationError:
-                continue
-            if pair["partial"]:
-                continue
-            score = sum(min(g, cap) ** 2 for g in gaps(pair["up"]))
-            if best is None or score < best[0]:
-                best = (score, pair["up"])
-    if best is None:
-        return None
-    inliers = [v for v, g in zip(verticals, gaps(best[1])) if g <= cap]
-    if len(inliers) > 2:
-        try:
-            refined = tilt_from_verticals(inliers)
-            if not refined["partial"]:
-                return refined["up"]
-        except CalibrationError:
-            pass
-    return best[1]
-
-
-def vertical_report(verticals, heading=None):
-    """Jugement des verticales tracées à la main sur une photo (voir JUDGE_FLOOR).
-
-    verticals : liste de ((cap, élév.) du pied, (cap, élév.) du sommet), déjà validée par tilt_from_verticals.
-    heading : cap du centre de l'image (degrés), pour donner l'inclinaison en tangage et roulis.
-    Retourne un dict : count, tilt (dict de tilt_from_verticals), pitch et roll (degrés, avec heading : la verticale vraie penche
-    de pitch vers l'avant et de roll vers la droite ; None sinon), scale (échelle de comparaison, degrés ou None sans jugement),
-    rows (une par verticale, dans l'ordre : angle = angle de son plan avec la verticale de la caméra (signé), deviation = écart
-    au consensus (degrés, None sans jugement possible), effect = de combien l'inclinaison changerait sans elle (degrés, None si
-    c'était la seule), verdict : "bon", "douteux", "aberrante" ou None sans jugement), outliers (indices des aberrantes)."""
-    tilt = tilt_from_verticals(verticals)
-    n = len(verticals)
-    normals = [_normal(v) for v in verticals]
-    consensus = _consensus(verticals, normals) if n >= 3 else None
-    angles_, deviations, effects = [], [], []
-    for i in range(n):
-        others = verticals[:i] + verticals[i + 1:]
-        angles_.append(math.degrees(math.asin(max(-1.0, min(1.0, normals[i][2])))))
-        effect = None
-        if others:
-            try:
-                without = tilt_from_verticals(others)
-                effect = math.degrees(math.acos(max(-1.0, min(1.0, _dot(tilt["up"], without["up"])))))
-            except CalibrationError:
-                pass
-        effects.append(effect)
-        deviations.append(None if consensus is None else math.degrees(math.asin(min(1.0, abs(_dot(normals[i], consensus))))))
-    verdicts, scale = [None] * n, None
-    if consensus is not None and n >= JUDGE_MIN:
-        scale = max(JUDGE_FLOOR, MAD_SCALE * _median(deviations))
-        for i, d in enumerate(deviations):
-            verdicts[i] = "aberrante" if d > OUTLIER_FACTOR * scale else "douteux" if d > DOUBT_FACTOR * scale else "bon"
-    elif consensus is not None:
-        worst = max(range(n), key=lambda i: deviations[i])
-        verdicts = ["bon"] * n
-        if deviations[worst] > DOUBT_FACTOR * JUDGE_FLOOR:
-            verdicts[worst] = "douteux"
-    pitch = roll = None
-    if heading is not None:
-        pitch, roll = tilt_components(tilt["up"], heading)
-    rows = [{"angle": angles_[i], "deviation": deviations[i], "effect": effects[i], "verdict": verdicts[i]} for i in range(n)]
-    return {"count": n, "tilt": tilt, "pitch": pitch, "roll": roll, "scale": scale, "rows": rows,
-            "outliers": [i for i, v in enumerate(verdicts) if v == "aberrante"]}
 
 
 def tilt_entry(up, sigma, source, **more):
@@ -412,16 +227,16 @@ def lidar_model(entries, prior=None):
 
 
 def tilt_family(source):
-    """Famille d'une source d'inclinaison d'après son nom (le champ « source » de Calibration.tilt) : "image" (clics à la main,
-    verticales, seuil élargi), "terrain" (LiDAR HD, route de la vue du dessus, terrain web), "constante" (roulis par défaut de la campagne, route du rang 6 :
-    pas une mesure de la photo) ou "mixte" (clics complétés par le terrain : ni l'une ni l'autre). Seules deux familles sont
+    """Famille d'une source d'inclinaison d'après son nom (le champ « source » de Calibration.tilt) : "image" (verticales,
+    seuil élargi), "terrain" (LiDAR HD, route de la vue du dessus, terrain web), "constante" (roulis par défaut de la campagne, route du rang 6 :
+    pas une mesure de la photo) ou "mixte" (image et terrain mêlés : ni l'une ni l'autre). Seules deux familles sont
     indépendantes : image et terrain."""
     name = source or ""
     if name.startswith(("roulis de campagne", "route (LiDAR HD)")):
         return "constante"  # la route du rang 6 est une valeur par défaut, pas une mesure de la photo
     if "raccords" in name:
         return "mixte"  # tangage lu sur les raccords (images) relatif à la pente LiDAR (terrain) : ni l'une ni l'autre
-    image, terrain = name.startswith(("clics", "verticales")), any(k in name for k in ("lidar", "vue du dessus", "terrain"))
+    image, terrain = name.startswith("verticales"), any(k in name for k in ("lidar", "vue du dessus", "terrain"))
     if image and terrain:
         return "mixte"
     return "terrain" if terrain else "image"
@@ -569,7 +384,7 @@ class Calibration:
     FORMAT = 1  # version du format enregistré
 
     def __init__(self):
-        self.verticals = {}  # pic -> [((cap, élév.) pied, (cap, élév.) sommet)]
+        self.ignored_verticals = 0  # photos aux verticales à la main d'un calage enregistré par une version précédente, ignorées (load, merge)
         self.landmarks = {}  # séquence -> [dicts : pic, lon, lat, yaw, elev, mlon, mlat, accuracy, prior]
         # séquence -> calages de la hauteur de caméra : dicts kind, known, clicks (clics bruts,
         # recalculés avec le calage actuel, voir camera), ou (hauteur, incertitude) enregistrés
@@ -582,10 +397,6 @@ class Calibration:
         # ou « RGE ALTI » ; None si inconnu, entrée d'une version précédente), relief (diagnostic du relief devant la caméra,
         # relief.summary : valid, rms, slope, rupture, reasons ; None si pas lu, LiDAR HD seulement)
         self.auto = {}
-        # photos dont l'utilisateur a écarté le calcul automatique par les verticales (« Réinitialiser » du panneau « Calage
-        # manuel ») : tilt passe alors à la source suivante de son ordre (voir auto_tilt, tilt) ; enregistré avec le calage
-        self.auto_off = set()
-        self._tilts = {}
         # Sources d'inclinaison de l'hôte (pic -> tilt_entry ou None), consultées par tilt dans son ordre unique : le réglage
         # de la vue du dessus pour la photo (en premier), les verticales à seuil élargi, le roulis par défaut de la campagne seul (en dernier)
         self.ground_tilt = None
@@ -610,31 +421,26 @@ class Calibration:
     def to_dict(self):
         return {
             "format": self.FORMAT,
-            "verticals": {pic: [[list(b), list(t)] for b, t in v] for pic, v in self.verticals.items()},
             "landmarks": self.landmarks,
             "heights": {seq: [o if isinstance(o, dict) else list(o) for o in obs] for seq, obs in self.heights.items()},
             "auto": self.auto,
-            "auto_off": sorted(self.auto_off),
             "bridge_pics": sorted(self.bridge_pics),
         }
 
     def load(self, data):
         """Remplace le calage par celui enregistré (dict de to_dict, ou None : calage vide).
-        Les entrées illisibles sont ignorées. Ne déclenche pas `changed`."""
-        self.verticals, self.landmarks, self.heights, self._tilts = {}, {}, {}, {}
-        self.auto, self._models, self._cameras, self.auto_off = {}, {}, {}, set()
+        Les entrées illisibles sont ignorées, ainsi que les verticales tracées à la main (mode retiré le 10/12/2026 : compte
+        dans `ignored_verticals`, et clé « auto_off » des photos dont le calcul automatique était écarté). Ne déclenche pas `changed`."""
+        self.landmarks, self.heights = {}, {}
+        self.auto, self._models, self._cameras = {}, {}, {}
         self.bridge_pics = set()
+        self.ignored_verticals = 0
         if not isinstance(data, dict) or data.get("format") != self.FORMAT:
             return
         keys = ("pic", "lon", "lat", "yaw", "elev", "mlon", "mlat", "accuracy", "prior")
         try:
-            for pic, verticals in (data.get("verticals") or {}).items():
-                verticals = [((float(b[0]), float(b[1])), (float(t[0]), float(t[1]))) for b, t in verticals]
-                try:
-                    self._tilts[pic] = tilt_from_verticals(verticals)
-                    self.verticals[pic] = verticals
-                except CalibrationError:
-                    pass
+            old = data.get("verticals")
+            self.ignored_verticals = sum(1 for v in old.values() if v) if isinstance(old, dict) else 0
             for seq, obs in (data.get("landmarks") or {}).items():
                 obs = [{k: (o[k] if k == "pic" else float(o[k])) for k in keys} for o in obs]
                 if obs:
@@ -647,7 +453,6 @@ class Calibration:
                 entry = _auto_entry(entry)
                 if entry:
                     self.auto[pic] = entry
-            self.auto_off = {p for p in (data.get("auto_off") or []) if isinstance(p, str)}
             self.bridge_pics = {p for p in (data.get("bridge_pics") or []) if isinstance(p, str)}
         except (TypeError, ValueError, KeyError, IndexError, AttributeError):
             pass  # format abîmé : on garde ce qui a pu être lu
@@ -659,71 +464,52 @@ class Calibration:
         other = Calibration()
         other.load(data)
         added = 0
-        for mine, theirs in ((self.verticals, other.verticals), (self.landmarks, other.landmarks),
-                             (self.heights, other.heights), (self.auto, other.auto)):
+        self.ignored_verticals = other.ignored_verticals
+        for mine, theirs in ((self.landmarks, other.landmarks), (self.heights, other.heights), (self.auto, other.auto)):
             for key, obs in theirs.items():
                 if key not in mine:
                     mine[key] = obs
                     added += 1
-        for pic, tilt in other._tilts.items():
-            self._tilts.setdefault(pic, tilt)
-        self.auto_off |= other.auto_off
         self.bridge_pics |= other.bridge_pics
         self._models, self._cameras = {}, {}
         return added
 
     # Inclinaison ---------------------------------------------------------
-    def add_vertical(self, pic, bottom, top):
-        verticals = self.verticals.get(pic, []) + [(bottom, top)]
-        result = tilt_from_verticals(verticals)  # lève CalibrationError sans rien garder
-        self.verticals[pic], self._tilts[pic] = verticals, result
-        self._notify()
-        return result
-
     def tilt(self, pic, photo_only=False):
-        """Inclinaison de la photo (dict de tilt_from_verticals, avec sigma en degrés), ou None : l'ordre de priorité UNIQUE des
+        """Inclinaison de la photo (dict : up, tilt, toward, source, sigma en degrés…, voir tilt_entry), ou None : l'ordre de priorité UNIQUE des
         mesures dans la visionneuse. Dans l'ordre :
         1. réglée dans la vue du dessus pour cette photo (hôte, `ground_tilt` : "vue du dessus", "vue du dessus (réglée à la
            main)"), qui contient déjà le roulis par défaut de la campagne ;
-        2. calée à la main sur deux objets ou plus (source "clics") ; sur un objet, complétée par la suite de la liste
-           ("clics + verticales", "clics + lidar"…) ;
-        3. calculée d'après les verticales de la photo ("verticales"), sauf si l'utilisateur l'a écartée pour cette photo (auto_off) ;
+        (le rang 2, verticales tracées à la main, a été retiré le 10/12/2026 ; les rangs gardent leur numéro)
+        3. calculée d'après les verticales de la photo ("verticales") ;
         3 bis. tangage lu sur les raccords entre photos par la vue du dessus (hôte, `seam_tilt`, "tangage lu sur les raccords") : lu sur la
            photo elle-même, relatif à la route (pente LiDAR HD ajoutée), roulis de la route et du profil ; avant le LiDAR HD et ce qui suit,
            jamais devant les verticales de la photo ;
         4. estimée par le LiDAR HD ("lidar"), jamais sur un pont (case « Sur un pont » ou photo marquée par set_bridge_photo : le
            LiDAR décrit le sol sous l'ouvrage, pas le tablier), ou par le terrain (option de l'hôte : "terrain web") ;
         5. verticales à seuil élargi (hôte, `loose_tilt`, incertitude au-delà de autotilt.MAX_SIGMA : "verticales (seuil
-           élargi)"), sauf auto_off comme le rang 3 ;
+           élargi)") ;
         6. route seule (hôte, `campaign_tilt`), repérée par "fallback" (pas une inclinaison calée) : "route (LiDAR HD) + profil" quand le sol est du
            LiDAR HD sans pont proche ni relief douteux (pente LiDAR sous la caméra et part du dévers, plus tangage et roulis du profil) ; sinon
            "roulis de campagne" : roulis du profil et part du dévers sans pente lue, incertitude UNCALIBRATED ;
         7. rien : None (UNCALIBRATED).
-        photo_only : seulement ce qui vient de la photo (rangs 2 à 4), sans les sources 1, 3 bis, 5 et 6 de l'hôte (la vue du dessus
+        photo_only : seulement ce qui vient de la photo (rangs 3 à 4), sans les sources 1, 3 bis, 5 et 6 de l'hôte (la vue du dessus
         s'appuie sur ce qu'elle ne produit pas elle-même)."""
         if not photo_only:
             ground = self.ground_tilt(pic) if self.ground_tilt else None
             if ground:
                 return ground
-        manual, auto = self._tilts.get(pic), self.auto_tilt(pic)
-        if manual and not manual["partial"]:
-            return dict(manual, source="clics")
+        auto = self.auto_tilt(pic)
         if not photo_only and self.seam_tilt and (auto is None or auto.get("source") != "verticales"):
             auto = self.seam_tilt(pic) or auto  # 3 bis : devant le LiDAR (rang 4), jamais devant les verticales de la photo
         if auto is None and not photo_only:
-            hooks = [self.campaign_tilt] if pic in self.auto_off else [self.loose_tilt, self.campaign_tilt]  # seuil élargi : verticales
-            auto = next((t for t in (hook(pic) for hook in hooks if hook) if t), None)
-        if manual:
-            if auto is None:
-                return dict(manual, source="clics")
-            combined = tilt_from_verticals(self.verticals[pic], (auto["up"], auto["sigma"]))
-            return dict(combined, source="clics + " + auto["source"])
+            auto = next((t for t in (hook(pic) for hook in (self.loose_tilt, self.campaign_tilt) if hook) if t), None)  # seuil élargi : verticales
         return auto
 
     def tilt_sources(self, pic, heading=None):
         """Toutes les sources d'inclinaison disponibles de la photo, pas seulement la retenue par tilt : liste de dicts
         source (nom), family ("image", "terrain" ou "constante", voir tilt_family), up, sigma (degrés), et pitch, roll (degrés,
-        si heading est donné). Sources : clics à la main (complets), verticales de la photo, verticales à seuil élargi (hôte,
+        si heading est donné). Sources : verticales de la photo, verticales à seuil élargi (hôte,
         sans verticales), LiDAR HD par le modèle de la séquence, route de la vue du dessus (hôte, ground_tilt ; ou
         route_tilt, la route annoncée même quand les verticales priment), roulis par défaut de la campagne (hôte, constante). Le modèle LiDAR
         est calculé SANS la photo (leave-one-out : son décalage verticales − LiDAR ne contient pas ses propres verticales, sinon
@@ -737,14 +523,11 @@ class Calibration:
                 entry["pitch"], entry["roll"] = tilt_components(entry["up"], heading)
             out.append(entry)
 
-        manual = self._tilts.get(pic)
-        if manual and not manual["partial"]:
-            add("clics", manual["up"], manual["sigma"])
         entry = self.auto.get(pic) or {}
-        v = None if pic in self.auto_off else entry.get("verticals")
+        v = entry.get("verticals")
         if v:
             add("verticales", v["up"], v["sigma"])
-        elif pic not in self.auto_off and self.loose_tilt and (loose := self.loose_tilt(pic)):
+        elif self.loose_tilt and (loose := self.loose_tilt(pic)):
             add(loose["source"], loose["up"], loose["sigma"])
         if self.lidar and pic not in self.bridge_pics and _lidar_entry_ok(entry) and entry.get("sequence") is not None:
             prior = self.lidar_prior(entry["sequence"]) if self.lidar_prior else None
@@ -772,17 +555,12 @@ class Calibration:
         retained = {"source": got["source"], "sigma": got["sigma"], "pitch": pitch, "roll": roll}
         return dict(tilt_confidence(self.tilt_sources(pic, heading), retained, pic in self.bridge_pics), retained=retained)
 
-    def manual_complete(self, pic):
-        """Inclinaison calée à la main sur assez d'objets pour se passer du calcul automatique."""
-        manual = self._tilts.get(pic)
-        return bool(manual) and not manual["partial"]
-
     def auto_tilt(self, pic):
         """Inclinaison automatique de la photo (verticales, sinon LiDAR HD), ou None."""
         entry = self.auto.get(pic)
         if not entry:
             return None
-        v = None if pic in self.auto_off else entry.get("verticals")  # écartées par l'utilisateur : LiDAR ensuite
+        v = entry.get("verticals")
         if v:
             up = tuple(v["up"])
             return {"up": up, "tilt": math.degrees(math.acos(min(1.0, up[2]))),
@@ -827,53 +605,6 @@ class Calibration:
                 self.bridge_pics.discard(pic)
             self._models = {}
             self._notify()
-
-    def set_auto_off(self, pic, off):
-        """Écarte (off vrai) ou rétablit le calcul automatique de l'inclinaison par les verticales de la photo : son rang 3 et le rang 5
-        (verticales à seuil élargi) de tilt sont sautés, la source suivante prend le relais. Les verticales tracées à la main (rang 2)
-        ne sont pas touchées."""
-        if (pic in self.auto_off) != bool(off):
-            if off:
-                self.auto_off.add(pic)
-            else:
-                self.auto_off.discard(pic)
-            self._models = {}
-            self._notify()
-
-    def clear_tilt(self, pic):
-        self.verticals.pop(pic, None)
-        self._tilts.pop(pic, None)
-        self._notify()
-
-    def vertical_report(self, pic, heading=None):
-        """Jugement des verticales à la main de la photo (voir vertical_report), ou None sans verticale."""
-        verticals = self.verticals.get(pic)
-        return vertical_report(verticals, heading) if verticals else None
-
-    def remove_verticals(self, pic, indices):
-        """Retire les verticales n° `indices` (à partir de 0) de la photo ; l'inclinaison est recalculée avec les autres
-        (plus aucune : comme clear_tilt). Lève CalibrationError, sans rien changer, si les restantes ne donnent plus
-        d'inclinaison acceptable. Retourne le nombre retiré."""
-        verticals = self.verticals.get(pic, [])
-        drop = {i for i in indices if 0 <= i < len(verticals)}
-        keep = [v for i, v in enumerate(verticals) if i not in drop]
-        if not drop:
-            return 0
-        if not keep:
-            self.clear_tilt(pic)
-            return len(drop)
-        result = tilt_from_verticals(keep)
-        self.verticals[pic], self._tilts[pic] = keep, result
-        self._notify()
-        return len(drop)
-
-    def clear_all_tilts(self):
-        """Retire les verticales à la main de toutes les photos. Retourne le nombre de verticales retirées."""
-        count = sum(len(v) for v in self.verticals.values())
-        self.verticals, self._tilts = {}, {}
-        if count:
-            self._notify()
-        return count
 
     def untilted(self, pic, yaw, elev):
         t = self.tilt(pic)

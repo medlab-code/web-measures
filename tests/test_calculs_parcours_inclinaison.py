@@ -9,7 +9,7 @@ from unittest import mock
 
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
 import web_profils
-from aide_calculs import App, Parcours, Pose
+from aide_calculs import Parcours, Pose
 from core import calibration
 
 
@@ -42,7 +42,7 @@ class ParcoursInclinaison(Parcours):
         self.assertEqual(header[header.index("ecart_roulis") + 1], "profil")  # juste après les colonnes précédentes : rien de décalé
         self.assertAlmostEqual(feature["ecart_tangage"], 2.0, delta=0.05)
         self.assertEqual(next(r["confiance"] for r in json.loads(a.results()) if r["kind"] == "mesure"), "inclinaison en désaccord")
-        self.assertEqual(json.loads(a.calage_manuel())["confidence"]["state"], "desaccord")
+        self.assertEqual(json.loads(a.calage_info())["confidence"]["state"], "desaccord")
 
     @staticmethod
     def _up(roll):
@@ -53,7 +53,7 @@ class ParcoursInclinaison(Parcours):
 
     def test_ordre_inclinaison(self):
         """Un seul ordre d'inclinaison (Calibration.tilt) pour les mesures et la droite au nez, un cas par rang : 1 réglage de la
-        vue du dessus, 2 clics, 3 verticales, 4 LiDAR, 5 verticales à seuil élargi, 6 roulis par défaut de la campagne seul, 7 rien."""
+        vue du dessus, 3 verticales (le rang 2, clics à la main, est retiré), 4 LiDAR, 5 verticales à seuil élargi, 6 roulis par défaut de la campagne seul, 7 rien."""
         a, cal, pic = self.app, self.app.calibration, "p1"
         source = lambda: (cal.tilt(pic) or {}).get("source")
         self.show(pic)
@@ -72,17 +72,12 @@ class ParcoursInclinaison(Parcours):
         cal.auto_tilt = core
         cal.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": {"up": self._up(1.0), "count": 5, "sigma": 0.2}, "lidar": None}
         self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("verticales", 0.2))  # 3
-        cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))
-        self.assertEqual(source(), "clics + verticales")  # 2 : un objet complété par les verticales
-        cal.add_vertical(pic, (100.0, -11.3), (100.0, 21.8))
-        self.assertEqual(source(), "clics")  # 2 : deux objets
         self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": False})))  # 1
         self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("vue du dessus", 0.8))
         a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": True}))
         self.assertEqual(source(), "vue du dessus (réglée à la main)")
-        self.assertEqual(cal.tilt(pic, photo_only=True)["source"], "clics")  # la vue du dessus ne relit pas son propre réglage
+        self.assertEqual(cal.tilt(pic, photo_only=True)["source"], "verticales")  # la vue du dessus ne relit pas son propre réglage
         a.birdeye_tilt_set(pic, "null")
-        cal.clear_tilt(pic)
         del cal.auto[pic]
         a.pose.birdeye_loose.clear()
         self.assertEqual(cal.tilt(pic, photo_only=True), None)  # photo seule : ni roulis par défaut de la campagne ni seuil élargi
@@ -97,7 +92,6 @@ class ParcoursInclinaison(Parcours):
 
     def _lidar(self, pic, cross, source="LiDAR HD"):
         self.app.calibration.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": None, "lidar": [0.0, cross], "lidar_source": source}
-        self.app.calibration._tilts.clear()  # (l'arrivée réelle passe par set_auto, qui prévient)
 
     def _roll_of(self, pic):
         """Roulis du véhicule (degrés, positif : à droite) retenu au rang 6, lu dans la verticale du cœur (cap nord, convention du cœur)."""
@@ -142,7 +136,6 @@ class ParcoursInclinaison(Parcours):
         """Entrée automatique de la photo : pente et dévers du LiDAR HD, diagnostic du relief (None : pas lu)."""
         self.app.calibration.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": None, "lidar": [slope, cross],
                                           "lidar_source": source, "relief": relief}
-        self.app.calibration._tilts.clear()
         self.app.pose._flat_ground = lambda pose: False  # pas de pont à moins de BRIDGE_FLAT_RADIUS (BD TOPO non interrogée ici)
 
     @staticmethod
@@ -189,7 +182,6 @@ class ParcoursInclinaison(Parcours):
                 ("pont proche", lambda: (self._route(pic, 3.0, 2.0), setattr(a.pose, "_flat_ground", lambda pose: True))),
                 ("ponts inconnus", lambda: (self._route(pic, 3.0, 2.0), setattr(a.pose, "_flat_ground", lambda pose: None)))):
             setup()
-            cal._tilts.clear()
             t = cal.tilt(pic)
             self.assertEqual((name, t["source"], t["sigma"]), (name, *old))
         self._route(pic, 3.0, 2.0)
@@ -200,9 +192,7 @@ class ParcoursInclinaison(Parcours):
         a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # verticales à seuil élargi (5) : devant la route
         self.assertEqual(cal.tilt(pic)["source"], "verticales (seuil élargi)")
         a.pose.birdeye_loose.clear()
-        cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))  # un objet à la main : complété par la route
-        self.assertEqual(cal.tilt(pic)["source"], "clics + route (LiDAR HD) + profil")
-        self.assertIn("à la main, avec route (LiDAR HD) + profil", a.pose._tilt_line()[0])
+        self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")
 
     def test_tangage_lu_sur_les_raccords(self):
         """Rang 3 bis : tangage lu par la vue du dessus sur les raccords (birdeye_tilt_set, pitch_read), relatif à la route (pente LiDAR HD
@@ -222,10 +212,8 @@ class ParcoursInclinaison(Parcours):
         self.assertIn("tangage lu sur les raccords", a.pose._tilt_line()[0])
         self.assertEqual(cal.tilt(pic, photo_only=True), None)  # la vue du dessus ne relit pas ce qu'elle a produit
         cal.auto[pic]["verticals"] = {"up": self._up(1.0), "count": 5, "sigma": 0.2}
-        cal._tilts.clear()
         self.assertEqual(cal.tilt(pic)["source"], "verticales")  # les verticales de la photo restent devant
         cal.auto[pic]["verticals"] = None
-        cal._tilts.clear()
         self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": True})))  # plus de lecture : réglage à la main
         self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")
         a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45}))
@@ -250,7 +238,7 @@ class ParcoursInclinaison(Parcours):
         self.show(pic, "2025-05-28T05:40:22Z", Pose.FLEET_PRODUCER)
         self.assertEqual(a.pose._pitch_label(a.item), "tangage +0,7° de la campagne (profil, ±0,3°)")
         self.assertIn("tangage +0,7° de la campagne", a.pose._tilt_line()[0])
-        self.assertEqual(json.loads(a.calage_manuel())["pitch_label"], a.pose._pitch_label(a.item))
+        self.assertEqual(json.loads(a.calage_info())["pitch_label"], a.pose._pitch_label(a.item))
         a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # tangage lu (verticales à seuil élargi) : rien ajouté
         self.assertAlmostEqual(pitch_of(), 0.0, places=6)
         a.pose.birdeye_loose.clear()
@@ -331,95 +319,64 @@ class ParcoursInclinaison(Parcours):
         text = a.pose._tilt_line()[0]
         self.assertNotIn("dévers", text)
 
-    def test_roulis_par_defaut_verticales_et_clics(self):
-        """Verticales de la photo (rang 3) : le dévers n'est pas ajouté ; clics à la main + rang 6 : le roulis par défaut sert de repère
-        (« clics + roulis de campagne »)."""
+    def test_roulis_par_defaut_verticales(self):
+        """Verticales de la photo (rang 3) : le dévers n'est pas ajouté."""
         cal, pic = self.app.calibration, "p1"
         self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         self._lidar(pic, 2.0)
         cal.auto[pic]["verticals"] = {"up": self._up(1.0), "count": 5, "sigma": 0.2}
-        cal._tilts.clear()
         self.assertEqual(self._roll_of(pic)[0], "verticales")
         self.assertAlmostEqual(self._roll_of(pic)[1], -1.0, places=6)  # _up(1) : verticale à droite = caméra à droite, roulis véhicule -1
-        cal.auto[pic]["verticals"] = None
-        cal._tilts.clear()
-        cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))  # un objet à la main, complété par le rang suivant : le roulis par défaut
-        self.assertEqual(cal.tilt(pic)["source"], "clics + roulis de campagne")
 
-    def test_calage_manuel_panneau(self):
-        """Panneau du calage manuel : rapport, traits numérotés, retrait d'une verticale, aberrantes, purge."""
+    def test_ancien_calage_vertical_manuel_ignore(self):
+        """Calage enregistré avec des verticales à la main (mode retiré le 10/12/2026) : chargé sans erreur, verticales ignorées, une ligne
+        d'avis (calibration_ignored), réécrit sans elles ; de même pour un fichier importé (merge_calibration) ; un calage sans clics : pas d'avis."""
         a, cal, pic = self.app, self.app.calibration, "p1"
         self.show(pic)
-        self.assertIsNone(json.loads(a.calage_manuel())["manual"])
-        for yaw in (0.0, 70.0, 140.0, 210.0):
-            cal.add_vertical(pic, (yaw, -11.3), (yaw, 21.8))
-        cal.add_vertical(pic, (35.0, -11.3), (38.0, 21.8))  # tracée de travers
-        report = json.loads(a.calage_manuel())["manual"]
-        self.assertEqual(report["count"], 5)
-        self.assertEqual(report["outliers"], [4])
-        a.calage_panel(True, 4, -1)
-        marks = [m for m in json.loads(a.viewer_marks()) if m.get("trace")]
-        self.assertEqual([(m["label"], m["sel"]) for m in marks], [("1", False), ("2", False), ("3", False), ("4", False), ("5", True)])
-        self.assertEqual(marks[4]["trace"], App.CALAGE_COLORS["aberrante"])
-        y, p = (marks[0]["points"][6][0], marks[0]["points"][6][1])
-        self.assertEqual(a.calage_pick(y, p), 0)  # clic sur le trait 1
-        self.assertEqual(a.calage_pick(y + 0.5, p), -1)  # loin de tout trait
-        version = a.calibration_version
-        a.calage_drop_outliers()
-        self.assertEqual(len(cal.verticals[pic]), 4)
-        self.assertGreater(a.calibration_version, version)  # recalcul et enregistrement
-        a.calage_remove(0)
-        self.assertEqual(len(cal.verticals[pic]), 3)
-        a.calage_purge_photo()
-        self.assertNotIn(pic, cal.verticals)
-        cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))
-        cal.add_vertical("p2", (10.0, -11.3), (10.0, 21.8))
-        a.calage_purge_all()
-        self.assertEqual(cal.verticals, {})
+        old = {"format": 1, "verticals": {pic: [[[10.0, -11.3], [10.0, 21.8]], [[100.0, -11.3], [100.0, 21.8]]]},
+               "auto_off": [pic], "landmarks": {}, "heights": {"s": [[2.0, 0.1]]}, "auto": {}}
+        self.assertEqual(a.calibration_ignored(), "")
+        self.assertTrue(a.load_calibration(json.dumps(old)))
+        self.assertEqual(a.calibration_ignored(), "Calage vertical manuel retiré : verticales enregistrées ignorées.")
         self.assertIsNone(cal.tilt(pic))
+        self.assertNotIn("verticals", json.loads(a.calibration_json()))
+        self.assertEqual(json.loads(a.calibration_json())["heights"], {"s": [[2.0, 0.1]]})  # le reste est repris
+        self.assertTrue(a.load_calibration(a.calibration_json()))
+        self.assertEqual(a.calibration_ignored(), "")  # réécrit : plus d'avis
+        self.assertEqual(a.merge_calibration(json.dumps(dict(old, heights={}))), 0)
+        self.assertEqual(a.calibration_ignored(), "Calage vertical manuel retiré : verticales enregistrées ignorées.")
+        self.assertEqual(a.merge_calibration("pas du JSON"), -1)
 
-    def test_calage_auto_reinitialiser(self):
-        """Panneau : verticales automatiques comptées, « Réinitialiser » les ignore (le LiDAR prend le relais), « Rétablir »."""
+    def test_calage_auto_panneau(self):
+        """Panneau d'information : verticales automatiques comptées, indicateurs de qualité, inclinaison retenue."""
         a, cal, pic = self.app, self.app.calibration, "p1"
         self.show(pic)
         up = calibration.up_from_components(1.0, 0.5, 0.0)
         cal.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": {"up": list(up), "count": 7, "sigma": 0.2}, "lidar": None}
-        info = json.loads(a.calage_manuel())
+        info = json.loads(a.calage_info())
         self.assertIsNone(info["auto"]["fragile"])  # ancienne entrée, sans indicateurs de qualité
         text, _alert = a.pose._tilt_line()
         self.assertNotIn("fragile", text)
         quality = {"edges": 5, "gap": 200.0, "sigma_pitch": 0.1, "sigma_roll": 0.05, "fragile": True, "fragile_reason": "peu d'arêtes distinctes"}
         cal.set_auto(pic, calibration._auto_entry({**cal.auto[pic], "verticals": {"up": list(up), "count": 7, "sigma": 0.2, **quality}}))
-        auto = json.loads(a.calage_manuel())["auto"]
+        auto = json.loads(a.calage_info())["auto"]
         self.assertEqual((auto["edges"], auto["segments"], auto["gap"], auto["fragile_reason"]), (5, 7, 200.0, "peu d'arêtes distinctes"))
         self.assertIn(", fragile : peu d'arêtes distinctes", a.pose._tilt_line()[0])
         cal.auto[pic]["verticals"] = {"up": list(up), "count": 7, "sigma": 0.2}
-        info = json.loads(a.calage_manuel())
-        self.assertEqual((info["retained"]["source"], info["auto"]["count"], info["auto"]["available"], info["auto"]["off"]),
-                         ("verticales", 7, True, False))
+        info = json.loads(a.calage_info())
+        self.assertEqual((info["retained"]["source"], info["auto"]["count"], info["auto"]["available"]), ("verticales", 7, True))
         self.assertAlmostEqual(info["retained"]["pitch"], 1.0, places=2)
         self.assertAlmostEqual(info["retained"]["roll"], -0.5, places=2)  # verticale vue à droite : véhicule penché à gauche
-        version = a.calibration_version
-        a.calage_auto_off(True)
-        self.assertGreater(a.calibration_version, version)
-        info = json.loads(a.calage_manuel())
-        self.assertTrue(info["auto"]["off"])
-        self.assertIsNone(info["retained"])  # ni LiDAR ni roulis par défaut de la campagne ici : rien
-        again = calibration.Calibration()
-        again.load(json.loads(a.calibration_json()))  # gardé avec le calage
-        self.assertEqual(again.auto_off, {pic})
-        a.calage_auto_off(False)
-        self.assertEqual(json.loads(a.calage_manuel())["retained"]["source"], "verticales")
 
     def test_ordre_inclinaison_ligne_etat(self):
         """Ligne d'état : la source (vue du dessus, seuil élargi, roulis par défaut de la campagne seul) et son incertitude."""
         a, pic = self.app, "p1"
         self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         a.tilts.pending = lambda p: False
-        a.set_mode("tilt")  # en hauteur et en relevé, le calcul automatique n'est pas lancé (test_inclinaison_pas_automatique)
+        a.set_mode("tri")  # en hauteur et en relevé, le calcul automatique n'est pas lancé (test_inclinaison_pas_automatique)
         a.set_active(False)
         text, alert = a.pose._tilt_line()  # verticales pas encore cherchées : pas « non calée »
-        self.assertIn("calculée à l'activation de la mesure", text)
+        self.assertIn("pas calculée dans ce mode", text)
         self.assertNotIn("non calée", text)
         self.assertFalse(alert)
         self.assertNotIn("ok", [v for n, v in a._lights(pic) if n == "Inclinaison"])
@@ -439,7 +396,7 @@ class ParcoursInclinaison(Parcours):
 
     def test_inclinaison_pas_automatique(self):
         """Hauteur et relevé d'objets : l'inclinaison automatique de la photo n'est lancée ni à l'activation de « Mesure » ni au clic ;
-        elle l'est toujours en calage vertical (à la demande). Sans elle, la ligne d'état dit pourquoi et les autres sources servent."""
+        elle reste à la demande (vue du dessus, largeur dans la visionneuse). Sans elle, la ligne d'état dit pourquoi et les autres sources servent."""
         a, pic, asked = self.app, "p1", []
         a.tilts.check = lambda item, cal, done=None: asked.append(item["id"])
         a.set_mode("height")
@@ -454,9 +411,6 @@ class ParcoursInclinaison(Parcours):
         a.set_mode("releve")
         a.set_active(True)
         self.assertEqual(asked, [])
-        a.set_mode("tilt")  # à la demande : calage vertical
-        a.set_active(True)
-        self.assertEqual(asked, [pic])
         a.set_mode("height")  # déjà calculée : gardée pour la hauteur
         a.calibration.auto[pic] = {"verticals": {"up": list(self._up(1.0)), "count": 7, "sigma": 0.2}}
         self.assertEqual(a.calibration.tilt(pic)["source"], "verticales")

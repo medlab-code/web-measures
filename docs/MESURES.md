@@ -108,7 +108,7 @@ La mesure est ensuite un simple calcul sur deux points 3D : distance, composante
 |---|---|---|
 | Hauteur d'un objet | pied au sol, sommet dans le plan vertical face à la caméra | composante verticale |
 | Triangulation d'un objet | aucune : visées depuis plusieurs photos | position sur la carte |
-| Calage : inclinaison (à la main sur des objets verticaux, ou automatique) | — | corrections appliquées ensuite à toutes les mesures (le calage du cap et de la position par repères et celui de la hauteur de caméra n'ont plus d'entrée dans la page : sections 6.2 et 6.3, comme référence de calcul ; calage par clics retiré le 16/10/2026, seuls les calages gardés ou importés sont relus) |
+| Calage : inclinaison (automatique ; le calage à la main sur des objets verticaux a été retiré le 10/12/2026) | — | corrections appliquées ensuite à toutes les mesures (le calage du cap et de la position par repères et celui de la hauteur de caméra n'ont plus d'entrée dans la page : sections 6.2 et 6.3, comme référence de calcul ; calage par clics retiré le 16/10/2026, seuls les calages gardés ou importés sont relus) |
 
 Les modes de mesure au sol ou en plan partagent le même moteur de calcul : un point est le même quel que soit le mode. La **mesure libre 3D** (points sur une façade définie à la main, un plan horizontal, ou triangulés entre deux photos) a été retirée le 15/10/2026 : elle donnait des résultats trop incohérents.
 
@@ -162,7 +162,7 @@ Aucun calage ne modifie `z_sol`, et le terrain ne modifie pas `h` : le calage de
 
 Dans cet ordre :
 
-1. **inclinaison** de la photo (calée à la main sur des objets verticaux, sinon calculée automatiquement : section 6.1 bis) ;
+1. **inclinaison** de la photo (calculée automatiquement : section 6.1 bis) ;
 2. **décalage de cap** de la séquence (calage par repères) ;
 3. **position recalée** de la photo (calage par repères, à partir de trois repères) ;
 4. **hauteur de caméra** calée pour la séquence.
@@ -236,7 +236,7 @@ Entre deux points `P` et `Q`, le moteur calcule la distance 3D, sa composante ho
 
 Chaque source d'erreur indépendante est prise à ±1 écart-type ; l'écart de la grandeur qu'elle produit (le plus grand des deux sens) entre dans une **somme quadratique** :
 
-- **inclinaison de chaque photo, commune à tous ses clics**, en tangage et en roulis : l'incertitude du calage appliqué (calcul automatique : 0,05 à 0,25° ; LiDAR HD : environ 0,5° ; calage à la main), ou **2°** pour une photo non calée (1 à 3° mesurés sur l'imajbox) ;
+- **inclinaison de chaque photo, commune à tous ses clics**, en tangage et en roulis : l'incertitude du calage appliqué (calcul automatique : 0,05 à 0,25° ; LiDAR HD : environ 0,5°), ou **2°** pour une photo non calée (1 à 3° mesurés sur l'imajbox) ;
 - **hauteur de caméra de chaque photo** : ±5 cm par l'altitude GPS d'une position vérifiée, l'incertitude de la hauteur calée, ou ±15 cm pour la valeur saisie ;
 - **visée de chaque clic** : ±0,1° en élévation et en cap ;
 - la position de chaque point recalé sur la carte de ±0,5 m (section 5) ;
@@ -427,25 +427,19 @@ Les calages mesurent les défauts propres à une photo ou une séquence, à part
 
 Le recalage d'une mesure sur la carte (section 5) et le calage des photos sont complémentaires : le premier corrige **une mesure** après coup ; le second corrige **la photo ou la séquence** pour toutes les mesures à venir.
 
-### 6.1 Inclinaison (objets verticaux), par photo
+### 6.1 Inclinaison (principe des verticales), par photo
 
 **But.** Trouver la vraie verticale dans le repère de la photo. Un véhicule penche (dévers d'environ 2 %, soit 1,1°, freinage, trottoir), et une caméra est rarement de niveau : 0,5° suffit à fausser d'un mètre un point au sol à 15 m. Le roulis fausse surtout les mesures prises sur le côté du véhicule.
 
-**Clics.** Pied puis sommet d'objets bien verticaux (poteau, angle de façade, montant de portail), montant d'au moins 3° dans l'image, pied et sommet à moins de 30° de cap l'un de l'autre.
+**Calcul.** Les directions du pied `b` et du sommet `s` d'un objet vertical définissent un plan contenant la vraie verticale, de normale `n = b × s`. La verticale `v = (a, b, 1)` doit vérifier `n · v = 0` pour chaque objet ; ces équations sont résolues par moindres carrés. Toute direction est ensuite tournée (formule de Rodrigues) de la rotation qui ramène `v` au zénith. C'est le principe que reprend le calcul automatique (6.1 bis), un segment vertical de l'image jouant le rôle d'un objet.
 
-**Calcul.** Les directions du pied `b` et du sommet `s` définissent un plan contenant la vraie verticale, de normale `n = b × s`. La verticale `v = (a, b, 1)` doit vérifier `n · v = 0` pour chaque objet ; ces équations sont résolues par moindres carrés (avec un amortissement minime qui donne la plus petite correction compatible). Toute direction est ensuite tournée (formule de Rodrigues) de la rotation qui ramène `v` au zénith.
-
-**Un ou deux objets.** Un objet ne corrige que l'inclinaison vue de côté dans sa direction (correction partielle, signalée) ; deux objets à environ 90° l'un de l'autre corrigent l'inclinaison complète ; au-delà, le résidu contrôle la cohérence. Une inclinaison de plus de 10° est refusée.
-
-**Vérification.** Caméra simulée penchée de 2,5° : retrouvée exactement avec deux poteaux, un point au sol étant ensuite corrigé au centième de degré.
-
-Le calage à la main sur deux objets ou plus l'emporte sur l'inclinaison automatique (section 6.1 bis). Sur **un seul objet**, il la complète au lieu de l'écraser : l'inclinaison automatique sert d'a priori (pondéré par son incertitude), l'objet corrige la composante qu'il voit, l'autre reste celle du calcul automatique. « Effacer » retire le calage à la main et rend la main au calcul automatique.
+*Le calage à la main (pied et sommet d'objets cliqués par l'utilisateur, jugement et retrait de chaque verticale, purge) a été retiré de la page le 10/12/2026 : l'inclinaison vient du calcul automatique, des autres sources de l'ordre de `Calibration.tilt` ou du réglage de la vue du dessus. Un calage enregistré qui contient des verticales à la main est lu sans elles (message « Calage vertical manuel retiré : verticales enregistrées ignorées. »).*
 
 ### 6.1 bis Inclinaison automatique, par photo
 
 **Constat.** Diagnostic du 12/10/2026 sur 28 photos imajbox (cas de validation n° 1) : les panoramas ne sont pas mis à niveau. La caméra penche de 1 à 3° avec le véhicule ; le tangage suit la pente de la route (corrélation 0,95), le roulis son dévers. Sans correction, un point au sol à 6 m est déplacé d'environ 37 cm par degré.
 
-**Quand.** Depuis le 20/11/2026 : à l'activation de « Mesure » pour la photo affichée, puis au premier clic sur une autre photo, sauf en hauteur et en relevé depuis le 29/11/2026 (calcul à la demande, en calage vertical) ; ordre unique des sources d'inclinaison dans `Calibration.tilt`, `docs/CALCULS.md` § 1.3. L'application télécharge la photo HD (7 à 8 Mo pour l'imajbox) et calcule en arrière-plan (3 à 5 s). Seule la dernière photo cliquée est analysée : si l'on clique sur une autre photo avant la fin, le téléchargement de la première est interrompu et rien n'est enregistré (elle sera reprise au prochain clic sur elle). Le résultat est gardé en mémoire pour la session (`Calibration.auto`, une entrée par photo analysée) : une photo n'est analysée qu'une fois. Les clics faits sur la photo avant la fin du calcul sont corrigés à son arrivée, et leurs mesures recalculées.
+**Quand.** Jusqu'au 29/11/2026 : à l'activation de « Mesure » pour la photo affichée, puis au premier clic sur une autre photo ; puis, depuis le 29/11/2026 en hauteur et en relevé, et depuis le 10/12/2026 pour tous les modes (le mode de calage vertical, qui la lançait à la demande, est retiré), seulement à la demande de la vue du dessus ou de la largeur dans la visionneuse ; ordre unique des sources d'inclinaison dans `Calibration.tilt`, `docs/CALCULS.md` § 1.3. L'application télécharge la photo HD (7 à 8 Mo pour l'imajbox) et calcule en arrière-plan (3 à 5 s). Seule la dernière photo cliquée est analysée : si l'on clique sur une autre photo avant la fin, le téléchargement de la première est interrompu et rien n'est enregistré (elle sera reprise au prochain clic sur elle). Le résultat est gardé en mémoire pour la session (`Calibration.auto`, une entrée par photo analysée) : une photo n'est analysée qu'une fois. Les clics faits sur la photo avant la fin du calcul sont corrigés à son arrivée, et leurs mesures recalculées.
 
 **1. Verticales de la photo** (`core/autotilt.py`). Sur une photo de niveau, les arêtes verticales du monde (angles de façades, poteaux, encadrements) restent verticales dans l'image équirectangulaire ; la caméra penchée, elles s'inclinent selon une loi connue. La photo est décodée à 6 144 px de large, dans la bande de 3 à 45° au-dessus de l'horizon (le sol, les véhicules et la voiture de prise de vue sont en dessous). Par bandes de 2,5° : sommes du gradient horizontal le long de droites de pentes variées (transformée de Radon locale) pour repérer les arêtes rectilignes, puis position de l'arête sur chaque ligne (centre du gradient) et droite des moindres carrés. Chaque segment est traité comme un objet vertical cliqué (6.1) ; moindres carrés sur toutes, avec rejet itératif à 3 écarts-types (arbres, toits, objets penchés). Pentes cherchées jusqu'à ±6,8° : une verticale vue à 45° au-dessus de l'horizon penche de deux fois l'inclinaison de la caméra. Résultat retenu avec au moins 40 segments et une incertitude de moins de 0,25°, calculée dans la direction la moins contrainte (verticales toutes du même côté : une composante mal connue) et en comptant les arêtes distinctes, une même arête donnant un segment par bande.
 
@@ -506,7 +500,7 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 
 ### 6.4 Ordre conseillé
 
-1. **Inclinaison**, qui intervient dans tous les autres calculs : automatique en général (6.1 bis) ; à caler à la main quand la liste « Position » l'indique non calée.
+1. **Inclinaison**, qui intervient dans tous les autres calculs : automatique en général (6.1 bis) ; à régler dans la vue du dessus quand la liste « Position » l'indique non calée.
 2. Hauteur de caméra : connue par la monture du véhicule ou l'écart RTK − sol (section 2.5), sinon à régler à la main (le calage de la hauteur par longueur connue, 6.2, et celui du cap et de la position par repères, 6.3, n'ont plus d'entrée dans la page ; calage par clics retiré le 16/10/2026, seuls les calages gardés ou importés sont relus).
 3. Puis mesurer, et **recaler sur la carte** les mesures qui le demandent (section 5).
 
@@ -528,7 +522,7 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 |---|---|---|---|
 | Pied masqué ou cliqué au-dessus du sol | quelques dizaines de cm à plusieurs mètres de profondeur | point au sol derrière le mur, distance et hauteur trop grandes | glisser le point sur la carte, viser à nouveau (section 5) |
 | Hauteur de caméra | ±10 à 20 % si non calée | hauteurs proportionnelles | hauteur de la monture ou calée (2.5) ; recalage sur la carte, qui l'élimine (5.3) |
-| Inclinaison de la caméra | 0,5 à 3° (1 à 3° sur l'imajbox) | mesures au sol : `δd ≈ d²/h · δe`, surtout sur le côté (roulis) | inclinaison automatique (6.1 bis : ±0,1 à 0,2°, ±0,5° par le LiDAR) ; calage d'inclinaison à la main (6.1) ; recalage sur la carte |
+| Inclinaison de la caméra | 0,5 à 3° (1 à 3° sur l'imajbox) | mesures au sol : `δd ≈ d²/h · δe`, surtout sur le côté (roulis) | inclinaison automatique (6.1 bis : ±0,1 à 0,2°, ±0,5° par le LiDAR) ; réglage dans la vue du dessus ; recalage sur la carte |
 | Terrain | creux, bosses, ponts, bordures | distances au sol | pente de Theil-Sen (3.1) ; recalage sur la carte |
 | Position GPS de la photo | 2 m (relevé) à 5 m et plus | position absolue des points ; peu d'effet sur les longueurs prises sur une photo | pondération (4.4) ; recalage par repères (6.3, plus d'entrée dans la page) |
 | Cap de la photo | 0,3° à plusieurs degrés ; +0,5° si arrondi | triangulation : `t · tan ε` de décalage latéral | cap EXIF précis (2.4) ; recalage du cap (6.3, plus d'entrée dans la page) |
@@ -611,7 +605,7 @@ avec un **a priori** sur chaque inconnue : cap juste à ±0,5° (matériel de re
 | Paramètre | Valeur | Rôle | Fichier |
 |---|---|---|---|
 | `DEFAULT_CAMERA_HEIGHT` | 1,90 m | hauteur de caméra par défaut (réglage) | `core/measures.py` |
-| `AIM_ERROR`, `UNCALIBRATED`, `OBJECT_ERROR` | 0,1°, 2°, 0,2° | visée d'un clic ; inclinaison d'une photo non calée ; écart d'un objet vertical cliqué | `core/calibration.py` |
+| `AIM_ERROR`, `UNCALIBRATED` | 0,1°, 2° | visée d'un clic ; inclinaison d'une photo non calée | `core/calibration.py` |
 | `CAMERA_ERRORS` | 5 cm (altitude GPS), 15 cm (saisie) | incertitude de la hauteur de caméra | `core/measures.py` |
 | `MAX_DISTANCE` | 60 m | portée maximale d'un point au sol | `core/ground.py` |
 | `MAX_TOP_OFFSET` | 45° | écart de cap maximal entre pied et sommet d'une hauteur | `core/ground.py` |

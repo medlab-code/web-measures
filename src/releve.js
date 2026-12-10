@@ -415,7 +415,7 @@ const Releve = {
     // mettre avec leur reprise modifiable (pour plus tard, docs/analyses/SYNTHESE.md). Réglages personnels non repris.
     const DOSSIER_FORMAT = "web-measures/dossier";
     const releveCount = () => JSON.parse(etat.app.releve_json()).points.length;
-    const calibrationCount = (c) => ["verticals", "landmarks", "heights", "auto"].reduce((t, k) => t + Object.keys(c?.[k] || {}).length, 0);
+    const calibrationCount = (c) => ["landmarks", "heights", "auto"].reduce((t, k) => t + Object.keys(c?.[k] || {}).length, 0);
     /** « Exporter le dossier » grisé tant qu'il n'y a rien à y mettre (à l'ouverture des réglages, et après un import). */
     function showFolderExport() {
       $("#dossier-exporter").disabled = !etat.app || !(etat.overlay || releveCount()
@@ -507,10 +507,10 @@ const Releve = {
     fileInput("#calage-fichier", (data, name, text) => importCalibration(text));
     /** Calage lu d'un fichier (texte JSON), complétant celui en mémoire. */
     function importCalibration(text) {
-      const added = etat.app.merge_calibration(text);
-      Bus.refresh(added < 0 ? "Fichier de calage illisible." : added === 0
+      const added = etat.app.merge_calibration(text), retire = etat.app.calibration_ignored();  // retire : verticales à la main, ignorées
+      Bus.refresh((added < 0 ? "Fichier de calage illisible." : added === 0
         ? "Calage importé : rien de nouveau (photos et séquences déjà calées)."
-        : `Calage importé pour ${added} photo${added > 1 ? "s" : ""} ou séquence${added > 1 ? "s" : ""}.`);
+        : `Calage importé pour ${added} photo${added > 1 ? "s" : ""} ou séquence${added > 1 ? "s" : ""}.`) + (retire ? ` ${retire}` : ""));
     }
 
     return {

@@ -36,7 +36,7 @@ talus) s'étale vers l'extérieur : seule sa base est juste.
   photo par photo (une voisine marquée sur un pont, la photo affichée non). **Sol supposé plat près d'un pont** (depuis le 26/11/2026, `pose.flat`, décision unique du cœur : `roads.flat_ground`, constante
   `roads.BRIDGE_FLAT_RADIUS` = 15 m) : tout pont BD TOPO à 15 m au plus de la photo, à vol d'oiseau, distance au tablier le plus proche (avant, sur ou
   après l'ouvrage, sans condition de sens), met la photo sur un plan horizontal à la hauteur de caméra, car le relief (LiDAR HD, RGE ALTI)
-  y donne le fond de la vallée ou la rivière. L'inclinaison (roulis, tangage : calage, clics, verticales, défaut) s'applique comme ailleurs, et les mesures de
+  y donne le fond de la vallée ou la rivière. L'inclinaison (roulis, tangage : calage, verticales, défaut) s'applique comme ailleurs, et les mesures de
   la vue du dessus se font sur ce plan ; l'étiquette dit « Sol supposé plat (pont à moins de 15 m) ». Les tronçons arrivent par le réseau : la
   vue est refaite à leur arrivée si le terrain était déjà lu. Le marquage « sur un pont » (8 m) garde en plus hauteur et inclinaison sans LiDAR.
   **Photo non marquée à plus de 15 m d'un pont** (approche, voie franchie dessous) : le terrain LiDAR est gardé, tangage compris (le remblai

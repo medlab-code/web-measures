@@ -127,7 +127,7 @@ class Pose:
             return "photo non 360°"
         if not self._tilt_tried(pic):
             if self.app._no_auto_tilt():
-                return "calcul automatique non lancé en hauteur et en relevé (mode « Calage vertical » pour le lancer)"
+                return "calcul automatique non lancé en hauteur et en relevé (la vue du dessus ou la largeur dans la visionneuse le lancent)"
             if self.app.mode == "tri":
                 return "pas calculée dans ce mode"
             return "calculée au premier clic sur la photo" if self.app.active else "calculée à l'activation de la mesure"
@@ -157,18 +157,9 @@ class Pose:
             if source.startswith("vue du dessus"):
                 how = f"dans la vue du dessus{' (à la main)' if 'main' in source else ''} ({sigma})"
             elif source.endswith("(seuil élargi)"):
-                how = f"{'à la main et ' if source.startswith('clics') else ''}par les verticales de la photo, seuil élargi ({sigma})"
-            elif source == "clics":
-                how = "à la main ({} objet{}, {})".format(tilt["count"], "s" if tilt["count"] > 1 else "", sigma)
-            elif source == "clics + roulis de campagne":
-                how = f"à la main, avec le {self._roll_label(self.app.item)} ({sigma})"
-            elif source in ("clics + " + self.ROUTE_SOURCE, "clics + " + self.SEAM_SOURCE):
-                how = f"à la main, avec {source[8:]} ({sigma})"
+                how = f"par les verticales de la photo, seuil élargi ({sigma})"
             elif source == self.SEAM_SOURCE:
                 how = f"par le tangage lu sur les raccords de la vue du dessus ({sigma})"
-            elif source.startswith("clics + "):
-                how = "à la main et par {} ({})".format(
-                    "les verticales de la photo" if source.endswith("verticales") else "le terrain", sigma)
             else:
                 how = "par {} ({})".format("les verticales de la photo" if source == "verticales" else "le terrain", sigma)
                 if source == "verticales" and self._verticals_fragile(pic):
@@ -353,7 +344,7 @@ class Pose:
         # elle-même (groundUp, src/dessus.js) ; les verticales à seuil élargi sont choisies ci-dessous
         fixed, pose, cam = cal.position(sequence, lon, lat), cal.pose(sequence, lon, lat), cal.camera(sequence)
         tilt = cal.tilt(pic, photo_only=True)
-        loose = None if pic in cal.auto_off else self.birdeye_loose.get(pic)  # (écartées par l'utilisateur : aucune) verticales moins sûres : mieux que la pente de la route, ou que le relais par le
+        loose = self.birdeye_loose.get(pic)  # verticales moins sûres : mieux que la pente de la route, ou que le relais par le
         if loose and (not tilt or loose["sigma"] < tilt["sigma"]):  # terrain (±0,5°, sans le véhicule penché en virage)
             tilt = loose
         verified = q.get("precise") and q.get("lidar") is True
@@ -480,7 +471,7 @@ class Pose:
         """(tangage par défaut de la caméra en degrés, incertitude ou None) du profil de campagne de la photo, ou (0.0, None) : positif =
         caméra relevée vers l'avant par rapport à la route (convention de la réglette de tangage de src/dessus.js). Appliqué seulement
         quand aucun tangage n'est lu (rang 6 de Calibration.tilt, vue du dessus par la route seule : pose « pitch_default »), jamais
-        ajouté à un tangage lu sur les raccords, les verticales ou les clics, ni à un réglage à la main."""
+        ajouté à un tangage lu sur les raccords, les verticales, ni à un réglage à la main."""
         return web_profils.pitch_of(self._profile(item))
 
     def _pitch_label(self, item):

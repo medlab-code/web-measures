@@ -3,7 +3,7 @@
 """Profils de campagne datés (ticket #70, #77) : ce que l'on sait d'une campagne de prise de vue (producteur, véhicule, caméra, période)
 pour poser la caméra : hauteur, roulis, tangage. Une table unique, CAMPAIGN_PROFILES, lue depuis donnees/profils-campagnes.json ;
 le profil d'une photo est le premier dont le producteur figure dans ses fournisseurs (providers) et dont la période contient sa date de
-prise de vue (profile_of). Rien à choisir : le profil s'applique tout seul, et la vue du dessus, le panneau de calage et l'export disent lequel.
+prise de vue (profile_of). Rien à choisir : le profil s'applique tout seul, et la vue du dessus, le panneau de l'inclinaison et l'export disent lequel.
 
 Champs d'une fiche :
 - id, label : identifiant stable (colonne « profil » de l'export) et nom court affichable ;
@@ -16,7 +16,7 @@ Champs d'une fiche :
   penché à droite, voir web_pose.roulis_vehicule_depuis_camera) et sa dispersion d'une photo à l'autre (degrés) ;
 - pitch, pitch_sigma : défaut de tangage de la caméra par rapport à la route (degrés ; convention de la réglette de tangage de la vue du
   dessus : positif = caméra relevée vers l'avant) et son incertitude (degrés) ; None (tous deux) : inconnu, rien appliqué. Appliqué
-  seulement faute de tangage lu (raccords, verticales, clics, réglage à la main) : voir web_pose._pitch_default ;
+  seulement faute de tangage lu (raccords, verticales, réglage à la main) : voir web_pose._pitch_default ;
 - outline : contour du véhicule masqué dans la vue du dessus (clé de VEHICLE_OUTLINES, src/dessus-terrain.js ; KNOWN_OUTLINES) : un par véhicule, pas par hauteur (#76) ;
 - method, provenance : comment les valeurs ont été obtenues, d'où elles viennent."""
 

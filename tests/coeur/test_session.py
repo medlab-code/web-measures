@@ -311,8 +311,8 @@ class Height(Base):
             yaw, elev = seen(target)
             return math.radians((yaw + 180) % 360 - 180), math.radians(elev)
 
-        for k, east in enumerate((5.0, -5.0)):  # deux objets verticaux pour le calage
-            self.s.calibration.add_vertical("p2", seen((east, 3.0 + 4 * k, 0.0)), seen((east, 3.0 + 4 * k, 3.0)))
+        self.s.calibration.set_auto("p2", {"sequence": "s", "heading": 0.0, "lidar": None,  # inclinaison de ses verticales
+                                           "verticals": {"up": list(up), "count": 6, "sigma": 0.2}})
         foot = (5.0, 3.0, 0.0)
         self.s.set_mode("height")
         self.aim(self.p1, 0.0, foot)
@@ -439,10 +439,8 @@ class Height(Base):
         start, value = (ref["lon"], ref["lat"]), height.result["value"]
         calibration = module("core.calibration")
         up = calibration.vector(45.0, 86.0)
-        for yaw in (30.0, 120.0):  # deux objets verticaux vus par la caméra penchée
-            bottom = calibration.untilt(up, yaw, -10.0, inverse=True)
-            top = calibration.untilt(up, yaw, 15.0, inverse=True)
-            self.s.calibration.add_vertical("p2", bottom, top)
+        self.s.calibration.set_auto("p2", {"sequence": "s", "heading": 0.0, "lidar": None,  # photo penchée, calée par ses verticales
+                                           "verticals": {"up": list(up), "count": 6, "sigma": 0.2}})
         self.s._calibration_changed()
         self.assertEqual((ref["lon"], ref["lat"]), start)  # verrouillé tant qu'on ne demande pas le recalcul
         self.assertIsNotNone(self.s.state()["recompute_ref"])

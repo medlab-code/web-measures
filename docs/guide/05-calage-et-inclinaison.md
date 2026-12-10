@@ -15,42 +15,25 @@ soit le zoom ; ailleurs, le clic est un point de mesure), puis :
 - molette de la souris sur la visionneuse, par pas de 1 cm (un cran, ou un seuil de défilement cumulé pour un pavé tactile ; la visionneuse ne zoome pas tant que le point est sélectionné) : hauteur, un cran vers le haut monte le point, vers le bas le descend ;
 - **Entrée** pour terminer.
 
-**Caler les photos** (bouton équerre « Calage de l'inclinaison » de la visionneuse, qui entre en mesure en mode calage) : inclinaison calculée automatiquement
-d'après les verticales de la photo (en arrière-plan), ou calée à la main : pied puis sommet de
-deux objets verticaux, à environ 90° l'un de l'autre. Le sommet doit être au moins 3° plus haut que le pied (et sur la même verticale, à 30° de cap près) : sinon la consigne le dit avec la valeur (« Sommet trop proche du pied (1,8° ; au moins 3°) »), le bouton « ✔ Valider l'objet vertical » est grisé, les clics restent et leur croix se déplace ; un refus restant à la validation s'affiche dans la bulle de la visionneuse. Le calage du cap et de la position
+**Inclinaison des photos** : calculée automatiquement d'après les verticales de la photo (en arrière-plan), sinon estimée par les autres sources
+de l'ordre unique de `Calibration.tilt` (vue du dessus, raccords, LiDAR HD, verticales à seuil élargi, roulis par défaut de la campagne). Le calage à
+la main sur des objets verticaux cliqués (bouton équerre de la visionneuse, mode « Calage : inclinaison », panneau « Calage manuel » avec
+« Écarter les aberrantes », « Purger la photo » et « Réinitialiser », « Réglages › Calage manuel › Purger tout ») a été **retiré le 10/12/2026**.
+Une inclinaison fausse se corrige dans la vue du dessus (réglettes de tangage et de roulis, ou calage sur l'orthophoto). Le calage du cap et de la position
 (repères sur la carte) n'est pas proposé : le cap n'entre presque pas dans les hauteurs, et le cap EXIF des photos de relevé est déjà juste à 0,3° près. Un calage de cap et de position contenu dans un fichier importé reste appliqué.
 
-Les consignes de chaque calage disent l'étape en cours et ce qui est déjà fait.
+Le calage est gardé d'une visite à l'autre, et peut être exporté ou importé (onglet « Photo »). **Anciens calages** : un calage enregistré
+(navigateur, fichier exporté, dossier de travail) qui contient des verticales tracées à la main est lu sans elles ; l'application dit une fois
+« Calage vertical manuel retiré : verticales enregistrées ignorées. » (au chargement, ou à l'import du fichier) et le calage gardé dans le navigateur est réécrit
+sans elles. Les repères de cap, les hauteurs de caméra et le calcul automatique de ce calage sont repris ; le choix « Réinitialiser » (calcul
+automatique écarté pour une photo) est ignoré lui aussi. Pas de migration : les verticales ignorées ne sont pas converties.
 
-Le calage est gardé d'une visite à l'autre, et peut être exporté ou importé (onglet « Photo »).
-
-**Calage manuel : voyant, panneau, retrait** : **le panneau s'ouvre de lui-même dès que le mode calage est lancé** (bouton équerre enfoncé), même sans verticale (il dit alors quoi cliquer), se met à jour à chaque verticale validée, reste ouvert si elles sont toutes retirées, et se ferme à la sortie du mode ; ouvert par la pastille (hors mode calage, seul moyen de l'ouvrir), il reste ouvert à la sortie du mode et se ferme quand la photo n'a plus de verticale. Les clics le traversent (sauf sur ses boutons, lignes et en-tête) : il ne gêne pas la pose des verticales. Sur le bouton équerre, une pastille indique le nombre de verticales tracées à la main
-sur la photo affichée : verte quand elles s'accordent, orange quand l'une est douteuse ou aberrante ; absente sans verticale. Elle
-est recalculée à chaque changement de photo, ajout ou retrait. Un clic sur la pastille (le clic sur le bouton lui-même lance toujours
-le calage) ouvre, sous la barre, le panneau « Calage manuel : n verticales » : l'inclinaison retenue (roulis et tangage, avec leur
-incertitude ; « partielle » avec une seule verticale), puis un tableau : numéro, angle de la verticale (angle de son plan avec la
-verticale de la caméra), écart au consensus des autres verticales, effet (de combien l'inclinaison changerait sans elle) et verdict
-« bon », « douteux » ou « aberrante » (en rouge). Avec 2 verticales, « non jugée » (l'inclinaison passe exactement par les deux) ; à 3,
-seule la plus éloignée peut être douteuse ; à 4 et plus, le jugement est complet. **Critère** : écart de chaque verticale à la
-verticale vraie sur laquelle s'accordent le plus de verticales (le consensus : elle ne se laisse pas tirer par une verticale fausse),
-comparé à 1,4826 × la médiane des écarts, jamais moins de 0,3° ; douteuse au-delà de 2 fois cette échelle, aberrante au-delà de 3
-fois (0,6° et 0,9° au minimum). Le panneau le rappelle en degrés. 🗑 retire la verticale de sa ligne : l'inclinaison, la droite ↔
-et la vue du dessus sont recalculées comme après un ajout, et le calage gardé dans le navigateur est mis à jour. « Écarter les
-aberrantes » (grisé sans aberrante) les retire toutes, « Purger la photo » (grisé sans verticale) retire toutes celles de la photo.
-**Calcul automatique** : quand l'inclinaison retenue vient des verticales détectées automatiquement dans l'image (« verticales », ou
-« verticales (seuil élargi) », moins sûres), la pastille est bleue avec « A » et le panneau dit « Inclinaison calculée
-automatiquement : n verticales détectées, roulis x° ±σ, tangage y° » (seulement leur nombre, pas de tableau ; elle vient en tête du panneau, sous son titre « Calage de l'inclinaison », avec le bouton « Réinitialiser », dès qu'un calcul automatique existe pour la photo, retenu ou non ; écarté, ce bloc passe en bas du panneau avec « Rétablir le calcul automatique » ; pas de nombre au seuil
-élargi). Les verticales tracées à la main passent devant (deux verticales, ou une seule qui complète l'automatique) : le panneau dit
-« Verticales à la main : elles remplacent le calcul automatique ». Seule l'inclinaison de la vue du dessus de la photo (réglée par la vue
-du dessus elle-même) passe devant les verticales à la main. **Réinitialiser** ignore le calcul automatique pour cette photo (comme
-pour les deux rangs « verticales » : la source suivante de l'ordre prend le relais, LiDAR HD, roulis par défaut (part du dévers et campagne 2025) ou rien) ; la pastille
-est alors grisée et barrée, le bouton devient « Rétablir le calcul automatique ». Le choix est gardé par photo avec le calage (navigateur,
-export, import) ; inclinaison, droite ↔ et vue du dessus sont recalculées. Quand l'inclinaison vient d'une autre source (vue du dessus,
-LiDAR HD, terrain, roulis par défaut), le panneau le dit simplement, sans réinitialisation.
-Panneau ouvert, les verticales sont tracées sur la photo, numérotées, de la couleur de leur verdict ; survoler une ligne épaissit sa
-verticale, cliquer une ligne (ou le trait d'une verticale dans la photo, hors mesure) la choisit. **Réglages › Calage manuel › Purger
-tout** retire les verticales de toutes les photos, après confirmation (grisé sans verticale gardée) ; le calage automatique, les
-hauteurs de caméra et le cap ne sont pas touchés.
+**Fiche et panneau d'information sur l'inclinaison** : la fiche d'inclinaison de l'onglet Informations (roulis et tangage de l'inclinaison retenue, et sa source) ouvre,
+d'un clic, un panneau sous la barre de la visionneuse (un second clic, ✕ ou Échap le ferme ; il se ferme aussi quand la photo n'a plus rien à dire). Il donne,
+en tête, la **confiance de l'inclinaison** (voir « Précision »), puis, quand un calcul automatique existe pour la photo (retenu ou non), « Inclinaison
+calculée automatiquement : n arêtes (n segments), plus grand secteur sans verticale x°, roulis x° ±σ, tangage y° » (« fragile : raison » en orange si le calcul est peu sûr ; « Non retenue » si
+une autre source passe devant ; seuil élargi : verticales moins sûres), puis la source de l'inclinaison retenue quand elle ne vient pas des verticales (LiDAR HD, route, roulis par défaut…) et le profil de campagne de la photo.
+Rien à régler dans ce panneau : l'inclinaison se règle dans la vue du dessus.
 
 **Inclinaison par le terrain hors agglomération** (« Réglages », expérimental, décochée par
 défaut) : en rase campagne, les verticales de la photo manquent presque toujours (2 % des photos

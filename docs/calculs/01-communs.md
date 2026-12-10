@@ -43,11 +43,10 @@ incohérentes. La hauteur de chute d'un pont n'est pas calculée.
 
 Les panoramas ne sont pas mis à niveau : la caméra penche de 1 à 3° avec le véhicule, et 1°
 déplace d'environ 37 cm un point au sol à 6 m. L'inclinaison automatique est calculée en
-arrière-plan à la demande : en calage vertical, à l'activation de « Mesure » pour la photo
-affichée, puis au premier clic sur une autre photo (`App.set_active`, `_check_tilt`) ; la vue du
-dessus et la largeur dans la visionneuse la lancent à l'affichage (`birdeye_request`). Elle n'est
-plus lancée d'elle-même en hauteur ni en relevé d'objets (`App._no_auto_tilt`, depuis le
-29/11/2026) : ces modes utilisent l'inclinaison déjà calculée de la photo, sinon la suite de
+arrière-plan, à la demande seulement : la vue du dessus et la largeur dans la visionneuse la lancent à
+l'affichage (`birdeye_request`). Elle n'est plus lancée d'elle-même en hauteur ni en relevé d'objets
+(`App._no_auto_tilt`, depuis le 29/11/2026), ni par un mode de calage vertical (retiré le 10/12/2026, avec le
+calage à la main) : ces modes utilisent l'inclinaison déjà calculée de la photo, sinon la suite de
 l'ordre ci-dessous (vue du dessus, tangage des raccords, seuil élargi, route et profil de
 campagne), sinon rien (±2°).
 
@@ -62,10 +61,9 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    si elle ne lit pas les verticales de la photo). Il contient déjà le roulis par défaut de la campagne 2025 : il
    n'est pas ajouté une seconde fois. Source « vue du dessus » ou « vue du dessus (réglée à la
    main) » ;
-2. **calage à la main** : pied et sommet de deux objets verticaux à environ 90° l'un de l'autre
-   (« clics »). Avec un seul objet, il est complété par la source suivante de la liste (« clics +
-   verticales », « clics + lidar », « clics + verticales (seuil élargi) » ou « clics + roulis de
-   campagne ») ;
+2. *(rang retiré le 10/12/2026 : calage à la main sur des objets verticaux cliqués, source « clics » ; les rangs gardent leur numéro.
+   Un calage enregistré qui en contient est lu sans elles : `Calibration.load` les compte dans `ignored_verticals`, `App.calibration_ignored`
+   en donne la ligne d'avis)* ;
 3. **verticales de la photo** : arêtes verticales (façades, poteaux) repérées entre 3 et 45°
    au-dessus de l'horizon, puis moindres carrés avec rejet des arêtes penchées. Le résultat est
    retenu avec 40 segments au moins et une incertitude sous 0,25° (±0,05 à 0,25°)  ;
@@ -87,9 +85,8 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    du dévers (rang 6). Elle ne s'applique que si la route est lisible (mêmes conditions que le rang 6 « route », ci-dessous) : sinon la pente à lui ajouter est
    inconnue. Incertitude : tangage `RACCORD_PITCH_SIGMA` = 0,2° (provisoire, mires du 27/11/2026 : tangage lu sur les raccords juste à 0,1 à 0,2° près), roulis
    `ROUTE_ROLL_SIGMA` = 1,0° ; le cœur n'a qu'une incertitude par inclinaison : l'axe le moins sûr, le roulis, la donne (`sigma` = 1,0°) ; `sigma_pitch` et `sigma_roll`
-   sont rendus à côté. Elle passe devant le LiDAR (rang 4), les verticales à seuil élargi (5) et la route (6), jamais devant les clics ni les verticales de
-   la photo (rang 3, plus sûres), et n'entre pas dans `photo_only` (la vue du dessus ne relit pas ce qu'elle a produit). Un objet cliqué est complété par elle
-   (« clics + tangage lu sur les raccords »). Famille « mixte » pour la confiance (ni image ni terrain : jamais témoin). Les mesures déjà faites sur la photo
+   sont rendus à côté. Elle passe devant le LiDAR (rang 4), les verticales à seuil élargi (5) et la route (6), jamais devant les verticales de
+   la photo (rang 3, plus sûres), et n'entre pas dans `photo_only` (la vue du dessus ne relit pas ce qu'elle a produit). Famille « mixte » pour la confiance (ni image ni terrain : jamais témoin). Les mesures déjà faites sur la photo
    sont recalculées à l'arrivée ou au changement de la lecture, comme pour les autres sources (`birdeye_tilt_set` rend « changé », `_recompute`) : une mesure
    n'a pas de valeur figée, elle suit l'inclinaison retenue de sa photo ;
 4. **LiDAR sous le véhicule** (pente et dévers du MNT LiDAR HD, plus le décalage de la fixation
@@ -139,7 +136,7 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
    ce cas du rang 6 donne le tangage du profil (`pitch`, `pitch_sigma`, `_pitch_default` de `py/web_pose.py`, 0 sans profil ; degrés, positif : caméra relevée vers l'avant par
    rapport à la route, comme la réglette de la vue du dessus) : Renault Clio 5 blanche (2025 et 2026) +0,7 ± 0,3°, Renault Captur (bleu et bicolore) +0,2 ± 0,3°. La pente de la route n'est pas lue dans ce cas :
    l'incertitude de tangage reste `UNCALIBRATED` (au moins `pitch_sigma`). Sans profil, rien ne change. Ce tangage n'est **jamais ajouté** à un tangage lu (rangs 1 à 5 :
-   raccords, verticales, clics, LiDAR du rang 4, qui contient déjà le décalage de fixation appris sur la séquence, réglage à la main). Mire des flèches de rabattement thermocollées
+   raccords, verticales, LiDAR du rang 4, qui contient déjà le décalage de fixation appris sur la séquence, réglage à la main). Mire des flèches de rabattement thermocollées
    (27/11/2026, 17 photos de 8 flèches, cote IISR 6,00 m) : avec un tangage lu sur les raccords ou les verticales la flèche sort à 6,00 ± 0,1 m ; sans tangage lu (route seule),
    il manquait +0,7° (+0,65, +0,69, +0,83° sur 3 photos). Ce n'est pas une inclinaison calée : le
    voyant « Inclinaison » reste rouge ou jaune et la ligne d'état dit « roulis par défaut (100 % du dévers + campagne 2025), tangage inconnu » (ou, avec un profil qui donne un tangage, « … tangage +0,7° de la campagne (profil, ±0,3°) » ; ou « … (100 % du dévers) » hors campagne, ou « … de la campagne 2025 seul (dévers
@@ -163,29 +160,12 @@ Quand l'inclinaison change (automatique arrivée, verticales à seuil élargi ar
 la vue du dessus modifié), tout est recalculé : une mesure peut changer d'elle-même une ou
 deux secondes après.
 
-**Calcul automatique écarté** (`Calibration.auto_off`, « Réinitialiser » du panneau « Calage manuel ») : pour une photo, les rangs 3
-(verticales de la photo) et 5 (verticales à seuil élargi) sont sautés, le rang 4 (LiDAR, qui reste valable) puis le roulis par défaut de la campagne 2025
-prennent le relais ; les verticales à la main (rang 2) et la vue du dessus (rang 1) ne changent pas. Gardé avec le calage (`auto_off`,
-liste de photos), repris par l'import et la fusion. Les verticales à la main complètes (au moins deux objets non alignés) passent déjà
-devant le calcul automatique ; une seule verticale le complète (« clics + verticales »).
-
-**Jugement des verticales tracées à la main** (`calibration.vertical_report`, panneau « Calage manuel », docs/GUIDE.md) : un
-écart automatique ne s'applique à aucune mesure, il sert seulement à signaler (et, sur demande, à retirer) les verticales qui
-contredisent les autres. Chaque verticale définit un plan (caméra, pied, sommet) qui doit contenir la verticale vraie ; son écart
-est l'angle entre ce plan et un *consensus* : la meilleure verticale vraie tirée d'une paire de verticales (somme des écarts tronqués
-à 3 × 0,3°), réajustée sur les verticales qui s'y accordent. L'écart à l'inclinaison de toutes les verticales serait trompeur : une
-verticale fausse la tire vers elle et fait paraître fausses les bonnes (essai à 5 verticales dont une de 3° : avec elle, les bonnes
-s'écartent de 1,4 à 2,4° ; avec le consensus, de 0°). Échelle = max(0,3°, 1,4826 × médiane des écarts) ; douteuse au-delà de 2
-échelles, aberrante au-delà de 3 (constantes `JUDGE_FLOOR`, `DOUBT_FACTOR`, `OUTLIER_FACTOR`). Jugement à partir de 3 verticales (la
-plus éloignée seule peut être douteuse), complet à 4 (`JUDGE_MIN`). L'effet d'une verticale est l'angle entre l'inclinaison avec et
-sans elle.
-
 **Confiance de l'inclinaison** (`Calibration.tilt_sources`, `tilt_confidence`, `Calibration.confidence` ; 22/11/2026). Une
-inclinaison n'est sûre que si une source indépendante la retrouve. Seules deux familles le sont : **image** (verticales à la
-main, verticales automatiques, verticales à seuil élargi) et **terrain** (LiDAR HD par le modèle de la séquence, route de la
+inclinaison n'est sûre que si une source indépendante la retrouve. Seules deux familles le sont : **image** (verticales
+automatiques, verticales à seuil élargi) et **terrain** (LiDAR HD par le modèle de la séquence, route de la
 vue du dessus = LiDAR + 1,0 × dévers + défaut de campagne). Le LiDAR brut n'est pas un témoin (sans le décalage de caméra
-appris sur la séquence) ; le roulis par défaut de la campagne 2025 est une constante, pas un témoin (famille « constante » ; « mixte » : clics
-complétés par le terrain, aucun témoin). `tilt_sources(pic, heading)` rend toutes les sources disponibles de la photo (nom,
+appris sur la séquence) ; le roulis par défaut de la campagne 2025 est une constante, pas un témoin (famille « constante » ; « mixte » : tangage lu sur les raccords,
+image et terrain mêlés, aucun témoin). `tilt_sources(pic, heading)` rend toutes les sources disponibles de la photo (nom,
 famille, `up`, `sigma`, tangage et roulis), pas seulement la retenue. Le **LiDAR modèle est calculé sans la photo** (leave-one-out :
 `lidar_model` des autres photos de la séquence) : avec elle, son décalage verticales − LiDAR contiendrait ses propres verticales
 et les redonnerait, sans les vérifier. La route est celle que la vue du dessus annonce (`birdeye_tilt_set`, champ `route`),
@@ -228,14 +208,14 @@ exécuté à l'import du module : une table invalide empêche le chargement. San
 Quatre fiches aujourd'hui, une par véhicule (#75 : la hauteur de la caméra suit le véhicule, pas un montage ; une seule sangle, le
 « dispositif large » du 16/06/2025 était une paire de chaussures calant la sangle, sans effet mesuré sur la hauteur ; étude des véhicules
 du 27/11/2026 : toit au bas des panoramas, reflets dans les vitrines, parallaxe) : `cd21-2025-renault-clio5-blanche` « CD21 2025, Renault Clio 5 blanche »
-(du 01/01 au 23/06/2025, 1,93 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « CD21 2025, Renault Captur bleu »
-(du 24/06 au 09/07/2025, aucune prise de vue le 09/07 ; 2,07 m ±0,04, roulis +1,0° ±1,0, tangage +0,2° ±0,3),
+(du 01/01 au 23/06/2025, 1,90 m ±0,04, roulis +1,0° ±1,0, tangage +0,7° ±0,3), `cd21-2025-renault-captur-bleu` « CD21 2025, Renault Captur bleu »
+(du 24/06 au 09/07/2025, aucune prise de vue le 09/07 ; 2,04 m ±0,04, roulis +1,0° ±1,0, tangage +0,2° ±0,3),
 `cd21-2025-renault-captur-bicolore` « CD21 2025, Renault Captur bicolore (2019) » (du 10/07 au 31/12/2025, mêmes valeurs ; le 10/07/2025, premier jour
 du véhicule, tangage décalé d'environ −0,6° d'après 9 photos de 4 flèches de rabattement, donc incertain ce jour-là, noté dans la
 provenance) et `cd21-2026-renault-clio5-blanche` « CD21 2026, Renault Clio 5 blanche » (du 01/01 au 11/06/2026, fin
-exclue au 12/06 : seul le 11/06/2026 est observé, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 ; 1,93 m ±0,05, roulis +1,0° ±1,0
+exclue au 12/06 : seul le 11/06/2026 est observé, séquence 7d66f208-acb4-46f6-bb23-65d8717557a7 ; 1,90 m ±0,05, roulis +1,0° ±1,0
 repris de 2025, non mesuré en 2026 ; à étendre quand d'autres séquences 2026 seront publiées). Les hauteurs possibles de relevé hors campagne connue (`pose.mounts`) sont les hauteurs distinctes des fiches du producteur
-(1,93 et 2,07 m, sans doublon) ; l'incertitude de la hauteur (`pose.mount_sigma`) est celle de la fiche de la photo (±0,04 m en 2025, ±0,05 m en 2026) ; hors campagne connue, `fleet_height_sigma`, la plus grande des fiches du producteur (±0,05 m).
+(1,90 et 2,04 m, sans doublon ; jusqu'au 10/12/2026, 1,93 et 2,07 m, ramenées aux hauteurs de l'ajustement par fenêtres de la passe de campagne) ; l'incertitude de la hauteur (`pose.mount_sigma`) est celle de la fiche de la photo (±0,04 m en 2025, ±0,05 m en 2026) ; hors campagne connue, `fleet_height_sigma`, la plus grande des fiches du producteur (±0,05 m).
 Fiches par séquence (#77, 09/12/2026) : la caméra étant posée à la main sur le toit (ventouses) et refixée chaque jour, les journées
 des 23/06, 24/06, 10/07 et 11/07/2025 ont chacune une fiche à clé `sequences` (`cd21-seq-AAAA-MM-JJ-véhicule-1`), issue de
 l'ajustement commun des raccords de `tools/ajustement_fenetre.py --by-sequence` : tangage et roulis du jour, hauteur par véhicule (Clio 1,90 m,

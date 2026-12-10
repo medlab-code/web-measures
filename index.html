@@ -35,7 +35,7 @@
 </head>
 <body>
   <!-- Commandes de mesure pilotées par script, jamais affichées : « Mesure » (entrée et sortie de la mesure) et la liste « Mode ». Les boutons de la
-       visionneuse (↕, relevé, calage : src/mesure.js) et celui de la carte (src/resultats.js) les utilisent. Vue du dessus : état de la vue du dessus,
+       visionneuse (↕, relevé : src/mesure.js) et celui de la carte (src/resultats.js) les utilisent. Vue du dessus : état de la vue du dessus,
        allumée par le faucon de la carte ; le fond de carte est dans le panneau du « i » de la carte (src/reglages.js) -->
   <div id="commandes-mesure" hidden>
     <button id="mesure" type="button" aria-pressed="false" disabled
@@ -52,16 +52,13 @@
       <optgroup label="Relevé">
         <option value="releve">Relevé d'objets (couche SIG)</option>
       </optgroup>
-      <optgroup label="Calage des photos">
-        <option value="tilt">Calage : inclinaison (objets verticaux)</option>
-      </optgroup>
     </select>
     <input type="checkbox" id="dessus" hidden disabled aria-hidden="true">
   </div>
   <main>
     <div id="place-vue" hidden></div>
     <section id="vue">
-      <!-- Liseré de la vue (#vue.visee, .prise, .calage) : les clics y font une mesure, la navigation est désactivée -->
+      <!-- Liseré de la vue (#vue.visee, .prise) : les clics y font une mesure, la navigation est désactivée -->
       <p id="invite">Cliquez sur le filaire orange de la carte pour choisir une photo.</p>
       <!-- Largeur, hauteur, relevé : centre de la vue, même cap que le trait de la mini-carte -->
       <div id="axe-vue" hidden></div>
@@ -137,14 +134,6 @@ enregistrée en PNG et copiée dans le presse-papiers">
                   title="Relevé d'objets (couche SIG) : visez l'objet dans la photo, depuis une ou plusieurs photos, puis validez son point ; recliquer pour arrêter">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><path d="M12 7v6M9 10h6"/></svg></button>  <!-- épingle marquée d'une croix -->
         </div>
-        <!-- Calage des verticales (src/calage.js), seul entre deux séparateurs : vert si automatique, jaune si manuel, neutre sinon ; panneau au survol -->
-        <span class="separateur" aria-hidden="true"></span>
-        <div class="outils" role="group" aria-label="Calage de l'inclinaison">
-          <button type="button" id="calage-visionneuse" disabled aria-pressed="false" aria-haspopup="dialog" aria-expanded="false"
-                  aria-controls="calage-panneau" aria-label="Calage de l'inclinaison dans la visionneuse"
-                  title="Calage de l'inclinaison sur des objets verticaux : cliquer pour poser des verticales ; survoler pour le détail">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/></svg></button>  <!-- verticale sur un sol, équerre -->
-        </div>
         <!-- Effacer (↶), refaire (↷), tout effacer (corbeille) (src/mesure.js, grisés par app.js) : toujours là, grisés quand ils n'ont pas d'effet -->
         <span class="separateur" aria-hidden="true"></span>
         <div class="outils" role="group" aria-label="Effacer, refaire, tout effacer">
@@ -167,32 +156,17 @@ enregistrée en PNG et copiée dans le presse-papiers">
         <p id="avis" hidden></p>
       </div>
       </div>
-      <!-- Panneau « Calage manuel » (src/calage.js), sous le bouton de calage : verticales de la photo et verdict de chacune -->
+      <!-- Panneau d'information sur l'inclinaison (src/calage.js), ouvert par un clic sur la fiche d'inclinaison de l'onglet Informations -->
       <div id="calage-panneau" role="dialog" aria-labelledby="calage-titre" hidden>
         <div class="entete">
-          <p id="calage-titre">Calage manuel</p>
-          <button type="button" id="calage-fermer" aria-label="Fermer le panneau du calage manuel" title="Fermer">✕</button>
+          <p id="calage-titre">Inclinaison de la photo</p>
+          <button type="button" id="calage-fermer" aria-label="Fermer le panneau d'information sur l'inclinaison" title="Fermer">✕</button>
         </div>
         <p id="calage-confiance" hidden></p>  <!-- confiance de l'inclinaison retenue (cœur : Calibration.confidence) -->
         <div id="calage-auto-bloc" hidden>
           <p id="calage-auto"></p>
-          <button type="button" id="calage-auto-off" disabled>Réinitialiser</button>
         </div>
         <p id="calage-source" hidden></p>
-        <p id="calage-retenue"></p>
-        <table>
-          <thead><tr><th scope="col" title="Numéro de la verticale, tracé sur la photo">n°</th>
-            <th scope="col" title="Angle du plan de la verticale avec la verticale de la caméra">Angle</th>
-            <th scope="col" title="Écart au consensus des autres verticales">Écart</th>
-            <th scope="col" title="De combien l'inclinaison changerait sans cette verticale">Effet</th>
-            <th scope="col">Verdict</th><th scope="col"><span class="invisible">Retirer</span></th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <p id="calage-note"></p>
-        <div class="boutons">
-          <button type="button" id="calage-ecarter" disabled title="Retire les verticales jugées aberrantes de cette photo">Écarter les aberrantes</button>
-          <button type="button" id="calage-purger" disabled class="destructif" title="Retire toutes les verticales de cette photo">Purger la photo</button>
-        </div>
       </div>
       <div class="bas-vue">  <!-- consigne de mesure au-dessus ; localisation à gauche, lecture de la séquence au centre -->
         <!-- Mesure en cours : consigne courte au-dessus de la rangée du bas (src/mesure.js, showAction) ; le détail est dans l'onglet Informations -->
@@ -253,7 +227,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
              au lancement d'une mesure (src/mesure.js, showAction). Les éléments qui étaient superposés à la visionneuse et à la carte sont ici -->
         <section id="informations" role="tabpanel" aria-labelledby="onglet-informations" hidden>
           <p id="info-repos" class="aide">Aucune mesure en cours : les outils sont dans la barre de la visionneuse.</p>
-          <!-- Action en cours : mesure de hauteur, relevé, calage, ou largeur (src/largeur.js y pose #largeur-lecture) -->
+          <!-- Action en cours : mesure de hauteur, relevé ou largeur (src/largeur.js y pose #largeur-lecture) -->
           <div id="fiche-action" class="fiche-couche active" hidden>
             <div id="entete-etape">
               <span id="icone-action" class="icone-fiche" aria-hidden="true"></span>
@@ -279,9 +253,6 @@ enregistrée en PNG et copiée dans le presse-papiers">
               <!-- Relevé, une seule visée : garder l'objet sur cette photo, précision affichée (App.releve_single) -->
               <button id="garder-seul" type="button" hidden
                       title="Garder l'objet là où la visée touche le sol, sans le trianguler : moins précis">✔ Garder sur cette seule photo</button>
-              <!-- Calage de l'inclinaison : pied et sommet placés, ajustables jusqu'à la validation -->
-              <button id="valider-objet" type="button" hidden
-                      title="Caler l'inclinaison de la photo sur cet objet vertical">✔ Valider l'objet vertical</button>
               <!-- Largeur ou hauteur faite : seuls ses points s'ajustent, jusqu'à une nouvelle mesure ; point de référence validé : autre mesure depuis A, ou autre point de référence -->
               <div id="suite-mesure">
                 <button id="recalculer-reference" type="button" hidden
@@ -363,9 +334,9 @@ enregistrée en PNG et copiée dans le presse-papiers">
                 <p id="chute-progres" hidden><progress id="chute-barre" max="1" aria-label="Avancement du calcul de la hauteur de chute"></progress>
                   <span id="chute-progres-texte" aria-live="polite"></span></p></div>
             </div>
-            <!-- Inclinaison retenue pour la photo (src/calage.js) et rappel quand elle n'est pas calée ; un clic ouvre le panneau du calage -->
+            <!-- Inclinaison retenue pour la photo (src/calage.js) et rappel quand elle n'est pas calée ; un clic ouvre le panneau d'information -->
             <div id="calcul-inclinaison" class="fiche-couche large" role="button" tabindex="0" aria-controls="calage-panneau"
-                 title="Inclinaison totale de la caméra retenue pour cette photo, par rapport à la verticale vraie (source indiquée dessous). Avec la vue du dessus, elle ajoute aux réglettes la pente et le dévers de la route. Un clic ouvre le détail du calage par les verticales.">
+                 title="Inclinaison totale de la caméra retenue pour cette photo, par rapport à la verticale vraie (source indiquée dessous). Avec la vue du dessus, elle ajoute aux réglettes la pente et le dévers de la route. Un clic ouvre le détail de l'inclinaison.">
               <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/></svg></span>
               <div class="nom-couche"><p id="inclinaison-valeur"></p><p id="inclinaison-source"></p><p id="inclinaison-message" hidden></p></div>
             </div>
@@ -723,12 +694,6 @@ enregistrée en PNG et copiée dans le presse-papiers">
                     title="Dossier d'un collègue, ou sauvegarde : vous choisissez ce qui est repris (un dossier peut aussi être glissé sur la page)">Importer un dossier…</button>
           </div>
           <input id="dossier-fichier" type="file" accept=".json" hidden>
-          <h3>Calage manuel</h3>
-          <p class="aide">Verticales tracées à la main sur les photos (inclinaison), gardées dans ce navigateur.</p>
-          <div class="boutons">
-            <button id="calage-purger-tout" type="button" disabled
-                    title="Retire les verticales tracées à la main sur toutes les photos (le calage automatique et les hauteurs de caméra restent)">Purger tout</button>
-          </div>
           <h3>Mesure</h3>
           <div class="reglage-couche reglage-instance">
             <label for="camera" title="Hauteur de caméra saisie à la main (réglage), dernier rang : pour une photo, la hauteur retenue est d'abord calée, puis celle de la monture du véhicule (profil de campagne), puis l'écart RTK − sol LiDAR (borne), enfin ce réglage. Toutes les mesures, le profil en long et l'export prennent cette hauteur. Le champ est grisé quand la photo en a une autre ; l'infobulle du champ donne la hauteur utilisée">Hauteur de caméra (réglage)</label>
@@ -965,15 +930,6 @@ enregistrée en PNG et copiée dans le presse-papiers">
     <form method="dialog">
       <button value="" class="oui">Garder</button>
       <button value="retirer" class="non destructif">Retirer</button>
-    </form>
-  </dialog>
-  <dialog id="purger-calage" class="avertissement">
-    <h2>Purger le calage manuel ?</h2>
-    <p>Les <span></span> tracées à la main sur toutes les photos seront retirées, et les mesures de ces photos
-      recalculées sans elles. Cette action ne peut pas être annulée ; un calage exporté peut être réimporté.</p>
-    <form method="dialog">
-      <button value="" class="oui">Garder</button>
-      <button value="purger" class="non destructif">Purger tout</button>
     </form>
   </dialog>
   <dialog id="vider-releve" class="avertissement">

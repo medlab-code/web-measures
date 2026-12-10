@@ -33,6 +33,9 @@ from web_chutes import _WAY_KINDS, Chutes, _deck_at, platform_slope  # noqa: F40
 from web_largeur import Largeur
 from web_pose import Pose, roulis_vehicule_depuis_camera
 
+# Dit une fois quand un calage enregistré (navigateur, fichier ou dossier importé) contient des verticales tracées à la main
+CALIBRATION_REMOVED = "Calage vertical manuel retiré : verticales enregistrées ignorées."
+
 # Relevé : objet posé sur une seule photo (App.releve_single), si la visée descend assez sous l'horizon
 SINGLE_MIN_ELEV = 2.0  # degrés : objet à 70 m au plus pour une caméra à 2,5 m
 # Objet relevé posé d'un clic sur la mini-carte (App.keep_map) : précision des orthophotos IGN (environ 1 m)
@@ -59,18 +62,6 @@ def _photo_link(photo_id):
         return ""
     site = (host.api_url or "https://api.panoramax.xyz/api").rstrip("/").removesuffix("/api")
     return f"{site}/#focus=pic&pic={photo_id}"
-
-
-def _segment_gap(x, y, x1, y1, x2, y2):
-    """Distance (degrés, plan yaw-pitch, yaw ramené à l'écart le plus court) du point (x, y) au segment (x1, y1)-(x2, y2)."""
-    def wrap(a):
-        return (a + 180) % 360 - 180
-    k = math.cos(math.radians(y))
-    px, py = wrap(x - x1) * k, y - y1
-    sx, sy = wrap(x2 - x1) * k, y2 - y1
-    length2 = sx * sx + sy * sy
-    t = 0.0 if length2 == 0 else max(0.0, min(1.0, (px * sx + py * sy) / length2))
-    return math.hypot(px - t * sx, py - t * sy)
 
 
 class WebItem:
@@ -183,13 +174,6 @@ class App(session.Session):
         self.triangulator.new_item = self._new_rays
         self.photo_filter = filters.PhotoFilter()
         self.aim_frame = False  # photo affichée pas encore tournée vers le point à viser (take_aim_frame)
-        # Calage de l'inclinaison : pied et sommet de l'objet vertical cliqués, gardés ici jusqu'à
-        # « Valider l'objet vertical » (le cœur cale dès le second clic, sans laisser les voir ni
-        # les déplacer) ; indice de la croix sélectionnée pour être déplacée, ou None
-        self.tilt_clicks, self.tilt_sel = [], None
-        # Panneau « Calage manuel » (src/calage.js) : ouvert (verticales de la photo tracées, numérotées), verticale choisie
-        # ou survolée dans sa liste (numéros à partir de 0, de la photo calage_pic)
-        self.calage_open, self.calage_pic, self.calage_sel, self.calage_hover = False, None, None, None
         # Longueurs mesurées sur la vue du dessus (src/dessus.js), mode « carte » : rien à viser dans la photo
         # Longueurs et surfaces de la carte : {"ends": [[lon, lat], …] (2 points ; une surface : son contour ouvert),
         # "valeur_m" (une surface : son périmètre), "incert_m", "photos", "commentaire", "surface_m2" (surfaces seules)}
@@ -236,9 +220,7 @@ class App(session.Session):
         return self.status()
 
     def state(self):
-        placed = self._tilt_pending() and len(self.tilt_clicks) == 2
-        # tilt_placed : pied et sommet placés (bouton montré) ; tilt_ready : et l'objet serait accepté (bouton actif)
-        out = dict(super().state(), tilt_placed=placed, tilt_ready=placed and self._tilt_problem() is None)
+        out = dict(super().state())
         out["tilt_reason"] = self.pose._tilt_reason()
         out["height"] = self._height_card()
         # Effacer, Refaire, Tout effacer : grisés quand ils n'auraient pas d'effet
@@ -420,12 +402,10 @@ class App(session.Session):
 
     def pick_points(self):
         """JSON [[cap, élévation]] (radians, repère de la photo) des croix qu'un clic sélectionnerait dans le mode en cours :
-        celles que cherche _nearest (hauteurs et point de référence), ou celles du calage de l'inclinaison. La
+        celles que cherche _nearest (hauteurs et point de référence). La
         page les teste en pixels (on_cross) : une croix d'un autre mode ou de visée ne compte pas."""
         if not (self.active and self.item) or self._aiming():
             return "[]"
-        if self.mode == "tilt":
-            return json.dumps([list(c["pos"][:2]) for c in self.tilt_clicks if self._tilt_pending()])
         self._picks, probe = [], {"raw": [0.0, 0.0]}
         try:
             if self.mode == "height":
@@ -497,10 +477,6 @@ class App(session.Session):
             lines = [self._epipolar_mark(s)["points"] for s in self.triangulator.sightings if s["pic"] != pic]
             marks = [{"points": [[p["yaw"], p["pitch"], False] for p in pts], "label": "", "guide": True,
                       "epipolar": True} for pts in lines if pts] + marks
-        marks += self._calage_marks()
-        if self._tilt_pending():  # objet vertical en cours (croix et trait du calage), effacé une fois validé
-            marks.append({"points": [c["pos"] + [k == self.tilt_sel] for k, c in enumerate(self.tilt_clicks)],
-                          "label": "", "calage": True})
         return json.dumps(marks)
 
     def focus(self):
@@ -705,8 +681,8 @@ class App(session.Session):
 
     def _no_auto_tilt(self):
         """Hauteur et relevé d'objets : l'inclinaison automatique de la photo n'est plus lancée d'elle-même (ni à
-        l'activation de « Mesure », ni au clic). Elle reste à la demande : mode « Calage vertical » (clic ou activation),
-        vue du dessus, largeur dans la visionneuse ; une fois calculée, ces modes l'utilisent. Sans elle, l'ordre de
+        l'activation de « Mesure », ni au clic). Elle reste à la demande : vue du dessus, largeur dans la
+        visionneuse ; une fois calculée, ces modes l'utilisent. Sans elle, l'ordre de
         Calibration.tilt continue par les autres sources (vue du dessus, tangage des raccords, seuil élargi, route et
         profil de campagne), puis rien (UNCALIBRATED, ±2°)."""
         return self.releve or self.mode == "height"
@@ -807,7 +783,6 @@ class App(session.Session):
         views, named = {p[2]["nom"]: self.point_views.get(p[2]["nom"], {}) for p in kept}, self.named
         super().clear_all()
         self.map_lengths = []
-        self.tilt_clicks, self.tilt_sel = [], None  # objet vertical en cours (calages validés : gardés)
         if kept:
             self.points, self.point_views, self.named = kept, views, named
         return self.status()
@@ -843,36 +818,19 @@ class App(session.Session):
     def take_bridge_alert(self):
         return json.dumps(super().take_bridge_alert())
 
-    # Panneau « Calage manuel » : jugement des verticales de la photo (calibration.vertical_report) --------------------
-    CALAGE_PICK = 1.5  # degrés : clic dans la photo à moins de cette distance d'une verticale = la choisir dans le panneau
-    CALAGE_COLORS: ClassVar[dict] = {"bon": "#8ee8ff", "douteux": "#ffb74d", "aberrante": "#ff5252", None: "#8ee8ff"}
-
+    # Fiche et panneau d'information sur l'inclinaison de la photo (src/calage.js) ------------------------------
     def _calage_pic(self):
         return (self.item or {}).get("id")
 
-    def _calage_report(self):
-        pic = self._calage_pic()
-        return self.calibration.vertical_report(pic, self._heading()) if pic else None
-
-    def calage_manuel(self):
-        """JSON du calage de la photo affichée, pour le voyant et le panneau : manual (verticales tracées à la main : count, tilt,
-        toward, sigma, partial, pitch, roll, scale, rows (angle, deviation, effect, verdict), outliers, doubtful ; null sans
-        verticale), retained (inclinaison retenue par Calibration.tilt : source, sigma, pitch, roll ; null sans inclinaison) et auto
-        (calcul automatique par les verticales de la photo : available, off (écarté par l'utilisateur), count (null au seuil élargi),
+    def calage_info(self):
+        """JSON de l'inclinaison de la photo affichée, pour la fiche et le panneau d'information : retained (inclinaison retenue par Calibration.tilt : source, sigma, pitch, roll ; null sans inclinaison) et auto
+        (calcul automatique par les verticales de la photo : available, count (null au seuil élargi),
         loose, et sa propre inclinaison : pitch, roll, sigma, segments, et les indicateurs de qualité edges, gap, sigma_pitch, sigma_roll, fragile, fragile_reason : null sur les anciennes entrées) et confidence (confiance de l'inclinaison retenue, voir
         tilt_confidence_of ; null sans inclinaison), roll_label et profile (profil de campagne de la photo affichée : id, label, first, end, method, provenance ; null sans profil)."""
         pic = self._calage_pic()
-        out = {"manual": None, "retained": None, "confidence": None, "roll_label": self.pose._roll_label(self.item), "pitch_label": self.pose._pitch_label(self.item), "profile": self.pose._profile_info(self.item), "auto": {"available": False, "off": False, "count": None, "loose": False}}
+        out = {"retained": None, "confidence": None, "roll_label": self.pose._roll_label(self.item), "pitch_label": self.pose._pitch_label(self.item), "profile": self.pose._profile_info(self.item), "auto": {"available": False, "count": None, "loose": False}}
         if not pic:
             return json.dumps(out)
-        report = self._calage_report()
-        if report is not None:
-            tilt, rows = report["tilt"], report["rows"]
-            out["manual"] = {
-                "count": report["count"], "tilt": tilt["tilt"], "toward": tilt["toward"], "sigma": tilt["sigma"],
-                "partial": tilt["partial"], "pitch": report["pitch"], "roll": roulis_vehicule_depuis_camera(report["roll"]), "scale": report["scale"],
-                "rows": rows, "outliers": report["outliers"],
-                "doubtful": [i for i, r in enumerate(rows) if r["verdict"] == "douteux"]}
         got = self.calibration.tilt(pic)
         if got:
             pitch, roll = calibration.tilt_components(got["up"], self._heading())
@@ -882,7 +840,7 @@ class App(session.Session):
         entry = self.calibration.auto.get(pic) or {}
         found = entry.get("verticals")
         loose = self.pose.birdeye_loose.get(pic)
-        out["auto"] = {"available": bool(found or loose), "off": pic in self.calibration.auto_off,
+        out["auto"] = {"available": bool(found or loose),
                        "count": found["count"] if found else None, "loose": not found and bool(loose)}
         own = found or loose  # sa propre inclinaison, retenue ou non
         if own:
@@ -891,118 +849,6 @@ class App(session.Session):
                                **{k: own.get(k) for k in ("edges", "gap", "sigma_pitch", "sigma_roll", "fragile", "fragile_reason")})
             out["auto"]["segments"] = own.get("count")
         return json.dumps(out)
-
-    def calage_auto_off(self, off):
-        """« Réinitialiser » (off vrai) : le calcul automatique par les verticales est ignoré pour la photo, l'inclinaison passe à la
-        source suivante ; « Rétablir le calcul automatique » (off faux)."""
-        pic = self._calage_pic()
-        if not pic:
-            return self.status()
-        self.calibration.set_auto_off(pic, off)
-        self._calibration_changed({pic})
-        self.message = "Calcul automatique des verticales {}.".format("ignoré pour cette photo" if off else "rétabli")
-        return self.status()
-
-    def calage_panel(self, opened, select=None, hover=None):
-        """Panneau ouvert ou fermé ; select : verticale choisie (None : aucune), hover : verticale survolée dans la liste."""
-        self.calage_open = bool(opened)
-        self.calage_pic = self._calage_pic()
-        self.calage_sel = None if select is None or select < 0 else int(select)
-        self.calage_hover = None if hover is None or hover < 0 else int(hover)
-        return self.status()
-
-    def calage_pick(self, yaw, pitch):
-        """Numéro (à partir de 0) de la verticale de la photo la plus proche du clic (yaw, pitch en radians, repère de la
-        photo) à CALAGE_PICK° au plus, sinon -1."""
-        best, here = -1, math.inf
-        for k, points in enumerate(self._calage_lines()):
-            for (y1, p1), (y2, p2) in itertools.pairwise(points):
-                d = _segment_gap(math.degrees(yaw), math.degrees(pitch), math.degrees(y1), math.degrees(p1),
-                                 math.degrees(y2), math.degrees(p2))
-                if d < here:
-                    best, here = k, d
-        return best if here <= self.CALAGE_PICK else -1
-
-    def calage_remove(self, index):
-        """Retire la verticale n° index de la photo : inclinaison et ce qui en dépend recalculés."""
-        return self._calage_remove([int(index)], f"Verticale {int(index) + 1} retirée.")
-
-    def calage_drop_outliers(self):
-        """Retire les verticales jugées aberrantes de la photo."""
-        report = self._calage_report()
-        found = report["outliers"] if report else []
-        if not found:
-            return self.status()
-        return self._calage_remove(found, "{} verticale{} aberrante{} retirée{}.".format(
-            len(found), *(("s",) * 3 if len(found) > 1 else ("",) * 3)))
-
-    def calage_purge_photo(self):
-        """Retire toutes les verticales de la photo (comme ↶ en mode calage)."""
-        pic = self._calage_pic()
-        return self._calage_remove(list(range(len(self.calibration.verticals.get(pic, [])))), "Calage manuel de la photo retiré.")
-
-    def calage_purge_all(self):
-        """Retire les verticales de toutes les photos (confirmé par la page)."""
-        count = self.calibration.clear_all_tilts()
-        self.calage_sel = self.calage_hover = None
-        if count:
-            self._calibration_changed()
-            self.message = "Calage manuel de toutes les photos retiré ({} verticale{}).".format(count, "s" if count > 1 else "")
-        return self.status()
-
-    def _calage_remove(self, indices, message):
-        pic = self._calage_pic()
-        if not pic or not indices:
-            return self.status()
-        try:
-            self.calibration.remove_verticals(pic, indices)
-        except calibration.CalibrationError as exc:
-            self.message = f"Verticale non retirée : {exc}"
-            return self.status()
-        self.calage_sel = self.calage_hover = None
-        self._calibration_changed({pic})
-        self.message = message
-        return self.status()
-
-    def _calage_lines(self):
-        """Verticales de la photo affichée tracées dans son repère : une liste de points (yaw, pitch en radians) par
-        verticale, sur l'arc de grand cercle du pied au sommet cliqués (directions brutes)."""
-        pic = self._calage_pic()
-        if not pic or not self.item:
-            return []
-        heading, lines = self._heading(), []
-        for bottom, top in self.calibration.verticals.get(pic, []):
-            a, b, points = calibration.vector(*bottom), calibration.vector(*top), []
-            for k in range(13):
-                t = k / 12
-                yaw, elev = calibration.angles(calibration._unit(tuple(a[i] * (1 - t) + b[i] * t for i in range(3))))
-                points.append((math.radians((yaw - heading + 540) % 360 - 180), math.radians(elev)))
-            lines.append(points)
-        return lines
-
-    def _calage_marks(self):
-        """Traits des verticales de la photo, numérotés, tant que le panneau est ouvert : couleur du verdict, plus épais
-        pour la verticale choisie ou survolée."""
-        if not self.calage_open or not self.item:
-            return []
-        report = self._calage_report()
-        if report is None:
-            return []
-        same = self.calage_pic == self._calage_pic()
-        marks = []
-        for k, points in enumerate(self._calage_lines()):
-            on = same and k in (self.calage_sel, self.calage_hover)
-            marks.append({"points": [[y, p, False] for y, p in points], "label": str(k + 1), "beside": True,
-                          "trace": self.CALAGE_COLORS.get(report["rows"][k]["verdict"]), "sel": on})
-        return marks
-
-    # Calage de l'inclinaison : objet vertical validé par un bouton -----------------------------
-    TILT_NEAR = 1.5  # degrés : clic sur une croix de l'objet en cours (sélection pour la déplacer)
-
-    def _tilt_pending(self):
-        """Objet vertical en cours sur la photo affichée (calage de l'inclinaison)."""
-        return bool(self.active and self.mode == "tilt" and self.item and self.tilt_clicks
-                    and self.tilt_clicks[0]["pic"] == self.item.get("id"))
 
     def status(self):
         text = super().status()
@@ -1187,79 +1033,16 @@ class App(session.Session):
                 # sur l'axe : le point ramené tomberait près d'eux)
                 yaw, pitch = _on_axis(axis, yaw, pitch)
                 self.cross_hit = False
-        if not (self.active and self.mode == "tilt" and self.item):
-            return super().click(yaw, pitch)
-        self._check_tilt()
-        raw_yaw = (math.degrees(yaw) + self._heading()) % 360
-        click = tools.photo_click(self.item, raw_yaw, math.degrees(pitch), self.calibration, self.quality, [yaw, pitch])
-        if click is None:
-            self.message = "Position de la photo inconnue."
-            return self.status()
-        self.message = ""
-        if not self._tilt_pending():
-            self.tilt_clicks, self.tilt_sel = [], None  # le sommet doit être sur la même photo que le pied
-        if self.tilt_sel is not None:  # croix sélectionnée : nouvelle position
-            self.tilt_clicks[self.tilt_sel], self.tilt_sel = click, None
-            return self.status()
-        reach = self.TILT_NEAR if self.cross_hit is None else self.CROSS_REACH if self.cross_hit else 0.0
-        gaps = [(math.hypot(math.degrees(c["pos"][0] - yaw), math.degrees(c["pos"][1] - pitch)), k)
-                for k, c in enumerate(self.tilt_clicks)]
-        near = [k for d, k in sorted(gaps) if d < reach]
-        if near:
-            self.tilt_sel = near[0]
-        elif len(self.tilt_clicks) < 2:
-            self.tilt_clicks.append(click)
-        else:
-            self.message = ("Pied et sommet déjà placés : cliquez une de leurs croix pour la déplacer, puis "
-                            "« ✔ Valider l'objet vertical » (« Effacer » retire son dernier clic).")
-        return self.status()
-
-    def _tilt_problem(self):
-        """Raison du refus de l'objet vertical en cours (pied et sommet placés), ou None : même règle que la
-        validation, sur les mêmes coordonnées (c["raw"])."""
-        if len(self.tilt_clicks) != 2:
-            return None
-        bottom, top = (tuple(c["raw"]) for c in self.tilt_clicks)
-        return calibration.vertical_problem(bottom, top)
-
-    def validate_tilt(self):
-        """« Valider l'objet vertical » : le pied et le sommet cliqués calent l'inclinaison de la photo.
-        Un objet refusé (voir _tilt_problem) garde ses clics et pose le refus (bulle de la page)."""
-        self.refusal = None
-        if self._tilt_pending() and len(self.tilt_clicks) == 2:
-            if self._tilt_problem() is not None:
-                self.refusal = True
-                return self.status()
-            clicks, self.tilt_clicks, self.tilt_sel = self.tilt_clicks, [], None
-            for c in clicks:
-                self.calibrator.add_click(c)
-            self._after_calibration(self.calibrator)
-            self.refusal = bool(self.calibrator.error)
-        return self.status()
-
-    def _calibration_text(self):
-        if not self._tilt_pending():
-            return super()._calibration_text()
-        n = len(self.calibration.verticals.get(self.item.get("id"), [])) + 1
-        if self.tilt_sel is not None:
-            return f"{'Pied' if self.tilt_sel == 0 else 'Sommet'} de l'objet {n} sélectionné : cliquez sa position exacte."
-        if len(self.tilt_clicks) == 1:
-            return (f"Calage de l'inclinaison, objet {n} : cliquez maintenant son sommet, le plus haut possible sur "
-                    "la même verticale (zoomez pour être précis).")
-        problem = self._tilt_problem()
-        if problem:
-            return f"Objet {n} : {problem}"
-        return (f"Objet {n} : pied et sommet placés. Pour en déplacer un, cliquez sa croix puis sa position exacte ; "
-                "sinon « ✔ Valider l'objet vertical ».")
+        return super().click(yaw, pitch)
 
     # État remis par Ctrl+Y : listes copiées (les objets gardés tels quels : « Effacer » ne fait que
-    # les retirer), sauf le calage du cap et de la position (CalibrationTool), non rétabli
+    # les retirer), 
     REDO_ATTRS = ("points", "named", "point_views", "ref_point", "measure_done",
-                  "ref_sel", "tilt_clicks", "tilt_sel", "map_lengths")
+                  "ref_sel", "map_lengths")
 
     def _snapshot(self):
         snap = {k: getattr(self, k, None) for k in self.REDO_ATTRS}
-        for k in ("points", "tilt_clicks", "map_lengths"):
+        for k in ("points", "map_lengths"):
             snap[k] = list(snap[k])
         snap["point_views"] = dict(snap["point_views"])
         tool = self.tool
@@ -1271,7 +1054,7 @@ class App(session.Session):
         rend Ctrl+Y sans objet."""
         tool, current = self.tool, self.tool.current
         return (len(self.points), len(tool.done), id(current), len(current.clicks) if current else 0,
-                len(self.triangulator.sightings), id(self.ref_point), len(self.tilt_clicks), self.mode,
+                len(self.triangulator.sightings), id(self.ref_point), self.mode,
                 self.measure_done, len(self.map_lengths))
 
     def redo(self):
@@ -1300,7 +1083,7 @@ class App(session.Session):
 
     def undo(self):
         before = self._redo_state()
-        snap = None if self.active and self._active() is self.calibrator else self._snapshot()
+        snap = self._snapshot()
         stack = self.redo_stack if self.redo_key == before else []
         text = self._undo()
         if snap is not None and self._redo_state() != before:  # quelque chose a été retiré
@@ -1314,9 +1097,6 @@ class App(session.Session):
             return bool(self.map_lengths)
         if self.nose_tool and self._last_nose_width() is not None:  # largeur de la visionneuse validée
             return True
-        if self.mode == "tilt":  # objet vertical en cours, ou inclinaison calée à la main de la photo
-            pic = (self.item or {}).get("id")
-            return bool(self._tilt_pending() or self.calibrator.clicks or (pic and pic in self.calibration.verticals))
         tool = self.tool
         if self.triangulator.sightings or self.ref_sel \
                 or tool.selected is not None or (tool.current is not None and tool.current.clicks):
@@ -1327,10 +1107,10 @@ class App(session.Session):
         """« Tout effacer » aurait-il un effet ? Hors du mode relevé, les objets relevés restent : ils ne comptent pas."""
         points = self.points if self.releve else [p for p in self.points if "releve" not in p[2]]
         return bool(points or self.map_lengths or self.tool.measures() or self.triangulator.sightings
-                    or self.ref_point is not None or self.tilt_clicks or self.calibrator.clicks)
+                    or self.ref_point is not None)
 
     def _undo(self):
-        """« Effacer » et Ctrl+Z : annule le dernier geste. Visées : la dernière seule ; objet vertical du calage : son dernier clic ; sinon comme Session.clear
+        """« Effacer » et Ctrl+Z : annule le dernier geste. Visées : la dernière seule ; sinon comme Session.clear
         (sélection, mesure en cours, puis dernier point posé)."""
         if self.map_mode:
             if self.map_lengths:
@@ -1340,11 +1120,6 @@ class App(session.Session):
         if self.nose_tool and self._last_nose_width() is not None:  # largeur de la visionneuse : la dernière validée
             del self.map_lengths[self._last_nose_width()]
             self.message = "Dernière largeur validée annulée."
-            return self.status()
-        if self._tilt_pending() and self.tilt_clicks:
-            self.tilt_clicks.pop()
-            self.tilt_sel = None
-            self.message = "Dernier clic de l'objet vertical annulé."
             return self.status()
         sightings = self.triangulator.sightings
         if self.active and self._active() is self.triangulator and sightings:
@@ -1357,17 +1132,8 @@ class App(session.Session):
             return self.status()
         return self.clear()
 
-    def clear(self):
-        if self._tilt_pending():
-            self.tilt_clicks, self.tilt_sel = [], None
-            self.message = "Objet vertical abandonné."
-            return self.status()
-        return super().clear()
-
-
     def set_mode(self, mode):
         self._drop_pending()  # autre outil : la hauteur non validée est abandonnée
-        self.tilt_clicks, self.tilt_sel = [], None
         self.releve = mode == "releve"
         self.map_mode = mode == "carte"  # mesure sur la carte : le cœur reste en mode « tri », inactif
         return super().set_mode("tri" if self.releve or self.map_mode else mode)
@@ -1556,6 +1322,11 @@ class App(session.Session):
             return False
         self.calibration.load(data)
         return True
+
+    def calibration_ignored(self):
+        """Texte à dire après load_calibration ou merge_calibration quand le calage lu contenait des verticales tracées à la main
+        (calage vertical manuel retiré le 10/12/2026 : ignorées, sans migration) ; "" sinon."""
+        return CALIBRATION_REMOVED if self.calibration.ignored_verticals else ""
 
     def merge_calibration(self, text):
         """Calage d'un fichier : complète celui en mémoire. Retourne le nombre de photos ou

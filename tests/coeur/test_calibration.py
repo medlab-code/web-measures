@@ -30,14 +30,11 @@ def seen(up, yaw, elev):
     return calibration.angles(tuple(v[i] * c + kxv[i] * s + k[i] * kv * (1 - c) for i in range(3)))
 
 
-def vertical_object(up, yaw, dist, height=6.0, camera=2.0):
-    """Clics (pied, sommet) vus par la caméra inclinée sur un objet vertical."""
-    return (seen(up, yaw, math.degrees(math.atan2(-camera, dist))),
-            seen(up, yaw, math.degrees(math.atan2(height - camera, dist))))
-
-
-def angle_between(a, b):
-    return math.degrees(math.acos(min(1.0, calibration._dot(a, b))))
+def set_tilt(cal, pic, up, sigma=0.2, sequence="s"):
+    """Donne à la photo l'inclinaison `up` par le calcul automatique des verticales de sa fiche (Calibration.auto) : la seule
+    source de la photo qui s'enregistre, depuis le retrait du calage vertical manuel (10/12/2026)."""
+    cal.set_auto(pic, calibration._auto_entry({"sequence": sequence, "heading": 0.0, "lidar": None,
+                                               "verticals": {"up": list(up), "count": 6, "sigma": sigma}}))
 
 
 class Vectors(unittest.TestCase):
@@ -73,37 +70,6 @@ class Vectors(unittest.TestCase):
                 self.assertAlmostEqual(sum(m[i][k] * inv[k][j] for k in range(3)), float(i == j))
 
 
-class Tilt(unittest.TestCase):
-    # tilt_from_verticals amortit légèrement le calcul (1e-6) : quelques millionièmes de degré d'écart
-    def test_two_objects(self):
-        up = tilted_up(2.5, 70.0)
-        result = calibration.tilt_from_verticals([vertical_object(up, 10, 8), vertical_object(up, 100, 12)])
-        self.assertLess(angle_between(result["up"], up), 1e-4)
-        self.assertAlmostEqual(result["tilt"], 2.5, places=4)
-        self.assertAlmostEqual(result["toward"], 70.0, places=4)
-        self.assertFalse(result["partial"])
-        self.assertLess(result["residual"], 1e-4)
-
-    def test_one_object_is_partial(self):
-        up = tilted_up(2.0, 0.0)
-        result = calibration.tilt_from_verticals([vertical_object(up, 90, 10)])
-        self.assertTrue(result["partial"])
-        self.assertIsNone(result["residual"])
-        # Un objet à l'est corrige la pente vue de côté dans sa direction (nord-sud), ici toute l'inclinaison
-        self.assertAlmostEqual(result["tilt"], 2.0, places=4)
-
-    def test_errors(self):
-        up = (0.0, 0.0, 1.0)
-        bottom, top = vertical_object(up, 0, 10)
-        with self.assertRaises(CalibrationError):  # sommet avant le pied
-            calibration.tilt_from_verticals([(top, bottom)])
-        with self.assertRaises(CalibrationError):  # pied et sommet sur deux objets différents
-            calibration.tilt_from_verticals([(bottom, (top[0] + 60, top[1]))])
-        far = tilted_up(15.0, 0.0)
-        with self.assertRaises(CalibrationError):  # inclinaison invraisemblable
-            calibration.tilt_from_verticals([vertical_object(far, 10, 8), vertical_object(far, 100, 8)])
-
-
 class RollShare(unittest.TestCase):
     """Part du dévers prise en roulis : 1,0 depuis le 10/12/2026 (mesure sur 236 fenêtres de la campagne 2025 ; 0,7 avant)."""
 
@@ -122,7 +88,7 @@ class RollShare(unittest.TestCase):
 
 
 class TiltOrder(unittest.TestCase):
-    """Calibration.tilt : un seul ordre de priorité (réglage de la vue du dessus, clics, verticales, LiDAR, verticales à seuil
+    """Calibration.tilt : un seul ordre de priorité (réglage de la vue du dessus, verticales, LiDAR, verticales à seuil
     élargi, roulis par défaut de la campagne seul, rien), les sources de l'hôte rangées par ses crochets ground_tilt, loose_tilt, campaign_tilt."""
 
     def setUp(self):
@@ -134,7 +100,6 @@ class TiltOrder(unittest.TestCase):
         for hook, (source, sigma) in self.hosts.items():
             extra = {"fallback": True} if hook == "campaign_tilt" else {}
             setattr(self.cal, hook, lambda pic, a=source, b=sigma, e=extra: calibration.tilt_entry(tilted_up(3.0, 90.0), b, a, **e))
-        self.two_objects = [vertical_object(tilted_up(1.0, 90.0), 10, 8), vertical_object(tilted_up(1.0, 90.0), 100, 12)]
 
     def source(self, photo_only=False):
         return (self.cal.tilt("p", photo_only=photo_only) or {}).get("source")
@@ -143,11 +108,7 @@ class TiltOrder(unittest.TestCase):
         cal = self.cal
         self.assertEqual(self.source(), "vue du dessus")  # 1
         cal.ground_tilt = None
-        for bottom, top in self.two_objects:
-            cal.add_vertical("p", bottom, top)
-        self.assertEqual(self.source(), "clics")  # 2
-        cal.clear_tilt("p")
-        self.assertEqual(self.source(), "verticales")  # 3
+        self.assertEqual(self.source(), "verticales")  # 3 (le rang 2, verticales à la main, est retiré)
         cal.auto_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.5, "lidar")
         self.assertEqual(self.source(), "lidar")  # 4
         cal.auto_tilt = lambda pic: None
@@ -159,8 +120,8 @@ class TiltOrder(unittest.TestCase):
         self.assertIsNone(cal.tilt("p"))  # 7
 
     def test_seam_rank(self):
-        """Rang 3 bis (tangage lu sur les raccords, hôte `seam_tilt`) : devant le LiDAR (4) et tout ce qui suit, derrière les clics et les
-        verticales de la photo, absent de photo_only ; un objet cliqué est complété par lui."""
+        """Rang 3 bis (tangage lu sur les raccords, hôte `seam_tilt`) : devant le LiDAR (4) et tout ce qui suit, derrière les
+        verticales de la photo, absent de photo_only."""
         cal = self.cal
         cal.seam_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.2, "tangage lu sur les raccords")
         cal.ground_tilt = None
@@ -173,117 +134,13 @@ class TiltOrder(unittest.TestCase):
         self.assertEqual(self.source(), "tangage lu sur les raccords")
         cal.seam_tilt = lambda pic: None  # pas de lecture : l'ordre d'avant
         self.assertEqual(self.source(), "verticales (seuil élargi)")
-        cal.seam_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.2, "tangage lu sur les raccords")
-        cal.add_vertical("p", *vertical_object(tilted_up(1.0, 90.0), 10, 8))
-        self.assertEqual(self.source(), "clics + tangage lu sur les raccords")
         self.assertEqual(calibration.tilt_family("tangage lu sur les raccords"), "mixte")
         self.assertEqual(calibration.tilt_family("route (LiDAR HD) + profil"), "constante")
-
-    def test_one_object_completed_by_next_source(self):
-        cal = self.cal
-        cal.ground_tilt = None
-        cal.add_vertical("p", *self.two_objects[0])
-        self.assertEqual(self.source(), "clics + verticales")
-        cal.auto.clear()
-        self.assertEqual(self.source(), "clics + verticales (seuil élargi)")  # a priori : la suite de la liste
-        cal.loose_tilt = cal.campaign_tilt = None
-        self.assertEqual(self.source(), "clics")  # seul, comme avant
 
     def test_photo_only_ignores_host_sources(self):
         self.assertEqual(self.source(photo_only=True), "verticales")
         self.cal.auto.clear()
         self.assertIsNone(self.cal.tilt("p", photo_only=True))
-
-
-class VerticalReport(unittest.TestCase):
-    """Jugement des verticales tracées à la main, retrait d'une verticale, purge."""
-    UP = tilted_up(1.5, 20.0)
-    YAWS = (0, 70, 140, 210, 280)
-
-    def good(self, n):
-        return [vertical_object(self.UP, y, 8 + 2 * k) for k, y in enumerate(self.YAWS[:n])]
-
-    def bad(self, extra=3.0):
-        """Verticale tracée avec une erreur de `extra`° sur le sommet."""
-        pied, sommet = vertical_object(self.UP, 35, 9)
-        return (pied, (sommet[0] + extra, sommet[1]))
-
-    def test_consistent_verticals_are_good(self):
-        report = calibration.vertical_report(self.good(5), 90.0)
-        self.assertEqual([r["verdict"] for r in report["rows"]], ["bon"] * 5)
-        self.assertEqual(report["outliers"], [])
-        self.assertAlmostEqual(report["tilt"]["tilt"], 1.5, delta=0.01)
-
-    def test_outlier_is_found(self):
-        report = calibration.vertical_report(self.good(4) + [self.bad()], 90.0)
-        self.assertEqual(report["outliers"], [4])
-        self.assertEqual(report["rows"][4]["verdict"], "aberrante")
-        self.assertGreater(report["rows"][4]["effect"], 0.1)  # la retirer change l'inclinaison
-
-    def test_removing_outlier_restores_tilt(self):
-        cal = calibration.Calibration()
-        for v in self.good(4) + [self.bad()]:
-            cal.add_vertical("p", *v)
-        self.assertGreater(angle_between(cal.tilt("p")["up"], self.UP), 0.1)
-        self.assertEqual(cal.remove_verticals("p", cal.vertical_report("p")["outliers"]), 1)
-        self.assertEqual(len(cal.verticals["p"]), 4)
-        self.assertLess(angle_between(cal.tilt("p")["up"], self.UP), 0.01)
-
-    def test_too_few_verticals_not_judged(self):
-        report = calibration.vertical_report(self.good(2), None)
-        self.assertEqual([r["verdict"] for r in report["rows"]], [None, None])
-        self.assertIsNone(report["pitch"])
-        three = calibration.vertical_report(self.good(2) + [self.bad()], None)
-        self.assertNotIn("aberrante", [r["verdict"] for r in three["rows"]])  # à 3, jamais aberrante
-
-    def test_remove_last_clears_tilt(self):
-        cal = calibration.Calibration()
-        cal.add_vertical("p", *self.good(1)[0])
-        cal.remove_verticals("p", [0])
-        self.assertNotIn("p", cal.verticals)
-        self.assertIsNone(cal.tilt("p"))
-        self.assertIsNone(cal.vertical_report("p"))
-
-    def test_clear_all_tilts(self):
-        cal = calibration.Calibration()
-        cal.add_vertical("p", *self.good(1)[0])
-        cal.add_vertical("q", *self.good(2)[1])
-        self.assertEqual(cal.clear_all_tilts(), 2)
-        self.assertEqual(cal.verticals, {})
-        self.assertIsNone(cal.tilt("q"))
-
-
-class AutoOff(unittest.TestCase):
-    """Calcul automatique par les verticales écarté pour une photo (set_auto_off) : la source suivante de l'ordre prend le relais."""
-    UP = tilted_up(1.5, 20.0)
-
-    def setUp(self):
-        self.cal = cal = calibration.Calibration()
-        cal.auto["p"] = {"sequence": "s", "heading": 0.0, "verticals": {"up": list(self.UP), "count": 6, "sigma": 0.2}, "lidar": None}
-        cal.loose_tilt = lambda pic: calibration.tilt_entry(tilted_up(2.0, 0.0), 0.5, "verticales (seuil élargi)")
-        cal.campaign_tilt = lambda pic: calibration.tilt_entry(tilted_up(1.0, 90.0), 2.0, "roulis de campagne", fallback=True)
-
-    def test_off_skips_verticals_and_loose(self):
-        self.assertEqual(self.cal.tilt("p")["source"], "verticales")
-        self.cal.set_auto_off("p", True)
-        self.assertEqual(self.cal.tilt("p")["source"], "roulis de campagne")  # ni verticales (3) ni seuil élargi (5)
-        self.cal.auto["p"]["verticals"] = None
-        self.assertEqual(self.cal.tilt("p")["source"], "roulis de campagne")
-        self.cal.set_auto_off("p", False)
-        self.assertEqual(self.cal.tilt("p")["source"], "verticales (seuil élargi)")
-
-    def test_manual_still_wins_and_saved(self):
-        self.cal.add_vertical("p", *vertical_object(self.UP, 0, 8))
-        self.cal.add_vertical("p", *vertical_object(self.UP, 90, 8))
-        self.assertEqual(self.cal.tilt("p")["source"], "clics")  # deux verticales à la main : devant l'automatique
-        self.cal.set_auto_off("p", True)
-        other = calibration.Calibration()
-        other.load(self.cal.to_dict())
-        self.assertEqual(other.auto_off, {"p"})
-        other.set_auto_off("p", False)
-        merged = calibration.Calibration()
-        merged.merge(self.cal.to_dict())
-        self.assertEqual(merged.auto_off, {"p"})
 
 
 class CameraHeight(unittest.TestCase):
@@ -334,8 +191,7 @@ class CameraHeight(unittest.TestCase):
         cal.load({"format": cal.FORMAT, "heights": {"s": [obs]}})
         biased = cal.camera("s")["height"]
         self.assertGreater(abs(biased - h), 0.05)
-        cal.add_vertical("p1", *vertical_object(up, 90, 8))  # inclinaison calée ensuite
-        cal.add_vertical("p1", *vertical_object(up, 180, 8))
+        set_tilt(cal, "p1", up)  # inclinaison connue ensuite
         self.assertAlmostEqual(cal.camera("s")["height"], h, delta=0.01)
         other = calibration.Calibration()  # enregistrement et relecture : clics bruts conservés
         other.load(cal.to_dict())
@@ -386,9 +242,7 @@ class Landmarks(unittest.TestCase):
     def test_uncorrect_inverts_correct(self):
         # Inclinaison calée et cap recalé : uncorrect ramène la direction vraie dans la photo
         self.add((0, 80), heading_bias=2.0)
-        up = tilted_up(3.0, 70.0)
-        self.cal.add_vertical("p1", *vertical_object(up, 20.0, 8.0))
-        self.cal.add_vertical("p1", *vertical_object(up, 110.0, 8.0))
+        set_tilt(self.cal, "p1", tilted_up(3.0, 70.0))
         lon, lat = point(0, 0)
         for yaw, elev in ((15.0, -10.0), (200.0, 25.0)):
             raw = self.cal.uncorrect("p1", "seq", yaw, elev, lon, lat)
@@ -422,8 +276,7 @@ class Storage(unittest.TestCase):
     def test_round_trip(self):
         cal = calibration.Calibration()
         up = tilted_up(2.0, 30.0)
-        cal.add_vertical("p1", *vertical_object(up, 10, 8))
-        cal.add_vertical("p1", *vertical_object(up, 100, 8))
+        set_tilt(cal, "p1", up)
         cal.heights["s"] = [(2.1, 0.05)]
         mark = point(0, 80)
         cal.landmarks["s"] = [{"pic": "p1", "lon": LON0, "lat": LAT0, "yaw": 1.0, "elev": -2.0,
@@ -437,11 +290,11 @@ class Storage(unittest.TestCase):
 
     def test_merge_keeps_current(self):
         old = calibration.Calibration()
-        old.add_vertical("p1", *vertical_object(tilted_up(4.0, 0.0), 90, 8))
-        old.add_vertical("p2", *vertical_object(tilted_up(1.0, 0.0), 90, 8))
+        set_tilt(old, "p1", tilted_up(4.0, 0.0))
+        set_tilt(old, "p2", tilted_up(1.0, 0.0))
         old.heights["s1"], old.heights["s2"] = [(1.5, 0.05)], [(2.5, 0.05)]
         cal = calibration.Calibration()
-        cal.add_vertical("p1", *vertical_object(tilted_up(2.0, 0.0), 90, 8))  # refait depuis
+        set_tilt(cal, "p1", tilted_up(2.0, 0.0))  # refait depuis
         cal.heights["s1"] = [(2.1, 0.05)]
         notified = []
         cal.changed = lambda: notified.append(True)
@@ -456,11 +309,32 @@ class Storage(unittest.TestCase):
 
     def test_bad_data(self):
         cal = calibration.Calibration()
-        for data in (None, "x", {"format": 99}, {"format": 1, "verticals": {"p": [[1]]}},
+        for data in (None, "x", {"format": 99}, {"format": 1, "verticals": {"p": [[1]]}}, {"format": 1, "verticals": "x"},
                      {"format": 1, "landmarks": {"s": [{"pic": "p"}]}}):
             cal.load(data)  # ne lève pas d'exception
-            self.assertEqual(cal.verticals, {})
             self.assertEqual(cal.landmarks, {})
+            self.assertIsNone(cal.tilt("p"))
+
+    def test_old_manual_verticals_ignored(self):
+        """Calage enregistré avant le retrait du calage vertical manuel (10/12/2026) : ses verticales à la main (et les photos au calcul
+        automatique écarté) sont ignorées sans erreur, comptées dans ignored_verticals, et ne sont plus réécrites ; le reste est repris."""
+        old = {"format": 1, "verticals": {"p": [[[10.0, -11.3], [10.0, 21.8]], [[100.0, -11.3], [100.0, 21.8]]], "q": [[[10.0, -11.3], [10.0, 21.8]]]},
+               "auto_off": ["p"], "heights": {"s": [[2.0, 0.1]]}, "landmarks": {}, "auto": {}}
+        cal = calibration.Calibration()
+        cal.load(old)
+        self.assertEqual(cal.ignored_verticals, 2)
+        self.assertIsNone(cal.tilt("p"))  # ni clics, ni calcul automatique écarté : rien
+        self.assertEqual(cal.camera("s")["legacy"], 1)  # le reste est repris
+        saved = cal.to_dict()
+        self.assertNotIn("verticals", saved)
+        self.assertNotIn("auto_off", saved)
+        again = calibration.Calibration()
+        again.load(saved)
+        self.assertEqual(again.ignored_verticals, 0)  # une seule fois : le calage réécrit n'en contient plus
+        merged = calibration.Calibration()
+        self.assertEqual(merged.merge(old), 1)  # seules les hauteurs sont ajoutées
+        self.assertEqual(merged.ignored_verticals, 2)
+        self.assertIsNone(merged.tilt("q"))
 
 
 if __name__ == "__main__":
@@ -516,7 +390,7 @@ class TiltConfidenceTest(unittest.TestCase):
         self.assertEqual(got["state"], "non_verifiable")
         self.assertIsNone(got["pair"])
         self.assertEqual(got["available"], ["verticales", "roulis de campagne"])
-        cal.auto_off.add("p0")  # seul reste le roulis par défaut de la campagne, une constante
+        cal.auto["p0"]["verticals"] = None  # seul reste le roulis par défaut de la campagne, une constante
         self.assertEqual(cal.confidence("p0", 0.0)["state"], "non_verifiable")
 
     def test_pont(self):
@@ -565,7 +439,7 @@ class TiltConfidenceTest(unittest.TestCase):
 
     def test_familles(self):
         fam = calibration.tilt_family
-        self.assertEqual([fam(n) for n in ("clics", "clics + verticales", "verticales", "verticales (seuil élargi)")], ["image"] * 4)
+        self.assertEqual([fam(n) for n in ("verticales", "verticales (seuil élargi)")], ["image"] * 2)
         self.assertEqual([fam(n) for n in ("lidar", "vue du dessus", "vue du dessus (réglée à la main)", "terrain web")], ["terrain"] * 4)
         self.assertEqual(fam("roulis de campagne"), "constante")
-        self.assertEqual(fam("clics + lidar"), "mixte")
+        self.assertEqual(fam("tangage lu sur les raccords"), "mixte")

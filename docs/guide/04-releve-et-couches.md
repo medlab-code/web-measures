@@ -50,7 +50,7 @@ visées de triangulation sont en tirets rouges.
 **Effacer** (bouton ↶ en haut de la visionneuse, à droite des outils de mesure, ou **Ctrl+Z**, aussi dans la carte détachée) : annule le dernier geste
 (**Refaire**, bouton ↷, Ctrl+Y ou Ctrl+Maj+Z le rétablit, si rien n'a été fait depuis). La
 dernière visée seule (les autres restent),
-le dernier clic de l'objet vertical du calage, la sélection ou la mesure en cours ; sans rien en
+la sélection ou la mesure en cours ; sans rien en
 cours, le dernier point posé (sommet, puis le point de référence ; en relevé d'objets,
 le dernier point gardé). Quand la photo affichée est à plus de 100 m des mesures, la page propose
 de tout effacer pour repartir de zéro. Échap annule le tracé d'une droite sur la carte.

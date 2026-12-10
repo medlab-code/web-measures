@@ -112,9 +112,9 @@ const Visionneuse = {
     /** Réticule glissant à position (ou retiré si null) ; hauteur : trait jaune en travers de l'axe
      * (angle en degrés à l'écran), environ six fois la largeur du réticule. */
     function showSlide(position, kind, angle = 0) {
-      if (position || etat.slideKind) {  // dessiné en WebGL (Traits), comme les mesures ; couleur hors visée et calage
+      if (position || etat.slideKind) {  // dessiné en WebGL (Traits), comme les mesures ; couleur hors visée
         Traits.attach(etat.psv);
-        Traits.setSlide(position && { at: [position.yaw, position.pitch], color: host.reticleColor(etat.tilted, false, false),
+        Traits.setSlide(position && { at: [position.yaw, position.pitch], color: host.reticleColor(etat.tilted, false),
           angle: kind === "hauteur" ? angle : null });
       }
       etat.slideKind = position ? kind : null;
@@ -160,8 +160,6 @@ const Visionneuse = {
               return true;
             }
           }
-          // Panneau « Calage manuel » ouvert : un clic sur le trait d'une verticale choisit sa ligne (src/calage.js)
-          if (event?.type === "click" && !etat.measuring && !host.onArrow(event) && etat.calagePick?.(event.data)) return true;
           if (event?.type === "click" && etat.measuring && $("#mode").value !== "carte" && !host.onArrow(event)) {
             // croix sous le clic, en pixels (voir CROSS_PX) ; sans position dans la vue (clic simulé) : le calcul en juge
             const box = etat.psv.container.getBoundingClientRect(), d = event.data;

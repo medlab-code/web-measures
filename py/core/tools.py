@@ -6,7 +6,6 @@
 - photo_click : clic dans la photo affichée, converti en direction corrigée du calage,
   avec la position (recalée), sa précision et l'axe de la route ;
 - Triangulator : visées d'un objet depuis plusieurs photos ;
-- CalibrationTool : clics de calage (inclinaison, cap et position, hauteur de caméra) ;
 - calibration_text, tilt_state : textes du calage et de l'inclinaison de la photo.
 
 Le dessin sur la carte vient de l'hôte (new_item), comme pour MeasureTool.
@@ -16,7 +15,7 @@ import math
 from datetime import datetime
 
 from . import host, metadata, precision, triangulation
-from .calibration import REACH, CalibrationError
+from .calibration import REACH
 from .measures import NullItem, _num
 
 LONE_RAY = 60.0  # longueur (m) d'une visée tant qu'elle n'en croise aucune autre
@@ -92,11 +91,6 @@ def tilt_state(cal, pic, pending=False):
     precision.state_text). pending : inclinaison automatique en cours de calcul."""
     tilt = cal.tilt(pic) if pic else None
     if tilt:
-        if tilt["source"] == "clics":
-            return "inclinaison calée à la main", False
-        if tilt["source"].startswith("clics + "):
-            return "inclinaison calée à la main et automatiquement (±{:.1f}°)".format(
-                max(tilt["sigma"], 0.1)).replace(".", ","), False
         how = "verticales de la photo" if tilt["source"] == "verticales" else "pente et dévers du terrain IGN"
         return "inclinaison calée ({}, ±{:.1f}°)".format(how, max(tilt["sigma"], 0.1)).replace(".", ","), False
     if pending:
@@ -117,16 +111,7 @@ def calibration_text(cal, pic, sequence, lon, lat):
     """Calage de la photo et de la séquence affichées (texte, vide sans calage)."""
     parts = []
     tilt = cal.tilt(pic) if pic else None
-    if tilt and tilt.get("source", "clics") == "clics":
-        parts.append("inclinaison {:.1f}° corrigée{} ({} objet{})".format(
-            tilt["tilt"], " en partie" if tilt["partial"] else "", tilt["count"],
-            "s" if tilt["count"] > 1 else "").replace(".", ","))
-    elif tilt and tilt["source"].startswith("clics + "):
-        parts.append("inclinaison {:.1f}° corrigée ({} objet{} cliqué{}, complété{} par {}, ±{:.1f}°)".format(
-            tilt["tilt"], tilt["count"], *(("s", "s", "s") if tilt["count"] > 1 else ("", "", "")),
-            "les verticales de la photo" if tilt["source"].endswith("verticales") else "le terrain IGN",
-            max(tilt["sigma"], 0.1)).replace(".", ","))
-    elif tilt and tilt["source"] == "verticales":
+    if tilt and tilt["source"] == "verticales":
         parts.append("inclinaison {:.1f}° corrigée automatiquement ({} verticales de la photo, ±{:.1f}°)".format(
             tilt["tilt"], tilt["count"], max(tilt["sigma"], 0.1)).replace(".", ","))
     elif tilt:
@@ -337,69 +322,3 @@ class Triangulator:
             "photos": ",".join(s["pic"] for s in self.sightings),
             "date_mesure": datetime.now().isoformat(timespec="seconds"),
         }
-
-
-class CalibrationTool:
-    """Clics de calage de l'inclinaison (voir core/calibration.py) : pied et sommet d'objets verticaux. Les calages
-    du cap (repères cliqués dans la photo puis sur la carte) et de la hauteur de caméra (longueur connue), repris
-    du plugin, n'ont plus d'entrée dans la page depuis le 16/10/2026 : seuls leurs calages gardés ou importés
-    servent encore (calibration.Calibration)."""
-
-    def __init__(self, calibration, current):
-        self.calibration = calibration
-        self.current = current  # () -> (photo, séquence) affichées
-        self.mode = "tilt"
-        self.clicks = []  # clics en attente (dicts de tools.photo_click)
-        self.error = None
-        self.last = None  # résultat du dernier calage (texte)
-
-    def set_mode(self, mode):
-        self.mode = mode
-        self.reset()
-
-    def add_click(self, click, notice=None):  # notice : comme MeasureTool.add_click, sans usage ici
-        self.error, self.last = None, None
-        if self.clicks and self.clicks[0]["pic"] != click["pic"]:
-            self.clicks = []  # le sommet doit être sur la même photo que le pied
-        self.clicks.append(click)
-        if len(self.clicks) == 2:
-            bottom, top = (tuple(c["raw"]) for c in self.clicks)
-            self.clicks = []
-            try:
-                r = self.calibration.add_vertical(click["pic"], bottom, top)
-            except CalibrationError as exc:
-                self.error = str(exc)
-            else:
-                self.last = "Inclinaison de la photo : {}° vers {}°{}.".format(
-                    _num(r["tilt"], 2), _num(r["toward"], 0),
-                    "" if r["residual"] is None else ", écart des objets {}°".format(_num(r["residual"], 2)))
-                if r["partial"]:
-                    self.last += (" Correction partielle : cliquez un autre objet vertical, à environ 90° "
-                                  "du premier, pour corriger toute l'inclinaison.")
-        return self.status()
-
-    def reset(self):
-        """Abandonne les clics en attente (le calage déjà fait est conservé)."""
-        self.clicks, self.error, self.last = [], None, None
-
-    def clear(self):
-        """Efface l'inclinaison calée de la photo affichée."""
-        pic, _ = self.current()
-        if pic:
-            self.calibration.clear_tilt(pic)
-        self.reset()
-
-    def viewer_marks(self):
-        points = []
-        for c in self.clicks:
-            pos = c.get("pos") or [None, None]
-            points.append({"pic": c.get("pic"), "yaw": pos[0], "pitch": pos[1],
-                           "abs_yaw": c["raw"][0], "elev": c["raw"][1]})
-        return {"points": points, "label": "", "beside": True}
-
-    def status(self):
-        text = (self.error or self.last or "") + (" " if self.error or self.last else "")
-        if len(self.clicks) == 1:
-            return text + "Cliquez le sommet du même objet."
-        return text + ("Cliquez le pied puis le sommet d'un objet bien vertical (poteau, angle de façade). "
-                       "Deux objets à environ 90° l'un de l'autre corrigent toute l'inclinaison de la photo.")
