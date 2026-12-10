@@ -5,7 +5,11 @@
 import importlib.util
 import io
 import math
+import multiprocessing
+import shutil
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -451,6 +455,43 @@ class SequenceProfileTest(unittest.TestCase):
         self.assertAlmostEqual(by[("b", -180.0)]["abs"], 2.0)  # 185° revient à -175°
 
 
+    def test_result_store_two_instances_append_to_same_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "f.jsonl"
+            a, b = aj.ResultStore(path), aj.ResultStore(path)
+            a.put("a|hd|libre", {"ok": True, "pitch": 0.1})
+            b.put("b|hd|libre", {"ok": False, "reason": "écartée : dévers"})
+            a.put("c|hd|libre", {"ok": True, "pitch": 0.3})
+            tout = aj.ResultStore(path)
+            self.assertEqual(sorted(tout.data), ["a|hd|libre", "b|hd|libre", "c|hd|libre"])
+            self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 3)
+
+    def test_shared_rate_limiter_spaces_calls(self):
+        gap = 0.2
+        geo = aj.SharedGeoRateLimiter(multiprocessing.Lock(), multiprocessing.Value("d", 0.0, lock=False), gap=gap)
+        geo.wait()
+        t0 = time.monotonic()
+        geo.wait()
+        self.assertGreaterEqual(time.monotonic() - t0, gap - 0.01)
+        other = aj.SharedGeoRateLimiter(geo.lock, geo.shared_last, gap=gap)  # autre « processus » : même instant partagé
+        t1 = time.monotonic()
+        other.wait()
+        self.assertGreaterEqual(time.monotonic() - t1, gap - 0.01)
+
+    def test_run_window_discards_steep_slope_before_loading_images(self):
+        n = 5
+        feats = [{"id": f"u-{k}", "geometry": {"coordinates": [5.0, 47.0 + k * 0.00005]}, "properties": {"view:azimuth": 0.0}} for k in range(n)]
+        steep = aj.Terrain.from_function(lambda x, y: 0.15 * y, -60, 60, -60, 80)  # 15 % en long, au-dessus de MAX_SLOPE_PCT
+        geo = mock.Mock()
+        geo.get_json.side_effect = OSError("pas de réseau")  # jonction : aucun tronçon connu
+        with mock.patch.object(aj, "load_terrain", return_value=steep), mock.patch.object(aj, "load_image_band") as band, \
+                mock.patch.object(aj, "load_image") as image, tempfile.TemporaryDirectory() as d:
+            res, profile = aj.run_window(feats, "http://api", "bande", True, geo, d, [])
+        self.assertTrue(res["reason"].startswith("écartée : pente"), res)
+        self.assertIsNone(profile)
+        band.assert_not_called()
+        image.assert_not_called()
+
     def test_result_store_roundtrip(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
@@ -539,13 +580,44 @@ class BandeTests(unittest.TestCase):
             Image.fromarray(np.full((768, 768), 7, dtype=np.uint8)).save(buf, "PNG")
             return buf.getvalue()
 
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(aj.calage, "_fetch_bytes", fetch):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(aj.calage, "_fetch_bytes", fetch), \
+                mock.patch.object(aj.shutil, "which", return_value=None):  # sans jpegtran : chemin des tuiles
             img, rows = aj.load_image_band(feat, d)
             self.assertEqual((img.shape, rows), ((6144, 1536), (3072, 4607)))
             self.assertEqual(sorted(asked), ["http://t/0_4.jpg", "http://t/0_5.jpg", "http://t/1_4.jpg", "http://t/1_5.jpg"])
             self.assertEqual(len(list((Path(d) / "tuiles").glob("*.jpg"))), 4)
             asked.clear()
             aj.load_image_band(feat, d)  # deuxième lecture : depuis le cache des tuiles
+            self.assertEqual(asked, [])
+
+    @unittest.skipUnless(shutil.which("jpegtran"), "jpegtran absent")
+    def test_load_image_band_crops_downloaded_hd_with_jpegtran(self):
+        """Cache vide, jpegtran présent : l'HD entière est téléchargée une fois, découpée, et seul le recadré est gardé (lignes identiques)."""
+        rng = np.random.default_rng(3)
+        pixels = rng.integers(0, 256, size=(6144 // 8, 1536 // 8, 3), dtype=np.uint8).repeat(8, axis=0).repeat(8, axis=1)
+        buf = io.BytesIO()
+        Image.fromarray(pixels, "RGB").save(buf, "JPEG", quality=90, subsampling=2)  # 4:2:0 : MCU de 16 lignes
+        data = buf.getvalue()
+        entiere = np.asarray(Image.open(io.BytesIO(data)).convert("L"))
+        feat = {"id": "u-3", "assets": {"hd": {"href": "http://t/hd.jpg"}}, "asset_templates": {"tiles": {"href": "http://t/{TileCol}_{TileRow}.jpg"}},
+                "properties": {"tiles:tile_matrix_sets": {"geovisio": {"tileMatrix": [
+                    {"matrixWidth": 2, "matrixHeight": 8, "tileWidth": 768, "tileHeight": 768}]}}}}
+        asked = []
+
+        def fetch(url, timeout=None):
+            asked.append(url)
+            self.assertEqual(url, "http://t/hd.jpg")
+            return data
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(aj.calage, "_fetch_bytes", fetch):
+            img, rows = aj.load_image_band(feat, d)
+            self.assertEqual((img.shape, rows), ((6144, 1536), (3072, 4607)))
+            self.assertEqual(asked, ["http://t/hd.jpg"])
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["img-u-3-bande-3072-4607-6144.jpg"])
+            first, last = aj.band_rows(6144)
+            np.testing.assert_array_equal(img[first:last + 1], entiere[first:last + 1])
+            asked.clear()
+            aj.load_image_band(feat, d)  # deuxième lecture : depuis le recadré du cache
             self.assertEqual(asked, [])
 
     def test_band_tile_span_and_cropped_jpeg(self):

@@ -40,7 +40,7 @@ positif = caméra penchée vers l'avant (cœur et fiche concordent).
 Exemples :
     python3 tools/ajustement_fenetre.py --day 2025-06-24 --windows 8 [--sd | --bande] [--free-height]
     python3 tools/ajustement_fenetre.py --photos UUID [UUID…]
-    python3 tools/ajustement_fenetre.py --by-sequence --day 2025-06-24 [--day 2025-07-10 …] --out DOSSIER
+    python3 tools/ajustement_fenetre.py --by-sequence --day 2025-06-24 [--day 2025-07-10 …] --out DOSSIER [--jobs 3]
 
 Profil par séquence (`--by-sequence`, hauteur libre) : la caméra est posée à la main sur le toit (ventouses), sans calage précis, et
 refixée probablement chaque jour : la hauteur dépend peu de la pose (elle est mise en commun par véhicule), le tangage et le roulis
@@ -52,7 +52,8 @@ du jour du même véhicule), à défaut la fiche actuelle. Une repose est détec
 fenêtres de 0,3 à 0,7°), il ne ferait que couper les groupes à tort. Les séquences successives compatibles forment un groupe, dont le
 tangage est la moyenne pondérée des séquences et le roulis la moyenne pondérée (1 / sigma²) de toutes les fenêtres retenues du groupe, avec
 l'erreur de la moyenne (écart-type entre fenêtres / √n). Sortie : `sortie.md` et `propositions-sequences.json` (fiches à clé `sequences`, au format de
-`donnees/profils-campagnes.json`, jamais écrites dans ce fichier).
+`donnees/profils-campagnes.json`, jamais écrites dans ce fichier). `--jobs N` (défaut 3) : N journées en parallèle (processus) ; un seul
+limiteur de débit Géoplateforme est partagé entre eux, et l'échéance `--max-minutes` est commune.
 """
 
 import argparse
@@ -65,9 +66,11 @@ import io
 import itertools
 import json
 import math
+import multiprocessing
 import os
 import shutil
 import statistics
+import subprocess
 import sys
 import threading
 import time
@@ -770,6 +773,17 @@ def _cache_path(cache, name):
     return p / name
 
 
+def _write_atomic(path, data):
+    """Écrit `data` (octets) dans `path` par un fichier temporaire propre au processus puis `os.replace` : deux processus qui écrivent
+    en même temps ne laissent jamais un fichier à moitié écrit."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def cached_items(api, collection_id, cache):
     """Photos d'une séquence, triées par date, avec cache disque."""
     path = _cache_path(cache, f"items-{collection_id}.json")
@@ -777,7 +791,7 @@ def cached_items(api, collection_id, cache):
         return json.loads(path.read_text(encoding="utf-8"))
     feats = calage.fetch_sequence_items(api, collection_id)
     feats.sort(key=lambda f: str((f.get("properties") or {}).get("datetime") or ""))
-    path.write_text(json.dumps(feats), encoding="utf-8")
+    _write_atomic(path, json.dumps(feats).encode("utf-8"))
     return feats
 
 
@@ -855,6 +869,56 @@ def band_tile_span(feat_or_grid, image_height):
     return first * tile_h, (last + 1) * tile_h - 1
 
 
+def jpegtran_crop(src, dst, largeur, r0, r1):
+    """Recadre sans recompression les lignes `r0` à `r1` (incluses) du JPEG `src` vers `dst` avec `jpegtran -crop`. Rend True, ou un message d'erreur."""
+    cmd = ["jpegtran", "-crop", f"{largeur}x{r1 - r0 + 1}+0+{r0}", "-copy", "none", "-optimize", "-outfile", str(dst), str(src)]
+    try:
+        sortie = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except OSError as exc:
+        return f"jpegtran : {exc}"
+    if sortie.returncode != 0 or not Path(dst).exists():
+        return f"jpegtran : {sortie.stderr.strip()[:200]}"
+    return True
+
+
+def _download_cropped(feat, grid, cache):
+    """Télécharge l'image HD entière de `feat`, la découpe avec jpegtran sur la bande de `band_tile_span` et ne garde que le recadré
+    <cache>/img-<UUID>-bande-<r0>-<r1>-<H>.jpg. Rend (image, lignes) comme `_cropped_band`, ou None (pas de jpegtran, MCU ou grille
+    incompatibles, échec de jpegtran, recadré de mauvaise taille) : l'appelant revient alors aux tuiles."""
+    href = ((feat.get("assets") or {}).get("hd") or {}).get("href")
+    if not href or not shutil.which("jpegtran"):
+        return None
+    data = calage._fetch_bytes(href, timeout=90)
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            largeur, hauteur = im.size
+            mcu = 8 * int(im.layer[0][2])
+    except Exception:  # noqa: BLE001
+        return None
+    span = band_tile_span(grid, hauteur)
+    if span is None or hauteur != grid["rows"] * grid["tile_h"] or span[0] % mcu:
+        return None
+    r0, r1 = span
+    final = _cache_path(cache, f"img-{feat['id']}-bande-{r0}-{r1}-{hauteur}.jpg")
+    suffix = f".{os.getpid()}.{threading.get_ident()}.tmp"
+    original, recadre = final.with_name(f"img-{feat['id']}-hd.jpg{suffix}"), final.with_name(final.name + suffix)
+    try:
+        ensure_free_space(final, 2 * len(data))
+        original.write_bytes(data)
+        if jpegtran_crop(original, recadre, largeur, r0, r1) is not True:
+            return None
+        os.replace(recadre, final)
+    finally:
+        original.unlink(missing_ok=True)
+        recadre.unlink(missing_ok=True)
+    with Image.open(final) as im:
+        taille = im.size
+    if taille != (largeur, r1 - r0 + 1):
+        final.unlink(missing_ok=True)
+        return None
+    return _cropped_band(feat, cache)
+
+
 def _cropped_band(feat, cache):
     """(image, lignes) lue dans un JPEG HD recadré <cache>/img-<UUID>-bande-<r0>-<r1>-<H>.jpg qui couvre `band_rows(H)`, sinon None."""
     for path in sorted(Path(cache).glob(f"img-{feat['id']}-bande-*-*-*.jpg")):
@@ -877,9 +941,10 @@ def _cropped_band(feat, cache):
 def load_image_band(feat, cache):
     """(image, lignes valides) d'une photo STAC pour la qualité « bande » : image de la taille de l'HD entière dont seules les lignes
     de `rows` = (première, dernière) (rangées de tuiles entières, `band_tile_span`) sont remplies (0 ailleurs : voir `Rig.sample`).
-    Dans l'ordre : 1) JPEG HD recadré du cache (`_cropped_band`) ; 2) HD entière du cache, découpée ; 3) téléchargement des tuiles de la
-    bande (octets JPEG gardés dans <cache>/tuiles/, sans recompression). Sans grille de tuiles dans la fiche : HD entière (toutes les
-    lignes). Rend (None, None) si la photo n'a pas d'image."""
+    Dans l'ordre : 1) JPEG HD recadré du cache (`_cropped_band`) ; 2) HD entière du cache, découpée ; 3) HD entière téléchargée puis
+    découpée par jpegtran (`_download_cropped`) : seul le recadré est gardé, jamais l'HD entière ; 4) à défaut (pas de jpegtran, MCU ou
+    grille incompatibles, échec), téléchargement des tuiles de la bande (octets JPEG gardés dans <cache>/tuiles/, sans recompression).
+    Sans grille de tuiles dans la fiche : HD entière (toutes les lignes). Rend (None, None) si la photo n'a pas d'image."""
     found = _cropped_band(feat, cache)
     if found:
         return found
@@ -896,6 +961,9 @@ def load_image_band(feat, cache):
         img = np.zeros_like(whole)
         img[rows[0]:rows[1] + 1] = whole[rows[0]:rows[1] + 1]
         return img, rows
+    found = _download_cropped(feat, grid, cache)
+    if found:
+        return found
     folder = _cache_path(cache, "tuiles")
     folder.mkdir(exist_ok=True)  # _cache_path ne crée que le cache lui-même
 
@@ -936,7 +1004,9 @@ def load_terrain(positions, origin, geo, cache):
     zs = geo.post_elevations(pts)
     z = np.full(gx.shape, np.nan)
     z[mask] = [np.nan if v is None else v for v in zs]
-    np.save(path, z)
+    buf = io.BytesIO()
+    np.save(buf, z)
+    _write_atomic(path, buf.getvalue())
     return Terrain(x0, y0, TERRAIN_STEP, z)
 
 
@@ -991,6 +1061,17 @@ def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None,
         if reason:
             return {"ok": False, "reason": "écartée : " + reason, "n_obs": 0}, None
     terrain = load_terrain(pos, origin, geo, cache)
+    # Pente et dévers avant tout chargement d'image (les images pèsent l'essentiel du temps d'une fenêtre écartée).
+    caps = [float("nan") if metadata.item_heading(f) is None else metadata.item_heading(f) for f in feats]
+    slopes = [window_slopes(terrain, x, y, cap) for (x, y), cap in zip(pos, caps)]
+    if not all(np.isfinite(terrain.height([p[0] for p in pos], [p[1] for p in pos]))) or any(s is None for s in slopes):
+        return {"ok": False, "reason": "terrain LiDAR HD incomplet sous les photos", "n_obs": 0}, None
+    if not no_filter:
+        for sl in slopes:
+            if abs(100.0 * math.tan(math.radians(sl[0]))) > MAX_SLOPE_PCT:
+                return {"ok": False, "reason": f"écartée : pente en long > {MAX_SLOPE_PCT:g} %".replace(".", ","), "n_obs": 0}, None
+            if abs(100.0 * math.tan(math.radians(sl[1]))) > MAX_CROSS_PCT:
+                return {"ok": False, "reason": f"écartée : dévers > {MAX_CROSS_PCT:g} %".replace(".", ","), "n_obs": 0}, None
     photos = []
     for f, (x, y) in zip(feats, pos):
         if quality == "bande":
@@ -1004,13 +1085,6 @@ def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None,
     pitch0, _ = web_profils.pitch_of(profile)
     roll0 = float((profile or {}).get("roll") or 0.0)
     height0 = float(profile["height"]) if profile else 1.95
-    rig = Rig(photos, terrain)
-    if not no_filter and rig.usable():
-        for sl in rig.slopes:
-            if abs(100.0 * math.tan(math.radians(sl[0]))) > MAX_SLOPE_PCT:
-                return {"ok": False, "reason": f"écartée : pente en long > {MAX_SLOPE_PCT:g} %".replace(".", ","), "n_obs": 0}, None
-            if abs(100.0 * math.tan(math.radians(sl[1]))) > MAX_CROSS_PCT:
-                return {"ok": False, "reason": f"écartée : dévers > {MAX_CROSS_PCT:g} %".replace(".", ","), "n_obs": 0}, None
     res = fit_window(photos, terrain, pitch0, roll0, height0, free_height, log=log, keep_raw=True)
     raw = res.pop("raw", None)
     if raw is not None:  # observations brutes en cache : `refit_window` et `--residus-azimut` s'en servent
@@ -1358,7 +1432,8 @@ def sequence_length(items):
 
 
 class ResultStore:
-    """Résultats de fenêtres déjà calculés, en JSON lignes (une passe interrompue ou une passe commune les réutilise)."""
+    """Résultats de fenêtres déjà calculés, en JSON lignes (une passe interrompue ou une passe commune les réutilise). Plusieurs processus
+    peuvent ajouter des lignes au même fichier (un `ResultStore` par processus) : chaque ligne est écrite en un seul `os.write` en mode ajout."""
 
     def __init__(self, path):
         self.path, self.data = Path(path) if path else None, {}
@@ -1376,19 +1451,24 @@ class ResultStore:
         self.data[key] = res
         if self.path:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"key": key, "res": res}, ensure_ascii=False) + "\n")
+            line = (json.dumps({"key": key, "res": res}, ensure_ascii=False) + "\n").encode("utf-8")
+            fd = os.open(self.path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o644)
+            try:
+                os.write(fd, line)
+            finally:
+                os.close(fd)
 
 
 def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline, log):
-    """Fenêtres d'une séquence réparties sur sa longueur : jusqu'à `target` retenues. Rend (résultats retenus, essais, interrompue)."""
+    """Fenêtres d'une séquence réparties sur sa longueur : jusqu'à `target` retenues. `deadline` : échéance en `time.time()` (commune à tous
+    les processus). Rend (résultats retenus, essais, interrompue)."""
     length, idx, cum = sequence_length(items)
     n_cand = max(target, min(3 * target, int(length // SEQ_CANDIDATE_LENGTH)))
     kept, tried, seen = [], 0, set()
     for c in candidate_order(n_cand, target):
         if len(kept) >= target:
             break
-        if time.monotonic() > deadline:
+        if time.time() > deadline:
             return kept, tried, True
         at = bisect.bisect_left(cum, (c + 0.5) / n_cand * length)
         pos = idx[min(at, len(idx) - 1)]
@@ -1428,35 +1508,79 @@ def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline
     return kept, tried, False
 
 
+class SharedGeoRateLimiter(calage.GeoRateLimiter):
+    """Limiteur Géoplateforme dont l'instant de la dernière requête est partagé entre processus (`multiprocessing.Value` et verrou) :
+    la limite globale (un écart minimal entre deux requêtes) reste la même quel que soit le nombre de processus. Les autres méthodes
+    (`get_json`, `post_elevations`) passent par `wait`."""
+
+    def __init__(self, lock, last, gap=calage.MIN_GAP_GEOPF):
+        super().__init__(gap)
+        self.lock, self.shared_last = lock, last
+
+    def wait(self):
+        with self.lock:
+            delay = self.gap - (time.monotonic() - self.shared_last.value)  # monotonic : même horloge dans tous les processus (Linux)
+            if delay > 0:
+                time.sleep(delay)
+            self.shared_last.value = time.monotonic()
+
+
+_SHARED_GEO = None  # (verrou, instant) posé dans chaque processus travailleur par `_init_worker`
+
+
+def _init_worker(lock, last):
+    global _SHARED_GEO
+    _SHARED_GEO = (lock, last)
+
+
+def run_day(day, collections, args, profiles, deadline, geo=None):
+    """Séquences d'une journée (`collections` : ses collections du producteur) : fenêtres ajustées, une liste de dictionnaires par séquence
+    (voir `assess_sequences`). Fonction de niveau module : un processus travailleur peut l'appeler. `deadline` : échéance en `time.time()`.
+    Sans `geo`, le limiteur est celui du pool (`_init_worker`), sinon un limiteur ordinaire."""
+    if geo is None:
+        geo = SharedGeoRateLimiter(*_SHARED_GEO) if _SHARED_GEO else calage.GeoRateLimiter()
+    cache = Path(args.cache)
+    store = ResultStore(args.results_cache or Path(args.out) / "fenetres.jsonl")
+    log = lambda m: print(m if m.startswith(day) else f"{day} {m}", file=sys.stderr, flush=True)
+    seqs = []
+    for c in collections:
+        items = cached_items(args.api, c["id"], cache)
+        if len(items) < 10:
+            continue
+        length, _, _ = sequence_length(items)
+        profile = web_profils.profile_of(items[0], profiles)
+        if profile is None:
+            log(f"{c['id']} : aucune fiche pour cette date, ignorée")
+            continue
+        target = windows_target(length)
+        log(f"{day} {c['id']} : {len(items)} photos, {length:.0f} m, {target} fenêtres visées ({time.strftime('%H:%M:%S')})")
+        kept, tried, interrupted = run_sequence(c["id"], items, target, args, geo, cache, profiles, store, deadline, log)
+        log(f"  {len(kept)} retenue(s) sur {tried} ajustée(s)")
+        seqs.append({"id": c["id"], "day": day, "start": str((items[0].get("properties") or {}).get("datetime") or day),
+                     "vehicle": profile["outline"], "photos": len(items), "length": length, "target": target, "windows": kept,
+                     "interrupted": interrupted, "profile": profile,
+                     "fiche": (web_profils.pitch_of(profile)[0], float(profile.get("roll") or 0.0))})
+    return seqs
+
+
 def by_sequence(args, profiles):
-    """Passe `--by-sequence` : toutes les séquences des journées `args.day`. Écrit sortie.md et propositions-sequences.json dans `args.out`."""
+    """Passe `--by-sequence` : toutes les séquences des journées `args.day`, `args.jobs` journées en parallèle (processus). Écrit sortie.md
+    et propositions-sequences.json dans `args.out`."""
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    cache = Path(args.cache)
-    geo = calage.GeoRateLimiter()
-    store = ResultStore(args.results_cache or out / "fenetres.jsonl")
-    deadline = time.monotonic() + 60.0 * args.max_minutes
-    log = lambda m: print(m, file=sys.stderr, flush=True)
+    deadline = time.time() + 60.0 * args.max_minutes
     by_date = calage.list_producer_collections(args.producer, args.api)
-    seqs = []
-    for day in args.day:
-        for c in by_date.get(day) or []:
-            items = cached_items(args.api, c["id"], cache)
-            if len(items) < 10:
-                continue
-            length, _, _ = sequence_length(items)
-            profile = web_profils.profile_of(items[0], profiles)
-            if profile is None:
-                log(f"{c['id']} : aucune fiche pour cette date, ignorée")
-                continue
-            target = windows_target(length)
-            log(f"{day} {c['id']} : {len(items)} photos, {length:.0f} m, {target} fenêtres visées ({time.strftime('%H:%M:%S')})")
-            kept, tried, interrupted = run_sequence(c["id"], items, target, args, geo, cache, profiles, store, deadline, log)
-            log(f"  {len(kept)} retenue(s) sur {tried} ajustée(s)")
-            seqs.append({"id": c["id"], "day": day, "start": str((items[0].get("properties") or {}).get("datetime") or day),
-                         "vehicle": profile["outline"], "photos": len(items), "length": length, "target": target, "windows": kept,
-                         "interrupted": interrupted, "profile": profile,
-                         "fiche": (web_profils.pitch_of(profile)[0], float(profile.get("roll") or 0.0))})
+    days = list(dict.fromkeys(args.day))  # une journée donnée deux fois n'est calculée qu'une fois
+    jobs = min(max(1, getattr(args, "jobs", 1)), len(days))
+    if jobs <= 1:
+        geo = calage.GeoRateLimiter()
+        per_day = [run_day(day, by_date.get(day) or [], args, profiles, deadline, geo) for day in days]
+    else:
+        lock, last = multiprocessing.Lock(), multiprocessing.Value("d", 0.0, lock=False)
+        with concurrent.futures.ProcessPoolExecutor(max_workers=jobs, initializer=_init_worker, initargs=(lock, last)) as pool:
+            futures = [pool.submit(run_day, day, by_date.get(day) or [], args, profiles, deadline) for day in days]
+            per_day = [f.result() for f in futures]  # dans l'ordre de --day
+    seqs = [s for day_seqs in per_day for s in day_seqs]
     seqs, groups = assess_sequences(seqs)
     heights = vehicle_heights(seqs)
     proposals = proposed_profiles(groups, heights, profiles, seqs)
@@ -1573,7 +1697,7 @@ def residus_azimut(args):
 
 
 def _quality(args):
-    """Qualité d'image demandée : « sd », « bande » (tuiles de la bande utile de l'HD) ou « hd »."""
+    """Qualité d'image demandée : « sd », « bande » (bande utile de l'HD : recadré jpegtran ou tuiles) ou « hd »."""
     return "sd" if args.sd else "bande" if getattr(args, "bande", False) else "hd"
 
 
@@ -1585,11 +1709,12 @@ def parse_args(argv=None):
     p.add_argument("--by-sequence", action="store_true", help="Profil par séquence des journées données (hauteur libre), avec --out")
     p.add_argument("--out", help="Dossier de sortie de --by-sequence (sortie.md, propositions-sequences.json, fenetres.jsonl)")
     p.add_argument("--results-cache", help="Fichier JSON lignes des fenêtres déjà ajustées, partagé entre passes (défaut : fenetres.jsonl de --out)")
+    p.add_argument("--jobs", type=int, default=3, help="Avec --by-sequence : journées calculées en parallèle (processus)")
     p.add_argument("--max-minutes", type=float, default=40.0, help="Durée maximale des ajustements d'une passe --by-sequence")
     p.add_argument("--windows", type=int, default=8, help="Nombre de fenêtres de la journée")
     p.add_argument("--photos", nargs="+", metavar="UUID", help="Une fenêtre autour de ces photos")
     p.add_argument("--sd", action="store_true", help="Images SD au lieu de HD")
-    p.add_argument("--bande", action="store_true", help="HD en tuiles : seules les rangées de tuiles de la bande utile sont téléchargées")
+    p.add_argument("--bande", action="store_true", help="HD recadrée sur la bande utile : image HD découpée par jpegtran (seul le recadré est gardé), à défaut les tuiles de la bande")
     p.add_argument("--free-height", action="store_true", help="Hauteur de caméra libre (sinon celle de la fiche)")
     p.add_argument("--refit", action="store_true", help="Avec --by-sequence : réajuste depuis les observations en cache (<cache>/obs) au lieu des images")
     p.add_argument("--residus-azimut", action="store_true",

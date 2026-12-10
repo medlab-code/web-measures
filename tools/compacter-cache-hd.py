@@ -25,7 +25,6 @@ import argparse
 import concurrent.futures
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -125,10 +124,9 @@ def traite(tache):
     tmp = final.with_name(f"{nom}.{os.getpid()}.tmp")
     try:
         af.ensure_free_space(original, original.stat().st_size)  # règle des 3 Go libres (le recadré fait moins que l'original)
-        cmd = ["jpegtran", "-crop", f"{largeur}x{r1 - r0 + 1}+0+{r0}", "-copy", "none", "-optimize", "-outfile", str(tmp), str(original)]
-        sortie = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if sortie.returncode != 0 or not tmp.exists():
-            res.update(etat="echec", info=f"jpegtran : {sortie.stderr.strip()[:200]}")
+        erreur = af.jpegtran_crop(original, tmp, largeur, r0, r1)
+        if erreur is not True:
+            res.update(etat="echec", info=erreur)
             return res
         os.replace(tmp, final)
     finally:

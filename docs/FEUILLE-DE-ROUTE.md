@@ -104,6 +104,7 @@ Dans l'ordre.
 - Avant : 20 à 40 min par journée, fenêtres l'une après l'autre.
 - Problème : environ 40 journées en 2025, soit 15 à 25 h, ce qui ne tient pas dans une nuit.
 - Gain : fenêtres en parallèle sur les cœurs, 6 à 8 fenêtres par séquence (suffisant pour une moyenne à la journée), reprise par le cache : 4 à 6 h.
+- Commencé (10/12/2026). Mesuré : environ 14,5 s par fenêtre, dont le calcul 68 % (`match_blocks` laissé pour plus tard) ; 5 fenêtres écartées sur 6 ne l'étaient qu'après le chargement des images ; tuiles et HD entière + jpegtran prennent le même temps, mais le recadré fait 4,6 Mo contre 8 Mo pour les tuiles. Fait : (1) `--jobs N` (défaut 3), journées en parallèle (processus), limiteur Géoplateforme, échéance et `fenetres.jsonl` partagés sans collision, écritures de cache atomiques ; (2) pente et dévers testés dès le terrain chargé, avant les images ; (3) image HD téléchargée puis découpée par jpegtran, seul le recadré gardé (tuiles en repli).
 
 **E. Page : faire confiance à la fiche issue de l'ajustement plutôt qu'au raccord photo par photo** (À DÉCIDER par l'auteur : change le comportement de la page ; 10/12/2026 : décision à la fin de la feuille de route, adopté si la fiche fait mieux par défaut sur plus d'une part de photos à définir ; critère : écart de la vue du dessus sur les photos de référence (mires, passages piétons), tangage de la fiche contre tangage des raccords ; le relief LiDAR reste appliqué photo par photo dans les deux cas)
 

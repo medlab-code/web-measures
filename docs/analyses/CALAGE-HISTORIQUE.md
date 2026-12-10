@@ -50,7 +50,7 @@ Texte déplacé mot pour mot de [../FEUILLE-DE-ROUTE.md](../FEUILLE-DE-ROUTE.md)
    Pose à la main et profil par séquence (09/12/2026) : l'auteur précise que la caméra CD21 est posée à la main sur le toit par des
    ventouses triples, sans calage précis, et refixée probablement chaque jour : la hauteur en dépend peu (Clio environ 1,89 m, Captur
    environ 2,04 m, à 1 ou 2 cm près), le tangage et le roulis changent à chaque pose. Le profil utile est donc par séquence, pas par date.
-   Fait : `tools/ajustement_fenetre.py --by-sequence --day AAAA-MM-JJ [--day …] --out DOSSIER` (fenêtres réparties sur toute la longueur
+   Fait : `tools/ajustement_fenetre.py --by-sequence --day AAAA-MM-JJ [--day …] --out DOSSIER [--jobs 3]` (journées en parallèle depuis le 10/12/2026 ; fenêtres réparties sur toute la longueur
    de chaque séquence, min(12, longueur / 35 m) visées et au moins 4 ; séquence « insuffisante » sous 4 fenêtres retenues : valeur de la
    journée, à défaut la fiche ; hauteur mise en commun par véhicule ; repose détectée si |Δtangage| > max(0,15°, 3·√(e1²+e2²)) ou
    |Δroulis| > max(0,4°, …) entre séquences successives, regroupement des séquences compatibles). Sortie : `sortie.md` et
