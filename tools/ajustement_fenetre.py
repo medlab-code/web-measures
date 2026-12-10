@@ -711,6 +711,10 @@ def save_raw(path, raw, extra=None):
     data["jour"] = np.array(str(extra.get("jour") or ""))
     data["vehicule"] = np.array(str(extra.get("vehicule") or ""))
     data["depart"] = np.array(extra.get("depart") or (np.nan, np.nan, np.nan), dtype=np.float64)
+    # Pour l'étude des virages et de la vitesse (les anciens npz n'ont pas ces clés) : tableaux sans pickle (chaînes unicode, flottant, booléen).
+    data["virage"] = np.array(np.nan if extra.get("virage") is None else extra["virage"], dtype=np.float64)
+    data["dates"] = np.array([str(d or "") for d in extra.get("dates") or ()], dtype=np.str_)
+    data["courbe"] = np.array(bool(extra.get("courbe")))
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -723,6 +727,16 @@ def load_raw(path):
     """Relit un npz de `save_raw` : dictionnaire de tableaux, les scalaires (0-d) redevenant des scalaires Python."""
     with np.load(path, allow_pickle=False) as z:
         return {k: (z[k].item() if z[k].ndim == 0 else z[k]) for k in z.files}
+
+
+def _mark_curve(res, angle):
+    """Marque le résultat d'une fenêtre en courbe gardée pour l'étude des virages : jamais retenue dans les fiches (`ok` faux), `ok_hors_courbe` garde
+    le verdict d'origine."""
+    res["courbe"] = angle
+    res["ok_hors_courbe"] = res.get("ok")
+    res["ok"] = False
+    res["reason"] = f"écartée : virage > {calage.MAX_BEND_DEG:g}° (observations gardées pour l'étude des virages)"
+    return res
 
 
 def _refit(raw, free_height=None, height=None):
@@ -1039,19 +1053,25 @@ def raw_path(cache, first_id, quality):
     return Path(cache) / "obs" / f"obs-{first_id}-{quality}.npz"
 
 
-def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None, no_filter=False):
-    """Ajuste une fenêtre de photos STAC (`feats`) : terrain, images, profil de départ, `fit_window`. Rend (résultat, ligne de contexte)."""
+def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None, no_filter=False, keep_curve=False):
+    """Ajuste une fenêtre de photos STAC (`feats`) : terrain, images, profil de départ, `fit_window`. Rend (résultat, ligne de contexte).
+    `keep_curve` : une fenêtre en virage (> `calage.MAX_BEND_DEG`) est quand même ajustée et ses observations gardées (npz), mais son résultat
+    est marqué `courbe` et jamais retenu (`_mark_curve`)."""
     first = calage._lonlat(feats[0])
     origin = first
     pos = [triangulation.local(*calage._lonlat(f), *origin) for f in feats]
     # Écarts de zone : virage, croisement, relief (pente, dévers) quand le filtre est actif (la fonction `zone` de l'outil de calage est locale à
     # `_analyze_group` : elle n'est pas réutilisable ; on en reprend ici les seuils et `bend_angle`, `junction_reason`).
+    lonlats = [calage._lonlat(f) for f in feats]
+    angles = [calage.bend_angle(lonlats[:k][::-1], lonlats[k], lonlats[k + 1:]) for k in range(1, len(feats) - 1)]
+    angles = [a for a in angles if a is not None]
+    bend = max(angles) if angles else None  # virage maximal de la fenêtre (degrés)
+    curve = None
     if not no_filter:
-        lonlats = [calage._lonlat(f) for f in feats]
-        for k in range(1, len(feats) - 1):
-            angle = calage.bend_angle(lonlats[:k][::-1], lonlats[k], lonlats[k + 1:])
-            if angle is not None and angle > calage.MAX_BEND_DEG:
+        if bend is not None and bend > calage.MAX_BEND_DEG:
+            if not keep_curve:
                 return {"ok": False, "reason": f"écartée : virage > {calage.MAX_BEND_DEG:g}°", "n_obs": 0}, None
+            curve = bend
         mid = lonlats[len(lonlats) // 2]
         try:
             data = geo.get_json(roads.wfs_url(roads._cell(*mid)))
@@ -1089,8 +1109,12 @@ def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None,
     raw = res.pop("raw", None)
     if raw is not None:  # observations brutes en cache : `refit_window` et `--residus-azimut` s'en servent
         save_raw(raw_path(cache, feats[0]["id"], quality), raw, {"jour": str((feats[0].get("properties") or {}).get("datetime") or "")[:10],
-                                                                 "vehicule": (profile or {}).get("outline"), "depart": (pitch0, roll0, height0)})
+                                                                 "vehicule": (profile or {}).get("outline"), "depart": (pitch0, roll0, height0),
+                                                                 "virage": bend, "courbe": curve is not None,
+                                                                 "dates": [(f.get("properties") or {}).get("datetime") for f in feats]})
     res["start"] = {"pitch": pitch0, "roll": roll0, "height": height0}
+    if curve is not None:
+        _mark_curve(res, curve)
     return res, profile
 
 
@@ -1461,15 +1485,16 @@ class ResultStore:
 
 def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline, log):
     """Fenêtres d'une séquence réparties sur sa longueur : jusqu'à `target` retenues. `deadline` : échéance en `time.time()` (commune à tous
-    les processus). Rend (résultats retenus, essais, interrompue)."""
+    les processus). Rend (résultats retenus, essais, fenêtres en courbe gardées, interrompue)."""
     length, idx, cum = sequence_length(items)
     n_cand = max(target, min(3 * target, int(length // SEQ_CANDIDATE_LENGTH)))
     kept, tried, seen = [], 0, set()
+    curves = 0  # fenêtres en courbe gardées (observations seules, hors fiches)
     for c in candidate_order(n_cand, target):
         if len(kept) >= target:
             break
         if time.time() > deadline:
-            return kept, tried, True
+            return kept, tried, curves, True
         at = bisect.bisect_left(cum, (c + 0.5) / n_cand * length)
         pos = idx[min(at, len(idx) - 1)]
         feats = None
@@ -1488,15 +1513,23 @@ def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline
             key += "|refit"
         res = store.get(key)
         if res is None and refit:
-            res = refit_window(load_raw(npz), free_height=True)
+            raw = load_raw(npz)
+            res = refit_window(raw, free_height=True)
+            if raw.get("courbe"):
+                _mark_curve(res, float(raw["virage"]))
             store.put(key, res)
         elif res is None:
             try:
-                res, _ = run_window(feats, args.api, quality, True, geo, cache, profiles)
+                res, _ = run_window(feats, args.api, quality, True, geo, cache, profiles,
+                                    keep_curve=curves < getattr(args, "courbes", 0))
             except Exception as exc:  # noqa: BLE001
                 log(f"  fenêtre {feats[0]['id']} : {type(exc).__name__} : {exc}")
                 continue
             store.put(key, res)
+        if res.get("courbe") is not None:
+            curves += 1
+            log(f"  fenêtre {feats[0]['id']} en courbe ({_fr(res['courbe'], 1)}°) : observations gardées")
+            continue
         if res.get("reason", "").startswith("écartée"):
             log(f"  fenêtre {feats[0]['id']} {res['reason']}")
             continue
@@ -1505,7 +1538,7 @@ def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline
             kept.append(res)
         else:
             log(f"  fenêtre {feats[0]['id']} refusée : {res.get('reason')}")
-    return kept, tried, False
+    return kept, tried, curves, False
 
 
 class SharedGeoRateLimiter(calage.GeoRateLimiter):
@@ -1554,8 +1587,8 @@ def run_day(day, collections, args, profiles, deadline, geo=None):
             continue
         target = windows_target(length)
         log(f"{day} {c['id']} : {len(items)} photos, {length:.0f} m, {target} fenêtres visées ({time.strftime('%H:%M:%S')})")
-        kept, tried, interrupted = run_sequence(c["id"], items, target, args, geo, cache, profiles, store, deadline, log)
-        log(f"  {len(kept)} retenue(s) sur {tried} ajustée(s)")
+        kept, tried, curves, interrupted = run_sequence(c["id"], items, target, args, geo, cache, profiles, store, deadline, log)
+        log(f"  {len(kept)} retenue(s) sur {tried} ajustée(s), {curves} en courbe gardée(s)")
         seqs.append({"id": c["id"], "day": day, "start": str((items[0].get("properties") or {}).get("datetime") or day),
                      "vehicle": profile["outline"], "photos": len(items), "length": length, "target": target, "windows": kept,
                      "interrupted": interrupted, "profile": profile,
@@ -1717,6 +1750,8 @@ def parse_args(argv=None):
     p.add_argument("--bande", action="store_true", help="HD recadrée sur la bande utile : image HD découpée par jpegtran (seul le recadré est gardé), à défaut les tuiles de la bande")
     p.add_argument("--free-height", action="store_true", help="Hauteur de caméra libre (sinon celle de la fiche)")
     p.add_argument("--refit", action="store_true", help="Avec --by-sequence : réajuste depuis les observations en cache (<cache>/obs) au lieu des images")
+    p.add_argument("--courbes", type=int, default=6, metavar="N",
+                   help="Avec --by-sequence : fenêtres en courbe gardées par séquence (observations seules, hors fiches ; 0 : aucune)")
     p.add_argument("--residus-azimut", action="store_true",
                    help="Écarts au sol par azimut relatif au cap et par véhicule, depuis <cache>/obs (--out ; --day filtre par jour) : residus-azimut.md et .png")
     p.add_argument("--cache", default=str(DEFAULT_CACHE))

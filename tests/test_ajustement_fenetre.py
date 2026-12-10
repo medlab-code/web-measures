@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -491,6 +492,69 @@ class SequenceProfileTest(unittest.TestCase):
         self.assertIsNone(profile)
         band.assert_not_called()
         image.assert_not_called()
+
+    @staticmethod
+    def _curved_feats(n=7):
+        """Fenêtre dont la trace tourne de 90° au milieu (virage bien au-delà de MAX_BEND_DEG)."""
+        pts = [(5.0, 47.0 + k * 0.00005) for k in range(n // 2 + 1)]
+        pts += [(5.0 + k * 0.00007, pts[-1][1]) for k in range(1, n - len(pts) + 1)]
+        return [{"id": f"00000000-0000-0000-0000-00000000000{k}", "geometry": {"coordinates": list(c)},
+                 "properties": {"view:azimuth": 0.0, "datetime": f"2025-06-24T08:00:{k:02d}+00:00"}} for k, c in enumerate(pts)]
+
+    def test_run_window_bend_discarded_without_keep_curve(self):
+        feats = self._curved_feats()
+        geo = mock.Mock()
+        geo.get_json.side_effect = OSError("pas de réseau")
+        with mock.patch.object(aj, "load_terrain") as terrain, tempfile.TemporaryDirectory() as d:
+            res, profile = aj.run_window(feats, "http://api", "hd", True, geo, d, [])
+        self.assertTrue(res["reason"].startswith("écartée : virage"), res)
+        self.assertNotIn("courbe", res)
+        self.assertIsNone(profile)
+        terrain.assert_not_called()
+
+    def test_run_window_keep_curve_saves_observations(self):
+        feats = self._curved_feats()
+        geo = mock.Mock()
+        geo.get_json.side_effect = OSError("pas de réseau")
+        sc = scene()
+        fitted = aj.fit_window(sc.photos, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES, keep_raw=True)
+        flat = aj.PlaneTerrain(0.0)
+        fitted["ok"] = True
+        with mock.patch.object(aj, "load_terrain", return_value=flat), mock.patch.object(aj, "load_image", return_value=np.zeros((4, 8, 3))), \
+                mock.patch.object(aj, "fit_window", return_value=fitted), tempfile.TemporaryDirectory() as d:
+            res, _ = aj.run_window(feats, "http://api", "hd", True, geo, d, [], keep_curve=True)
+            back = aj.load_raw(aj.raw_path(d, feats[0]["id"], "hd"))
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["ok_hors_courbe"])
+        self.assertGreater(res["courbe"], 3)
+        self.assertTrue(res["reason"].startswith("écartée : virage"), res)
+        self.assertTrue(back["courbe"])
+        self.assertGreater(back["virage"], 3)
+        self.assertEqual(list(back["dates"]), [f["properties"]["datetime"] for f in feats])
+
+    def test_save_raw_dates_without_pickle(self):
+        res = aj.fit_window(scene().photos, aj.PlaneTerrain(0.0), pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES, keep_raw=True)
+        dates = ["2025-06-24T08:00:00+00:00", "2025-06-24T08:00:03+00:00"]
+        with tempfile.TemporaryDirectory() as d:
+            aj.save_raw(Path(d) / "a.npz", res["raw"], {"dates": dates, "virage": None})
+            aj.save_raw(Path(d) / "b.npz", res["raw"])
+            a, b = aj.load_raw(Path(d) / "a.npz"), aj.load_raw(Path(d) / "b.npz")
+        self.assertEqual(list(a["dates"]), dates)
+        self.assertTrue(math.isnan(a["virage"]))
+        self.assertFalse(a["courbe"])
+        self.assertEqual(len(b["dates"]), 0)
+
+    def test_run_sequence_refit_curve_not_kept(self):
+        feats = self._curved_feats()
+        res = aj.fit_window(scene().photos, aj.PlaneTerrain(0.0), pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES, keep_raw=True)
+        args = types.SimpleNamespace(sd=False, bande=False, refit=True, courbes=6, api="http://api")
+        logs = []
+        with tempfile.TemporaryDirectory() as d:
+            aj.save_raw(aj.raw_path(d, feats[0]["id"], "hd"), res["raw"], {"virage": 12.3, "courbe": True})
+            with mock.patch.object(aj, "pick_window", return_value=feats):
+                kept, tried, curves, _ = aj.run_sequence("seq", feats, 1, args, None, d, [], aj.ResultStore(None), time.time() + 100, logs.append)
+        self.assertEqual((kept, tried, curves), ([], 0, 1))
+        self.assertTrue(any("en courbe (12,3°)" in m for m in logs), logs)
 
     def test_result_store_roundtrip(self):
         import tempfile

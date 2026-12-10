@@ -61,7 +61,8 @@ Principe : grâce à A, tout ce qui ne change que le modèle se refait après la
 
 1. Essai réel du chargement en tuiles (`--bande`) sur une petite séquence, dans un cache vide à part.
 2. D (vitesse) : mesurer où part le temps et accélérer ce qui domine.
-3. Fenêtres en courbe (virage > 3°) : calculer et garder leurs observations sans les compter dans les fiches, pour mesurer plus tard l'effet du virage sans retélécharger.
+3. Fenêtres en courbe (virage > 3°) : calculer et garder leurs observations sans les compter dans les fiches, pour mesurer plus tard l'effet du virage sans retélécharger. *Fait (10/12/2026).*
+   Option `--courbes N` (6 par défaut, 0 : aucune) : fenêtres en courbe gardées par séquence, hors fiches ; clés ajoutées au npz de toutes les fenêtres : `virage` (angle maximal, °), `dates` (datetime des photos, pour la vitesse et les accélérations), `courbe` (vrai si gardée au titre des courbes).
 4. Passe `--by-sequence` sur toutes les journées de la campagne 2025, en tuiles, de nuit ; une passe à la fois ; au moins 3 Go libres sur le disque du cache.
    Puis, par `--refit` : C (second tour à hauteur fixée) ; termes dynamiques (roulis ≈ −4 °/g d'accélération latérale, tangage au freinage) si l'effet se confirme sur les fenêtres en courbe ; roulis général de campagne réestimé avec la part du dévers 1,0.
    B a montré un décalage propre à la caméra de ±3 à 5 cm selon l'azimut, faible part du plancher d'écart : pas de modèle des objectifs sans accord de l'auteur.
