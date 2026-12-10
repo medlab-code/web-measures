@@ -3,13 +3,14 @@
 
 # Feuille de route
 
-Date : 08/12/2026, mise à jour le 09/12/2026. Statut de chaque point : fait, en cours ou à faire.
+Date : 08/12/2026, mise à jour le 10/12/2026. Statut de chaque point : fait, en cours ou à faire.
 
 ## État au 09/12/2026
 
 - Le calage par séquence est **fait et validé** : l'auteur a vérifié sur le site dev (09/12/2026) les fiches par séquence des 23/06, 24/06, 10/07 et 11/07/2025, écrites dans `donnees/profils-campagnes.json` (84bb146).
 - Le tangage par raccord photo par photo de `tools/calage-campagne.py` est abandonné (non fiable) ; le tangage et le roulis viennent de l'ajustement commun (`tools/ajustement_fenetre.py`).
-- **Passe sur la campagne 2025 entière** : après les corrections de méthode (section 2), la nuit du jeudi 10 au vendredi 11/12/2026 si elles sont prêtes, sinon reportée (décision de l'auteur).
+- **Passe sur la campagne 2025 entière** : après l'essai réel des tuiles, D (vitesse) et la collecte des fenêtres en courbe ; le reste (C, termes dynamiques, roulis général) se fait ensuite par `--refit` sur les observations en cache (ordre révisé le 10/12/2026, décision de l'auteur).
+- 10/12/2026 : A (observations en cache, `--refit`) et B (écarts selon l'azimut) faits (f9bd9d9) ; images en bande de tuiles HD, cache compacté (41 → 19 Go) ; part du dévers mesurée et portée à 1,0, fiches réajustées (ab666b2).
 
 ## 1. Outil de calage par campagne (#77) : état
 
@@ -54,13 +55,19 @@ Une mesure par fenêtre au lieu de rares photos ; moins de biais dû au bombemen
 2. Comparaison avec la méthode actuelle et avec la vue du dessus sur le 24/06/2025, puis sur les mires.
 3. Si la validation est bonne : portage dans la vue du dessus (`src/dessus-cv.js`).
 
-### Suite planifiée (révisée le 09/12/2026 : corriger les méthodes avant de lancer, décision de l'auteur)
+### Suite planifiée (révisée le 10/12/2026, décision de l'auteur)
 
-1. D'abord les améliorations A, B (diagnostic), C, D et G (fenêtre courte) de la sous-section « Améliorations de méthode » ci-dessous.
-2. Si B débouche sur un modèle de décalage des objectifs réalisable rapidement, l'intégrer avant la passe.
-3. Puis passe `--by-sequence` sur toutes les journées de la campagne 2025, la nuit du jeudi 10 au vendredi 11/12/2026 si les corrections sont prêtes, sinon reportée ; une passe à la fois.
-4. Recalculer les 4 journées déjà validées (23/06, 24/06, 10/07, 11/07/2025) avec la nouvelle méthode et les comparer aux fiches validées.
-5. Relire les reposes détectées et les séquences insuffisantes ; écrire les fiches dans `donnees/profils-campagnes.json` sur dev ; faire vérifier par l'auteur quelques photos par véhicule sur le site dev.
+Principe : grâce à A, tout ce qui ne change que le modèle se refait après la passe par `--refit` (minutes, sans images) ; seul ce qui touche au téléchargement ou au choix des fenêtres doit être prêt avant.
+
+1. Essai réel du chargement en tuiles (`--bande`) sur une petite séquence, dans un cache vide à part.
+2. D (vitesse) : mesurer où part le temps et accélérer ce qui domine.
+3. Fenêtres en courbe (virage > 3°) : calculer et garder leurs observations sans les compter dans les fiches, pour mesurer plus tard l'effet du virage sans retélécharger.
+4. Passe `--by-sequence` sur toutes les journées de la campagne 2025, en tuiles, de nuit ; une passe à la fois ; au moins 3 Go libres sur le disque du cache.
+   Puis, par `--refit` : C (second tour à hauteur fixée) ; termes dynamiques (roulis ≈ −4 °/g d'accélération latérale, tangage au freinage) si l'effet se confirme sur les fenêtres en courbe ; roulis général de campagne réestimé avec la part du dévers 1,0.
+   B a montré un décalage propre à la caméra de ±3 à 5 cm selon l'azimut, faible part du plancher d'écart : pas de modèle des objectifs sans accord de l'auteur.
+5. Recalculer les 4 journées déjà validées (23/06, 24/06, 10/07, 11/07/2025) avec la nouvelle méthode et les comparer aux fiches validées.
+6. Relire les reposes détectées et les séquences insuffisantes ; écrire les fiches dans `donnees/profils-campagnes.json` sur dev ; faire vérifier par l'auteur quelques photos par véhicule sur le site dev.
+7. Enfin G (petits défauts restants), puis décision sur E selon son critère.
 
 Plus tard : Clio 2026 ; intégrer l'ajustement dans `tools/calage-campagne.py` ; éventuellement le porter dans la page (`src/dessus-cv.js`).
 

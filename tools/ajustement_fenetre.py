@@ -897,6 +897,7 @@ def load_image_band(feat, cache):
         img[rows[0]:rows[1] + 1] = whole[rows[0]:rows[1] + 1]
         return img, rows
     folder = _cache_path(cache, "tuiles")
+    folder.mkdir(exist_ok=True)  # _cache_path ne crée que le cache lui-même
 
     def fetch(url):
         name = folder / f"{feat['id']}-{url.rsplit('/', 1)[1]}"

@@ -525,6 +525,29 @@ class BandeTests(unittest.TestCase):
         self.assertEqual(int(img[:6].max()), 0)
         self.assertEqual(int(img[18:].max()), 0)
 
+    def test_load_image_band_downloads_tiles_into_empty_cache(self):
+        """Cache vide (ni recadré ni HD entière) : les tuiles de la bande sont téléchargées et gardées dans <cache>/tuiles."""
+        import tempfile
+        feat = {"id": "u-2", "asset_templates": {"tiles": {"href": "http://t/{TileCol}_{TileRow}.jpg"}},
+                "properties": {"tiles:tile_matrix_sets": {"geovisio": {"tileMatrix": [
+                    {"matrixWidth": 2, "matrixHeight": 8, "tileWidth": 768, "tileHeight": 768}]}}}}
+        asked = []
+
+        def fetch(url, timeout=None):
+            asked.append(url)
+            buf = io.BytesIO()
+            Image.fromarray(np.full((768, 768), 7, dtype=np.uint8)).save(buf, "PNG")
+            return buf.getvalue()
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(aj.calage, "_fetch_bytes", fetch):
+            img, rows = aj.load_image_band(feat, d)
+            self.assertEqual((img.shape, rows), ((6144, 1536), (3072, 4607)))
+            self.assertEqual(sorted(asked), ["http://t/0_4.jpg", "http://t/0_5.jpg", "http://t/1_4.jpg", "http://t/1_5.jpg"])
+            self.assertEqual(len(list((Path(d) / "tuiles").glob("*.jpg"))), 4)
+            asked.clear()
+            aj.load_image_band(feat, d)  # deuxième lecture : depuis le cache des tuiles
+            self.assertEqual(asked, [])
+
     def test_band_tile_span_and_cropped_jpeg(self):
         import tempfile
         grid = {"cols": 16, "rows": 8, "tile_w": 768, "tile_h": 768}
