@@ -62,7 +62,7 @@ face de la caméra, à ±4 m (±5 % au mieux, inclinaison lue sur les façades o
 caméra mesuré pour la campagne : campagne 2025, +1° (véhicule penché à droite), d'après les passages piétons). Sur une photo prise sur un pont (celle des mesures), le LiDAR HD (sol sous le
 tablier) est écarté : tablier supposé plan et horizontal (±1,5° d'inclinaison par la route). Une photo juste avant le pont, sur le remblai
 qui y mène, garde le relief LiDAR (pente comprise), sauf sous l'ouvrage lui-même. Photos de relevé : hauteur de
-caméra de son véhicule d'après la date de prise de vue (Renault Clio 5 blanche 1,93 m jusqu'au 23/06/2025, Renault Captur bleu 2,07 m du 24/06 au 08/07, Renault Captur bicolore 2,07 m dès le 10/07/2025 ; Renault Clio 5 blanche 1,93 m le 11/06/2026 : fiche 2026, seule séquence publiée) ; autres photos : lue entre
+caméra de son véhicule d'après la date de prise de vue (Renault Clio 5 blanche 1,90 m jusqu'au 23/06/2025, Renault Captur bleu 2,04 m du 24/06 au 08/07, Renault Captur bicolore 2,04 m dès le 10/07/2025 ; Renault Clio 5 blanche 1,93 m le 11/06/2026 : fiche 2026, seule séquence publiée) ; autres photos : lue entre
 photos sur les façades, sinon calée, sinon altitude RTK moins sol (une borne). Hors de la vue, la
 longueur est mesurée sur le fond de carte seul, sans incertitude (« hors vue »), pour un contrôle rapide. Échap retire
 le départ. Sans façade pour caler l'inclinaison, le tangage de fixation de la caméra est lu sur les raccords entre photos

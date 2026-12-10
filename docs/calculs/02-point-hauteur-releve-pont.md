@@ -152,8 +152,8 @@ qui se touchent à 1 m près forment un seul ouvrage.
   moins la hauteur de caméra. En chaque point, l'altitude est interpolée entre les deux photos
   consécutives (rangs dans la séquence) dont le segment passe au plus près (pont long et pentu ; une
   seule photo : son altitude ; `web_app._deck_at`). La hauteur de
-  caméra est celle **calée** pour la séquence, sinon pour une photo de relevé la **hauteur du véhicule d'après la date** (1,93 m jusqu'au
-  23/06/2025, 2,07 m ensuite, ±4 cm, profil de campagne de `py/web_profils.py`, comme la vue du dessus), sinon celle **mesurée sur la
+  caméra est celle **calée** pour la séquence, sinon pour une photo de relevé la **hauteur du véhicule d'après la date** (1,90 m jusqu'au
+  23/06/2025, 2,04 m ensuite, ±4 cm, profil de campagne de `py/web_profils.py`, comme la vue du dessus), sinon celle **mesurée sur la
   séquence** vérifiée (médiane de l'altitude RTK moins le sol LiDAR, photos du pont écartées : une borne, voir § 6). Une photo de précision
   déclarée n'a que sa propre hauteur, prise au-dessus du sol sous elle : sur un pont, le fond
   franchi. Le réglage « Hauteur de caméra » ne sert alors que si l'utilisateur l'accepte (bouton de

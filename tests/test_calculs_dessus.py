@@ -24,7 +24,6 @@ class VueDessus(unittest.TestCase):
     def app_on(self, field_of_view):
         class Cal:
             auto: ClassVar[dict] = {}
-            auto_off: ClassVar[set] = set()
             position = staticmethod(lambda *a: None)
             pose = staticmethod(lambda *a: {"offset": 1.5})
             tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, 0.1, 0.99), "sigma": 0.2})
@@ -84,15 +83,15 @@ class VueDessus(unittest.TestCase):
         a = Pose()
         photo = lambda producer, date: {"providers": [{"id": producer}], "properties": {"datetime": date}}
         low, high = (a._profile(photo(Pose.FLEET_PRODUCER, d)) for d in ("2025-06-23T12:39:00Z", "2025-06-24T12:12:00Z"))
-        self.assertEqual((low["id"], low["height"], low["roll"]), ("cd21-2025-renault-clio5-blanche", 1.93, 1.0))
-        self.assertEqual((high["id"], high["height"], high["roll"], high["height_sigma"], high["roll_sigma"]), ("cd21-2025-renault-captur-bleu", 2.07, 1.0, 0.04, 1.0))
-        self.assertEqual(a._mount_height(photo(Pose.FLEET_PRODUCER, "2025-06-23T12:39:00Z")), (1.93, 0.04))
-        self.assertEqual(a._fleet_mount(photo(Pose.FLEET_PRODUCER, "2025-06-24T00:00:00Z")), 2.07)
+        self.assertEqual((low["id"], low["height"], low["roll"]), ("cd21-2025-renault-clio5-blanche", 1.90, 1.0))
+        self.assertEqual((high["id"], high["height"], high["roll"], high["height_sigma"], high["roll_sigma"]), ("cd21-2025-renault-captur-bleu", 2.04, 1.0, 0.04, 1.0))
+        self.assertEqual(a._mount_height(photo(Pose.FLEET_PRODUCER, "2025-06-23T12:39:00Z")), (1.9, 0.04))
+        self.assertEqual(a._fleet_mount(photo(Pose.FLEET_PRODUCER, "2025-06-24T00:00:00Z")), 2.04)
         for producer, date in (("autre", "2025-07-03T10:53:25Z"), (Pose.FLEET_PRODUCER, "2024-12-31T23:00:00Z"), (Pose.FLEET_PRODUCER, "2026-06-12T00:00:00Z")):
             self.assertIsNone(web_profils.profile_of(photo(producer, date)))
         self.assertIsNone(web_profils.profile_of({}))
         p26 = web_profils.profile_of(photo(Pose.FLEET_PRODUCER, "2026-06-11T08:00:00Z"))  # fiche 2026 (Renault Clio 5 blanche, fin exclue au 12/06)
-        self.assertEqual((p26["id"], p26["height"]), ("cd21-2026-renault-clio5-blanche", 1.93))
+        self.assertEqual((p26["id"], p26["height"]), ("cd21-2026-renault-clio5-blanche", 1.9))
         self.assertIsNone(web_profils.profile_of(photo(Pose.FLEET_PRODUCER, "2026-06-12T08:00:00Z")))
         self.assertEqual(web_profils.profile_of(photo(Pose.FLEET_PRODUCER, "2025-12-31T10:00:00Z"))["id"], "cd21-2025-renault-captur-bicolore")
         for date, ident, vehicle in (("2025-06-23", "cd21-2025-renault-clio5-blanche", "Renault Clio 5 blanche"), ("2025-07-08", "cd21-2025-renault-captur-bleu", "Renault Captur bleu (1re génération probable)"),
@@ -165,9 +164,9 @@ class VueDessus(unittest.TestCase):
         self.assertEqual((pose["height_source"], pose["rtk_height"]), ("altitude GPS", 2.4))
         self.assertIsNone(json.loads(a.birdeye_pose())["mount"])  # sans date : pas de monture
         a.item.setdefault("properties", {})["datetime"] = "2025-07-07T05:56:32Z"
-        self.assertEqual(json.loads(a.birdeye_pose())["mount"], 2.07)  # monture d'après la date, hors pont aussi
+        self.assertEqual(json.loads(a.birdeye_pose())["mount"], 2.04)  # monture d'après la date, hors pont aussi
         # second véhicule dès le 24/06/2025 (hauteur lue 2,04 m le 25/06 : f533e240-7d37-40ef-babc-1d37140dc5d2, 2,10 m le 27/06)
-        for date, mount in (("2025-06-23T12:39:00Z", 1.93), ("2025-06-24T12:12:00Z", 2.07), ("2025-06-25T09:34:30Z", 2.07)):
+        for date, mount in (("2025-06-23T12:39:00Z", 1.9), ("2025-06-24T12:12:00Z", 2.04), ("2025-06-25T09:34:30Z", 2.04)):
             a.item["properties"]["datetime"] = date
             self.assertEqual(json.loads(a.birdeye_pose())["mount"], mount, date)
 
@@ -181,7 +180,7 @@ class VueDessus(unittest.TestCase):
         self.assertEqual([n["width_depth"] for n in pose["neighbours"]], [pose["width_depth"]])
         self.assertEqual(pose["width_reach"], web_largeur.NOSE_REACH)  # portée latérale de la droite, même source
         a.item["providers"] = [{"id": Pose.FLEET_PRODUCER, "roles": ["producer"]}]
-        a.item.setdefault("properties", {})["datetime"] = "2025-07-07T05:56:32Z"  # monture de 2,07 m : nez à 4,8 m
+        a.item.setdefault("properties", {})["datetime"] = "2025-07-07T05:56:32Z"  # monture de 2,04 m : nez à 4,8 m
         self.assertEqual(json.loads(a.birdeye_pose())["width_depth"], round(4.8 + web_largeur.NOSE_FAR_DEFAULT, 2))
 
     def test_hors_360(self):
@@ -257,14 +256,14 @@ class VueDessus(unittest.TestCase):
             a.roads._sections[roads._cell(5.0, 47.0)] = [{"level": 1, "line": line}]
             return json.loads(a.birdeye_pose())
         self.assertEqual([(p["height"], p["height_sigma"]) for p in (pose_on("2025-05-28T05:40:22Z"), pose_on("2025-07-07T05:56:32Z"))],
-                         [(1.93, 0.04), (2.07, 0.04)])
+                         [(1.9, 0.04), (2.04, 0.04)])
         self.assertEqual(pose_on("2024-05-28T05:40:22Z")["height"], 2.1)
         low, high = pose_on("2025-05-28T05:40:22Z"), pose_on("2025-07-07T05:56:32Z")  # montures et profil transmis à la vue (src/dessus.js)
-        self.assertEqual((low["mounts"], low["mount_sigma"], low["profile"]["id"]), ([1.9, 1.93, 2.04, 2.07], 0.04, "cd21-2025-renault-clio5-blanche"))  # dont 1,90 et 2,04 : fiches par séquence
+        self.assertEqual((low["mounts"], low["mount_sigma"], low["profile"]["id"]), ([1.9, 2.04], 0.04, "cd21-2025-renault-clio5-blanche"))
         self.assertEqual(high["profile"]["label"], "CD21 2025, Renault Captur bleu")
         self.assertIsNone(pose_on("2024-05-28T05:40:22Z")["profile"])
         p26 = pose_on("2026-06-11T08:00:00Z")  # fiche 2026 : sigma de la fiche (0,05) ; hors campagne connue : le plus grand du producteur
-        self.assertEqual((p26["height"], p26["mount_sigma"], p26["profile"]["id"]), (1.93, 0.05, "cd21-2026-renault-clio5-blanche"))
+        self.assertEqual((p26["height"], p26["mount_sigma"], p26["profile"]["id"]), (1.9, 0.05, "cd21-2026-renault-clio5-blanche"))
         self.assertEqual(pose_on("2024-05-28T05:40:22Z")["mount_sigma"], 0.05)
 
     def test_verticales_moins_sures(self):

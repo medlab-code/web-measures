@@ -115,7 +115,7 @@ les mesures ; avant le 22/11/2026 la vue du dessus détectait elle-même un pont
 LiDAR HD : le MNT n'a pas le tablier (sol sous le pont). Tablier supposé plan et horizontal
 (maillage à plat, `deck`) : inclinaison par la route (tangage de la séquence et roulis par défaut de la campagne 2025 seulement,
 ±1,5° pour la pente du tablier, jusqu'à 3 %). Hauteur de caméra : pour les photos de relevé, son véhicule d'après la date
-(profil de campagne, `py/web_profils.py` : 1,93 m avant le 24/06/2025, 2,07 m ensuite, ±0,04 m) ; autres photos, lue entre photos sur les
+(profil de campagne, `py/web_profils.py` : 1,90 m avant le 24/06/2025, 2,04 m ensuite, ±0,04 m) ; autres photos, lue entre photos sur les
 verticales, sinon calée pour la séquence, sinon le réglage. Avant le 13/11/2026 : sol plat sans inclinaison et 1,90 m par défaut, bandes
 de passage piéton à 0,44 m au lieu de 0,50 (f2a245d0-aeea-4249-ba9c-fad83b442a23, pont A ; 7dcdccf9-3c52-4c54-bc5b-de72740a7967, D977 bis). Le même pont A (bbf7a0be-f532-4362-afb4-114268317258) : tangage lu sur les raccords à
 -1,2° avec le MNT, raccords 33,5 → 1,3 cm sur sol plat.
@@ -144,7 +144,7 @@ A38 0,11 m, RD 1074 0,19 m, D33 0,02 m, petite RD sans peinture 0,31 m (calée, 
 village sans accord (position gardée). Limite : un décalage de plus de 1,2 m serait pris pour celui d'une autre ligne. Le calage du tangage sur l'orthophoto trouvait, sur 6 photos réglées à l'œil par l'auteur (07/11/2026), 0 / +0,1 / +0,4
 / +0,2 / -0,2 / +0,2° pour +0,5 / +0,5 / +0,2 / +0,2 / -0,2 / 0°.
 
-Photos de relevé : hauteur du véhicule d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,93 ou 2,07 m), avant toute
+Photos de relevé : hauteur du véhicule d'après la date de prise de vue (profil de campagne, `py/web_profils.py`, 1,90 ou 2,04 m), avant toute
 autre sauf une hauteur calée pour la séquence (voir docs/BIRDEYE.md § 4.2 ; ordre de `Session.camera_of`, #59). Autres photos, hauteur de caméra par séquence : médiane des hauteurs vérifiées (GPS RTK moins sol) des photos vues de la séquence, dès
 3 photos, gardée dans le navigateur (`web-measures/dessus-hauteurs`) ; une même séquence de l'A38 allait de 1,83 à
 2,36 m d'une photo à l'autre. Chaque caméra est posée à cette hauteur au-dessus du plan de la route sous le véhicule

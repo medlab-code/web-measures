@@ -12,7 +12,8 @@ from core import autotilt, metadata, precision, triangulation
 
 NOSE_STEP = 0.05  # m : pas des points de la droite
 NOSE_REACH = 12.0  # m : de part et d'autre du droit de la caméra
-NOSE_DISTANCE = {1.93: 4.4, 2.07: 4.8}  # m : capot du CD21 (visible à 4,1 m et 4,5 m, src/dessus.js OUTLINES) plus 0,3 m
+NOSE_DISTANCE = {1.90: 4.4, 2.04: 4.8}  # m : capot du CD21 par monture (Clio 5, Captur ; visible à 4,1 m et 4,5 m, src/dessus.js OUTLINES) plus 0,3 m
+NOSE_MOUNT_TOLERANCE = 0.05  # m : monture prise pour la plus proche de NOSE_DISTANCE à moins de cet écart (anciennes hauteurs 1,93 et 2,07 m comprises)
 NOSE_DISTANCE_DEFAULT = 4.5  # m : autres véhicules
 NOSE_START = 5.0  # m : distance de la droite à son affichage (sans distance choisie), ramenée dans les butées si besoin
 NOSE_OVERLAP = 1.0  # m : recouvrement au-delà de la photo suivante, butée lointaine de la droite glissée en profondeur
@@ -35,7 +36,7 @@ class Largeur:
 
     def _nose_tilt(self):
         """(source, incertitude en degrés ou None) de l'inclinaison de la photo affichée : celle de Calibration.tilt, l'ordre
-        unique des mesures et de la largeur dans la visionneuse (vue du dessus, clics, verticales, LiDAR, verticales à seuil
+        unique des mesures et de la largeur dans la visionneuse (vue du dessus, verticales, LiDAR, verticales à seuil
         élargi, roulis par défaut de la campagne seul) ; « aucune » sans inclinaison. La droite est projetée avec elle (_view_of), comme les
         mesures. Les verticales sont lancées par birdeye_request (calcul en arrière-plan, le même que pour la vue du dessus,
         gardé par photo dans Calibration.auto)."""
@@ -262,7 +263,8 @@ class Largeur:
         la distance du nez plus l'écart réel jusqu'à la photo suivante plus NOSE_OVERLAP de recouvrement (nez + NOSE_FAR_DEFAULT
         sans photo suivante connue). `item` : photo (par défaut l'affichée). La butée lointaine est aussi celle de l'option « Limiter à
         la zone mesurable » de la vue du dessus (pose["width_depth"], voir web_pose._birdeye_of) : une seule source."""
-        near = NOSE_DISTANCE.get(mount, NOSE_DISTANCE_DEFAULT)
+        known = min(NOSE_DISTANCE, key=lambda h: abs(h - mount)) if mount is not None else None
+        near = NOSE_DISTANCE[known] if known is not None and abs(known - mount) <= NOSE_MOUNT_TOLERANCE else NOSE_DISTANCE_DEFAULT
         gap = self._nose_gap(item)
         return near, near + (NOSE_FAR_DEFAULT if gap is None else gap + NOSE_OVERLAP)
 
@@ -278,7 +280,7 @@ class Largeur:
     def nose_line(self, distance=None, rotation=0.0, relief=True):
         """JSON de la droite au sol à `distance` m devant la caméra (None ou 0 : NOSE_START, 5 m, ramenée dans les butées ; sinon bornée par _nose_range, rendue
         dans `d`, `d_min` et `d_max` : glissement de la droite en profondeur), perpendiculaire
-        à l'axe de la séquence à l'endroit de la droite (_nose_axis_at) : {d, virage (écart en degrés entre l'axe à la photo et à la droite, si > 3°, pas affiché), lonlat: [[lon, lat] à -NOSE_REACH, [lon, lat] à +NOSE_REACH] (position recalée de la photo), hauteur, hauteur_source, sigma_h, roulis_campagne, inclinaison_source (_nose_tilt : vue du dessus, clics, verticales, verticales (seuil élargi), lidar, roulis par défaut de la campagne, aucune), inclinaison_sigma (degrés ou None), inclinaison_en_calcul (verticales pas encore arrivées : droite refaite à leur arrivée), points: [[décalage en m (positif à
+        à l'axe de la séquence à l'endroit de la droite (_nose_axis_at) : {d, virage (écart en degrés entre l'axe à la photo et à la droite, si > 3°, pas affiché), lonlat: [[lon, lat] à -NOSE_REACH, [lon, lat] à +NOSE_REACH] (position recalée de la photo), hauteur, hauteur_source, sigma_h, roulis_campagne, inclinaison_source (_nose_tilt : vue du dessus, verticales, verticales (seuil élargi), lidar, roulis par défaut de la campagne, aucune), inclinaison_sigma (degrés ou None), inclinaison_en_calcul (verticales pas encore arrivées : droite refaite à leur arrivée), points: [[décalage en m (positif à
         droite de l'axe de la droite), yaw, pitch]]} (radians, repère de la photo affichée), de -NOSE_REACH à +NOSE_REACH tous les
         NOSE_STEP m. Les décalages sont des positions horizontales ; le relief est celui du MNT LiDAR HD (_nose_ground) : un point de
         la droite dont le sol est à dz au-dessus du sol sous la caméra est vu à l'élévation -atan2(H - dz, distance horizontale).

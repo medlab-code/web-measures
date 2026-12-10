@@ -387,21 +387,21 @@ class CameraPont(unittest.TestCase):
         self.assertEqual(a.chutes._fall_camera()[:2], (1.9, "réglage"))
 
     def test_monture_avant_ecart_rtk(self):
-        """#59 : photo du CD21 du 10/06/2025, position vérifiée, écart RTK − sol 2,06 m : la monture (1,93 m) prime, l'écart RTK − sol
+        """#59 : photo du CD21 du 10/06/2025, position vérifiée, écart RTK − sol 2,06 m : la monture (1,90 m) prime, l'écart RTK − sol
         n'est qu'une borne ; autre producteur : 2,06 m « altitude GPS » ; sans rien : le réglage."""
         verified = {"count": 20, "precise": True, "lidar": True, "height": 2.06, "spread": 0.03}
         item = {"collection": "s", "providers": [{"id": Pose.FLEET_PRODUCER}], "properties": {"datetime": "2025-06-10T10:00:00Z"}}
         a = self.app(verified, item=item)
-        self.assertEqual(a.camera_of(item, verified), (1.93, "monture", 0.04))
-        self.assertEqual(a.camera_of(item, verified, sequence_only=True)[:2], (1.93, "monture"))
-        self.assertEqual(a.chutes._fall_camera()[:2], (1.93, "monture"))
+        self.assertEqual(a.camera_of(item, verified), (1.9, "monture", 0.04))
+        self.assertEqual(a.camera_of(item, verified, sequence_only=True)[:2], (1.9, "monture"))
+        self.assertEqual(a.chutes._fall_camera()[:2], (1.9, "monture"))
         self.assertEqual(a.camera_of(item, verified, mount=False), (2.06, "altitude GPS", 0.03))
         other = dict(item, providers=[{"id": "autre"}])
         self.assertEqual(a.camera_of(other, verified), (2.06, "altitude GPS", 0.03))
         self.assertEqual(a.camera_of(other, None), (1.9, None, 0.15))
         used = a.pose._camera_used(item)  # infobulle du réglage « Hauteur de caméra »
-        self.assertEqual((used["height"], used["source"]), (1.93, "monture"))
-        self.assertIn("Hauteur utilisée pour cette photo : 1,93 m (profil CD21 2025, Renault Clio 5 blanche)", used["text"])
+        self.assertEqual((used["height"], used["source"]), (1.9, "monture"))
+        self.assertIn("Hauteur utilisée pour cette photo : 1,90 m (profil CD21 2025, Renault Clio 5 blanche)", used["text"])
         self.assertIn("écart RTK − sol LiDAR, une borne", a.pose._camera_used(other)["text"])
         self.assertIn("(réglage)", self.app(None, item=other).pose._camera_used(other)["text"])
 
@@ -411,11 +411,11 @@ class CameraPont(unittest.TestCase):
         declared = {"count": 0, "precise": True, "lidar": False, "height": None}
         item = {"collection": "s", "providers": [{"id": Pose.FLEET_PRODUCER}], "properties": {"datetime": "2025-08-01T10:00:00Z"}}
         a = self.app(declared, item=item)
-        self.assertEqual(a.chutes._fall_camera(), (2.07, "monture", 0.04))
-        self.assertEqual(a._camera_height(), 2.07)
+        self.assertEqual(a.chutes._fall_camera(), (2.04, "monture", 0.04))
+        self.assertEqual(a._camera_height(), 2.04)
         self.assertEqual(a._camera_height(mount=False), 1.9)
         item["properties"]["datetime"] = "2025-06-01T10:00:00Z"
-        self.assertEqual(a.camera_of(item, declared)[:2], (1.93, "monture"))
+        self.assertEqual(a.camera_of(item, declared)[:2], (1.9, "monture"))
         other = dict(item, providers=[{"id": "autre"}])
         self.assertIsNone(self.app(declared, item=other).chutes._fall_camera())  # autre producteur : à demander, comme avant
 

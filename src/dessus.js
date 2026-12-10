@@ -20,7 +20,7 @@ import {
   roadHeading,
 } from "./dessus-cv.js";
 import {
-  EITHER, HEIGHT_ALERT, LOWEST, OUTLINES, STEP,
+  EITHER, HEIGHT_ALERT, LOWEST, STEP, outlineOfHeight,
   TERRAIN_SMOOTH, TERRAIN_SMOOTH_ACROSS, VEHICLE_OUTLINES, diagnoseRelief,
   fillUnderDeck, groundLevel, groundSlopes, groundUp, heightLine, hidden,
   levelOf, measureError as measureErrorOf, meshSide, number, outlineAt,
@@ -997,7 +997,7 @@ const Dessus = (() => {
       : { height: shown.sequenceHeight?.height ?? leveled.height, height_sigma: Math.max(leveled.height_sigma, RTK_SIGMA) };
     const read = withNeighbours() ? outlines.get(shown.sequence) : null;  // CD21 : contour lu sur la séquence, sinon celui du véhicule (profil), puis de sa hauteur de caméra
     const outline = !shown.pose.fleet ? null : Array.isArray(read) ? read : VEHICLE_OUTLINES[shown.pose.profile?.outline]
-      ?? (mount ? OUTLINES[mount] : parallax ? OUTLINES[mountOf(parallax)] : EITHER);  // véhicule du profil d'abord, sinon sa hauteur
+      ?? (mount ? outlineOfHeight(mount) : parallax ? outlineOfHeight(mountOf(parallax)) : EITHER);  // véhicule du profil d'abord, sinon sa hauteur
     const bend = withNeighbours() ? seam?.bend ?? undefined : undefined;  // lignes calées (lineField) ou écarts restants (bendField)
     return { pose: { ...leveled, ...height, outline }, pano: shown.panos.get(pose.pic), at, fix, seam, bend };
   }

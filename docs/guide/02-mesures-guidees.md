@@ -88,7 +88,7 @@ après.
   en secours :
   - **tablier** : altitude GPS des photos de la séquence prises sur le pont, convertie en
     altitude NGF, moins la hauteur de caméra (calée pour la séquence, sinon pour une photo de relevé la
-    véhicule d'après la date (profil), 1,93 ou 2,07 m à ±4 cm, sinon l'écart RTK − sol LiDAR médian de la séquence vérifiée, une borne ; à défaut, le réglage
+    véhicule d'après la date (profil), 1,90 ou 2,04 m à ±4 cm, sinon l'écart RTK − sol LiDAR médian de la séquence vérifiée, une borne ; à défaut, le réglage
     « Hauteur de caméra », seulement après un appui sur le bouton de l'encadré : une photo de précision
     déclarée n'a que sa hauteur au-dessus du fond franchi) ; pour chaque point,
     interpolée entre les deux photos consécutives les plus proches (pont long et pentu) ;

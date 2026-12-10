@@ -43,6 +43,9 @@ const OUTLINES = {
 const VEHICLE_OUTLINES = { "clio5-blanche": OUTLINES[1.93], "captur-bleu": OUTLINES[2.07], "captur-bicolore": OUTLINES[2.07] };
 const EITHER = OUTLINES[1.93].map((e, k) => Math.max(e, OUTLINES[2.07][k]));  // hauteur pas encore connue : les deux
 const LOWEST = OUTLINES[1.93].map((e, k) => Math.min(e, OUTLINES[2.07][k]));
+/** Contour d'après la hauteur de caméra seule (repli hors profil de véhicule) : celui de la monture la plus basse (Clio 5, 1,90 m ; anciennement
+ * 1,93 m) ou la plus haute (Captur, 2,04 m ; anciennement 2,07 m), coupure à mi-chemin. */
+const outlineOfHeight = (h) => OUTLINES[h < 1.97 ? 1.93 : 2.07];
 const CAR = { ahead: 0, long: 5.8, wide: 2.9 };  // m : ellipse au sol, hors CD21 (véhicule inconnu) : toit, capot et leurs reflets
 // Ombre et reflets du véhicule sur le sol, autour de lui (ellipse CAR) : une voisine y compte son erreur attendue SHADE fois,
 // pour combler le sol caché par le véhicule de la photo affichée (ville d946f2cf-cddc-4476-a414-35aee429c05a,
@@ -427,7 +430,7 @@ function smoothTerrain(z, heading, acrossSmooth = TERRAIN_SMOOTH_ACROSS) {
 }
 
 export {
-  CAR, DECK_KEEP, EITHER, GROUND_CORRELATION, HEIGHT_ALERT, LOWEST, MARGE_ZONE, MEASURED,
+  CAR, DECK_KEEP, EITHER, outlineOfHeight, GROUND_CORRELATION, HEIGHT_ALERT, LOWEST, MARGE_ZONE, MEASURED,
   OUTLINES, RELIEF_ACROSS, RELIEF_ALONG, RELIEF_MAX_BREAK, RELIEF_MAX_RMS, RELIEF_MAX_SLOPE,
   RELIEF_MIN_VALID, SHADE, STEP, TERRAIN_SMOOTH, TERRAIN_SMOOTH_ACROSS, VEHICLE_OUTLINES,
   WGS84_A, WGS84_E2, abutmentLevel, diagnoseRelief, fillUnderDeck, frenchDate, groundLevel,
