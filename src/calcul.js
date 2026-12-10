@@ -3,7 +3,7 @@
 //
 // Cœur de calcul (py/core/, repris du plugin Visionneuse Panoramax),
 // exécuté dans le navigateur par Pyodide, et piloté par py/web_app.py. Les fichiers Python
-// sont lus par fetch (liste PY_FILES, vérifiée par tests/test_calculs.py) pendant le chargement de
+// sont lus par fetch (liste PY_FILES, vérifiée par tests/test_calculs_carte.py) pendant le chargement de
 // Pyodide, puis écrits dans son système de fichiers. Après une mise en ligne (tools/construire.sh),
 // leur adresse porte ?v=<commit> (balise version-fichiers d'index.html) : jamais d'anciens fichiers
 // mêlés aux nouveaux dans le cache.
@@ -37,11 +37,10 @@ const Calcul = (() => {
     "web_app.py",
     "web_chutes.py",
     "web_host.py",
-    "web_nez.py",
+    "web_largeur.py",
     "web_ponts.py",
     "web_pose.py",
     "web_profils.py",
-    "web_terrain.py",
     "web_tilt.py",
     "web_worker.py",
   ];
@@ -79,12 +78,24 @@ const Calcul = (() => {
     .then((response) => (response.ok ? response.arrayBuffer() : null))
     .catch(() => null);
 
-  function install(pyodide, sources) {
+  // Profils de campagne datés (donnees/profils-campagnes.json), préchargés en parallèle de Pyodide : lus par py/web_profils.py
+  const PROFILES_FILE = "donnees/profils-campagnes.json";
+  const profilesPromise = fetch(PROFILES_FILE + versionSuffix()).then(async (response) => {
+    if (!response.ok) throw new Error(`fichier des profils introuvable : ${PROFILES_FILE} (HTTP ${response.status})`);
+    return response.text();
+  });
+  profilesPromise.catch(() => {});
+
+  function install(pyodide, sources, profilesJson) {
     for (const [path, source] of Object.entries(sources)) {
       const target = `${PY_ROOT}/${path}`;
       pyodide.FS.mkdirTree(target.slice(0, target.lastIndexOf("/")));
       pyodide.FS.writeFile(target, source);
     }
+    const baseRoot = PY_ROOT.slice(0, PY_ROOT.lastIndexOf("/"));
+    const profilesTarget = `${baseRoot}/${PROFILES_FILE}`;
+    pyodide.FS.mkdirTree(profilesTarget.slice(0, profilesTarget.lastIndexOf("/")));
+    pyodide.FS.writeFile(profilesTarget, profilesJson);
     pyodide.runPython(`import sys\nsys.path.insert(0, "${PY_ROOT}")`);
   }
 
@@ -95,7 +106,7 @@ const Calcul = (() => {
   const waiting = new Map();  // n° de requête -> { resolve, reject }
   let nextId = 1;
 
-  function startWorker(sources) {
+  function startWorker(sources, profilesJson) {
     worker = new Worker(new URL(`src/worker-calcul.js${versionSuffix()}`, document.baseURI), { type: "module" });
     // Chargement raté ou Worker arrêté (mémoire…) : calculs d'arrière-plan indisponibles, et
     // les demandes en cours échouent au lieu d'attendre indéfiniment
@@ -119,7 +130,7 @@ const Calcul = (() => {
       if (error) request.reject(new Error(error));
       else request.resolve(result);
     };
-    worker.postMessage({ type: "init", pyodide: PYODIDE, root: PY_ROOT, sources });
+    worker.postMessage({ type: "init", pyodide: PYODIDE, root: PY_ROOT, sources, profiles: profilesJson, profilesFile: PROFILES_FILE });
   }
 
   function request(message, transfer = []) {
@@ -178,17 +189,17 @@ const Calcul = (() => {
    */
   async function startCalcul(notify, apiUrl) {
     const pyodide = await loadPyodide({ indexURL: PYODIDE });
-    const sources = await sourcesPromise;
+    const [sources, profilesJson] = await Promise.all([sourcesPromise, profilesPromise]);
     // Arrière-plan lancé seulement maintenant : son Pyodide (et numpy, Pillow) ne dispute plus au premier le
     // processeur et le réseau ; il existe avant l'application (runRemote), ses demandes attendent qu'il soit prêt
     try {
-      startWorker(sources);
+      startWorker(sources, profilesJson);
     } catch (error) {  // Web Worker interdit : pas d'inclinaison automatique ni de capture HD
       console.error(error);
       worker = null;
     }
     document.dispatchEvent(new Event("calcul-worker"));  // « Image seule » : le bouton se recalcule (photo ouverte avant)
-    install(pyodide, sources);
+    install(pyodide, sources, profilesJson);
     const geoidData = await geoidPromise;
     await pyodide.pyimport("web_host").load_geoid(GEOID_FILE + versionSuffix(), geoidData ? new Uint8Array(geoidData) : null);
     const webApp = pyodide.pyimport("web_app");

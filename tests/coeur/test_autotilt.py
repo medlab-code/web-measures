@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests de autotilt.py et de l'inclinaison automatique du calage (calibration.py).
@@ -179,49 +178,68 @@ class LidarModel(unittest.TestCase):
         self.assertIsNone(calibration.lidar_slopes([h if a < 0 else None for (a, _), h in zip(calibration.LIDAR_GRID, z)]))  # 6 points
         self.assertIsNone(calibration.lidar_slopes([h if c == 0 else None for (_, c), h in zip(calibration.LIDAR_GRID, z)]))  # 5 points
 
-    def entry(self, forward, right, lidar, heading=30.0, sequence="seq", verticals=True):
-        v = ({"up": list(calibration.up_from_components(forward, right, heading)), "count": 120, "sigma": 0.08}
-             if verticals else None)
-        return {"sequence": sequence, "heading": heading, "verticals": v, "lidar": lidar}
+    def entry(self, forward, right, lidar, heading=30.0, sequence="seq", verticals=True,
+              fragile=False, lidar_source="LiDAR HD", relief=None):
+        v = ({"up": list(calibration.up_from_components(forward, right, heading)), "count": 120,
+              "sigma": 0.08, "fragile": fragile} if verticals else None)
+        return {"sequence": sequence, "heading": heading, "verticals": v, "lidar": lidar,
+                "lidar_source": lidar_source, "relief": relief}
 
     def test_model(self):
-        entries = [self.entry(f + 0.3, r - 0.2, [f, r]) for f, r in ((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))]
+        entries = [self.entry(f + 0.3, calibration.lidar_roll(r) - 0.2, [f, r])
+                   for f, r in ((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))]
         model = calibration.lidar_model(entries)
         self.assertAlmostEqual(model["offset"][0], 0.3, places=6)
         self.assertAlmostEqual(model["offset"][1], -0.2, places=6)
         self.assertEqual(model["count"], 3)
+        self.assertEqual(model["sigma_pitch"], calibration.LIDAR_MIN_SIGMA_PITCH)
+        self.assertEqual(model["sigma_roll"], calibration.LIDAR_MIN_SIGMA_ROLL)
         self.assertEqual(model["sigma"], calibration.LIDAR_MIN_SIGMA)
         self.assertIsNone(calibration.lidar_model(entries[:2]))  # trop peu de photos
         # Caméra qui ne suit pas le véhicule (portée à pied) : écarts trop grands
         loose = [self.entry(f, r, [0.0, 0.0]) for f, r in ((1.5, -1.0), (-1.5, 1.2), (0.2, 1.8), (-0.8, -1.6))]
         self.assertIsNone(calibration.lidar_model(loose))
 
+    def test_model_filters_and_prior(self):
+        good = [self.entry(f + 0.3, calibration.lidar_roll(r) - 0.2, [f, r])
+                for f, r in ((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))]
+        bad = [
+            self.entry(5.0, 5.0, [0.0, 0.0], fragile=True),
+            self.entry(5.0, 5.0, [0.0, 0.0], lidar_source="RGE ALTI"),
+            self.entry(5.0, 5.0, [0.0, 0.0], relief={"reasons": ["pente forte"]}),
+        ]
+        model = calibration.lidar_model(good + bad)
+        self.assertEqual(model["count"], 3)
+        self.assertAlmostEqual(model["offset"][0], 0.3, places=6)
+        # Fusion bayésienne avec prior dès 1 photo
+        prior = {"pitch": 0.7, "pitch_sigma": 0.3, "roll": -1.0, "roll_sigma": 1.0}
+        m1 = calibration.lidar_model([self.entry(1.0 + 0.3, calibration.lidar_roll(0.5) - 0.2, [1.0, 0.5])], prior=prior)
+        self.assertEqual(m1["count"], 1)
+        self.assertTrue(0.3 < m1["offset"][0] < 0.7)
+        self.assertTrue(-1.0 < m1["offset"][1] < -0.2)
+
     def test_priority(self):
         cal = calibration.Calibration()
         for i, (f, r) in enumerate(((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))):
-            cal.set_auto("v{}".format(i), self.entry(f + 0.3, r - 0.2, [f, r]))
-        # Photo sans verticales : pente et dévers LiDAR, plus le décalage de fixation
+            cal.set_auto(f"v{i}", self.entry(f + 0.3, calibration.lidar_roll(r) - 0.2, [f, r]))
+        # Photo sans verticales : pente et dévers LiDAR (part du dévers), plus le décalage de fixation
         cal.set_auto("p", self.entry(0, 0, [1.5, -0.5], verticals=False))
         t = cal.tilt("p")
         self.assertEqual(t["source"], "lidar")
         f, r = calibration.tilt_components(t["up"], 30.0)
         self.assertAlmostEqual(f, 1.8, places=6)
-        self.assertAlmostEqual(r, -0.7, places=6)
+        self.assertAlmostEqual(r, calibration.lidar_roll(-0.5) - 0.2, places=6)
+        # Relief douteux ou RGE ALTI sur la photo cible : pas de prédiction LiDAR
+        cal.set_auto("p_rge", self.entry(0, 0, [1.5, -0.5], verticals=False, lidar_source="RGE ALTI"))
+        cal.set_auto("p_rel", self.entry(0, 0, [1.5, -0.5], verticals=False, relief={"reasons": ["relief irrégulier"]}))
+        self.assertIsNone(cal.tilt("p_rge"))
+        self.assertIsNone(cal.tilt("p_rel"))
         self.assertEqual(cal.tilt("v0")["source"], "verticales")
         # Autre séquence, sans modèle : rien
         cal.set_auto("q", self.entry(0, 0, [1.5, -0.5], sequence="autre", verticals=False))
         self.assertIsNone(cal.tilt("q"))
-        # Calage à la main sur deux objets : prioritaire ; sur un seul, complété par l'automatique
-        up = calibration.up_from_components(0.5, 0.0, 0.0)
-        cal.add_vertical("p", seen(up, 10.0, -10.0), seen(up, 10.0, 20.0))
-        self.assertEqual(cal.tilt("p")["source"], "clics + lidar")
-        cal.add_vertical("p", seen(up, 100.0, -10.0), seen(up, 100.0, 20.0))
-        self.assertEqual(cal.tilt("p")["source"], "clics")
-        self.assertTrue(cal.manual_complete("p"))
-        cal.clear_tilt("p")
-        self.assertEqual(cal.tilt("p")["source"], "lidar")
-        # Correction appliquée aux clics
-        yaw, elev = cal.untilted("v0", 30.0, -10.0)
+        # Correction appliquée aux clics de mesure
+        _yaw, elev = cal.untilted("v0", 30.0, -10.0)
         self.assertNotAlmostEqual(elev, -10.0, places=2)
 
     def test_bridge_photo_ignores_lidar(self):
@@ -229,7 +247,7 @@ class LidarModel(unittest.TestCase):
         séquence) ; ses verticales restent valables ; la séquence reste calée par les autres photos."""
         cal = calibration.Calibration()
         for i, (f, r) in enumerate(((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))):
-            cal.set_auto("v{}".format(i), self.entry(f + 0.3, r - 0.2, [f, r]))
+            cal.set_auto(f"v{i}", self.entry(f + 0.3, calibration.lidar_roll(r) - 0.2, [f, r]))
         # Photos sur un pont : verticales et LiDAR (sol sous l'ouvrage) écartés de 1° de plus que les autres
         cal.set_auto("pont", self.entry(1.0 + 1.3, 0.5 - 0.2, [1.0, 0.5]))
         cal.set_auto("pont2", self.entry(0, 0, [3.2, 0.0], verticals=False))
@@ -250,32 +268,10 @@ class LidarModel(unittest.TestCase):
         other.set_bridge_photo("pont2", False)
         self.assertIsNotNone(other.lidar_model("seq"))
 
-    def test_one_object_completes_automatic(self):
-        """Un objet vertical cliqué corrige la composante qu'il voit ; l'autre reste celle du calcul
-        automatique, au lieu de revenir à zéro."""
-        truth = calibration.up_from_components(1.2, 0.8, 0.0)
-        cal = calibration.Calibration()
-        auto = calibration.up_from_components(1.0, 0.8, 0.0)  # tangage un peu faux, roulis juste
-        cal.set_auto("p", {"sequence": "s", "heading": 0.0, "lidar": None,
-                           "verticals": {"up": list(auto), "count": 80, "sigma": 0.15}})
-        # Objet à l'est : il voit le tangage (avant), pas le roulis
-        cal.add_vertical("p", seen(truth, 90.0, -10.0), seen(truth, 90.0, 25.0))
-        t = cal.tilt("p")
-        self.assertEqual(t["source"], "clics + verticales")
-        f, r = calibration.tilt_components(t["up"], 0.0)
-        self.assertAlmostEqual(r, 0.8, delta=0.02)  # roulis du calcul automatique conservé
-        self.assertGreater(f, 1.05)  # tangage tiré vers l'objet cliqué
-        self.assertLess(f, 1.2)
-        self.assertAlmostEqual(t["sigma"], 0.15, delta=0.01)  # roulis : l'a priori seul le contraint
-        alone = calibration.tilt_from_verticals(cal.verticals["p"])
-        self.assertTrue(alone["partial"])
-        self.assertAlmostEqual(calibration.tilt_components(alone["up"], 0.0)[1], 0.0, delta=0.05)  # sans a priori
-        self.assertEqual(alone["sigma"], calibration.UNCALIBRATED)
-
     def test_storage(self):
         cal = calibration.Calibration()
         for i, (f, r) in enumerate(((1.0, 0.5), (-2.0, 1.0), (0.4, -1.1))):
-            cal.set_auto("v{}".format(i), self.entry(f + 0.3, r - 0.2, [f, r]))
+            cal.set_auto(f"v{i}", self.entry(f + 0.3, r - 0.2, [f, r]))
         cal.set_auto("p", self.entry(0, 0, [1.5, -0.5], verticals=False))
         data = cal.to_dict()
         data["auto"]["abime"] = {"heading": "nord"}
@@ -358,7 +354,7 @@ class Checker(unittest.TestCase):
             checker.relief = lambda lon, lat, heading, done, b=bumpy: done(
                 [100 + (0.3 if b and k % 2 else 0.0) for k in range(len(relief.zone_offsets(heading)))])
             runs = []
-            checker.run = lambda function, args, done: runs.append(args) or done(None)
+            checker.run = lambda function, args, done, r=runs: r.append(args) or done(None)
             with mock.patch.object(autotilt, "fetch_ground", lambda lon, lat, heading, done: done(z, "LiDAR HD", None)), \
                     mock.patch.object(autotilt.host, "fetch", FakeNetwork().fetch), mock.patch.object(autotilt, "HAS_NUMPY", True):
                 checker.check(ITEM, cal)
@@ -396,14 +392,14 @@ class Checker(unittest.TestCase):
         roads = autotilt.roads
         h = math.radians(30.0)
         deck = {"type": "Feature", "properties": {"cpx_numero": "D1", "position_par_rapport_au_sol": "1"},
-                "geometry": {"type": "LineString", "coordinates": [list(point(t * math.sin(h), t * math.cos(h))) for t in (1.0, 40.0)]}}
+                "geometry": {"type": "LineString", "coordinates": [list(point(t * math.sin(h), t * math.cos(h))) for t in (2.0, 40.0)]}}
         provider = roads.RoadAxisProvider()
         provider._sections[roads._cell(LON0, LAT0)] = roads.parse_sections({"features": [deck]})
 
         class Network(FakeNetwork):
             def fetch_json(self, url, callback, **kwargs):
                 self.calls.append("lidar")
-                callback({"elevations": [{"z": 100 + a * 0.2 / 3 - (3.0 if a > 1.0 else 0.0)} for a, _ in calibration.LIDAR_GRID]}, None)
+                callback({"elevations": [{"z": 100 + a * 0.2 / 3 - (3.0 if a > 2.0 else 0.0)} for a, _ in calibration.LIDAR_GRID]}, None)
 
         def lidar(with_roads):
             cal, checker = calibration.Calibration(), autotilt.TiltChecker()

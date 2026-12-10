@@ -11,6 +11,10 @@
 #                                 (vue du dessus : 3 photos de référence ; les 7 : tools/essais.sh essai-dessus-reference)
 #   tools/essais.sh passages      # vue du dessus sur 17 passages piétons de l'auteur (environ 6 min) : avant une
 #                                 fusion qui touche l'inclinaison, la hauteur ou l'incertitude de la vue du dessus
+#   tools/essais.sh py            # suite Python complète (tests/ et tests/coeur/, environ 65 s avec pytest et xdist, 100 s avec unittest), sortie muette :
+#                                 # bilan seul, plus les traces des tests en échec ; journal : py.log
+#   tools/essais.sh py-rapide [module…]   # tests/coeur plus les modules donnés (test_calage_campagne, test_echelle_passages…) ;
+#                                 # sans argument : coeur, test_calculs_* (tests/test_calculs_*.py), test_etats, test_js, test_calage_campagne (environ 15 s)
 #   tools/essais.sh essai-ponts essai-dessus-reference#rapide   # pages choisies (#… : passé à la page)
 #
 # Verrou global (flock sur ${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock, commun à tous les dossiers et worktrees) :
@@ -32,7 +36,7 @@ RAPIDE="essai-dessus essai-profil essai-disposition essai-import"
 BIRDEYE="essai-dessus essai-dessus-reference#rapide essai-passages#rapide"
 # pages longues d'abord : la file des voies finit sur les courtes
 COMPLET="essai-dessus-reference#rapide essai-releve navigateur essai-cache essai-rtk essai-bords
-  inclinaison-terrain essai-nuage essai-cadastre essai-ponts essai-dessus essai-calage essai-profil-pdf essai-fiche-pdf
+  inclinaison-terrain essai-nuage essai-cadastre essai-ponts essai-dessus essai-profil-pdf essai-fiche-pdf
   essai-profil essai-disposition essai-import"
 PASSAGES="essai-passages"
 PORT=8766 DELAI=900  # secondes au plus par page
@@ -70,6 +74,52 @@ voies=${ESSAIS_VOIES:-$voies}
 base=${XDG_CACHE_HOME:-$HOME/.cache}/web-measures-essais
 journaux=${TMPDIR:-/tmp}/web-measures-essais
 mkdir -p "$journaux"
+# Tests Python seuls (sans Chrome) : sortie et erreurs dans le journal, bilan et traces des échecs à l'écran.
+case "${1:-}" in
+  py | py-rapide)
+    cible=$1; shift
+    if [ "$cible" = py ]; then
+      noms=(discover -s tests)  # unittest seulement
+    else
+      noms=()
+      for f in tests/coeur/test_*.py; do f=${f%.py}; noms+=("${f//\//.}"); done
+      if [ $# -eq 0 ]; then
+        set --
+        for f in tests/test_calculs_*.py; do set -- "$@" "$(basename "$f" .py)"; done
+        set -- "$@" test_etats test_js test_calage_campagne
+      fi
+      for m in "$@"; do m=${m#tests.}; m=${m#tests/}; m=${m%.py}; noms+=("tests.$m"); done
+    fi
+    debut=$(date +%s)
+    # pytest en parallèle (xdist) pour la suite complète s'il est installé, sinon unittest
+    if [ "$cible" = py ] && python3 -c 'import xdist' 2> /dev/null; then
+      PYTHONPATH=tests${PYTHONPATH:+:$PYTHONPATH} python3 -m pytest -q -n auto -p no:cacheprovider tests > "$journaux/py.log" 2>&1 && statut=OK || statut=ÉCHEC
+      if [ "$statut" = ÉCHEC ]; then
+        # traces des échecs : de la section « FAILURES » (ou « ERRORS ») jusqu'au bilan
+        sed -n '/^=* \(FAILURES\|ERRORS\) =*$/,$p' "$journaux/py.log"
+      fi
+      bilan=$(grep -E '^=* ?[0-9]+ (passed|failed|error)|^[0-9]+ (passed|failed|error)' "$journaux/py.log" | tail -1)
+    else
+      PYTHONPATH=tests${PYTHONPATH:+:$PYTHONPATH} python3 -m unittest "${noms[@]}" > "$journaux/py.log" 2>&1 && statut=OK || statut=ÉCHEC
+      if [ "$statut" = ÉCHEC ]; then
+        # traces des échecs : du premier bloc « ====== » jusqu'au bilan
+        sed -n '/^======/,$p' "$journaux/py.log"
+      fi
+      bilan=$(grep -E '^Ran ' "$journaux/py.log" | tail -1)
+    fi
+    echo "$bilan ; $(( $(date +%s) - debut )) s ; $statut (journal : $journaux/py.log)"
+    [ "$statut" = OK ]
+    exit
+    ;;
+esac
+# Page inconnue refusée d'emblée : sinon Chrome ouvre une page 404 qui n'envoie rien et l'essai attend $DELAI s
+# (« releve » au lieu d'« essai-releve », 10/12/2026).
+for page in $pages; do
+  if [ ! -f "tests/${page%%#*}.html" ]; then
+    echo "Page d'essai inconnue : ${page%%#*} (pas de tests/${page%%#*}.html)" >&2
+    exit 2
+  fi
+done
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost" no_proxy="${no_proxy:+$no_proxy,}127.0.0.1,localhost"
 # Proxy HTTPS local avec certificat CA dédié (ex. SSL_CERT_FILE=/tmp/proxy_cert_*.pem sous Antigravity) : Chrome sous

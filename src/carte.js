@@ -38,7 +38,7 @@ const Carte = (() => {
       attributionControl: false,  // ajouté replié ci-dessous
       center,
       zoom,
-      maxZoom: 24,  // 0,6 cm par pixel : la Bird Eye (1,5 cm par pixel) se vise de près ; les fonds de carte sont agrandis
+      maxZoom: 24,  // 0,6 cm par pixel : la vue du dessus (1,5 cm par pixel) se vise de près ; les fonds de carte sont agrandis
       maxPitch: 0,  // carte toujours vue d'aplomb : le clic droit glissé ne l'incline plus
       pitchWithRotate: false,
       pixelRatio: ownerWindow().devicePixelRatio || 1,
@@ -74,7 +74,7 @@ const Carte = (() => {
       window.removeEventListener("resize", onWinResize);
     });
     map.on("styleimagemissing", (e) => {
-      if (e.id === "nez-bord" && !map.hasImage("nez-bord")) map.addImage("nez-bord", edgeTickImage(), { pixelRatio: 2 });
+      if (e.id === "largeur-bord" && !map.hasImage("largeur-bord")) map.addImage("largeur-bord", edgeTickImage(), { pixelRatio: 2 });
       if (e.id === "croix" && !map.hasImage("croix")) map.addImage("croix", crossImage(), { pixelRatio: 2 });
       if (e.id.startsWith("cartouche:") && !map.hasImage(e.id)) {
         map.addImage(e.id, cartoucheImage(e.id.slice("cartouche:".length)), { pixelRatio: 2 });
@@ -88,7 +88,7 @@ const Carte = (() => {
       map.keyboard.disableRotation();
     }
     // Pas de boutons de zoom (+/−) : la molette et le pincement suffisent (la page principale) ; le groupe reste, vide, et reçoit les
-    // boutons ajoutés par les autres fichiers (échange, détacher, filaire, Bird Eye).
+    // boutons ajoutés par les autres fichiers (échange, détacher, filaire, la vue du dessus).
     map.addControl(new maplibregl.NavigationControl({ showZoom: rotation, showCompass: rotation }), "top-left");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     // Attributions repliées derrière le bouton ⓘ (et le choix du fond qui s'y trouve) : MapLibre les déplie
@@ -496,7 +496,7 @@ const Carte = (() => {
   /** Parcelle visée (voir aimCadastre), ou null. */
   const aimedParcelNow = () => aimedNow;
   /** Parcelles de la vue (lastView) : { aimed : visée, à moins de CADASTRE_VISEE m ({ idu, section, numero, at }, ou null),
-   * own : idu de celle où se tient la caméra, ou "" }. La parcelle de la caméra se lit aussi sans cap (Bird Eye). */
+   * own : idu de celle où se tient la caméra, ou "" }. La parcelle de la caméra se lit aussi sans cap (vue du dessus). */
   // Scène des parcelles gardée tant que la caméra ne bouge pas et qu'aucune tuile du cadastre n'arrive (sourcedata) : une
   // rotation de la vue ne refait que la visée (firstParcel), pas la lecture de toutes les parcelles chargées à chaque image
   let sceneCache = null;
@@ -882,9 +882,9 @@ const Carte = (() => {
     if (!loadedMaps.has(map)) map.once("load", set);  // avant le chargement, la source peut être refaite vide
   }
 
-  /** Droite de la largeur dans la visionneuse (src/nez.js) : geojson (LineString et deux Point), ou null pour la retirer. */
-  function showNez(map, geojson) {
-    const set = () => map.getSource("nez")?.setData(geojson || EMPTY);
+  /** Droite de la largeur dans la visionneuse (src/largeur.js) : geojson (LineString et deux Point), ou null pour la retirer. */
+  function showLargeur(map, geojson) {
+    const set = () => map.getSource("largeur")?.setData(geojson || EMPTY);
     set();
     if (geojson && !loadedMaps.has(map)) map.once("load", set);
   }
@@ -1134,7 +1134,7 @@ const Carte = (() => {
     }
   }
 
-  /** Image de la carte telle qu'affichée (vue Bird Eye, traits des mesures, tracé en cours), avec par-dessus ce que la carte
+  /** Image de la carte telle qu'affichée (vue du dessus, traits des mesures, tracé en cours), avec par-dessus ce que la carte
    * pose en HTML : étiquettes des mesures et longueur en cours (à leur place, couleur, police et inclinaison), échelle et
    * attribution des sources. Promesse d'un PNG (Blob). `nue` : sans l'échelle ni le cadre de l'attribution (contrôles de la carte), pour le bouton
    * de capture, mais avec la mention des sources en petit, discrète, en bas à droite ; les étiquettes des mesures, posées en HTML par-dessus le canevas, y sont reportées. */
@@ -1390,7 +1390,7 @@ const Carte = (() => {
   return {
     PANORAMAX_API: PanoramaxApi.META_API, GEOPF, OFM_STYLE: VECTOR_BASES.ofm.style,
     createMap, setBackground, setNetworkVisible, showAdmin, setExpressYear, instances: PanoramaxApi.instances, setInstance, setFilter, resolveSequence: PanoramaxApi.resolveSequence, setSequence,
-    showMeasures, showPrevious, showNez, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
+    showMeasures, showPrevious, showLargeur, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
     onAim: (fn) => { aimListener = fn; }, aimedParcel: aimedParcelNow, apiUrl: PanoramaxApi.apiUrl,
     capture, nearestPhoto, photosNear, photoById: PanoramaxApi.photoById, randomPhoto, metresBetween,
   };

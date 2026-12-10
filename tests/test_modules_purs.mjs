@@ -18,7 +18,8 @@ import { lruGet, lruSet } from "../src/lru.js";
 import { metresBetween } from "../src/panoramax-api.js";
 import { cassure } from "../src/profil-long.js";
 import {
-  REACH, boxBlur, fft, fft2, leastSquares, median, percentile, smooth,
+  BEND, REACH, SIZE, allocSums, bendField, blockShifts, boxBlur, fft, fft2, highPass,
+  leastSquares, median, parallax, percentile, prepareRasterSums, roadHeading, smooth,
 } from "../src/dessus-cv.js";
 import {
   OUTLINES, STEP, diagnoseRelief, fillUnderDeck, frenchDate, groundLevel,
@@ -212,6 +213,59 @@ test("dessus-cv.js : statistiques, boxBlur, leastSquares et FFT", () => {
   fft2(re2, im2, 4, false);
   fft2(re2, im2, 4, true);
   for (let k = 0; k < 16; k++) assert.ok(Math.abs(re2[k] - orig2[k]) < 1e-9 && Math.abs(im2[k]) < 1e-9);
+
+  // boxBlur : moyenne exacte sur r=2, n=12 (> 2r+1) et stabilité sur bord
+  const ramp = new Float32Array(12 * 12).fill(5);
+  const bRamp = boxBlur(ramp, 2, 12, new Float32Array(12 * 12));
+  assert.ok(bRamp.every((v) => Math.abs(v - 5) < 1e-5));
+
+  // roadHeading : retrouve l'orientation de lignes longitudinales (ex. +4°)
+  const thTrue = 4 * Math.PI / 180;
+  const ua = [Math.sin(thTrue), Math.cos(thTrue)], us = [ua[1], -ua[0]];
+  const synthOrtho = (e, n) => {
+    const s = e * us[0] + n * us[1];
+    return 100 + 120 * (Math.exp(-(((s + 3) / 0.12) ** 2)) + Math.exp(-(((s - 3) / 0.12) ** 2)));
+  };
+  const thEst = roadHeading(synthOrtho, 0);
+  assert.ok(Math.abs(thEst - thTrue) <= 0.3 * Math.PI / 180);
+
+  // bendField : déplacement nul loin des points, et proche du résidu au droit d'un point
+  const field = bendField([{ p: [0, 0], dir: [1, 0], r: 0.2 }]);
+  const centerCell = Math.floor(BEND / 2) * BEND + Math.floor(BEND / 2);
+  assert.ok(field[4 * centerCell] > 0.15 && Math.abs(field[4 * centerCell + 1]) < 1e-4);
+  assert.ok(Math.abs(field[0]) < 1e-6);
+
+  // blockShifts : retrouve un décalage synthétique connu (dx=+3 px, dy=-2 px)
+  const n = SIZE * SIZE, M = 2 * REACH / SIZE;
+  const grain = (x, y) => 128 + 50 * ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1);
+  const gA = new Float32Array(n), gB = new Float32Array(n), safe = new Uint8Array(n);
+  for (let j = 0; j < SIZE; j++) {
+    for (let i = 0; i < SIZE; i++) {
+      const k = j * SIZE + i, dx = i - 512, dy = j - 512;
+      safe[k] = dx * dx + dy * dy < 320 * 320 ? 1 : 0;
+      gA[k] = grain(i, j);
+      gB[k] = grain(i - 3, j + 2);
+    }
+  }
+  const hA = highPass(gA), hB = highPass(gB);
+  const prep = prepareRasterSums({ high: hA, safe }, allocSums());
+  const obs = blockShifts({ high: hA, safe }, { high: hB, safe }, prep);
+  assert.ok(obs.length > 50);
+  const errs = obs.map((o) => Math.abs(o.d - (3 * o.dir[0] - 2 * o.dir[1]) * M));
+  assert.ok(median(errs) < 0.005);
+
+  // parallax : retrouve un décalage de (dx=+12 px, dy=-5 px) le long de u=[1, 0]
+  const gC = new Float32Array(n);
+  for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) gC[j * SIZE + i] = grain(i - 12, j + 5);
+  const fA = boxBlur(gA, 1, SIZE, new Float32Array(n)), wA = boxBlur(gA, 8, SIZE, new Float32Array(n));
+  const fC = boxBlur(gC, 1, SIZE, new Float32Array(n)), wC = boxBlur(gC, 8, SIZE, new Float32Array(n));
+  const grA = new Float32Array(n), grC = new Float32Array(n);
+  for (let k = 0; k < n; k++) { grA[k] = fA[k] - wA[k]; grC[k] = fC[k] - wC[k]; }
+  const keep = [];
+  for (let j = 0; j < SIZE; j += 4) for (let i = 0; i < SIZE; i += 4) if (safe[j * SIZE + i]) keep.push(j * SIZE + i);
+  const px = parallax({ grain: grA, valid: safe }, { grain: grC, valid: safe }, keep, [1, 0]);
+  assert.ok(px && px.ncc > 0.95);
+  assert.ok(Math.abs(px.east - 12 * M) < 0.01 && Math.abs(px.north - -5 * M) < 0.01);
 });
 
 test("lru.js : lruSet et lruGet éviction et récence", () => {

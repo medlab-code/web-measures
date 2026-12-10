@@ -565,7 +565,7 @@ const Objets = {
       if (d?.type === "FeatureCollection" || d?.type === "Feature") return "couche";
       if (d?.format === host.DOSSIER_FORMAT) return "dossier";
       if (d?.format === host.MODELES_FORMAT) return "modeles";
-      if (d?.format === 1 && d.verticals) return "calage";  // App.calibration_json (Calibration.FORMAT)
+      if (d?.format === 1 && (d.verticals || d.landmarks)) return "calage";  // App.calibration_json (Calibration.FORMAT)
       if (Array.isArray(d) && d.length && d.every((f) => UUID.test(f?.id))) return "favoris";
       return "";
     }

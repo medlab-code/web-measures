@@ -22,22 +22,21 @@ La précision dépend de la position et du cap des photos : les mesures sont fia
 à **position GPS RTK vérifiée** et avec le LiDAR HD sous la photo (l'état est dans la liste « Position »
 de l'onglet Informations). Ailleurs, elles restent possibles, mais la page prévient qu'elles
 seront probablement incohérentes. L'inclinaison de la photo (tangage, roulis) est calée
-automatiquement (verticales de la photo, sinon pente et dévers de la route), ou à la main sur deux
-objets verticaux.
+automatiquement (verticales de la photo, sinon pente et dévers de la route), ou réglée dans la vue du dessus.
 
 ## Grandes fonctions
 
 - **Hauteur d'un objet**, guidée pas à pas depuis la visionneuse : pied triangulé, puis sommet.
   Chaque résultat porte son incertitude, et ses points se recalent en glissant leurs poignées sur
   la carte.
-- **Longueur et surface sur la carte**, avec incertitude sur la vue Bird Eye (sinon sur le fond de
+- **Longueur et surface sur la carte**, avec incertitude sur la vue du dessus (sinon sur le fond de
   carte), et **relevé d'objets** en couche SIG (points triangulés depuis plusieurs photos, ou
   gardés sur une seule).
 - **Largeur dans la visionneuse** (expérimental, bouton ↔) : droite au sol devant le véhicule,
   dont on glisse les extrémités jusqu'aux bords de la route.
 - **Mesures automatiques** : hauteur de chute sur un pont (nuage LiDAR HD), chute et dévers des
   bords de route (bouton « Profil en travers »), pente en long, analyse fine du nuage LiDAR.
-- **Bird Eye** (essai) : la photo 360° reprojetée au sol sur la carte, pour mesurer des longueurs
+- **Vue du dessus** (essai) : la photo 360° reprojetée au sol sur la carte, pour mesurer des longueurs
   vues du dessus. Le véhicule peut être masqué par les photos voisines, l'inclinaison est lue sur
   les raccords, la vue peut être calée sur l'orthophoto, et la carte se capture en PNG.
 - **Carte** : fonds IGN (plan, orthophotos, modèle de hauteur…), filaire des photos, points de
@@ -88,14 +87,15 @@ rubrique « Précision ».
 |---|---|
 | [docs/GUIDE.md](docs/GUIDE.md) | Mode d'emploi détaillé, précision et essais, organisation du code, choix techniques |
 | [docs/CALCULS.md](docs/CALCULS.md) | Calcul de chaque mesure |
-| [docs/BIRDEYE.md](docs/BIRDEYE.md) | Construction de la vue Bird Eye et ses recalages |
+| [docs/BIRDEYE.md](docs/BIRDEYE.md) | Construction de la vue du dessus et ses recalages |
 | [docs/MESURES.md](docs/MESURES.md) | Modèle de caméra et moteur de calcul |
 | [docs/VERSIONS.md](docs/VERSIONS.md) | Historique des versions |
+| [docs/FEUILLE-DE-ROUTE.md](docs/FEUILLE-DE-ROUTE.md) | Feuille de route : calage par campagne, ajustement des raccords |
 | [LICENCES-TIERCES.md](LICENCES-TIERCES.md) | Bibliothèques, données et services tiers |
 
 ## Version
 
-**0.8.3** (07/12/2026) : durcissement sécurité (validation des couleurs contre XSS, SRI SHA-384 sur les CDN, CSP et en-têtes `_headers` Cloudflare, filtrage de `dist/`), sauvegarde des recalages face à QGIS (`wm_recalages`), colonnes `lieu` et `lien_photo` dans l'export CSV, et tests unitaires Node sur `couche.js` et `carte-styles.js`. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
+**0.8.4** (10/12/2026) : calage de l'inclinaison par campagne et par véhicule (#77 : fiches des 40 journées, hauteurs de caméra ramenées à 1,90 m pour la Clio 5 blanche et 2,04 m pour les Captur), verticales automatiques en agglomération dense seulement, calage vertical manuel retiré, précision RTK vérifiée à 15 cm en altitude, carte détachée en fenêtre ordinaire (#102) et outils de travail plus rapides (#103). Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
 
 ## Licence
 

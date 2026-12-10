@@ -125,7 +125,7 @@ async function open(id) {
       button.click();
       await expect(`${name} : messages repliés puis rouverts par leur interrupteur`, folded && !label.classList.contains("replie") && label.textContent.length > 0);
     }
-    // Capture de la carte (bouton appareil photo) : vue Bird Eye et départ de mesure ; image déposée pour la regarder
+    // Capture de la carte (bouton appareil photo) : vue du dessus et départ de mesure ; image déposée pour la regarder
     if (name === "ville") {
       const map = w.mesures.map, at = (e, n) => { const [lng, lat] = Dessus.toLonLat(e, n, pose); return { lng, lat }; };
       Dessus.addPoint(at(-3, 2));  // départ d'une longueur (point rouge, dessiné par la carte)
@@ -141,17 +141,17 @@ async function open(id) {
       Dessus.setTool("longueur");
       // Export géoréférencé (bouton carte pliée) : GeoTIFF de la vue seule, déposé pour l'ouvrir dans un SIG
       const tif = await Dessus.exportView();
-      await expect(`${name} : export géoréférencé (GeoTIFF)`, tif?.blob.size > 100000 && /^bird-eye-.{8}\.tif$/.test(tif.name),
+      await expect(`${name} : export géoréférencé (GeoTIFF)`, tif?.blob.size > 100000 && /^vue-du-dessus-.{8}\.tif$/.test(tif.name),
         tif ? `${tif.name}, ${tif.blob.size} octets` : "aucun");
-      if (tif) await fetch(`/capture/bird-eye-${name}.tif`, { method: "POST", body: tif.blob });
+      if (tif) await fetch(`/capture/vue-du-dessus-${name}.tif`, { method: "POST", body: tif.blob });
     }
-    // « Bords gardés » : vue entière sur ±15 m, sans la découpe à ±8 m de l'axe de la route ; image déposée pour la regarder
+    // « Image complète » : vue entière sur ±15 m, sans la découpe à ±8 m de l'axe de la route ; image déposée pour la regarder
     {
       const box = w.document.querySelector("#dessus-bords"), etat = () => w.document.querySelector("#dessus-etat").textContent, before = shown.stamp();
-      await expect(`${name} : bords gardés proposés`, !box.disabled);
+      await expect(`${name} : image complète proposée`, !box.disabled);
       box.click();
       const redrawn = await soon(() => shown.stamp() !== before && !/en cours|en calcul/.test(etat()), 30000);
-      await expect(`${name} : bords gardés, vue refaite`, redrawn);
+      await expect(`${name} : image complète, vue refaite`, redrawn);
       if (redrawn) await fetch(`/capture/dessus-${name.replace(/\W+/g, "-")}-bords.png`, { method: "POST", body: await shown.png() });
       const kept = shown.stamp();
       box.click();
@@ -197,7 +197,7 @@ async function open(id) {
       box.click();
       await expect(`${name} : sol plat décoché, relief relu`, await soon(() => !/\(option\)/.test(etat()) && !/en cours|en calcul/.test(etat()), 30000), etat());
     }
-    // « Véhicule masqué » éteint : rien de ce qui a été lu avec les voisines n'est appliqué (tangage, hauteur, contour)
+    // « Véhicule masqué » éteint : photo seule sans hauteur ni contour lus avec les voisines (le tangage lu sur les raccords reste utilisé)
     // Croix bleue de la caméra sur la carte : absente avec « Véhicule masqué », de retour dès qu'il est décoché (sans recharger)
     const cross = () => w.document.querySelectorAll(".curseur-vue path[stroke='#ffffff']").length;
     await expect(`${name} : « Véhicule masqué » coché, pas de croix de la caméra sur la carte`, cross() === 0, `${cross()} croix`);
@@ -205,13 +205,10 @@ async function open(id) {
     await expect(`${name} : « Véhicule masqué » décoché, croix de la caméra de retour`, await soon(() => cross() === 1, 10000), `${cross()} croix`);
     for (let t = 0; t < 60 && !/ 1 photo,/.test(w.document.querySelector("#dessus-etat").textContent) || /en cours/.test(w.document.querySelector("#dessus-etat").textContent); t++) await sleep(250);
     const alone = Dessus.layersNow().layers, off = w.document.querySelector("#dessus-etat").textContent;
-    await expect(`${name} : éteint, photo seule sans tangage, hauteur ni contour lus`, alone.length === 1 && (!Array.isArray(now.outline) || alone[0].pose.outline !== now.outline)
-      && !/lu sur les raccords|lue entre photos|décalage entre photos/.test(off) && !alone[0].fix && !alone[0].bend, off);
-    // Sans raccords (photo seule), sur route : tangage lu sur les lignes et les bords, proche de celui des raccords
+    await expect(`${name} : éteint, photo seule sans hauteur ni contour lus`, alone.length === 1 && (!Array.isArray(now.outline) || alone[0].pose.outline !== now.outline)
+      && !/lue entre photos|décalage entre photos/.test(off) && !alone[0].fix && !alone[0].bend, off);
     if (name === "A38") {
-      const joined = /tangage ([+-]?[\d,]+)° lu sur les raccords de la photo/.exec(state)?.[1], lined = /tangage ([+-]?[\d,]+)° lu sur (?:ses|les) lignes/.exec(off)?.[1];
-      const value = (text) => Number(text.replace(",", "."));
-      await expect(`${name} : photo seule, tangage lu sur les lignes, à 0,3° de celui des raccords`, joined && lined && Math.abs(value(joined) - value(lined)) <= 0.3, `raccords ${joined}°, lignes ${lined}°`);
+      await expect(`${name} : photo seule, tangage lu sur les raccords conservé`, /lu sur les raccords de la photo/.test(off), off);
     }
     w.document.querySelector("#dessus-voisines").click();
     // Sol caché par le véhicule de la photo affichée : part vue par une voisine (le reste : véhicule en dernier recours)

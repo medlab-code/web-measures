@@ -130,7 +130,7 @@ const Traits = (() => {
   /**
    * Surcouche à dessiner. list : traits [{points: [[yaw, pitch]] (radians, repère de la photo), color: "#rrggbb",
    * width: px, dash: [trait, blanc] en px ou null, couche : ligne de la couche importée}]. marks.crosses : croix [{at:
-   * [yaw, pitch], color, ring (cercle de la croix choisie, couleur ou null), visee, calage}] ; marks.labels :
+   * [yaw, pitch], color, ring (cercle de la croix choisie, couleur ou null), visee}] ; marks.labels :
    * étiquettes [{at, type ("mesure", "fin" : au point d'arrivée, ouverte par le nom du point, ou "nom"), place
    * ("dessus", "cote", "dessous", "left", "right", "above", "below"), text, chip (nom du point, étiquette « fin »),
    * provisional}]. Redessinés à l'image suivante.
@@ -144,7 +144,7 @@ const Traits = (() => {
   }
 
   /**
-   * Seconde couche, que les mesures (set) n'écrasent pas : « Largeur dans la visionneuse » (src/nez.js). Mêmes formes que set :
+   * Seconde couche, que les mesures (set) n'écrasent pas : « Largeur dans la visionneuse » (src/largeur.js). Mêmes formes que set :
    * lines [{points, color, width}], crosses [{at, color}], labels [{at, type, place, text, lift (px : étiquette
    * remontée ; flip : si elle sortirait de la vue, elle passe de l'autre côté du point (place inversée), à flipLift px (signé comme lift, par défaut -lift))}] ; ticks : petits traits verticaux d'écran, de longueur constante en px, centrés sur le point
    * [{at, color, width (px), length (px), edge (couleur du liseré, facultatif : sans lui, pas de liseré), up (facultatif : seule la moitié haute, length / 2 au-dessus du point), dot (facultatif : rayon en px d'un point blanc posé sur le point, dessiné après tous les traits)}] ; une ligne peut avoir alpha (0 à 1) et

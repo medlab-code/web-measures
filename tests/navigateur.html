@@ -6,7 +6,7 @@
        d'après l'altitude GPS, capture HD (Pyodide d'arrière-plan) ;
      - Montbard (photo imajbox) : inclinaison automatique (Pyodide d'arrière-plan) ;
      - Dijon (photo grand public) : recalage d'un point, longueur,
-       hauteur, triangulation depuis deux photos, calage de l'inclinaison.
+       hauteur, triangulation depuis deux photos, inclinaison automatique.
      Journal sous la page et sur la sortie de tools/serveur-essai.py. Voir CLAUDE.md pour le
      lancer dans Chrome sans fenêtre. -->
 
@@ -137,11 +137,11 @@ async function feature(id) {
   // Montbard (imajbox) : inclinaison automatique, calculée en arrière-plan
   await open(MONTBARD);
   const wasActive = app.active, wasMode = app.mode;
-  app.set_mode("tilt");  // calcul automatique à la demande : ni la hauteur ni le relevé ne le lancent
+  app.set_mode("tri");  // hors mesure : calcul attendu à l'activation de la mesure (« pas calculée dans ce mode » : mesure sur la carte seule)
   app.set_active(false);
-  expect("inclinaison pas calculée hors mesure", state().quality.includes("calculée à l'activation de la mesure"));
-  app.set_active(true);  // calcul lancé dès le bouton « Mesure » (ticket #29), pas au premier clic
-  expect("inclinaison calculée dès l'activation de la mesure", state().quality.includes("inclinaison : calcul en cours"), state().quality);
+  expect("inclinaison pas calculée avant la demande", state().quality.includes("calculée à l'activation de la mesure"), state().quality);
+  app.birdeye_request();  // la demande de la vue du dessus
+  expect("inclinaison calculée dès la demande", state().quality.includes("inclinaison : calcul en cours"), state().quality);
   log("== Montbard : inclinaison auto en " + await until(() => state().quality.includes("inclinaison calée"),
     120000, "inclinaison") + " ms");
   log("état : " + state().quality);
@@ -339,7 +339,7 @@ async function feature(id) {
     log("fiche : Précision GPS annoncée " + text);
     expect("fiche : précision annoncée et calculée", /^2 m · calculée ±0,10 m \(écart RTK − sol constant à \d+ cm, (LiDAR HD|RGE ALTI)\)/.test(text), text);
   }
-  // le RGE ALTI de secours se vérifie dans tests/test_calculs.py (Terrain) : la photo est maintenant sous le LiDAR HD
+  // le RGE ALTI de secours se vérifie dans tests/test_calculs_ponts.py (Terrain) : la photo est maintenant sous le LiDAR HD
   expect("hors LiDAR HD : position vérifiée", state().quality.includes("Position GPS vérifiée")
     && /LiDAR HD|RGE ALTI/.test(state().quality));
   try { await until(() => app.bridge, 30000, "pont Camille Baudry"); } catch (e) { log(String(e)); }
@@ -362,20 +362,19 @@ async function feature(id) {
   }
   log("alerte RTK : " + rtk.querySelector("p").textContent);
   rtk.close();
-  // Bouton « Mesure » : un clic dans la photo prend un point, sans changer de photo (calage de
-  // l'inclinaison : flèches masquées)
-  doc.querySelector("#mode").value = "tilt";
+  // Bouton « Mesure » : un clic dans la photo prend un point, sans changer de photo (visée du
+  // relevé : flèches masquées) ; le bouton « Hauteur » plus bas passe ensuite en mode Hauteur
+  doc.querySelector("#mode").value = "releve";
   doc.querySelector("#mode").dispatchEvent(new Event("change"));
   log("== clic dans la photo, Mesure activée : " + app.status());
   const before = w.mesures.psv.getPictureMetadata?.()?.id;
   psvClick(-0.45, -0.3);
-  await until(() => app.status().includes("sommet"), 15000, "clic de mesure");
+  await until(() => /visée|sommet/.test(app.status()), 15000, "clic de mesure");
   const box = w.mesures.psv.container;
   log("point pris · photo inchangée : " + (w.mesures.psv.getPictureMetadata?.()?.id === before)
     + " · flèches masquées : " + [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden")
     + " · pointeur réticule : " + !!box.getRootNode().getElementById?.("mesure-pointeur")
-    + " · liseré " + doc.querySelector("#vue").className + " · cercle orange : "
-    + (box.getRootNode().getElementById?.("mesure-pointeur")?.textContent.includes("ff6f00")));
+    + " · liseré " + doc.querySelector("#vue").className);
   app.clear();
   doc.querySelector("#mesure").click();
   log("Mesure désactivée : " + app.status() + " · pointeur réticule : "
@@ -434,7 +433,7 @@ async function feature(id) {
 
   // Hauteur : point de référence triangulé au pied de l'objet, puis pied et sommet dans la photo.
   // Cible fictive à 6 m sur le côté, entre les deux photos de Dijon : directions calculées
-  doc.querySelector("#mode").value = "tilt"; doc.querySelector("#mode").dispatchEvent(new Event("change"));  // hauteur reprise de zéro
+  doc.querySelector("#mode").value = "releve"; doc.querySelector("#mode").dispatchEvent(new Event("change"));  // hauteur reprise de zéro
   doc.querySelector("#hauteur-visionneuse").click();
   log("== hauteur avec point de référence : " + app.status());
   const photos = [await feature(DIJON[0]), await feature(DIJON[1])];
@@ -482,29 +481,6 @@ async function feature(id) {
   log("vignette : " + doc.querySelector("#statut").textContent);
   expect("vignette enregistrée", doc.querySelector("#statut").textContent.includes("Capture « Avec annotations » enregistrée") && png > 0, `${png} octets`);
 
-  // Photo affichée stable (fin d'un chargement) : l'objet vertical se clique sur une seule photo
-  await sleep(1500);
-  await until(() => w.mesures.psv.getPictureMetadata?.()?.id === app.item?.get("id"), 20000, "photo stable");
-  log("== calage inclinaison : " + app.set_mode("tilt"));
-  psvClick(0.62, -0.12);
-  psvClick(0.64, 0.35);  // sommet un peu à côté
-  await soon(() => JSON.parse(app.viewer_marks()).filter((m) => m.calage).pop()?.points.length === 2);
-  // Pied et sommet affichés (croix rouge clair, trait bleu clair), pas encore calés : bouton de validation
-  const tiltMark = () => JSON.parse(app.viewer_marks()).filter((m) => m.calage).pop();
-  expect("objet vertical affiché avant validation", tiltMark()?.points.length === 2);
-  expect("pas encore calé avant validation", !state().calibration.includes("objet"));
-  expect("bouton « Valider l'objet vertical » affiché", !doc.querySelector("#valider-objet").hidden);
-  psvClick(0.64, 0.35);  // clic sur la croix du sommet : sélectionnée
-  expect("sommet sélectionné", tiltMark().points[1][2] === true);
-  psvClick(0.625, 0.35);  // nouvelle position
-  expect("sommet déplacé", Math.abs(tiltMark().points[1][0] - 0.625) < 1e-6 && !tiltMark().points[1][2]);
-  doc.querySelector("#valider-objet").click();
-  await soon(() => doc.querySelector("#valider-objet").hidden);
-  log("validé : " + app.status());
-  expect("bouton masqué après validation", doc.querySelector("#valider-objet").hidden);
-  expect("croix effacées après validation", !tiltMark());
-  log("calage : " + state().calibration);
-  log("résultats : " + JSON.parse(app.results()).map((r) => r.text).join(" | "));
   // Commentaire : gardé pendant les rafraîchissements, exporté
   const input = doc.querySelector("#resultats > ol input");
   input.focus();
@@ -520,8 +496,8 @@ async function feature(id) {
     doc.querySelector(id).value = value;
     doc.querySelector(id).dispatchEvent(new Event("change"));
   };
-  select("#mode", "tilt");
-  log("réglages calage : nouveau point de référence " + (doc.querySelector("#nouvelle-reference").hidden ? "masqué" : "affiché"));
+  select("#mode", "releve");
+  log("réglages relevé : nouveau point de référence " + (doc.querySelector("#nouvelle-reference").hidden ? "masqué" : "affiché"));
   doc.querySelector("#hauteur-visionneuse").click();
   log("réglages hauteur : nouveau point de référence " + (doc.querySelector("#nouvelle-reference").hidden ? "masqué" : "affiché"));
   // Lecture rapide 2x sur l'instance IGN (réglage par défaut) : ses images sont sur un stockage

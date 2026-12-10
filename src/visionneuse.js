@@ -15,7 +15,7 @@ const Visionneuse = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, map, viewer, nez, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
+      etat, map, viewer, largeur, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
       passesFilter, setPhoto,
     } = host;
 
@@ -38,10 +38,10 @@ const Visionneuse = {
       return vertical ? 60 : 90;
     }
 
-    /** Cap du cône de la vue sur la carte ; null (croix seule) avec Bird Eye, qui couvrirait la vue du dessus. */
+    /** Cap du cône de la vue sur la carte ; null (croix seule) avec la vue du dessus, qui la couvrirait. */
     function coneHeading() { return $("#dessus").checked ? null : viewHeading(); }
 
-    /** Croix de la caméra sur la carte : retirée quand Bird Eye est allumé avec « Véhicule masqué » (la vue du dessus montre alors le
+    /** Croix de la caméra sur la carte : retirée quand la vue du dessus est allumée avec « Véhicule masqué » (la vue du dessus montre alors le
      * sol sans véhicule : la croix bleue le recouvrirait) ; remise dès que l'une des deux cases est décochée. */
     function viewCross() { return !($("#dessus").checked && document.querySelector("#dessus-voisines").checked); }
 
@@ -112,9 +112,9 @@ const Visionneuse = {
     /** Réticule glissant à position (ou retiré si null) ; hauteur : trait jaune en travers de l'axe
      * (angle en degrés à l'écran), environ six fois la largeur du réticule. */
     function showSlide(position, kind, angle = 0) {
-      if (position || etat.slideKind) {  // dessiné en WebGL (Traits), comme les mesures ; couleur hors visée et calage
+      if (position || etat.slideKind) {  // dessiné en WebGL (Traits), comme les mesures ; couleur hors visée
         Traits.attach(etat.psv);
-        Traits.setSlide(position && { at: [position.yaw, position.pitch], color: host.reticleColor(etat.tilted, false, false),
+        Traits.setSlide(position && { at: [position.yaw, position.pitch], color: host.reticleColor(etat.tilted, false),
           angle: kind === "hauteur" ? angle : null });
       }
       etat.slideKind = position ? kind : null;
@@ -160,8 +160,6 @@ const Visionneuse = {
               return true;
             }
           }
-          // Panneau « Calage manuel » ouvert : un clic sur le trait d'une verticale choisit sa ligne (src/calage.js)
-          if (event?.type === "click" && !etat.measuring && !host.onArrow(event) && etat.calagePick?.(event.data)) return true;
           if (event?.type === "click" && etat.measuring && $("#mode").value !== "carte" && !host.onArrow(event)) {
             // croix sous le clic, en pixels (voir CROSS_PX) ; sans position dans la vue (clic simulé) : le calcul en juge
             const box = etat.psv.container.getBoundingClientRect(), d = event.data;
@@ -179,7 +177,7 @@ const Visionneuse = {
             return true;
           }
           // Largeur ↔ : la photo ne change pas (clic au sol, flèche, double clic) ; la rotation de la vue et le zoom restent permis
-          if (event?.type === "click" && $("#nez-bords")?.getAttribute("aria-pressed") === "true") return true;
+          if (event?.type === "click" && $("#largeur-bords")?.getAttribute("aria-pressed") === "true") return true;
           return dispatch.call(this, event);
         };
         etat.psv.container.addEventListener("pointermove", slideOnGuide);
@@ -227,7 +225,7 @@ const Visionneuse = {
         host.applyMeasureUi();
         Bus.refresh();
         updateCursor();
-        nez.update();  // visionneuse prête : bouton « Largeur dans la visionneuse »
+        largeur.update();  // visionneuse prête : bouton « Largeur dans la visionneuse »
       }, 200);
     }
 

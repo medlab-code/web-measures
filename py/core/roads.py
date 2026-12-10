@@ -36,6 +36,12 @@ DRIVABLE_NATURES = {"Route à 1 chaussée", "Route à 2 chaussées", "Rond-point
 CLOSED_ACCESS = {"Restreint aux ayants droit", "Physiquement impossible"}  # accès des véhicules légers : voie non ouverte
 # Chemins nommés que la BD TOPO classe en « Route à 1 chaussée » (« CHE DE L ARGENTALET ») : seul leur nom les distingue
 PATH_NAMES = {"CHE", "CHEM", "CHEMIN"}
+# Agglomération dense : l'inclinaison automatique (verticales) n'est lancée que s'il y a au moins DENSE_MIN bâtiments BD TOPO de chaque
+# côté de la route (le côté le moins bâti compte) à moins de DENSE_RADIUS m de la photo. Étude du 10/12/2026 sur 400 photos des 4 journées
+# validées : taux de réussite des verticales fiables de 2 % à 0 bâtiment du côté le moins bâti, 30 % à 3, 55 % à 4-5, 86 % à 6-9 ; avec
+# ≥ 3 à 30 m, le calcul est lancé sur 10 % des photos, avec 52 % de réussite, et 59 % des réussites sont gardées.
+DENSE_RADIUS = 30.0  # m autour de la photo
+DENSE_MIN = 3  # bâtiments au moins de chaque côté
 
 
 def _axis_diff(a, b):
@@ -60,7 +66,7 @@ def wfs_url(cell):
 
 def parse_sections(data):
     """Tronçons d'une réponse WFS (GeoJSON) : liste de dicts line ([(lon, lat)]), name, level
-    (position par rapport au sol : 1 ou plus sur un pont, -1 en tunnel), drivable (voie carrossable ouverte, ni privée,
+    (position par rapport au sol : 1 ou plus sur un pont, -1 en tunnel), nature (nature BD TOPO du tronçon, ou None), drivable (voie carrossable ouverte, ni privée,
     ni chemin d'après son nom s'il n'a pas de numéro)."""
     out = []
     for feat in (data or {}).get("features") or []:
@@ -82,7 +88,7 @@ def parse_sections(data):
             except (TypeError, ValueError, IndexError):
                 continue
             if len(pts) >= 2:
-                out.append({"line": pts, "name": str(name), "level": level,
+                out.append({"line": pts, "name": str(name), "level": level, "nature": props.get("nature"),
                             "drivable": props.get("nature") in DRIVABLE_NATURES and not props.get("prive")
                             and props.get("acces_vehicule_leger") not in CLOSED_ACCESS
                             and str(name).split(" ")[0] not in PATH_NAMES})
@@ -258,3 +264,41 @@ class RoadAxisProvider:
 
         host.fetch_json(url(), done, timeout_ms=15000)
         return PENDING if key in self._pending else self._get(key, cache, cache_key, url, parse)
+
+
+def buildings_url(lon, lat, radius):
+    """URL WFS des bâtiments BD TOPO dans la boîte de ±`radius` m autour du point."""
+    dlon, dlat = triangulation.deg_box(lat, radius)
+    return WFS_URL + "?" + urlencode({
+        "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": "BDTOPO_V3:batiment",
+        "OUTPUTFORMAT": "application/json", "SRSNAME": "EPSG:4326", "COUNT": 1000,
+        "BBOX": f"{lat - dlat:.7f},{lon - dlon:.7f},{lat + dlat:.7f},{lon + dlon:.7f},urn:ogc:def:crs:EPSG::4326"})
+
+
+def building_centers(data):
+    """Centres (milieu de la boîte du contour extérieur) des bâtiments d'une réponse WFS GeoJSON : [(lon, lat)]."""
+    centers = []
+    for feature in (data or {}).get("features") or []:
+        geometry = feature.get("geometry") or {}
+        polygons = geometry.get("coordinates") or []
+        for polygon in (polygons if geometry.get("type") == "MultiPolygon" else [polygons]):
+            if polygon and polygon[0]:
+                xs, ys = [c[0] for c in polygon[0]], [c[1] for c in polygon[0]]
+                centers.append(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
+    return centers
+
+
+def count_sides(centers, lon, lat, heading, radius):
+    """(gauche, droite) : bâtiments dont le centre est à moins de `radius` m du point (lon, lat), de chaque côté de la route
+    de cap `heading` (degrés ; côté donné par le produit vectoriel avec la direction du cap)."""
+    fx, fy = math.sin(math.radians(heading)), math.cos(math.radians(heading))
+    left = right = 0
+    for c_lon, c_lat in centers:
+        east, north = triangulation.local(c_lon, c_lat, lon, lat)
+        if math.hypot(east, north) > radius:
+            continue
+        if fx * north - fy * east > 0:  # produit vectoriel (avant x point) positif : à gauche
+            left += 1
+        else:
+            right += 1
+    return left, right

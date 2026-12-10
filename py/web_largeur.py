@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """« Largeur dans la visionneuse » (docs/analyses/SYNTHESE.md) : droite tracée au sol juste devant le
-nez du véhicule, perpendiculaire à la trajectoire de la séquence, vue dans la photo affichée (src/nez.js). Nez est un composant de
-web_app.App (self.nez) : ses méthodes lisent l'état de l'application (self.app)."""
+nez du véhicule, perpendiculaire à la trajectoire de la séquence, vue dans la photo affichée (src/largeur.js). Largeur est un composant de
+web_app.App (self.largeur) : ses méthodes lisent l'état de l'application (self.app)."""
 
 import json
 import math
@@ -12,8 +12,10 @@ from core import autotilt, metadata, precision, triangulation
 
 NOSE_STEP = 0.05  # m : pas des points de la droite
 NOSE_REACH = 12.0  # m : de part et d'autre du droit de la caméra
-NOSE_DISTANCE = {1.93: 4.4, 2.07: 4.8}  # m : capot du CD21 (visible à 4,1 m et 4,5 m, src/dessus.js OUTLINES) plus 0,3 m
+NOSE_DISTANCE = {1.90: 4.4, 2.04: 4.8}  # m : capot du CD21 par monture (Clio 5, Captur ; visible à 4,1 m et 4,5 m, src/dessus.js OUTLINES) plus 0,3 m
+NOSE_MOUNT_TOLERANCE = 0.05  # m : monture prise pour la plus proche de NOSE_DISTANCE à moins de cet écart (anciennes hauteurs 1,93 et 2,07 m comprises)
 NOSE_DISTANCE_DEFAULT = 4.5  # m : autres véhicules
+NOSE_START = 5.0  # m : distance de la droite à son affichage (sans distance choisie), ramenée dans les butées si besoin
 NOSE_OVERLAP = 1.0  # m : recouvrement au-delà de la photo suivante, butée lointaine de la droite glissée en profondeur
 NOSE_FAR_DEFAULT = 6.0  # m : butée lointaine au-delà du nez quand la photo suivante n'est pas connue (écart de 5 m et recouvrement de 1 m)
 NOSE_GROUND_STEP = 0.5  # m : pas des points où le relief est lu (pas du MNT LiDAR HD), interpolé linéairement entre eux
@@ -22,7 +24,7 @@ NOSE_ROTATION_MAX = 45.0  # degrés : rotation à la main de la droite, de part 
 NOSE_FLAT = "plat (relief indisponible)"  # source du sol quand le MNT manque ou échoue
 
 
-class Nez:
+class Largeur:
     """Droite au sol devant le véhicule (composant de web_app.App)."""
 
     def __init__(self, app=None):
@@ -34,7 +36,7 @@ class Nez:
 
     def _nose_tilt(self):
         """(source, incertitude en degrés ou None) de l'inclinaison de la photo affichée : celle de Calibration.tilt, l'ordre
-        unique des mesures et de la largeur dans la visionneuse (vue du dessus, clics, verticales, LiDAR, verticales à seuil
+        unique des mesures et de la largeur dans la visionneuse (vue du dessus, verticales, LiDAR, verticales à seuil
         élargi, roulis par défaut de la campagne seul) ; « aucune » sans inclinaison. La droite est projetée avec elle (_view_of), comme les
         mesures. Les verticales sont lancées par birdeye_request (calcul en arrière-plan, le même que pour la vue du dessus,
         gardé par photo dans Calibration.auto)."""
@@ -51,7 +53,7 @@ class Nez:
         {lon, lat du centre, n points de côté, step en m, z en m depuis le centre (lignes du sud au nord), ref : sol sous la
         caméra} ou None sans LiDAR HD), pitch_read (degrés : tangage lu sur les raccords de la photo, relatif à la route, ou absent ; voir
         _set_pitch_read)}, ou « null » quand la vue du dessus n'a plus rien pour elle. Rend vrai si la valeur retenue a changé
-        (la droite est alors refaite, src/nez.js, et les mesures déjà faites sur la photo recalculées, comme à l'arrivée de
+        (la droite est alors refaite, src/largeur.js, et les mesures déjà faites sur la photo recalculées, comme à l'arrivée de
         l'inclinaison automatique : _recompute). Gardée par photo (les 20 dernières) : une autre photo ne la reçoit pas."""
         tilt = json.loads(tilt_json)
         if not tilt:
@@ -108,7 +110,7 @@ class Nez:
     def _birdeye_ground_dz(self, pic, lon, lat, axis, along, d):
         """Écarts de sol [(décalage x en m, dz)] sous la droite d'après le terrain lissé de la vue du dessus (birdeye_tilt_set), ou
         None sans lui. Même maillage que celui qui projette la photo (lissé sur 2 m le long de la route, 1 m de maille, bilinéaire
-        comme terrainAt de src/dessus.js, borné au maillage) : le sol de la droite est celui de Bird Eye, pas le MNT brut au pas de
+        comme terrainAt de src/dessus.js, borné au maillage) : le sol de la droite est celui de la vue du dessus, pas le MNT brut au pas de
         0,5 m (creux et bombement de la chaussée qui faisaient une largeur trop courte de 2 %). dz = sol au point moins sol sous la
         caméra (ref)."""
         bird = self.birdeye_ground.get(pic)
@@ -181,7 +183,7 @@ class Nez:
         (relief indisponible : la droite est alors posée sur un sol plat). Lu une fois par droite (MNT LiDAR HD au pas de 0,5 m,
         sinon RGE ALTI : precision.fetch_terrain, une requête pour la caméra et les points tous les NOSE_GROUND_STEP m), gardé ;
         `dz` = z du MNT au point moins z du MNT sous la caméra (relatif : aucun souci de géoïde). La lecture est asynchrone
-        (hôte JS) : tant qu'elle n'est pas arrivée, en lecture est vrai (sol plat en attendant) et src/nez.js redemande la droite."""
+        (hôte JS) : tant qu'elle n'est pas arrivée, en lecture est vrai (sol plat en attendant) et src/largeur.js redemande la droite."""
         key = tuple(round(v, 6) for v in (lon, lat, axis, along, d))
         base = key[:3] + key[4:]
         if key in self.nose_ground:
@@ -261,7 +263,8 @@ class Nez:
         la distance du nez plus l'écart réel jusqu'à la photo suivante plus NOSE_OVERLAP de recouvrement (nez + NOSE_FAR_DEFAULT
         sans photo suivante connue). `item` : photo (par défaut l'affichée). La butée lointaine est aussi celle de l'option « Limiter à
         la zone mesurable » de la vue du dessus (pose["width_depth"], voir web_pose._birdeye_of) : une seule source."""
-        near = NOSE_DISTANCE.get(mount, NOSE_DISTANCE_DEFAULT)
+        known = min(NOSE_DISTANCE, key=lambda h: abs(h - mount)) if mount is not None else None
+        near = NOSE_DISTANCE[known] if known is not None and abs(known - mount) <= NOSE_MOUNT_TOLERANCE else NOSE_DISTANCE_DEFAULT
         gap = self._nose_gap(item)
         return near, near + (NOSE_FAR_DEFAULT if gap is None else gap + NOSE_OVERLAP)
 
@@ -275,9 +278,9 @@ class Nez:
                 "ecart_roulis": None if got["d_roll"] is None else round(got["d_roll"], 2)}
 
     def nose_line(self, distance=None, rotation=0.0, relief=True):
-        """JSON de la droite au sol à `distance` m devant la caméra (None ou 0 : au-delà du capot, NOSE_DISTANCE ; sinon bornée par _nose_range, rendue
+        """JSON de la droite au sol à `distance` m devant la caméra (None ou 0 : NOSE_START, 5 m, ramenée dans les butées ; sinon bornée par _nose_range, rendue
         dans `d`, `d_min` et `d_max` : glissement de la droite en profondeur), perpendiculaire
-        à l'axe de la séquence à l'endroit de la droite (_nose_axis_at) : {d, virage (écart en degrés entre l'axe à la photo et à la droite, si > 3°, pas affiché), lonlat: [[lon, lat] à -NOSE_REACH, [lon, lat] à +NOSE_REACH] (position recalée de la photo), hauteur, hauteur_source, sigma_h, roulis_campagne, inclinaison_source (_nose_tilt : vue du dessus, clics, verticales, verticales (seuil élargi), lidar, roulis par défaut de la campagne, aucune), inclinaison_sigma (degrés ou None), inclinaison_en_calcul (verticales pas encore arrivées : droite refaite à leur arrivée), points: [[décalage en m (positif à
+        à l'axe de la séquence à l'endroit de la droite (_nose_axis_at) : {d, virage (écart en degrés entre l'axe à la photo et à la droite, si > 3°, pas affiché), lonlat: [[lon, lat] à -NOSE_REACH, [lon, lat] à +NOSE_REACH] (position recalée de la photo), hauteur, hauteur_source, sigma_h, roulis_campagne, inclinaison_source (_nose_tilt : vue du dessus, verticales, verticales (seuil élargi), lidar, roulis par défaut de la campagne, aucune), inclinaison_sigma (degrés ou None), inclinaison_en_calcul (verticales pas encore arrivées : droite refaite à leur arrivée), points: [[décalage en m (positif à
         droite de l'axe de la droite), yaw, pitch]]} (radians, repère de la photo affichée), de -NOSE_REACH à +NOSE_REACH tous les
         NOSE_STEP m. Les décalages sont des positions horizontales ; le relief est celui du MNT LiDAR HD (_nose_ground) : un point de
         la droite dont le sol est à dz au-dessus du sol sous la caméra est vu à l'élévation -atan2(H - dz, distance horizontale).
@@ -296,7 +299,7 @@ class Nez:
         height, source, sigma = self._nose_height(item)
         mount = self.app.pose._fleet_mount(item)
         d_min, d_max = self._nose_range(mount)
-        d = min(max(float(distance), d_min), d_max) if distance else d_min
+        d = min(max(float(distance or NOSE_START), d_min), d_max)
         roll = round(self.app.pose._roll_default(item, item.get("id")), 2)  # roulis par défaut du véhicule (positif : à droite)
         tilt_source, tilt_sigma = self._nose_tilt()
         axis = self._nose_axis()  # cap de la caméra : le centre de la droite est à d devant

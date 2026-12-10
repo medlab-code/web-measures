@@ -24,7 +24,7 @@ const Choix = {
     const {
       map, etat, showPhotoInfo, passesFilter, filterActive, viewer, showOverViewer,
       setSwapped, mapBox, setFolded, grip, swapButton, measureButton, captureButton,
-      exportButton, store, showFavorites, photoProducer, updateProducers, showPlace, nez, showMapMeasureButton,
+      exportButton, store, showFavorites, photoProducer, updateProducers, showPlace, largeur, showMapMeasureButton,
     } = host;
 
     // Choix de la photo sur la carte ---------------------------------------------------------
@@ -143,7 +143,7 @@ const Choix = {
     // Molette : un cran = un pas (point sélectionné : 1 cm ; objet en recalage : 0,05°), le deltaY cumulé des pavés tactiles
     // ne donnant un pas qu'à chaque WHEEL_STEP ; vers le haut = ↑, vers le bas = ↓ ; Maj + molette (ou deltaX d'un pavé) : → et ←.
     // Elle ne sert ici que si un point est sélectionné (sur la visionneuse) ou un objet en recalage (partout, même sur la carte) ;
-    // sinon elle garde son rôle (zoom). Sur une poignée de la largeur ↔, la loupe (nez.js) la prend avant : l'outil est exclusif
+    // sinon elle garde son rôle (zoom). Sur une poignée de la largeur ↔, la loupe (largeur.js) la prend avant : l'outil est exclusif
     // d'un point sélectionné ; en recalage d'objet, la molette règle l'objet même sur une poignée.
     const WHEEL_STEP = 100, WHEEL_IDLE = 400;
     let wheelSum = { x: 0, y: 0 }, wheelTimer = null;
@@ -345,7 +345,7 @@ const Choix = {
     // Flèches du clavier, dans tous les modes (visionnage, mesure, profil, vue du dessus) : ↑ photo voisine devant dans le sens
     // du regard, ↓ derrière, ← → la vue tourne de 90° à gauche ou à droite (cap, pitch et zoom gardés). La molette, elle, règle
     // les points et objets (onNudgeWheel). Ignorées dans un champ de saisie, avec Ctrl, Alt ou Méta, ou sans photo ouverte.
-    // La vue du dessus (Bird Eye) est un fond de la carte : la visionneuse reste celle de la photo, les flèches s'y appliquent telles quelles.
+    // La vue du dessus est un fond de la carte : la visionneuse reste celle de la photo, les flèches s'y appliquent telles quelles.
     const deg = (rad) => rad * 180 / Math.PI;
     /** Cap (degrés, depuis le nord) du point a vers le point b ([lon, lat]), à plat : suffit pour des photos à quelques mètres. */
     function bearingBetween(a, b) {
@@ -441,10 +441,75 @@ const Choix = {
     }
     document.addEventListener("keydown", onUndoKey);
 
-    // Carte détachable dans une fenêtre à part, à placer sur un second écran (Edge, Chrome :
-    // fenêtre « image dans l'image » de document ; ailleurs, pas de bouton). La carte y est
-    // déplacée telle quelle : elle suit la photo, les mesures et le cadrage sans synchronisation.
-    // Fermer la fenêtre, ou le bouton « ⧉ » ou « Remettre la carte ici », la remet en place.
+    // Carte détachable dans une fenêtre ordinaire (window.open, « popup »), à placer sur un second écran (tous les
+    // navigateurs). La carte y est déplacée telle quelle : elle suit la photo, les mesures et le cadrage sans
+    // synchronisation. Fermer la fenêtre, ou le bouton « ⧉ » ou « Remettre la carte ici », la remet en place ; fermer ou
+    // recharger la page principale ferme la fenêtre. Sa position et sa taille sont retenues (localStorage) ; avec
+    // l'autorisation « gestion des fenêtres » (Chrome), elle s'ouvre sur l'autre écran s'il y en a un.
+    const CLE_POSITION = "carte-detachee-position";
+    const lirePosition = () => {
+      try {
+        const p = JSON.parse(localStorage.getItem(CLE_POSITION) || "null");
+        return p && [p.left, p.top, p.width, p.height].every(Number.isFinite) ? p : null;
+      } catch { return null; }
+    };
+
+    // MapLibre redessine par window.requestAnimationFrame de la PAGE (map.triggerRepaint : « browser.frame » sans fenêtre
+    // cible, le « window.requestAnimationFrame » est cherché à chaque appel, pas gardé au chargement). Page réduite ou cachée,
+    // Chrome suspend ces rappels et la carte de la fenêtre détachée se figerait : tant que la carte est détachée, les appels
+    // passent par la fenêtre détachée quand la page n'est pas visible, et les rappels en attente sont reportés sur la fenêtre
+    // visible à chaque changement de visibilité. Le rappel reçoit l'horloge de la PAGE (origine de temps différente).
+    function enveloppeRaf(win) {
+      const natifRaf = window.requestAnimationFrame, natifCancel = window.cancelAnimationFrame;
+      const entrees = new Map();  // identifiant propre -> { source, natif, rappel }
+      let compteur = 0;
+      const choisirSource = () => (!win.closed && document.visibilityState !== "visible" ? win : window);
+      const programmer = (source, appel) => (source === window ? natifRaf.call(window, appel) : source.requestAnimationFrame(appel));
+      const annuler = (entree) => {
+        if (entree.source === window) natifCancel.call(window, entree.natif);
+        else if (!entree.source.closed) entree.source.cancelAnimationFrame(entree.natif);
+      };
+      const demander = (id, rappel) => {
+        const source = choisirSource();
+        const appel = () => { entrees.delete(id); rappel(performance.now()); };
+        entrees.set(id, { source, natif: programmer(source, appel), rappel });
+      };
+      const migrer = () => {
+        const source = choisirSource();
+        for (const [id, entree] of [...entrees]) {
+          if (entree.source === source) continue;
+          annuler(entree);
+          demander(id, entree.rappel);
+        }
+      };
+      window.requestAnimationFrame = (rappel) => {
+        const id = ++compteur;
+        demander(id, rappel);
+        return id;
+      };
+      window.cancelAnimationFrame = (id) => {
+        const entree = entrees.get(id);
+        if (!entree) return;
+        entrees.delete(id);
+        annuler(entree);
+      };
+      document.addEventListener("visibilitychange", migrer);
+      win.document.addEventListener("visibilitychange", migrer);  // disparaît avec la fenêtre
+      return () => {
+        window.requestAnimationFrame = natifRaf;
+        window.cancelAnimationFrame = natifCancel;
+        document.removeEventListener("visibilitychange", migrer);
+        // La fenêtre se ferme : ses rappels en attente seraient perdus, ils repassent par la page
+        for (const [id, entree] of [...entrees]) {
+          if (entree.source === window) continue;
+          annuler(entree);
+          const appel = () => { entrees.delete(id); entree.rappel(performance.now()); };
+          entrees.set(id, { source: window, natif: natifRaf.call(window, appel), rappel: entree.rappel });
+        }
+      };
+    }
+
+    window.addEventListener("pagehide", () => etat.mapWindow?.close());  // une fenêtre ordinaire survivrait à la page
 
     const detachButton = document.createElement("button");
 
@@ -467,18 +532,25 @@ const Choix = {
       }
       if (mapBox.hidden) setFolded(false);
       const place = { parent: mapBox.parentNode, next: mapBox.nextSibling };
-      let win;
-      try {
-        win = await documentPictureInPicture.requestWindow({
-          width: Math.max(640, Math.round(mapBox.clientWidth * 1.6)),
-          height: Math.max(480, Math.round(mapBox.clientHeight * 1.6)),
-        });
-      } catch (error) {
-        console.warn("Carte détachée :", error);
-        Bus.status("Carte non détachée");
+      // Avant tout await : l'ouverture exige l'activation de l'utilisateur
+      const memorisee = lirePosition();
+      const taille = memorisee || {
+        width: Math.max(640, Math.round(mapBox.clientWidth * 1.6)),
+        height: Math.max(480, Math.round(mapBox.clientHeight * 1.6)),
+      };
+      const options = ["popup", `width=${Math.round(taille.width)}`, `height=${Math.round(taille.height)}`];
+      if (memorisee) options.push(`left=${Math.round(memorisee.left)}`, `top=${Math.round(memorisee.top)}`);
+      const win = window.open("", "carte-panoramax", options.join(","));
+      if (!win) {
+        Bus.status("Carte non détachée : fenêtre bloquée par le navigateur");
         return;
       }
       etat.mapWindow = win;
+      // about:blank est en mode quirks : document complet écrit tout de suite (document.open efface les écouteurs : ils sont posés après)
+      win.document.open();
+      win.document.write('<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Carte · Mesures Panoramax</title></head><body></body></html>');
+      win.document.close();
+      const restaurerRaf = enveloppeRaf(win);
       // Styles de la page (feuilles d'un autre site reprises par leur lien avec SRI/CORS : leurs @font-face gardent
       // ainsi leurs URL relatives intactes)
       const appendLink = (sheet) => {
@@ -527,14 +599,39 @@ const Choix = {
       }
       win.addEventListener("resize", () => { echelleFenetreCarte(); map.syncPixelRatio(true); });
       win.addEventListener("pagehide", () => {
+        try {
+          localStorage.setItem(CLE_POSITION, JSON.stringify({ left: win.screenX, top: win.screenY, width: win.outerWidth, height: win.outerHeight }));
+        } catch { /* stockage indisponible : position non retenue */ }
+        restaurerRaf();
         window.removeEventListener("resize", echelleFenetreCarte);
         place.parent.insertBefore(mapBox, place.next);
         etat.mapWindow = null;
         showDetached(false);
         map.syncPixelRatio(true);
+        map.triggerRepaint();
       });
       showDetached(true);
       map.syncPixelRatio(true);
+      // Autre écran : après l'ouverture (l'activation de l'utilisateur est déjà consommée). Chrome demande l'autorisation
+      // « gestion des fenêtres » la première fois ; Firefox n'a pas getScreenDetails : la fenêtre reste où le navigateur la met.
+      if ("getScreenDetails" in window) {
+        try {
+          const details = await window.getScreenDetails();
+          if (win.closed) return;
+          if (memorisee) {  // sans l'autorisation, Chrome ramènerait la fenêtre sur l'écran courant
+            win.moveTo(memorisee.left, memorisee.top);
+            win.resizeTo(memorisee.width, memorisee.height);
+          } else {
+            const autre = details.screens.find((ecran) => ecran !== details.currentScreen);
+            if (autre) {
+              win.moveTo(autre.availLeft, autre.availTop);
+              win.resizeTo(autre.availWidth, autre.availHeight);
+            }
+          }
+        } catch (error) {
+          console.warn("Carte détachée : écrans non disponibles :", error);
+        }
+      }
     }
 
     function showDetached(detached) {
@@ -552,25 +649,23 @@ const Choix = {
       detachButton.classList.toggle("actif", detached);
     }
 
-    if ("documentPictureInPicture" in window) {
-      detachButton.type = "button";
-      detachButton.className = "detacher-carte";
-      detachButton.addEventListener("click", toggleMapWindow);
-      showDetached(false);
-      map.addControl({  // même étiquette que le zoom et l'échange des vues (voir resultats.js)
-        onAdd: () => {
-          (map.getContainer().querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group") || Object.assign(document.createElement("div"),
-            { className: "maplibregl-ctrl maplibregl-ctrl-group" })).append(detachButton);
-          return Object.assign(document.createElement("div"), { hidden: true });
-        },
-        onRemove: () => {},
-      }, "top-left");
-      $("#rattacher-carte").addEventListener("click", toggleMapWindow);
-      // Pas de carte détachée en mode mobile (bouton masqué par style.css) : si l'on y passe avec la carte détachée, elle revient dans la page
-      window.matchMedia("(orientation: portrait) and (max-width: 900px)").addEventListener("change", (event) => {
-        if (event.matches) etat.mapWindow?.close();  // pagehide : carte remise en place
-      });
-    }
+    detachButton.type = "button";
+    detachButton.className = "detacher-carte";
+    detachButton.addEventListener("click", toggleMapWindow);
+    showDetached(false);
+    map.addControl({  // même étiquette que le zoom et l'échange des vues (voir resultats.js)
+      onAdd: () => {
+        (map.getContainer().querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group") || Object.assign(document.createElement("div"),
+          { className: "maplibregl-ctrl maplibregl-ctrl-group" })).append(detachButton);
+        return Object.assign(document.createElement("div"), { hidden: true });
+      },
+      onRemove: () => {},
+    }, "top-left");
+    $("#rattacher-carte").addEventListener("click", toggleMapWindow);
+    // Pas de carte détachée en mode mobile (bouton masqué par style.css) : si l'on y passe avec la carte détachée, elle revient dans la page
+    window.matchMedia("(orientation: portrait) and (max-width: 900px)").addEventListener("change", (event) => {
+      if (event.matches) etat.mapWindow?.close();  // pagehide : carte remise en place
+    });
 
     // Bouton « Ici » (mode mobile, style.css) : centre la carte et la visionneuse sur la position du mobile
     const locateButton = Object.assign(document.createElement("button"), {
@@ -650,7 +745,7 @@ const Choix = {
       $("#capture-hd").disabled = true;
       $("#vignette").disabled = true;
       $("#plein-ecran").disabled = true;
-      nez.update();
+      largeur.update();
       if (document.fullscreenElement) document.exitFullscreen();  // plus de photo à montrer
       Carte.showView(map, null);
       showPhotoInfo(null, message);
@@ -785,7 +880,7 @@ const Choix = {
       Fiche.updateCaptureButton();  // « Avec annotations » : selon les annotations (updateAnnotationsButton)
       $("#plein-ecran").disabled = !document.fullscreenEnabled;
       if (etat.app) Bus.refresh(etat.app.set_picture(JSON.stringify(feature)));
-      nez.update();  // largeur dans la visionneuse : bouton selon la photo 360°, droite refaite
+      largeur.update();  // largeur dans la visionneuse : bouton selon la photo 360°, droite refaite
       proposeRecaledPhoto();
       updateProducers();
     }

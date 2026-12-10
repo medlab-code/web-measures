@@ -186,7 +186,7 @@ function baseStyle({ tilesUrl, expressYear, background, vectorPlan }) {
       },
       mesures: { type: "geojson", data: EMPTY },
       precedents: { type: "geojson", data: EMPTY },  // résultats de la session précédente (showPrevious)
-      nez: { type: "geojson", data: EMPTY },  // droite de la largeur dans la visionneuse et ses deux bords (showNez)
+      largeur: { type: "geojson", data: EMPTY },  // droite de la largeur dans la visionneuse et ses deux bords (showLargeur)
       travers: { type: "geojson", data: EMPTY },  // travers du profil de la photo, fenêtre du profil ouverte (showTravers)
       couche: { type: "geojson", data: EMPTY },  // couche importée (showOverlay)
       pr: { type: "geojson", data: EMPTY },
@@ -402,17 +402,17 @@ function baseStyle({ tilesUrl, expressYear, background, vectorPlan }) {
         id: "cibles", type: "circle", source: "mesures", filter: kind("cible"),
         paint: { "circle-color": "rgba(0, 0, 0, 0)", "circle-radius": 7, "circle-stroke-width": 2.5, "circle-stroke-color": ROUGE },
       },
-      {  // largeur dans la visionneuse (src/nez.js) : droite verte ou rouge sans liseré (gestes de src/nez.js : profondeur, rotation, perpendiculaire), bords en petits traits rouges perpendiculaires (taille écran) ; pas interactifs
-        id: "nez-droite", type: "line", source: "nez", filter: ["==", ["geometry-type"], "LineString"],
+      {  // largeur dans la visionneuse (src/largeur.js) : droite verte ou rouge sans liseré (gestes de src/largeur.js : profondeur, rotation, perpendiculaire), bords en petits traits rouges perpendiculaires (taille écran) ; pas interactifs
+        id: "largeur-droite", type: "line", source: "largeur", filter: ["==", ["geometry-type"], "LineString"],
         paint: {  // verte (photo calée) ou rouge (pas encore) ; prolongement de chaque côté (moitié de la longueur) plus fin et atténué
           "line-color": ["coalesce", ["get", "couleur"], "#39ff14"], "line-width": ["case", ["boolean", ["get", "prolongement"], false], 1.5, 2.5],
           "line-opacity": ["case", ["boolean", ["get", "prolongement"], false], 0.6, 1],
         },
       },
       {
-        id: "nez-bords", type: "symbol", source: "nez", filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "role"], "bord"]],
+        id: "largeur-bords", type: "symbol", source: "largeur", filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "role"], "bord"]],
         layout: {
-          "icon-image": "nez-bord", "icon-rotate": ["get", "angle"], "icon-rotation-alignment": "map",
+          "icon-image": "largeur-bord", "icon-rotate": ["get", "angle"], "icon-rotation-alignment": "map",
           "icon-allow-overlap": true, "icon-ignore-placement": true,
         },
       },
@@ -523,7 +523,7 @@ function crossImage() {
   return ctx.getImageData(0, 0, size, size);
 }
 
-/** Petit trait vertical rouge (rouge des poignées de la photo, src/nez.js), sans liseré : bord de la largeur dans la visionneuse,
+/** Petit trait vertical rouge (rouge des poignées de la photo, src/largeur.js), sans liseré : bord de la largeur dans la visionneuse,
  * tourné perpendiculairement à la droite par icon-rotate ; 19,5 px à l'écran quel que soit le zoom (13 px avant le 21/11/2026,
  * ×1,5). Canvas 4 × 39 à pixelRatio 2 : trait rouge de 4 px de canvas (2 px écran) sur toute la hauteur. */
 function edgeTickImage() {

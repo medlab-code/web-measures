@@ -145,7 +145,7 @@ const Reglages = {
     // de la photo est sur la droite de coupe de la carte (Carte.showBords), glissé le long d'elle ; au lâcher, Python relit
     // plateforme, largeurs, dévers et chute depuis les bords imposés (App.use_manual_edges, sans relire le terrain). Les bords
     // restent pour cette photo et cette coupe (repère du profil, côté Python) ; « Bords automatiques » remet ceux du calcul. À
-    // l'ouverture de la fenêtre, la vue du dessus (Bird Eye) s'allume, pour voir les vrais bords sous la droite (le même
+    // l'ouverture de la fenêtre, la vue du dessus s'allume, pour voir les vrais bords sous la droite (le même
     // interrupteur que le faucon de la carte), et la carte se recentre si les curseurs sont sous la fenêtre : le premier appui
     // sur un curseur glisse aussitôt.
     const autoButton = $("#profil-bords-auto");
@@ -361,7 +361,7 @@ const Reglages = {
         bird.checked = true;
         bird.dispatchEvent(new Event("change"));
       }
-      // « Bords gardés » cochée d'office (par la même voie que la case : Dessus relit son état au « change ») : sans elle, la vue
+      // « Image complète » cochée d'office (par la même voie que la case : Dessus relit son état au « change ») : sans elle, la vue
       // du dessus est coupée à 8 m de part et d'autre de l'axe de la route, et les accotements, plus loin, resteraient hors vue. Elle
       // reste cochée à la fermeture (l'utilisateur garde la main). Sans vue du dessus pour cette photo, rien à garder.
       const edges = $("#dessus-bords");

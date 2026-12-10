@@ -30,12 +30,12 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
         && Math.abs(after - before) <= 0.3 * after, `annoncée ${before}, obtenue ${after}`);
     };
     doc.querySelector("#reglages-defaut")?.close();  // réglages par défaut (CD21, instance IGN) : fenêtre fermée
-    // Photos de niveau : inclinaison nulle calée à la main (deux objets verticaux à 90°), comme
+    // Photos de niveau : inclinaison nulle donnée par le calcul automatique (verticales de la fiche, up à la verticale), comme
     // le supposent les clics de l'essai, calculés sans inclinaison. Sans cela, l'inclinaison
     // automatique, arrivée après coup, recalculerait visées, point et mesures (session._recompute)
     // loin des valeurs attendues.
-    const level = [[[30, -10], [30, 15]], [[120, -10], [120, 15]]];
-    app.merge_calibration(JSON.stringify({ format: 1, verticals: Object.fromEntries(IDS.map((id) => [id, level])) }));
+    const level = { sequence: null, heading: 0, lidar: null, verticals: { up: [0, 0, 1], count: 80, sigma: 0.1 } };
+    app.merge_calibration(JSON.stringify({ format: 1, auto: Object.fromEntries(IDS.map((id) => [id, level])) }));
     // Sol LiDAR au point non lu : les clics de l'essai visent un pied à 2 m sous la caméra
     // (inclinaison fixe), pas le sol réel ; le calcul l'opposerait à l'altitude lue au point
     // (vérifié par les tests du cœur, test_triangulation et test_session)

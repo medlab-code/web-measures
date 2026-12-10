@@ -35,8 +35,8 @@
 </head>
 <body>
   <!-- Commandes de mesure pilotées par script, jamais affichées : « Mesure » (entrée et sortie de la mesure) et la liste « Mode ». Les boutons de la
-       visionneuse (↕, relevé, calage : src/mesure.js) et celui de la carte (src/resultats.js) les utilisent. Bird Eye : état de la vue du dessus,
-       allumé par le faucon de la carte ; le fond de carte est dans le panneau du « i » de la carte (src/reglages.js) -->
+       visionneuse (↕, relevé : src/mesure.js) et celui de la carte (src/resultats.js) les utilisent. Vue du dessus : état de la vue du dessus,
+       allumée par le faucon de la carte ; le fond de carte est dans le panneau du « i » de la carte (src/reglages.js) -->
   <div id="commandes-mesure" hidden>
     <button id="mesure" type="button" aria-pressed="false" disabled
               title="Mesurer : un clic dans la photo prend un point au lieu de changer de photo"><svg width="20" height="20"
@@ -47,13 +47,10 @@
         <!-- Hauteur : lancée par le bouton ↕ de la visionneuse (src/mesure.js) ; option cachée, mode de départ du calcul -->
         <option value="height" hidden>Hauteur d'un objet</option>
         <option value="carte"
-                title="Longueur (deux clics) ou surface (contour) tracée sur la carte en grand, à la place de la visionneuse ; sur la vue Bird Eye si elle est allumée (avec incertitude), sinon sur le fond de carte">Mesure sur la carte (longueur, surface)</option>
+                title="Longueur (deux clics) ou surface (contour) tracée sur la carte en grand, à la place de la visionneuse ; sur la vue du dessus si elle est allumée (avec incertitude), sinon sur le fond de carte">Mesure sur la carte (longueur, surface)</option>
       </optgroup>
       <optgroup label="Relevé">
         <option value="releve">Relevé d'objets (couche SIG)</option>
-      </optgroup>
-      <optgroup label="Calage des photos">
-        <option value="tilt">Calage : inclinaison (objets verticaux)</option>
       </optgroup>
     </select>
     <input type="checkbox" id="dessus" hidden disabled aria-hidden="true">
@@ -61,7 +58,7 @@
   <main>
     <div id="place-vue" hidden></div>
     <section id="vue">
-      <!-- Liseré de la vue (#vue.visee, .prise, .calage) : les clics y font une mesure, la navigation est désactivée -->
+      <!-- Liseré de la vue (#vue.visee, .prise) : les clics y font une mesure, la navigation est désactivée -->
       <p id="invite">Cliquez sur le filaire orange de la carte pour choisir une photo.</p>
       <!-- Largeur, hauteur, relevé : centre de la vue, même cap que le trait de la mini-carte -->
       <div id="axe-vue" hidden></div>
@@ -75,7 +72,7 @@
       <!-- Haut à droite de la visionneuse : filigrane de version (tools/construire.sh y ajoute branche et date) puis boutons, dans un même flux
            (le filigrane suit la taille des boutons) ; sur la carte quand elle est en grand, le filigrane est celui de la carte -->
       <div id="haut-droite-vue">
-      <span id="filigrane-vue" class="filigrane" title="Preuve de concept (POC) développée à titre personnel : ce n'est pas un outil officiel du Département ni de l'IGN. Les mesures restent à vérifier.">Version expérimentale 0.8.3</span>
+      <span id="filigrane-vue" class="filigrane" title="Preuve de concept (POC) développée à titre personnel : ce n'est pas un outil officiel du Département ni de l'IGN. Les mesures restent à vérifier.">Version expérimentale 0.8.4</span>
       <!-- Boutons en haut à droite de la visionneuse : captures (src/fiche.js, « Image seule » et « Avec annotations »), puis plein écran (src/disposition.js) -->
       <div id="captures-visionneuse" role="group" aria-label="Captures et plein écran de la visionneuse">
         <button id="capture-hd" type="button" disabled aria-label="Image seule" title="Image seule : vue affichée recalculée en Full HD
@@ -118,10 +115,10 @@ enregistrée en PNG et copiée dans le presse-papiers">
           </div>
           <span class="separateur" aria-hidden="true"></span>
         </div>
-        <!-- Quatre boutons de mesure côte à côte, de gauche à droite : largeur (↔, expérimental, src/nez.js), hauteur (↕, src/mesure.js),
+        <!-- Quatre boutons de mesure côte à côte, de gauche à droite : largeur (↔, expérimental, src/largeur.js), hauteur (↕, src/mesure.js),
              profil en travers (src/reglages.js) et relevé d'objets (src/mesure.js) ; bascules, une seule active à la fois, grisées quand la fonction ne s'applique pas -->
         <div class="outils">
-          <button type="button" id="nez-bords" disabled aria-pressed="false"
+          <button type="button" id="largeur-bords" disabled aria-pressed="false"
                   title="Largeur dans la visionneuse (expérimental) : droite au sol devant le véhicule, faites glisser ses extrémités jusqu'aux bords de la route">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg></button>  <!-- double flèche ↔ des mesures de largeur -->
@@ -136,14 +133,6 @@ enregistrée en PNG et copiée dans le presse-papiers">
           <button type="button" id="releve-visionneuse" disabled aria-pressed="false" aria-label="Relevé d'objets dans la visionneuse"
                   title="Relevé d'objets (couche SIG) : visez l'objet dans la photo, depuis une ou plusieurs photos, puis validez son point ; recliquer pour arrêter">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><path d="M12 7v6M9 10h6"/></svg></button>  <!-- épingle marquée d'une croix -->
-        </div>
-        <!-- Calage des verticales (src/calage.js), seul entre deux séparateurs : vert si automatique, jaune si manuel, neutre sinon ; panneau au survol -->
-        <span class="separateur" aria-hidden="true"></span>
-        <div class="outils" role="group" aria-label="Calage de l'inclinaison">
-          <button type="button" id="calage-visionneuse" disabled aria-pressed="false" aria-haspopup="dialog" aria-expanded="false"
-                  aria-controls="calage-panneau" aria-label="Calage de l'inclinaison dans la visionneuse"
-                  title="Calage de l'inclinaison sur des objets verticaux : cliquer pour poser des verticales ; survoler pour le détail">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/></svg></button>  <!-- verticale sur un sol, équerre -->
         </div>
         <!-- Effacer (↶), refaire (↷), tout effacer (corbeille) (src/mesure.js, grisés par app.js) : toujours là, grisés quand ils n'ont pas d'effet -->
         <span class="separateur" aria-hidden="true"></span>
@@ -167,32 +156,17 @@ enregistrée en PNG et copiée dans le presse-papiers">
         <p id="avis" hidden></p>
       </div>
       </div>
-      <!-- Panneau « Calage manuel » (src/calage.js), sous le bouton de calage : verticales de la photo et verdict de chacune -->
+      <!-- Panneau d'information sur l'inclinaison (src/calage.js), ouvert par un clic sur la fiche d'inclinaison de l'onglet Informations -->
       <div id="calage-panneau" role="dialog" aria-labelledby="calage-titre" hidden>
         <div class="entete">
-          <p id="calage-titre">Calage manuel</p>
-          <button type="button" id="calage-fermer" aria-label="Fermer le panneau du calage manuel" title="Fermer">✕</button>
+          <p id="calage-titre">Inclinaison de la photo</p>
+          <button type="button" id="calage-fermer" aria-label="Fermer le panneau d'information sur l'inclinaison" title="Fermer">✕</button>
         </div>
         <p id="calage-confiance" hidden></p>  <!-- confiance de l'inclinaison retenue (cœur : Calibration.confidence) -->
         <div id="calage-auto-bloc" hidden>
           <p id="calage-auto"></p>
-          <button type="button" id="calage-auto-off" disabled>Réinitialiser</button>
         </div>
         <p id="calage-source" hidden></p>
-        <p id="calage-retenue"></p>
-        <table>
-          <thead><tr><th scope="col" title="Numéro de la verticale, tracé sur la photo">n°</th>
-            <th scope="col" title="Angle du plan de la verticale avec la verticale de la caméra">Angle</th>
-            <th scope="col" title="Écart au consensus des autres verticales">Écart</th>
-            <th scope="col" title="De combien l'inclinaison changerait sans cette verticale">Effet</th>
-            <th scope="col">Verdict</th><th scope="col"><span class="invisible">Retirer</span></th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <p id="calage-note"></p>
-        <div class="boutons">
-          <button type="button" id="calage-ecarter" disabled title="Retire les verticales jugées aberrantes de cette photo">Écarter les aberrantes</button>
-          <button type="button" id="calage-purger" disabled class="destructif" title="Retire toutes les verticales de cette photo">Purger la photo</button>
-        </div>
       </div>
       <div class="bas-vue">  <!-- consigne de mesure au-dessus ; localisation à gauche, lecture de la séquence au centre -->
         <!-- Mesure en cours : consigne courte au-dessus de la rangée du bas (src/mesure.js, showAction) ; le détail est dans l'onglet Informations -->
@@ -220,7 +194,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
               title="Masquer la carte et le panneau">▸</button>
     </div>
     <aside id="colonne">
-      <div id="carte"><span id="filigrane-carte" class="filigrane" title="Preuve de concept (POC) développée à titre personnel : ce n'est pas un outil officiel du Département ni de l'IGN. Les mesures restent à vérifier.">Version expérimentale 0.8.3</span><p id="avis-carte" hidden></p>
+      <div id="carte"><span id="filigrane-carte" class="filigrane" title="Preuve de concept (POC) développée à titre personnel : ce n'est pas un outil officiel du Département ni de l'IGN. Les mesures restent à vérifier.">Version expérimentale 0.8.4</span><p id="avis-carte" hidden></p>
         <div id="calage-ortho-barre" hidden role="region" aria-label="Calage sur l'orthophoto"></div>
       </div>
       <div id="place-carte" hidden></div>
@@ -249,11 +223,11 @@ enregistrée en PNG et copiée dans le presse-papiers">
           <button id="onglet-couche" type="button" role="tab" data-panneau="couche" aria-controls="couche">Couche <span id="compte-couche" class="compte"></span></button>
         </nav>
         <div id="contenu-panneau">
-        <!-- Informations : l'action en cours (carte d'étape de la mesure), Bird Eye et les informations de la photo, en fiches ; s'ouvre
+        <!-- Informations : l'action en cours (carte d'étape de la mesure), la vue du dessus et les informations de la photo, en fiches ; s'ouvre
              au lancement d'une mesure (src/mesure.js, showAction). Les éléments qui étaient superposés à la visionneuse et à la carte sont ici -->
         <section id="informations" role="tabpanel" aria-labelledby="onglet-informations" hidden>
           <p id="info-repos" class="aide">Aucune mesure en cours : les outils sont dans la barre de la visionneuse.</p>
-          <!-- Action en cours : mesure de hauteur, relevé, calage, ou largeur (src/nez.js y pose #nez-lecture) -->
+          <!-- Action en cours : mesure de hauteur, relevé ou largeur (src/largeur.js y pose #largeur-lecture) -->
           <div id="fiche-action" class="fiche-couche active" hidden>
             <div id="entete-etape">
               <span id="icone-action" class="icone-fiche" aria-hidden="true"></span>
@@ -265,7 +239,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
             </div>
             <div class="corps-fiche">
               <p id="mode-mesure" class="consigne" hidden>Navigation désactivée dans la visionneuse pendant une mesure</p>
-              <div id="nez-emplacement"></div>
+              <div id="largeur-emplacement"></div>
               <!-- Hauteur terminée : valeur en grand, en attente jusqu'à « Valider la mesure » (App.validate_height) -->
               <div id="hauteur-lecture" hidden>
                 <div class="valeur-ligne">
@@ -279,11 +253,10 @@ enregistrée en PNG et copiée dans le presse-papiers">
               <!-- Relevé, une seule visée : garder l'objet sur cette photo, précision affichée (App.releve_single) -->
               <button id="garder-seul" type="button" hidden
                       title="Garder l'objet là où la visée touche le sol, sans le trianguler : moins précis">✔ Garder sur cette seule photo</button>
-              <!-- Calage de l'inclinaison : pied et sommet placés, ajustables jusqu'à la validation -->
-              <button id="valider-objet" type="button" hidden
-                      title="Caler l'inclinaison de la photo sur cet objet vertical">✔ Valider l'objet vertical</button>
               <!-- Largeur ou hauteur faite : seuls ses points s'ajustent, jusqu'à une nouvelle mesure ; point de référence validé : autre mesure depuis A, ou autre point de référence -->
               <div id="suite-mesure">
+                <button id="recalculer-reference" type="button" hidden
+                        title="De nouvelles données (RTK, inclinaison ou relief LiDAR) sont arrivées : recalculer ce point de référence et ses hauteurs">↻ Recalculer A</button>
                 <button id="nouvelle-mesure" type="button" hidden
                         title="Mesurer une autre largeur ou hauteur depuis le même point de référence (la mesure faite reste)">↺ Nouvelle mesure depuis A</button>
                 <!-- Relevé : objet posé d'un clic sur la mini-carte, sans visée (projeté au sol dans les photos) -->
@@ -296,7 +269,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
               <div id="guide-photos" hidden></div>
             </div>
           </div>
-          <!-- Bird Eye (src/dessus.js, src/resultats.js) : allumé par le faucon de la carte ; son état en sous-titre, les réglages courants, puis les rares -->
+          <!-- Vue du dessus (src/dessus.js, src/resultats.js) : allumée par le faucon de la carte ; son état en sous-titre, les réglages courants, puis les rares -->
           <section id="dessus-reglages" class="fiche-couche bird" hidden aria-label="Réglages de la vue du dessus">
             <span class="icone-fiche icone-dessus" aria-hidden="true"></span>
             <div class="nom-couche">
@@ -328,19 +301,19 @@ enregistrée en PNG et copiée dans le presse-papiers">
                 <input type="checkbox" id="dessus-fine" class="interrupteur compact" disabled> Haute résolution</label>
               <label class="bascule" title="Calage par les verticales. Inclinaison de la photo calée sur ses verticales (façades, poteaux), quand elle en a. Coché d'office en zone d'habitation (bourg, village, hameau), décoché ailleurs (vue meilleure ainsi dans les essais), modifiable pour la photo. Décoché : inclinaison tirée de la route (terrain LiDAR HD), comme sans verticales, et réglable à la main par « Roulis » et « Tangage ». Grisé sans verticales lues ou sans terrain LiDAR HD.">
                 <input type="checkbox" id="dessus-verticales" class="interrupteur compact" disabled> Verticales</label>
-              <label class="bascule" title="Recompose la vue avec les photos précédente et suivante pour cacher le véhicule : masque au plus près de son contour, photo affichée intacte autour ; dessous, les voisines, recalées sur la photo affichée (raccords) et accordées à sa luminosité (plus de taches en ellipse autour des raccords) ; le tangage de la photo se lit alors sur les raccords. Plus long : deux photos de plus. Éteint : la photo affichée seule, véhicule visible, sans rien de ce qui a été lu avec les voisines (tangage, hauteur de caméra, contour du véhicule, position calée sur l'orthophoto), gardé pour la rallumer.">
+              <label class="bascule" title="Recompose la vue avec les photos précédente et suivante pour cacher le véhicule : masque au plus près de son contour, photo affichée intacte autour ; dessous, les voisines, recalées sur la photo affichée (raccords) et accordées à sa luminosité (plus de taches en ellipse autour des raccords). Plus long : deux photos HD de plus et hauteur par parallaxe. Éteint : la photo affichée seule, véhicule visible, sans contour ni hauteur entre photos (le tangage lu sur les raccords reste utilisé).">
                 <input type="checkbox" id="dessus-voisines" class="interrupteur compact" disabled> Véhicule masqué</label>
               <label class="bascule" title="Garde toute la vue sur 15 m autour de la caméra, au lieu de la couper à 8 m de part et d'autre de l'axe de la route : bas-côtés, trottoirs et façades plus loin, déformés et grisés au-delà de 10 m.">
-                <input type="checkbox" id="dessus-bords" class="interrupteur compact" disabled> Bords gardés</label>
+                <input type="checkbox" id="dessus-bords" class="interrupteur compact" disabled> Image complète</label>
               </div>
               <details class="plus">
                 <summary>Plus de réglages (3)</summary>
                 <div class="bascules">
-                  <label class="bascule" title="Projette la vue et ses mesures sur un sol plat (plan horizontal à la hauteur de caméra), sans le relief du LiDAR HD ni du RGE ALTI. Éteint par défaut ; choix retenu dans ce navigateur. Imposé près d'un pont (à moins de 15 m).">
+                  <label class="bascule" title="Projette la vue et ses mesures sur un sol plat (plan horizontal à la hauteur de caméra), sans le relief du LiDAR HD ni du RGE ALTI. Éteint par défaut à chaque chargement ; non retenu d'une session à l'autre. Imposé près d'un pont (à moins de 15 m).">
                 <input type="checkbox" id="dessus-plat" class="interrupteur compact" disabled> Sol plat</label>
-                  <label class="bascule" title="Limiter à la zone mesurable. Coupe nettement la vue (sans fondu) à la zone que l'outil de largeur peut mesurer sur la photo, + 0,5 m, pour voir les raccords avec l'orthophoto au bord et caler à la main. Éteint par défaut ; choix retenu dans ce navigateur. Les points hors de la zone sont « hors vue » pour les mesures, et l'export suit l'image coupée.">
+                  <label class="bascule" title="Limiter à la zone mesurable. Coupe nettement la vue (sans fondu) à la zone que l'outil de largeur peut mesurer sur la photo, + 0,5 m, pour voir les raccords avec l'orthophoto au bord et caler à la main. Éteint par défaut à chaque chargement ; non retenu d'une session à l'autre. Les points hors de la zone sont « hors vue » pour les mesures, et l'export suit l'image coupée.">
                 <input type="checkbox" id="dessus-zone" class="interrupteur compact" disabled> Zone mesurable</label>
-                  <label class="bascule" title="Essais : oublie tout ce que Bird Eye a retenu dans ce navigateur (contours du véhicule, tangages et hauteurs de caméra lus, raccords, terrain, vues déjà faites) et recommence à chaque photo montrée, même déjà vue. Les réglages faits à la main sont gardés. Pas retenu d'une session à l'autre.">
+                  <label class="bascule" title="Essais : oublie tout ce que la vue du dessus a retenu dans ce navigateur (contours du véhicule, tangages et hauteurs de caméra lus, raccords, terrain, vues déjà faites) et recommence à chaque photo montrée, même déjà vue. Les réglages faits à la main sont gardés. Pas retenu d'une session à l'autre.">
                 <input type="checkbox" id="dessus-sans-cache" class="interrupteur compact" disabled> Sans cache (essais)</label>
                 </div>
                 <label class="devers part-devers" title="Roulis tiré du dévers de la route sous la caméra : 70 % du dévers du plan ajusté sur le LiDAR HD, en degrés. Positif : penché à droite (côté droit plus bas, vu dans le sens de la marche) ; négatif : à gauche. Ajouté au défaut de la campagne et au réglage « Roulis » ci-dessous quand l'inclinaison est tirée de la route. « — » : pas de LiDAR HD, ou calcul en cours.">Part du dévers : <output id="dessus-part-devers">—</output></label>
@@ -349,7 +322,7 @@ enregistrée en PNG et copiée dans le presse-papiers">
           </section>
           <div id="dessus-eteint" class="fiche-couche eteinte">
             <span class="icone-fiche icone-dessus" aria-hidden="true"></span>
-            <div class="nom-couche"><p class="titre-fiche">Vue du dessus éteinte</p><p>s'allume par le faucon de la carte</p></div>
+            <div class="nom-couche"><p class="titre-fiche">Vue du dessus inactive</p><p>Activer avec l'icône de l'oiseau sur la carte</p></div>
           </div>
           <!-- Cette photo : pont et hauteur de chute, inclinaison, lieu, date et producteur, services sans réponse -->
           <h3 class="intertitre">Cette photo</h3>
@@ -361,9 +334,9 @@ enregistrée en PNG et copiée dans le presse-papiers">
                 <p id="chute-progres" hidden><progress id="chute-barre" max="1" aria-label="Avancement du calcul de la hauteur de chute"></progress>
                   <span id="chute-progres-texte" aria-live="polite"></span></p></div>
             </div>
-            <!-- Inclinaison retenue pour la photo (src/calage.js) et rappel quand elle n'est pas calée ; un clic ouvre le panneau du calage -->
+            <!-- Inclinaison retenue pour la photo (src/calage.js) et rappel quand elle n'est pas calée ; un clic ouvre le panneau d'information -->
             <div id="calcul-inclinaison" class="fiche-couche large" role="button" tabindex="0" aria-controls="calage-panneau"
-                 title="Inclinaison totale de la caméra retenue pour cette photo, par rapport à la verticale vraie (source indiquée dessous). Avec la vue du dessus, elle ajoute aux réglettes la pente et le dévers de la route. Un clic ouvre le détail du calage par les verticales.">
+                 title="Inclinaison totale de la caméra retenue pour cette photo, par rapport à la verticale vraie (source indiquée dessous). Avec la vue du dessus, elle ajoute aux réglettes la pente et le dévers de la route. Un clic ouvre le détail de l'inclinaison.">
               <span class="icone-fiche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18M6 21h12"/><path d="M6 16h5v5"/></svg></span>
               <div class="nom-couche"><p id="inclinaison-valeur"></p><p id="inclinaison-source"></p><p id="inclinaison-message" hidden></p></div>
             </div>
@@ -721,12 +694,6 @@ enregistrée en PNG et copiée dans le presse-papiers">
                     title="Dossier d'un collègue, ou sauvegarde : vous choisissez ce qui est repris (un dossier peut aussi être glissé sur la page)">Importer un dossier…</button>
           </div>
           <input id="dossier-fichier" type="file" accept=".json" hidden>
-          <h3>Calage manuel</h3>
-          <p class="aide">Verticales tracées à la main sur les photos (inclinaison), gardées dans ce navigateur.</p>
-          <div class="boutons">
-            <button id="calage-purger-tout" type="button" disabled
-                    title="Retire les verticales tracées à la main sur toutes les photos (le calage automatique et les hauteurs de caméra restent)">Purger tout</button>
-          </div>
           <h3>Mesure</h3>
           <div class="reglage-couche reglage-instance">
             <label for="camera" title="Hauteur de caméra saisie à la main (réglage), dernier rang : pour une photo, la hauteur retenue est d'abord calée, puis celle de la monture du véhicule (profil de campagne), puis l'écart RTK − sol LiDAR (borne), enfin ce réglage. Toutes les mesures, le profil en long et l'export prennent cette hauteur. Le champ est grisé quand la photo en a une autre ; l'infobulle du champ donne la hauteur utilisée">Hauteur de caméra (réglage)</label>
@@ -963,15 +930,6 @@ enregistrée en PNG et copiée dans le presse-papiers">
     <form method="dialog">
       <button value="" class="oui">Garder</button>
       <button value="retirer" class="non destructif">Retirer</button>
-    </form>
-  </dialog>
-  <dialog id="purger-calage" class="avertissement">
-    <h2>Purger le calage manuel ?</h2>
-    <p>Les <span></span> tracées à la main sur toutes les photos seront retirées, et les mesures de ces photos
-      recalculées sans elles. Cette action ne peut pas être annulée ; un calage exporté peut être réimporté.</p>
-    <form method="dialog">
-      <button value="" class="oui">Garder</button>
-      <button value="purger" class="non destructif">Purger tout</button>
     </form>
   </dialog>
   <dialog id="vider-releve" class="avertissement">

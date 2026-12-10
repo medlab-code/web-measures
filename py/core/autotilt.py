@@ -11,7 +11,7 @@ verticales dans l'image ; la caméra penchée, elles s'inclinent selon une loi c
    voiture de prise de vue sont en dessous) : pour chaque pente possible, somme du gradient
    horizontal le long de droites de cette pente (transformée de Radon locale). Une arête
    rectiligne y fait un pic net : sa position et sa pente donnent un segment.
-2. Chaque segment impose, comme un objet vertical cliqué (calibration.tilt_from_verticals),
+2. Chaque segment impose, comme le ferait un objet vertical,
    que la vraie verticale soit dans le plan qui contient la caméra et le segment. Moindres
    carrés sur des centaines de segments, rejet itératif des segments qui ne sont pas vraiment
    verticaux (arbres, toits, objets penchés).
@@ -173,9 +173,9 @@ def _gap(positions):
 
 
 def fit(pairs, heading=None, min_segments=None, max_sigma=None, max_tilt=None):
-    """Verticale vraie d'après des segments (voir calibration.tilt_from_verticals), avec rejet
-    itératif des segments qui s'en écartent. Retourne le dict de tilt_from_verticals
-    complété de sigma (incertitude, degrés), segments (retenus), auto=True, ou None si les
+    """Verticale vraie d'après des segments, avec rejet
+    itératif des segments qui s'en écartent. Retourne un dict (up, tilt, toward, residual, partial, count,
+    voir calibration.tilt_entry) complété de sigma (incertitude, degrés), segments (retenus), auto=True, ou None si les
     segments sont trop peu nombreux ou mal répartis.
 
     Indicateurs de qualité, sans effet sur l'estimation ni sur les refus : edges (arêtes
@@ -322,14 +322,13 @@ class TiltChecker:
         return pic in self._pending
 
     def check(self, item, cal, done=None):
-        """Lance l'analyse de la photo (fiche STAC) si elle n'a ni inclinaison calée à la main
-        sur deux objets ou plus, ni inclinaison automatique ; done() quand elle est rangée dans `cal` (ou abandonnée)."""
+        """Lance l'analyse de la photo (fiche STAC) si elle n'a pas encore d'inclinaison automatique ; done() quand elle est rangée dans `cal` (ou abandonnée)."""
         pic = item.get("id")
         callbacks = [done] if done else []
         if pic != self.current:
             self._abandon_others(pic)
         self.current = pic
-        if not pic or cal.manual_complete(pic) or pic in cal.auto:
+        if not pic or pic in cal.auto:
             for cb in callbacks:
                 cb()
             return

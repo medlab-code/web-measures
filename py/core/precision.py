@@ -32,7 +32,8 @@ from urllib.parse import urlencode
 from . import host, metadata, triangulation
 
 PRECISE_ACCURACY = 0.20  # m : précision déclarée suffisante pour la hauteur de caméra par l'altitude
-VERIFIED_ACCURACY = 0.10  # m : précision retenue pour une séquence vérifiée
+VERIFIED_ACCURACY = 0.10  # m : précision de position (horizontale) retenue pour une séquence vérifiée
+VERIFIED_VERTICAL_ACCURACY = 0.15  # m : altitude GPS d'une séquence vérifiée : dérive verticale RTK de ±10 à 15 cm (#88)
 CHECK_RADIUS = 60.0  # m autour de la photo pour les photos voisines de la séquence
 CHECK_PHOTOS = 20
 # Portion autour de la photo refusée : autres portions de la même séquence essayées (une

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests de core/session.py : enchaînement des mesures appuyées sur des points triangulés,
@@ -8,6 +7,7 @@ Scène : deux photos 360° à 6 m l'une de l'autre sur une route nord-sud (cap 0
 5 m à l'est entre les deux ; sol plat, caméra à 1,9 m. Les clics visent des points connus.
 """
 
+import itertools
 import math
 import unittest
 from unittest import mock
@@ -90,7 +90,7 @@ class Epipolar(Base):
             t = max(0.0, min(1.0, ((yaw - p[0]) * dx + (pitch - p[1]) * dy) / (dx * dx + dy * dy or 1)))
             return math.hypot(p[0] + t * dx - yaw, p[1] + t * dy - pitch)
 
-        self.assertLess(min(to_segment(p, q) for p, q in zip(pts, pts[1:])), math.radians(0.1))
+        self.assertLess(min(to_segment(p, q) for p, q in itertools.pairwise(pts)), math.radians(0.1))
         self.s.set_picture(self.p1)  # sur la photo de la visée : pas de trait
         self.assertFalse(any(m["epipolar"] for m in self.s.viewer_marks()))
         self.s.set_mode("height")  # hauteur : pas de trait
@@ -311,8 +311,8 @@ class Height(Base):
             yaw, elev = seen(target)
             return math.radians((yaw + 180) % 360 - 180), math.radians(elev)
 
-        for k, east in enumerate((5.0, -5.0)):  # deux objets verticaux pour le calage
-            self.s.calibration.add_vertical("p2", seen((east, 3.0 + 4 * k, 0.0)), seen((east, 3.0 + 4 * k, 3.0)))
+        self.s.calibration.set_auto("p2", {"sequence": "s", "heading": 0.0, "lidar": None,  # inclinaison de ses verticales
+                                           "verticals": {"up": list(up), "count": 6, "sigma": 0.2}})
         foot = (5.0, 3.0, 0.0)
         self.s.set_mode("height")
         self.aim(self.p1, 0.0, foot)
@@ -397,17 +397,24 @@ class Height(Base):
 
     def test_reference_follows_auto_tilt(self):
         # Inclinaison automatique de p2 arrivée après la validation de A, puis après une hauteur
-        # appuyée sur A : A retriangulé à chaque fois, la hauteur recalée sur lui
+        # appuyée sur A : A reste verrouillé jusqu'à recompute_reference(), qui le retriangule et
+        # recale la hauteur sur lui
         self.reference_and_height()
         ref = self.s.ref_point
         start = (ref["lon"], ref["lat"])
         self.tilt("p2", 90.0)
+        self.assertEqual((ref["lon"], ref["lat"]), start)  # verrouillé dès la validation
+        self.assertIsNotNone(self.s.state()["recompute_ref"])
+        self.s.recompute_reference()
         moved = (ref["lon"], ref["lat"])
         self.assertGreater(distance(start, moved), 0.01)
         self.assertEqual(self.s.points[0][:2], moved)  # point gardé (export) aussi
+        self.assertIsNone(self.s.state()["recompute_ref"])
         self.s.click(*direction(6.0, (5.0, 3.0, 4.0)))  # hauteur appuyée sur A
         height = self.s._heights()[0]
         self.tilt("p2", 270.0)
+        self.assertEqual((ref["lon"], ref["lat"]), moved)  # reste verrouillé tant qu'on ne recalcule pas
+        self.s.recompute_reference()
         self.assertGreater(distance(moved, (ref["lon"], ref["lat"])), 0.01)
         self.assert_foot_on_ray(height, ref)  # pied recalé sur le nouveau A
         clicks = [c for c in height.clicks if c["pic"] == "p2"]
@@ -432,11 +439,12 @@ class Height(Base):
         start, value = (ref["lon"], ref["lat"]), height.result["value"]
         calibration = module("core.calibration")
         up = calibration.vector(45.0, 86.0)
-        for yaw in (30.0, 120.0):  # deux objets verticaux vus par la caméra penchée
-            bottom = calibration.untilt(up, yaw, -10.0, inverse=True)
-            top = calibration.untilt(up, yaw, 15.0, inverse=True)
-            self.s.calibration.add_vertical("p2", bottom, top)
+        self.s.calibration.set_auto("p2", {"sequence": "s", "heading": 0.0, "lidar": None,  # photo penchée, calée par ses verticales
+                                           "verticals": {"up": list(up), "count": 6, "sigma": 0.2}})
         self.s._calibration_changed()
+        self.assertEqual((ref["lon"], ref["lat"]), start)  # verrouillé tant qu'on ne demande pas le recalcul
+        self.assertIsNotNone(self.s.state()["recompute_ref"])
+        self.s.recompute_reference()
         self.assertGreater(distance(start, (ref["lon"], ref["lat"])), 0.01)
         self.assertNotAlmostEqual(height.result["value"], value, places=3)
 
@@ -485,8 +493,11 @@ class Height(Base):
             self.assertTrue(pending)
             for cb in pending:  # le sol LiDAR au point : 20 cm plus haut que celui des photos
                 cb({"elevations": [{"z": 300.2}]}, None)
-        self.assertIsNotNone(ref["ground_z"])
-        self.assertAlmostEqual(ref["ground_z"][2], 300.2)
+            self.assertIsNotNone(ref["ground_z"])
+            self.assertAlmostEqual(ref["ground_z"][2], 300.2)
+            self.assertEqual((ref["lon"], ref["lat"]), before)
+            self.assertIsNotNone(self.s.state()["recompute_ref"])
+            self.s.recompute_reference()
         self.assertGreater(distance(before, (ref["lon"], ref["lat"])), 0.05)
         self.assert_foot_on_ray(height, ref)
 
@@ -517,6 +528,8 @@ class Height(Base):
                 if not pending:
                     break
                 pending.pop(0 if order == "fifo" else -1)()
+                if self.s.ref_point and self.s.ref_point.get("recompute_shift") is not None:
+                    self.s.recompute_reference()
         return self.s.ref_point
 
     def test_ground_converges(self):
@@ -567,6 +580,8 @@ class Height(Base):
             for cb in pending:
                 cb({"elevations": [{"z": 294.0}]}, None)
             self.assertAlmostEqual(ref["ground_z"][2], 294.0)
+            self.assertIsNotNone(self.s.state()["recompute_ref"])
+            self.s.recompute_reference()
             far = (ref["lon"], ref["lat"])
             self.assertGreater(distance(far, point(3.0, 20.0)), 5.0)  # A rejeté loin derrière
             pending.clear()

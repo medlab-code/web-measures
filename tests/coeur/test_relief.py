@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests de relief.py : diagnostic du relief LiDAR HD, porté de `diagnoseRelief` (src/dessus-terrain.js, ticket #67).
@@ -32,7 +31,7 @@ class Constants(unittest.TestCase):
         code = "\n".join(parts)
 
         def js(name):
-            return float(re.search(r"\b%s = ([0-9.]+)" % name, code).group(1))
+            return float(re.search(rf"\b{name} = ([0-9.]+)", code).group(1))
 
         for name in ("RELIEF_MIN_VALID", "RELIEF_MAX_RMS", "RELIEF_MAX_SLOPE", "RELIEF_MAX_BREAK", "RELIEF_ALONG", "RELIEF_ACROSS", "STEP", "REACH"):
             self.assertEqual(getattr(relief, name), js(name), name)

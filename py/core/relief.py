@@ -4,7 +4,7 @@
 
 Il dit si le terrain devant la caméra est assez net pour y prendre la pente de la route : le rang 6 de Calibration.tilt
 (« route (LiDAR HD) + profil », py/web_pose.py) ne s'applique que s'il ne trouve rien d'anormal. Mêmes seuils que la vue du dessus
-(constantes ci-dessous, vérifiées contre src/dessus.js par tests/test_calculs.py : toute modification se fait des deux côtés).
+(constantes ci-dessous, vérifiées contre src/dessus.js par tests/coeur/test_relief.py : toute modification se fait des deux côtés).
 
 Lu sur les altitudes brutes, dans la zone utile : la chaussée devant la caméra, RELIEF_ALONG m en long dans le sens du cap, ± RELIEF_ACROSS m
 en travers, sur les nœuds d'une maille de STEP m alignée sur l'est et le nord (comme la grille de la vue du dessus). Un plan est ajusté sur la

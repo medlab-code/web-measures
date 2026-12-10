@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # © Cédric COCHART
 """Essai à base de modèle (Hypothesis, RuleBasedStateMachine) : enchaîne au hasard les actions d'un utilisateur sur
-l'App pilotée sans navigateur (classe Parcours de test_calculs.py : deux photos 360° et une troisième à 120 m,
+l'App pilotée sans navigateur (classe Parcours de aide_calculs.py : deux photos 360° et une troisième à 120 m,
 sol plat) et vérifie des invariants après chaque action.
 
 Actions : importer ou retirer une couche, changer de photo, mesurer (clics, garder, annuler, rétablir), et réseau
@@ -12,7 +12,7 @@ retrait ou un réimport de la couche. Après chaque action, la page redessine la
 Rapide : quelques secondes dans python3 -m unittest discover -s tests. Sans Hypothesis (pip install --user
 hypothesis), l'essai est sauté.
 
-Étendu à toute l'API que la page appelle (grep « etat.app. » dans src/) : modes (hauteur, tri, calage vertical,
+Étendu à toute l'API que la page appelle (grep « etat.app. » dans src/) : modes (hauteur, tri,
 relevé, carte), « Mesure » activée ou non, garder / annuler / rétablir / tout effacer / retirer un résultat,
 commentaires, longueurs, surfaces et largeurs de la carte, relevé (objets, champs, relecture), exports, calage
 enregistré (écriture, relecture, fusion, texte illisible), hauteur de caméra, pont, filtre de photos. Tout le
@@ -42,8 +42,8 @@ import traceback
 import unittest
 from unittest import mock
 
-import test_calculs
-from test_calculs import triangulation
+import aide_calculs
+from aide_calculs import triangulation
 
 try:
     from hypothesis import settings
@@ -133,7 +133,7 @@ else:
     lignes = st.builds(lambda a, b: ("ligne", [a, b]), proches, st.one_of(proches, lointains))
     couches = st.lists(st.one_of(points, lignes), min_size=1, max_size=4)
 
-    MODES_PAGE = ("height", "tri", "tilt", "releve", "carte")  # liste Mode de la page
+    MODES_PAGE = ("height", "tri", "releve", "carte")  # liste Mode de la page
     cap_ = st.floats(-math.pi, math.pi, allow_nan=False)
     site_ = st.floats(-1.57, 1.57, allow_nan=False)
     croix = st.sampled_from([None, None, True, False])  # on_cross : la page a vu une croix sous le pointeur, ou non
@@ -141,12 +141,12 @@ else:
     class Etats(RuleBasedStateMachine):
         def __init__(self):
             super().__init__()
-            self.p = test_calculs.Parcours("setUp")
+            self.p = aide_calculs.Parcours("setUp")
             self.nord = dict(NORD)
             self.p.NORTH = self.nord
             self.p.setUp()
             self.app = self.p.app
-            self.hote = test_calculs.web_app.host
+            self.hote = aide_calculs.web_app.host
             self.fetch_json, self.fetch = self.hote.fetch_json, self.hote.fetch
             self.hote.fetch_json, self.hote.fetch = self.fausse_lecture, self.faux_octets
             self.app.notify = self.rafraichir_apres_notify
@@ -232,8 +232,7 @@ else:
             """Tout ce qu'un geste de la page peut changer de visible, sans les valeurs recalculées."""
             a = self.app
             t = a.tool
-            return (a._redo_state(), a.results(), json.loads(a.releve_json())["points"], a.ref_sel, a.tilt_sel, t.selected is None,
-                    len(a.calibrator.clicks), sum(len(v) for v in a.calibration.verticals.values()),
+            return (a._redo_state(), a.results(), json.loads(a.releve_json())["points"], a.ref_sel, t.selected is None,
                     [(r["properties"]["type"], r["properties"].get("valeur_m"))
                      for r in strict(a.export_geojson(), "export")["features"]])
 
@@ -362,17 +361,6 @@ else:
                 self.p.aim("p2", self.p.A, pitch=sommet / 2)
                 self.app.validate_height()
 
-        @rule(cap=st.floats(-3.0, 3.0), pied=st.floats(-0.5, -0.05), haut=st.floats(0.1, 0.9), valider=st.booleans())
-        def calage_vertical(self, cap, pied, haut, valider):
-            """Objet vertical du calage manuel : pied, sommet, puis « Valider l'objet vertical »."""
-            self.app.set_mode("tilt")
-            self.p.show(self.photo or "p1")
-            self.app.click(cap, pied)
-            self.app.click(cap + 0.001, pied + haut)
-            if valider:
-                self.app.validate_tilt()
-            self.touche()
-
         @rule(sommet=st.floats(0.05, 0.8))
         def autre_sommet(self, sommet):
             """« Nouvelle mesure depuis A » puis un autre sommet."""
@@ -415,11 +403,6 @@ else:
                 self.app.move_handle(rang % len(poignees), lon + dlon, lat + dlat)
                 self.touche()
 
-        @rule()
-        def valider_l_objet_vertical(self):
-            self.app.validate_tilt()
-            self.touche()
-
         @precondition(lambda self: self.photo is not None)
         @rule()
         def annuler(self):
@@ -432,7 +415,6 @@ else:
                 assert apres != avant, "« Annuler » possible mais sans effet : " + str(avant)
             if actif("annuler_actif") and not effacable:
                 assert apres == avant, ("« Annuler » grisé mais il a eu un effet", avant, apres)
-            # en calage vertical, « Annuler » n'est pas rétablissable (Ctrl+Y, web_app.py REDO : calage non rétabli)
             rejouable = apres != avant and strict(a.state(), "state")["can_redo"]
             self.dernier_effacement = (avant, apres) if rejouable else None
 
@@ -456,15 +438,13 @@ else:
         def tout_effacer(self):
             a = self.app
             avant, peut = self.empreinte(), strict(a.state(), "state")["can_clear"]
-            en_cours = bool(a.tilt_clicks)
             garde = any("releve" in p[2] for p in a.points) and not a.releve
             a.clear_all()
             apres = self.empreinte()
             self.touche()
             assert a.points == [] or all("releve" in p[2] for p in a.points)
             assert not a.tool.measures() and not a.map_lengths
-            if actif("tout_effacer_grise") and (actif("tout_effacer_objet_vertical") or not en_cours) \
-                    and (actif("tout_effacer_releve") or not garde):
+            if actif("tout_effacer_grise") and (actif("tout_effacer_releve") or not garde):
                 assert (apres != avant) == peut, ("« Tout effacer » : indicateur", peut, avant, apres)
 
         @rule(rang=st.integers(0, 20), fantome=st.booleans())
@@ -591,22 +571,10 @@ else:
             a.merge_calibration(texte)
             self.touche()
 
-        @rule(rang=st.integers(0, 5))
-        def calage_panneau(self, rang):
-            a = self.app
-            a.calage_panel(True, rang, rang)
-            strict(a.calage_manuel(), "calage_manuel")
-            a.calage_pick(0.1 * rang, 0.1)
-            a.calage_remove(rang)
-            a.calage_drop_outliers()
-            a.calage_auto_off(rang % 2 == 0)
-            a.calage_panel(False)
-            self.touche()
-
-        @rule(purge=st.sampled_from(["photo", "toutes"]))
-        def calage_purge(self, purge):
-            (self.app.calage_purge_photo if purge == "photo" else self.app.calage_purge_all)()
-            self.touche()
+        @rule()
+        def calage_info(self):
+            strict(self.app.calage_info(), "calage_info")
+            self.app.calibration_ignored()
 
         @rule(depuis=st.sampled_from(["", "2025-01-01", "2030-01-01"]), kind=st.sampled_from(["", "360", "flat"]), gps=st.sampled_from([None, 2, 0.1]))
         def filtre_de_photos(self, depuis, kind, gps):
@@ -857,7 +825,7 @@ else:
             """Toutes les sorties que la page lit : JSON strict, valeurs plausibles."""
             a = self.app
             for nom in ("state", "results", "viewer_marks", "map_geojson", "calibration_json", "releve_json", "handles",
-                        "height_axis", "pick_points", "focus", "calage_manuel"):
+                        "height_axis", "pick_points", "focus", "calage_info"):
                 if nom == "map_geojson" and not actif("map_geojson"):
                     continue
                 plausible(strict(getattr(a, nom)(), nom), nom)
