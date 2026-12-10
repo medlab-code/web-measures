@@ -112,6 +112,14 @@ case "${1:-}" in
     exit
     ;;
 esac
+# Page inconnue refusée d'emblée : sinon Chrome ouvre une page 404 qui n'envoie rien et l'essai attend $DELAI s
+# (« releve » au lieu d'« essai-releve », 10/12/2026).
+for page in $pages; do
+  if [ ! -f "tests/${page%%#*}.html" ]; then
+    echo "Page d'essai inconnue : ${page%%#*} (pas de tests/${page%%#*}.html)" >&2
+    exit 2
+  fi
+done
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost" no_proxy="${no_proxy:+$no_proxy,}127.0.0.1,localhost"
 # Proxy HTTPS local avec certificat CA dédié (ex. SSL_CERT_FILE=/tmp/proxy_cert_*.pem sous Antigravity) : Chrome sous
