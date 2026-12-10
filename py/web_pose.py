@@ -103,9 +103,11 @@ class Pose:
         return pic in self.app.calibration.auto or pic in self.tilt_reasons
 
     def _tilt_final(self):
-        """Photo affichée sans inclinaison automatique à attendre : calcul fait, impossible, ou non lancé dans ce mode (_no_auto_tilt)."""
-        return (self._tilt_tried((self.app.item or {}).get("id")) or not autotilt.is_360(self.app.item or {})
-                or self.app._no_auto_tilt())
+        """Photo affichée sans inclinaison automatique à attendre : calcul fait, impossible, ou non lancé (photo peu bâtie, _tilt_not_dense) ;
+        comptage des bâtiments en cours : en attente."""
+        pic = (self.app.item or {}).get("id")
+        return (self._tilt_tried(pic) or not autotilt.is_360(self.app.item or {})
+                or self.app._tilt_not_dense(pic))
 
     def _lights(self, pic, base):
         """Voyants du cœur ; inclinaison pas encore calculée : « avant » (jaune), pas « non » (rouge,
@@ -113,7 +115,7 @@ class Pose:
         def light_of(name, light):
             if name != "Inclinaison" or light != "non":
                 return light
-            return "attente" if pic in self.relay_pending else "non" if self._tilt_final() else "avant"
+            return "attente" if pic in self.relay_pending or self.app._tilt_counting(pic) else "non" if self._tilt_final() else "avant"
         return [(name, light_of(name, light)) for name, light in base]
 
     def _tilt_reason(self):
@@ -126,10 +128,14 @@ class Pose:
         if not autotilt.is_360(item):
             return "photo non 360°"
         if not self._tilt_tried(pic):
-            if self.app._no_auto_tilt():
-                return "calcul automatique non lancé en hauteur et en relevé (la vue du dessus ou la largeur dans la visionneuse le lancent)"
-            if self.app.mode == "tri":
+            if self.app.map_mode:
                 return "pas calculée dans ce mode"
+            if self.app._tilt_counting(pic):
+                return "comptage des bâtiments en cours"
+            if self.app._tilt_not_dense(pic):
+                left, right = self.app.density[pic]
+                return (f"calcul automatique non lancé : peu de bâtiments ({left} gauche, {right} droite à moins de {round(roads.DENSE_RADIUS)} m ; il en faut {roads.DENSE_MIN} de chaque côté) ; "
+                        "la vue du dessus ou la largeur dans la visionneuse le lancent")
             return "calculée au premier clic sur la photo" if self.app.active else "calculée à l'activation de la mesure"
         reason = self.tilt_reasons.get(pic, web_tilt.FEW_EDGES)
         if self.terrain_relay and pic in self.relay_failed:

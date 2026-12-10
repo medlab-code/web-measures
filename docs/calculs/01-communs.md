@@ -43,11 +43,18 @@ incohérentes. La hauteur de chute d'un pont n'est pas calculée.
 
 Les panoramas ne sont pas mis à niveau : la caméra penche de 1 à 3° avec le véhicule, et 1°
 déplace d'environ 37 cm un point au sol à 6 m. L'inclinaison automatique est calculée en
-arrière-plan, à la demande seulement : la vue du dessus et la largeur dans la visionneuse la lancent à
-l'affichage (`birdeye_request`). Elle n'est plus lancée d'elle-même en hauteur ni en relevé d'objets
-(`App._no_auto_tilt`, depuis le 29/11/2026), ni par un mode de calage vertical (retiré le 10/12/2026, avec le
-calage à la main) : ces modes utilisent l'inclinaison déjà calculée de la photo, sinon la suite de
-l'ordre ci-dessous (vue du dessus, tangage des raccords, seuil élargi, route et profil de
+arrière-plan, **en agglomération dense seulement** : dans tous les modes de mesure (hauteur,
+relevé, mesure), elle est lancée à l'activation de « Mesure » et au premier clic sur une photo 360°, si
+la BD TOPO compte au moins `DENSE_MIN` = 3 bâtiments de chaque côté de la route (le côté le moins bâti compte ;
+côté selon le cap de la photo) à moins de `DENSE_RADIUS` = 30 m (`roads.count_sides`, une requête WFS par photo
+gardée pour la session ; `App._check_tilt`). Provenance du seuil (étude du 10/12/2026, 400 photos des 4 journées
+validées) : verticales fiables dans 2 % des cas à 0 bâtiment du côté le moins bâti, 30 % à 3, 55 % à 4-5, 86 % à
+6-9 ; avec ≥ 3 à 30 m, le calcul est lancé sur 10 % des photos, avec 52 % de réussite, et 59 % des réussites
+sont gardées. BD TOPO injoignable, cap ou position inconnus : le calcul est lancé quand même (le critère strict
+refuse proprement une photo sans verticales). Sous le seuil, le calcul n'est pas lancé (`App._tilt_not_dense`,
+raison affichée dans la ligne d'état) ; la vue du dessus et la largeur dans la visionneuse le lancent à la
+demande (`birdeye_request`). La mesure sur la carte (mode « tri ») reste sans calcul. Sans inclinaison calculée,
+les modes utilisent la suite de l'ordre ci-dessous (vue du dessus, tangage des raccords, seuil élargi, route et profil de
 campagne), sinon rien (±2°).
 
 **Un seul ordre de priorité**, défini à un endroit, `Calibration.tilt` (`py/core/calibration.py`),

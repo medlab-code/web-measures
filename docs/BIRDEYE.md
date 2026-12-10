@@ -485,6 +485,7 @@ Valeurs affichées, combinées dans `uncertainty` et `measureError` (voir § 3 e
 | `roll_sigma` des profils (`web_profils.py:41`) ; `ROLL_SIGMA_DEFAULT` (`web_profils.py:21`) | 1,0 | degré | Dispersion du roulis d'une photo à l'autre dans une campagne (incertitude du défaut de campagne) | mesure (±1° sur 23 vues, § 4.1) | Plus petit : roulis de campagne présenté plus sûr qu'il n'est |
 | `SIGMA_MIN` (`web_terrain.py:30`) | 0,6 | degré | Incertitude au moins égale à l'écart mesuré sur les témoins du décalage de terrain (dévers) | réglage empirique (non documentée plus avant) | Plus petit : décalage de terrain jugé plus précis |
 | `LIDAR_MAX_SIGMA`, `LIDAR_MIN_SIGMA` (`core/calibration.py:58-59`) | 0,8 ; 0,3 | degré | Plafond au-delà duquel le modèle du LiDAR est refusé (caméra qui ne suit pas le véhicule) ; plancher de l'incertitude | réglage empirique (non documentée plus avant) | Plafond plus bas : modèle refusé plus souvent |
+| `DENSE_RADIUS`, `DENSE_MIN` (`core/roads.py`) | 30 ; 3 | m ; bâtiments | Inclinaison automatique (verticales) lancée seulement s'il y a au moins `DENSE_MIN` bâtiments BD TOPO de chaque côté de la route à moins de `DENSE_RADIUS` m de la photo | mesure (étude du 10/12/2026, 400 photos des 4 journées validées : verticales fiables dans 2 % des cas à 0 bâtiment du côté le moins bâti, 30 % à 3, 55 % à 4-5, 86 % à 6-9 ; seuil ≥ 3 à 30 m : calcul lancé sur 10 % des photos, 52 % de réussite) | Seuil plus haut : moins de calculs inutiles, mais moins de photos calées |
 
 ### 8.3 Sol plat, ponts et monture
 

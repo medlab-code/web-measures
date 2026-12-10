@@ -10,7 +10,7 @@ from unittest import mock
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
 import web_profils
 from aide_calculs import Parcours, Pose
-from core import calibration
+from core import calibration, host, triangulation
 
 
 class ParcoursInclinaison(Parcours):
@@ -373,7 +373,7 @@ class ParcoursInclinaison(Parcours):
         a, pic = self.app, "p1"
         self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         a.tilts.pending = lambda p: False
-        a.set_mode("tri")  # en hauteur et en relevé, le calcul automatique n'est pas lancé (test_inclinaison_pas_automatique)
+        a.set_mode("carte")  # mode sans calcul automatique
         a.set_active(False)
         text, alert = a.pose._tilt_line()  # verticales pas encore cherchées : pas « non calée »
         self.assertIn("pas calculée dans ce mode", text)
@@ -394,26 +394,81 @@ class ParcoursInclinaison(Parcours):
         a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": True}))
         self.assertEqual(a.pose._tilt_line()[0], "inclinaison calée dans la vue du dessus (à la main) (±0,8°)")
 
-    def test_inclinaison_pas_automatique(self):
-        """Hauteur et relevé d'objets : l'inclinaison automatique de la photo n'est lancée ni à l'activation de « Mesure » ni au clic ;
-        elle reste à la demande (vue du dessus, largeur dans la visionneuse). Sans elle, la ligne d'état dit pourquoi et les autres sources servent."""
+    def serve_buildings(self, left, right, error=False):
+        """Hôte qui sert la requête BD TOPO des bâtiments (photo p1, cap 0) : `left` bâtiments à l'ouest, `right` à l'est ;
+        error : service injoignable. Rend la liste des requêtes faites."""
+        asked = []
+
+        def square(east, north):
+            lon, lat = triangulation.geographic(east, north, 5.0415, 47.3220)
+            d = 0.00001
+            return {"geometry": {"type": "Polygon", "coordinates": [[[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]]]}}
+        data = {"features": [square(-8.0 - 3 * k, 2.0 * k) for k in range(left)] + [square(8.0 + 3 * k, 2.0 * k) for k in range(right)]}
+
+        def fetch_json(url, done, prefer_cache=False, timeout_ms=None):
+            if "batiment" not in url:  # autres services : sans réponse
+                return done(None, "pas d'accès réseau")
+            asked.append(url)
+            done(None, "HTTP 503") if error else done(data, None)
+        host.install(fetch_json=fetch_json)
+        return asked
+
+    def test_inclinaison_agglomeration_dense(self):
+        """Hauteur et relevé d'objets comme la mesure : l'inclinaison automatique est lancée à l'activation et au clic, mais seulement
+        avec au moins 3 bâtiments de chaque côté à moins de 30 m ; sous le seuil, non lancée (la ligne d'état dit pourquoi, voyant « non ») ;
+        BD TOPO injoignable : lancée quand même ; une seule requête de bâtiments par photo."""
         a, pic, asked = self.app, "p1", []
         a.tilts.check = lambda item, cal, done=None: asked.append(item["id"])
-        a.set_mode("height")
-        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)  # active la mesure
-        a.set_active(True)
-        self.aim(pic, self.A)
-        self.assertEqual(asked, [])
-        text, _ = a.pose._tilt_line()
-        self.assertIn("calcul automatique non lancé", a.pose._tilt_reason())
-        self.assertEqual([v for n, v in a._lights(pic) if n == "Inclinaison"], ["non"])  # ni « avant » ni attente
-        self.assertIn("roulis par défaut de la campagne 2025", text)  # la campagne sert à la place
-        a.set_mode("releve")
-        a.set_active(True)
-        self.assertEqual(asked, [])
+        a.tilts.pending = lambda p: False
+        for mode in ("height", "releve"):
+            asked.clear()
+            a.set_mode(mode)
+            requests = self.serve_buildings(3, 4)
+            a.density.clear()
+            self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)  # active la mesure
+            self.aim(pic, self.A)
+            self.assertEqual(asked, [pic] * 2, mode)  # activation, puis clic (le cœur n'a rien gardé : mock)
+            self.assertEqual(len(requests), 1, mode)
+            self.assertEqual(a.density[pic], (3, 4))
+            requests = self.serve_buildings(2, 6)
+            a.density.clear()
+            asked.clear()
+            a.set_active(False)
+            a.set_active(True)
+            self.aim(pic, self.A)
+            self.assertEqual(asked, [], mode)
+            self.assertEqual(len(requests), 1, mode)
+            self.assertIn("calcul automatique non lancé : peu de bâtiments (2 gauche, 6 droite à moins de 30 m ; il en faut 3 de chaque côté)",
+                          a.pose._tilt_reason())
+            self.assertEqual([v for n, v in a._lights(pic) if n == "Inclinaison"], ["non"])  # ni « avant » ni attente
+            self.assertIn("roulis par défaut de la campagne 2025", a.pose._tilt_line()[0])  # la campagne sert à la place
+            requests = self.serve_buildings(0, 0, error=True)
+            a.density.clear()
+            a.set_active(False)
+            a.set_active(True)
+            self.assertEqual(asked, [pic], mode)  # BD TOPO injoignable : calcul lancé
+            self.assertEqual(len(requests), 1, mode)
+            a.density.clear()
+            asked.clear()
         a.set_mode("height")  # déjà calculée : gardée pour la hauteur
         a.calibration.auto[pic] = {"verticals": {"up": list(self._up(1.0)), "count": 7, "sigma": 0.2}}
         self.assertEqual(a.calibration.tilt(pic)["source"], "verticales")
+
+    def test_inclinaison_comptage_en_cours(self):
+        """Comptage des bâtiments en cours : voyant « attente », raison dite, pas de seconde requête ; à l'arrivée, le calcul est lancé si dense."""
+        a, pic, asked, waiting = self.app, "p1", [], []
+        a.tilts.check = lambda item, cal, done=None: asked.append(item["id"])
+        a.tilts.pending = lambda p: False
+        host.install(fetch_json=lambda url, done, prefer_cache=False, timeout_ms=None: waiting.append(done) if "batiment" in url else done(None, "x"))
+        a.set_mode("height")
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
+        self.aim(pic, self.A)
+        self.assertEqual((len(waiting), asked), (1, []))
+        self.assertEqual(a.pose._tilt_reason(), "comptage des bâtiments en cours")
+        self.assertEqual([v for n, v in a._lights(pic) if n == "Inclinaison"], ["attente"])
+        waiting[0]({"features": []}, None)  # aucun bâtiment : peu bâti
+        self.assertEqual(asked, [])
+        self.assertTrue(a._tilt_not_dense(pic))
 
     def test_mesures_suivent_la_vue_du_dessus(self):
         """Les mesures déjà faites (ici une visée) se recalculent quand la vue du dessus change l'inclinaison de la photo (comme à

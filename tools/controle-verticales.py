@@ -40,6 +40,7 @@ import io
 import json
 import math
 import os
+import random
 import re
 import shutil
 import statistics
@@ -536,6 +537,9 @@ def parse_args(argv=None):
     p.add_argument("--items-cache", action="append", help=f"Dossier de listes de photos lu avant le réseau (défaut : {ITEMS_DEFAUT})")
     p.add_argument("--out", default=str(CACHE_DEFAUT / "sortie"), help="Dossier de sortie (controle.jsonl, controle.md)")
     p.add_argument("--cache", default=str(CACHE_DEFAUT), help="Dossier du cache (bandes recadrées, listes de photos manquantes)")
+    p.add_argument("--etude-densite", action="store_true", help="Étude : succès des verticales selon la densité de bâtiments (densite.jsonl, densite.md), photos quelconques")
+    p.add_argument("--photos-par-jour", type=int, default=100, help="Étude de densité : photos par journée, un tiers hors zone d'habitation (défaut : 100)")
+    p.add_argument("--graine", type=int, default=1012, help="Étude de densité : graine du tirage (défaut : 1012)")
     args = p.parse_args(argv)
     if args.source == "journal" and not args.journal:
         p.error("la source journal demande au moins un --journal")
@@ -561,34 +565,9 @@ def _croisements_journal(args, sequences, jour, fenetres):
     return sortie, {}
 
 
-def centres_batiments(data):
-    """Centres (milieu de la boîte du contour extérieur) des bâtiments d'une réponse WFS GeoJSON : [(lon, lat)]."""
-    return [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b, _ in polygones_de(data)]
-
-
-def compter_gauche_droite(centres, lon0, lat0, cap, rayon):
-    """(gauche, droite) : bâtiments dont le centre est à moins de `rayon` m du point (lon0, lat0), de chaque côté de la route de cap `cap`
-    (degrés ; côté donné par le produit vectoriel avec la direction du cap)."""
-    fx, fy = math.sin(math.radians(cap)), math.cos(math.radians(cap))
-    gauche = droite = 0
-    for lon, lat in centres:
-        e, n = aj.triangulation.local(lon, lat, lon0, lat0)
-        if math.hypot(e, n) > rayon:
-            continue
-        if fx * n - fy * e > 0:  # produit vectoriel (avant x point) positif : à gauche
-            gauche += 1
-        else:
-            droite += 1
-    return gauche, droite
-
-
-def url_batiments(lon, lat, rayon):
-    """URL WFS des bâtiments BD TOPO dans la boîte de ±`rayon` m autour du point."""
-    dlon, dlat = aj.triangulation.deg_box(lat, rayon)
-    return aj.roads.WFS_URL + "?" + urlencode({
-        "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": "BDTOPO_V3:batiment",
-        "OUTPUTFORMAT": "application/json", "SRSNAME": "EPSG:4326", "COUNT": 1000,
-        "BBOX": f"{lat - dlat:.7f},{lon - dlon:.7f},{lat + dlat:.7f},{lon + dlon:.7f},urn:ogc:def:crs:EPSG::4326"})
+centres_batiments = aj.roads.building_centers  # noms français des anciens appels ; le code est dans le cœur
+compter_gauche_droite = aj.roads.count_sides
+url_batiments = aj.roads.buildings_url
 
 
 def batiments_du_croisement(feat, rayon, geo, cache):
@@ -634,6 +613,142 @@ def _croisements_sequence(args, sequences, jour, fiches, geo):
     return sortie, comptes
 
 
+# --- Étude de densité bâtie -----------------------------------------------------------------------------------------------------------
+
+RAYONS_ETUDE = (20, 30, 40, 60)
+CLASSES_MIN = ((0, 0, "0"), (1, 1, "1"), (2, 2, "2"), (3, 3, "3"), (4, 5, "4-5"), (6, 9, "6-9"), (10, 10 ** 6, "10+"))
+SEUILS_MAX = 10
+
+
+def classe_de(valeur):
+    """Libellé de la classe de `CLASSES_MIN` qui contient `valeur`."""
+    return next(nom for bas, haut, nom in CLASSES_MIN if bas <= valeur <= haut)
+
+
+def taux_par_classe(lignes, rayon, cle):
+    """Succès fiable par classe de `cle` ('min' ou 'total') au rayon donné : [(classe, photos, succès)] ; classes vides omises.
+    Une ligne porte `comptes` {rayon: [gauche, droite]} et `succes` (booléen)."""
+    classes = {nom: [0, 0] for _, _, nom in CLASSES_MIN}
+    for x in lignes:
+        g, d = x["comptes"][str(rayon)]
+        c = classes[classe_de(min(g, d) if cle == "min" else g + d)]
+        c[0] += 1
+        c[1] += bool(x["succes"])
+    return [(nom, n, ok) for nom, (n, ok) in classes.items() if n]
+
+
+def grille_seuils(lignes, rayon):
+    """Seuils (minimum par côté k = 1..SEUILS_MAX, puis total t en paliers) : [(nom, lancées, succès parmi elles)] en effectifs pondérés
+    (poids `poids` de chaque ligne : l'échantillon est stratifié par densité, le poids rend la part de la population)."""
+    total = sum(x.get("poids", 1.0) for x in lignes)
+    succes = sum(x.get("poids", 1.0) for x in lignes if x["succes"])
+    sortie = []
+    regles = [(f"min(G,D) >= {k}", lambda g, d, k=k: min(g, d) >= k) for k in range(1, SEUILS_MAX + 1)]
+    regles += [(f"G+D >= {t}", lambda g, d, t=t: g + d >= t) for t in (4, 6, 8, 10, 15, 20, 30)]
+    for nom, regle in regles:
+        gardees = [x for x in lignes if regle(*x["comptes"][str(rayon)])]
+        lancees = sum(x.get("poids", 1.0) for x in gardees)
+        ok = sum(x.get("poids", 1.0) for x in gardees if x["succes"])
+        sortie.append({"seuil": nom, "part_lancee": lancees / total if total else 0.0, "precision": ok / lancees if lancees else None,
+                       "rappel": ok / succes if succes else None, "photos": len(gardees)})
+    return sortie
+
+
+def rapport_densite_md(lignes, jours):
+    """Texte de `densite.md` : taux de succès par classe puis grille de seuils, pour chaque rayon."""
+    def pct(v):
+        return "-" if v is None else f"{100 * v:.0f} %"
+    sortie = [f"# Densité bâtie et succès des verticales (journées {', '.join(jours)})", "",
+              (f"{len(lignes)} photos ; succès = verticales aux seuils stricts d'`autotilt.estimate`, non fragiles. "
+              "Bâtiments BD TOPO comptés (centre à moins de R m) de chaque côté du cap. Les effectifs sont ceux de l'échantillon (stratifié) ; "
+              "la grille des seuils est pondérée pour retrouver la part de la population."), ""]
+    for zone, nom in ((None, "toutes"), (True, "zone d'habitation"), (False, "hors zone")):
+        sous = [x for x in lignes if zone is None or x["en_zone"] == zone]
+        if sous:
+            sortie.append(f"- {nom} : {len(sous)} photos, {sum(bool(x['succes']) for x in sous)} succès")
+    for rayon in RAYONS_ETUDE:
+        sortie += ["", f"## Rayon {rayon} m", ""]
+        for cle, titre in (("min", "min(gauche, droite)"), ("total", "total gauche + droite")):
+            sortie += [f"Succès par classe de {titre} :", "", "| Classe | Photos | Succès | Taux |", "|---|---|---|---|"]
+            sortie += [f"| {c} | {n} | {ok} | {pct(ok / n)} |" for c, n, ok in taux_par_classe(lignes, rayon, cle)]
+            sortie.append("")
+        sortie += ["Seuils (pondérés) :", "", "| Seuil | Photos | Part lancée | Précision | Rappel |", "|---|---|---|---|---|"]
+        sortie += [f"| {g['seuil']} | {g['photos']} | {pct(g['part_lancee'])} | {pct(g['precision'])} | {pct(g['rappel'])} |"
+                   for g in grille_seuils(lignes, rayon)]
+    return "\n".join(sortie) + "\n"
+
+
+def echantillon_stratifie(candidats, quota, hasard):
+    """Choisit `quota` candidats [(photo, comptes_gd)] en tournant sur les classes de min(gauche, droite) à 40 m (densités variées) ;
+    rend [(photo, comptes_gd, poids)] où poids = candidats de la classe / choisis de la classe."""
+    classes = defaultdict(list)
+    for c in candidats:
+        classes[classe_de(min(c[1][str(40)]))].append(c)
+    for liste in classes.values():
+        hasard.shuffle(liste)
+    pris = defaultdict(list)
+    ordre = [nom for _, _, nom in CLASSES_MIN if nom in classes]
+    total = 0
+    while total < min(quota, len(candidats)):
+        for nom in ordre:
+            if len(pris[nom]) < len(classes[nom]) and total < quota:
+                pris[nom].append(classes[nom][len(pris[nom])])
+                total += 1
+    return [(*c, len(classes[nom]) / len(pris[nom])) for nom in pris for c in pris[nom]]
+
+
+def comptes_etude(feat, geo, cache):
+    """{rayon: [gauche, droite]} de la photo pour les rayons de l'étude (une requête au plus grand rayon), ou None."""
+    pos, cap = calage._lonlat(feat), metadata.item_heading(feat)
+    if pos is None or cap is None:
+        return None
+    data = wfs_json(geo, url_batiments(pos[0], pos[1], max(RAYONS_ETUDE)), cache)
+    if data is None:
+        return None
+    centres = centres_batiments(data)
+    return {str(r): list(compter_gauche_droite(centres, pos[0], pos[1], cap, r)) for r in RAYONS_ETUDE}
+
+
+def etude_densite(args, sequences, fiches, geo, jours):
+    """Échantillon de photos (zone d'habitation et hors zone, densités variées) : une ligne par photo de `densite.jsonl`."""
+    hasard = random.Random(args.graine)
+    lignes = []
+    for jour in jours:
+        liste = []
+        for cid, _ in sequences_du_jour(fiches, jour, args.producer):
+            for f in sequences.liste(cid):
+                f.setdefault("collection", cid)
+                liste.append(f)
+        polys = zones_habitation(liste, geo, args.cache)
+        valides = [f for f in liste if calage._lonlat(f) and metadata.item_heading(f) is not None and f.get("assets")]
+        groupes = {True: [f for f in valides if en_zone(*calage._lonlat(f), polys)], False: []}
+        en_zone_ids = {f["id"] for f in groupes[True]}
+        groupes[False] = [f for f in valides if f["id"] not in en_zone_ids]
+        quotas = {True: args.photos_par_jour - args.photos_par_jour // 3, False: args.photos_par_jour // 3}
+        for zone, quota in quotas.items():
+            pool = groupes[zone][::3]  # une photo sur trois : photos distantes d'une dizaine de mètres au moins
+            hasard.shuffle(pool)
+            candidats = []
+            for f in pool[:max(quota * 3, 1)]:
+                gd = comptes_etude(f, geo, args.cache)
+                if gd is not None:
+                    candidats.append((f, gd))
+            print(f"{jour} {'zone' if zone else 'hors zone'} : {len(candidats)} candidats", file=sys.stderr)
+            for feat, gd, poids in echantillon_stratifie(candidats, quota, hasard):
+                feat.setdefault("providers", [{"id": args.producer}])
+                try:
+                    est, raison = estimer(feat, args.cache)
+                except aj.DisquePlein:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    est, raison = None, f"{type(exc).__name__} : {exc}"
+                lignes.append({"jour": jour, "uuid": feat["id"], "sequence": feat.get("collection"), "en_zone": zone, "cap": metadata.item_heading(feat),
+                               "comptes": gd, "poids": round(poids, 3), "succes": est is not None, "raison": raison,
+                               "sigma": est.get("sigma") if est else None, "segments": est.get("count") if est else None})
+                print(f"{jour} {feat['id']} : {'succès' if est else 'refus : ' + str(raison)} {gd['40']}", file=sys.stderr)
+    return lignes
+
+
 def main(argv=None):
     args = parse_args(argv)
     args.items_cache = args.items_cache or [str(ITEMS_DEFAUT)]
@@ -649,6 +764,12 @@ def main(argv=None):
     Path(args.out).mkdir(parents=True, exist_ok=True)
     geo = calage.GeoRateLimiter()  # 0,3 s entre deux requêtes Géoplateforme
     sequences = Sequences(args.api, args.producer, [Path(c).expanduser() for c in args.items_cache], args.cache)
+    if args.etude_densite:
+        lignes = etude_densite(args, sequences, fiches, geo, jours)
+        Path(args.out, "densite.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lignes), encoding="utf-8")
+        Path(args.out, "densite.md").write_text(rapport_densite_md(lignes, jours), encoding="utf-8")
+        print(f"{len(lignes)} photo(s), résultats dans {args.out}", file=sys.stderr)
+        return 0
     lignes, comptes_jours = [], {}
     for jour in jours:
         if args.source == "sequence":

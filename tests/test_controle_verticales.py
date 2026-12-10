@@ -151,5 +151,26 @@ class TestBande(unittest.TestCase):
         self.assertGreaterEqual(r1, int((90 - 3) / 180 * 6144))
 
 
+class TestDensite(unittest.TestCase):
+    @staticmethod
+    def _ligne(g, d, succes, poids=1.0):
+        return {"comptes": {str(r): [g, d] for r in cv.RAYONS_ETUDE}, "succes": succes, "poids": poids, "en_zone": True}
+
+    def test_classes_et_taux(self):
+        lignes = [self._ligne(0, 5, False), self._ligne(4, 4, True), self._ligne(5, 9, True), self._ligne(4, 6, False), self._ligne(12, 11, True)]
+        self.assertEqual(cv.taux_par_classe(lignes, 40, "min"), [("0", 1, 0), ("4-5", 3, 2), ("10+", 1, 1)])
+        self.assertEqual(cv.taux_par_classe(lignes, 40, "total"), [("4-5", 1, 0), ("6-9", 1, 1), ("10+", 3, 2)])
+        self.assertEqual(cv.classe_de(7), "6-9")
+
+    def test_grille_ponderee(self):
+        lignes = [self._ligne(5, 5, True, 1.0), self._ligne(5, 5, False, 1.0), self._ligne(0, 9, False, 2.0)]
+        g = {x["seuil"]: x for x in cv.grille_seuils(lignes, 40)}
+        self.assertAlmostEqual(g["min(G,D) >= 4"]["part_lancee"], 0.5)
+        self.assertAlmostEqual(g["min(G,D) >= 4"]["precision"], 0.5)
+        self.assertAlmostEqual(g["min(G,D) >= 4"]["rappel"], 1.0)
+        self.assertAlmostEqual(g["G+D >= 4"]["part_lancee"], 1.0)
+        self.assertIn("## Rayon 40 m", cv.rapport_densite_md(lignes, ["2025-06-23"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -134,5 +134,34 @@ class Provider(unittest.TestCase):
             self.assertEqual(self.bridge(FakeServices()), roads.PENDING)  # plus tard : nouvel essai
 
 
+class Buildings(unittest.TestCase):
+    """Comptage des bâtiments de chaque côté de la route (seuil de l'inclinaison automatique)."""
+
+    def test_count_sides(self):
+        from support import LAT0, LON0
+        centers = [point(*p) for p in [(-10, 0), (-20, 5), (-5, -5), (10, 0), (25, 3), (-40, 0), (45, 0), (0, 31)]]
+        # cap 0 (nord) : l'ouest est à gauche, l'est à droite ; (-40, 0), (45, 0), (0, 31) hors du rayon de 30 m
+        self.assertEqual(roads.count_sides(centers, LON0, LAT0, 0.0, 30.0), (3, 2))
+        # cap 90 (est) : le nord est à gauche, le sud à droite
+        centers = [point(*p) for p in [(0, 10), (3, 20), (-3, 12), (0, -10), (50, 50)]]
+        self.assertEqual(roads.count_sides(centers, LON0, LAT0, 90.0, 30.0), (3, 1))
+        self.assertEqual(roads.count_sides([], LON0, LAT0, 0.0, 30.0), (0, 0))
+
+    def test_building_centers(self):
+        def ring(x0, y0, x1, y1):
+            return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+        data = {"features": [
+            {"geometry": {"type": "Polygon", "coordinates": [ring(5.0, 47.0, 5.002, 47.004)]}},
+            {"geometry": {"type": "MultiPolygon", "coordinates": [[ring(6.0, 47.0, 6.002, 47.002)], [ring(7.0, 48.0, 7.004, 48.002)]]}},
+            {"geometry": None}]}
+        centers = roads.building_centers(data)
+        self.assertEqual(len(centers), 3)
+        self.assertAlmostEqual(centers[0][0], 5.001)
+        self.assertAlmostEqual(centers[0][1], 47.002)
+        self.assertAlmostEqual(centers[2][0], 7.002)
+        self.assertEqual(roads.building_centers(None), [])
+        self.assertIn("batiment", roads.buildings_url(5.0, 47.0, 30.0))
+
+
 if __name__ == "__main__":
     unittest.main()

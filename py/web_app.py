@@ -24,6 +24,7 @@ from core import (
     measures,
     metadata,
     precision,
+    roads,
     session,
     tools,
     triangulation,
@@ -162,6 +163,8 @@ class RankPrecisionChecker(precision.PrecisionChecker):
 
 
 class App(session.Session):
+    PENDING_COUNT = "pending"  # valeur de density : comptage des bâtiments en cours
+
     def __init__(self, notify, remote=None, api_url=web_host.API_URL):
         web_host.install(remote, api_url)
         if remote is not None:
@@ -190,6 +193,9 @@ class App(session.Session):
         self.chutes = Chutes(self)
         # Relevé d'objets (mode "releve" de la page) : le mode « tri » du cœur (points gardés), chacun gardé avec les champs saisis par l'utilisateur (values["releve"])
         self.releve = False
+        # Densité de bâtiments de chaque photo (inclinaison automatique seulement en agglomération dense, roads.DENSE_*) :
+        # photo -> (gauche, droite), ou None si inconnue (BD TOPO injoignable, cap ou position absents) ; PENDING_COUNT : comptage en cours
+        self.density = {}
 
     # Données pour la page (JSON) -------------------------------------------------------
     def set_picture(self, item_json):
@@ -203,7 +209,7 @@ class App(session.Session):
     def set_active(self, on):
         """Bouton « Mesure » : l'inclinaison automatique de la photo est calculée dès l'activation,
         pas au premier clic comme dans le cœur (_check_tilt), qui la lance encore au premier clic
-        sur une autre photo ; sauf en hauteur et en relevé (_no_auto_tilt).
+        sur une autre photo ; dans tous les modes (hauteur et relevé compris), en agglomération dense seulement (_check_tilt).
         En hauteur, si au moins une mesure a déjà été prise depuis le point de référence, arrêter
         la mesure libère ce point : en rallumant la hauteur sur une autre photo plus loin, son
         guide vertical ne réapparaît pas (ticket #91) ; sans mesure encore prise, il reste gardé
@@ -216,7 +222,7 @@ class App(session.Session):
             self.ref_point = None
             self.measure_done = False
             self.ref_sel = False
-        self._check_tilt()  # rien hors mesure, en hauteur, en relevé (voir _no_auto_tilt) ou si déjà calculée
+        self._check_tilt()  # rien hors mesure, en mode « tri », peu bâti (voir _check_tilt) ou si déjà calculée
         return self.status()
 
     def state(self):
@@ -679,19 +685,60 @@ class App(session.Session):
         how = "posé sur la carte" if values["nb_visees"] == 0 else "gardé ({})".format(measures.pm(values["incert_m"]))
         self.message = "Objet {} {} : renseignez ses champs, puis visez l'objet suivant.".format(values["nom"], how)
 
-    def _no_auto_tilt(self):
-        """Hauteur et relevé d'objets : l'inclinaison automatique de la photo n'est plus lancée d'elle-même (ni à
-        l'activation de « Mesure », ni au clic). Elle reste à la demande : vue du dessus, largeur dans la
-        visionneuse ; une fois calculée, ces modes l'utilisent. Sans elle, l'ordre de
-        Calibration.tilt continue par les autres sources (vue du dessus, tangage des raccords, seuil élargi, route et
-        profil de campagne), puis rien (UNCALIBRATED, ±2°)."""
-        return self.releve or self.mode == "height"
+    def _tilt_not_dense(self, pic):
+        """Photo peu bâtie : comptage des bâtiments fait et sous le seuil (roads.DENSE_MIN de chaque côté) ; le calcul
+        automatique n'y est pas lancé. Il reste à la demande (vue du dessus, largeur dans la visionneuse) ; sans lui,
+        l'ordre de Calibration.tilt continue par les autres sources (vue du dessus, tangage des raccords, seuil élargi,
+        route et profil de campagne), puis rien (UNCALIBRATED, ±2°)."""
+        counts = self.density.get(pic)
+        return isinstance(counts, tuple) and min(counts) < roads.DENSE_MIN
+
+    def _tilt_counting(self, pic):
+        """Comptage des bâtiments de la photo en cours."""
+        return self.density.get(pic) == self.PENDING_COUNT
+
+    def _count_buildings(self, item):
+        """Lance le comptage des bâtiments BD TOPO autour de la photo (une requête par photo, résultat gardé) ;
+        à son arrivée, rappelle _check_tilt si la photo est toujours affichée."""
+        pic, heading = item.get("id"), metadata.item_heading(item)
+        coords = (item.get("geometry") or {}).get("coordinates") or []
+        if heading is None or len(coords) < 2:
+            self.density[pic] = None  # inconnue : calcul lancé quand même
+            return False
+        lon, lat = coords[0], coords[1]
+        self.density[pic] = self.PENDING_COUNT
+
+        def got(data, error):
+            if error or data is None:
+                self.density[pic] = None  # BD TOPO injoignable : calcul lancé quand même
+            else:
+                self.density[pic] = roads.count_sides(roads.building_centers(data), lon, lat, heading, roads.DENSE_RADIUS)
+            if (self.item or {}).get("id") == pic:
+                self._check_tilt()
+                self.notify()
+
+        host.fetch_json(roads.buildings_url(lon, lat, roads.DENSE_RADIUS), got, timeout_ms=20000)
+        return True
 
     def _check_tilt(self):
-        """Pas de calcul automatique en hauteur ni en relevé (voir _no_auto_tilt) ; ailleurs, celui du cœur."""
-        if self._no_auto_tilt():
+        """Inclinaison automatique de la photo 360° affichée, dans tous les modes de mesure (hauteur, relevé compris) sauf la mesure sur la carte, et seulement en
+        agglomération dense (roads.DENSE_MIN bâtiments de chaque côté à moins de roads.DENSE_RADIUS m) : le comptage
+        BD TOPO se fait d'abord, une fois par photo ; sous le seuil, rien (la vue du dessus ou la largeur dans la
+        visionneuse la lancent à la demande). BD TOPO injoignable ou cap et position inconnus : le calcul est lancé quand
+        même (le critère strict refuse proprement une photo sans verticales ; seul coût : du temps machine)."""
+        item = self.item
+        if not (self.active and item and not self.map_mode):  # relevé : mode « tri » du cœur, avec le calcul ; carte : sans
             return
-        super()._check_tilt()
+        if autotilt.is_360(item):
+            pic = item.get("id")
+            if not self.pose._tilt_tried(pic):
+                if pic not in self.density and self._count_buildings(item):
+                    return  # la réponse rappelle _check_tilt
+                if self._tilt_counting(pic) or self._tilt_not_dense(pic):
+                    return
+        pic = item.get("id")
+        before = self.calibration.auto.get(pic)
+        self.tilts.check(item, self.calibration, lambda: self._on_tilt(pic, before))  # comme Session._check_tilt
 
     def releve_single(self):
         """Relevé, une seule visée faite depuis la photo affichée : (lon, lat, incertitude en m,
