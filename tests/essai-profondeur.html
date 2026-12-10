@@ -1,0 +1,142 @@
+<!doctype html><meta charset="utf-8"><title>Essai : erreur de profondeur de la vue du dessus</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Étude (ticket #81, hauteur « sans triangulation » : le pied d'un objet est posé là où la visée touche le sol LiDAR, sur une seule
+     photo) : erreur de PROFONDEUR de la vue du dessus, qui pose déjà chaque pixel d'une photo sur le relief LiDAR. Méthode : un même
+     passage piéton (tests/passages-pietons.js) est vu depuis la photo de référence (passage à moins de 4 m de la caméra) puis depuis
+     jusqu'à 3 photos avant et 3 après dans la séquence (liens prev / next de la fiche STAC). Seules les photos à position RTK vérifiée
+     (pose.relative_sigma <= 0,05, c'est-à-dire précision vérifiée et sol LiDAR) comptent : site écarté si la référence ne l'est pas,
+     voisine écartée si elle ne l'est pas. Le passage est cherché sur chaque voisine près de sa position attendue (position vue depuis la
+     référence, ramenée dans le repère de la voisine par la différence des positions des caméras ; Marquages.locate avec une zone, au lieu
+     du filtre « à moins de 9,5 m »). Position du passage : moyenne des centres des bandes (milieu de leur étendue le long de la route), en
+     (est, nord) depuis la caméra puis en repère local commun (origine : caméra de référence). Écart le long de la route = position vue
+     de la voisine moins position vue de la référence, projetée sur le cap de la route de la référence ; écart en travers sur l'axe
+     perpendiculaire. Limite : la vue de Marquages ne porte qu'à 12 m le long de la route (et 8 m de côté), pas aux 15 m de REACH.
+     Étude : aucun seuil sur les écarts (l'essai échoue seulement sans aucune mesure) ; le bilan dit si les seuils de viabilité sont
+     tenus (médiane de |écart| au plus 0,5 m à 5-10 m, 1 m à 10-15 m). Durée : environ 20 s par photo, 7 photos par site, 17 sites
+     (environ 40 min) ; #ids=<id>,… : sites choisis ; #rapide : sites rapides ; #n=<k> : voisines de chaque côté (3 par défaut). -->
+<iframe id="f" src="about:blank" style="width:1400px;height:900px"></iframe>
+<script src="commun.js"></script>
+<script src="marquages.js"></script>
+<script src="passages-pietons.js"></script>
+<script>
+const { log, soon, expect, fail, fin } = Essai;
+const QUICK = /rapide/.test(location.hash), CHOSEN = /ids=([\w,-]+)/.exec(location.hash)?.[1].split(",");
+const SIDE = Number(/[#&]n=(\d+)/.exec(location.hash)?.[1] ?? 3);
+const SITES = (CHOSEN ? CHOSEN.map((id) => PassagesPietons.find((p) => p.id.startsWith(id)) || { id })
+  : PassagesPietons.filter((p) => p.essai === "rapide" || (!QUICK && p.essai === "complet"))).filter((p) => CHOSEN || p.essai);
+const RADIUS = Number(/[#&]rayon=([\d.]+)/.exec(location.hash)?.[1] ?? 3.5);  // m : rayon de recherche du passage autour de sa position attendue (#rayon=<m>)
+const BINS = [[0, 5], [5, 10], [10, 15]];
+const frame = document.getElementById("f");
+const { f3, pct, med, busy, locate } = Marquages, S = Marquages.state;
+const WGS84_A = 6378137, WGS84_E2 = 0.00669437999014, DEG = Math.PI / 180;
+const radii = (lat) => {  // m par degré vers l'est et vers le nord (comme src/dessus.js)
+  const w = 1 - WGS84_E2 * Math.sin(lat * DEG) ** 2;
+  return [WGS84_A / Math.sqrt(w) * Math.cos(lat * DEG) * DEG, WGS84_A * (1 - WGS84_E2) / (w * Math.sqrt(w)) * DEG];
+};
+const sign = (v, n = 2) => (Number.isNaN(v) || v == null ? "-" : (v > 0 ? "+" : "") + v.toFixed(n));
+S.captures = /captures/.test(location.hash);  // #captures : image de la vue (repère de la route) des passages non trouvés, dans tests/captures/
+const skipped = [], kept = [], missing = [], rows = [];
+
+/** RTK vérifié : la pose de la vue du dessus donne relative_sigma 0,05 (précision vérifiée et sol LiDAR) ; sinon 0,3. La vérification arrive
+ * après la photo : attendue jusqu'au délai. */
+const rtkOk = (w) => soon(() => !busy(w) && w.modules.Dessus.layersNow()?.layers[0]?.pose.relative_sigma <= 0.05, 40000);
+/** Identifiants des photos voisines, de la plus proche à la plus lointaine (liens prev / next de la fiche STAC). */
+async function chain(Carte, item, rel, count) {
+  const out = [];
+  for (let cur = item; out.length < count;) {
+    const id = (cur.links || []).find((l) => l.rel === rel)?.href.split("?")[0].split("/").pop();
+    cur = id ? await Carte.photoById(id).catch(() => null) : null;
+    if (!cur) break;
+    out.push(cur);
+  }
+  return out;
+}
+/** Attend la photo demandée avec un profil de campagne appliqué (pose.profile), sans vérifier ses valeurs (Marquages.awaitProfile le fait,
+ * mais demande la date STAC) : la profondeur se mesure avec le calage que l'application choisit, quel qu'il soit. */
+async function profile(w, item) {
+  const now = () => w.modules.Dessus.layersNow()?.layers[0]?.pose;
+  const ok = await soon(() => now()?.pic === item.id && Boolean(now()?.profile) && !busy(w), 60000);
+  return { ok, shown: now()?.pic };
+}
+/** Ouvre la photo, attend profil et RTK ; renvoie { w, pose, prof, rtk } ou null. */
+async function view(item, opened = null) {
+  const t0 = Date.now(), w = opened || await Marquages.open(frame, item.id);
+  if (!w) return null;
+  const t1 = Date.now(), prof = await profile(w, item);
+  const t2 = Date.now(), rtk = await rtkOk(w);
+  log(`  ${item.id} : ouverture ${((t1 - t0) / 1000).toFixed(0)} s, profil ${((t2 - t1) / 1000).toFixed(0)} s (${prof.ok ? "ok" : "non confirmé : " + prof.shown}), RTK ${((Date.now() - t2) / 1000).toFixed(0)} s (${rtk})`);
+  return { w, pose: w.modules.Dessus.layersNow().layers[0].pose, prof, rtk };
+}
+const calage = (pose) => (pose.groundTilt ? "route" : "verticales");
+
+(async () => {
+  frame.src = "../index.html";
+  await new Promise((resolve) => { frame.onload = resolve; });
+  for (const site of SITES) {
+    const { id } = site, t0 = Date.now();
+    S.tag = id.slice(0, 8);
+    try {
+      const w0 = await Marquages.open(frame, id);
+      if (!w0) { log(`site ${id} écarté : vue indisponible`); skipped.push(id); continue; }
+      const item = await w0.modules.Carte.photoById(id);
+      const ref = await view(item, w0);
+      if (!ref?.rtk) { log(`site ${id} écarté : pas de position RTK vérifiée`); skipped.push(id); continue; }
+      const date = item.properties.datetime.slice(0, 10), vehicle = date >= "2025-06-24" ? "Captur" : "Clio";
+      const found = locate(ref.w.modules.Dessus, site);
+      if (!found.centre) { log(`site ${id} écarté : passage non trouvé sur la photo de référence (${found.n} bande(s))`); skipped.push(id); continue; }
+      const [kE, kN] = radii(ref.pose.lat), ua = [Math.sin(found.theta), Math.cos(found.theta)], us = [ua[1], -ua[0]];
+      const origin = [ref.pose.lon, ref.pose.lat], at = (pose) => [(pose.lon - origin[0]) * kE, (pose.lat - origin[1]) * kN];
+      const refPos = found.centre, project = (cam, p) => (cam[0] + p[0]) * ua[0] + (cam[1] + p[1]) * ua[1];
+      const bounds = (cam, m) => m.edges.map((p) => project(cam, p)).sort((x, y) => x - y);  // extrémités des bandes le long de la route de la référence : basse, haute
+      const refBounds = bounds([0, 0], found), refDist = Math.hypot(...refPos);
+      log(`site ${id} photo ${id} distance ${f3(refDist)} écart_long 0.000 écart_travers 0.000 bandes ${found.n} (référence ; passage en (${f3(refPos[0])}, ${f3(refPos[1])}) m de la caméra, cap ${f3(ref.pose.heading)}° ; ${date} ${vehicle}, calage ${calage(ref.pose)}, `
+        + `profil ${ref.pose.profile ? "oui" : "non"}, tangage par défaut ${ref.pose.pitch_default}, hauteur ${f3(ref.pose.height)} m ${ref.pose.height_source ?? ""})`);
+      const near = [...(await chain(w0.modules.Carte, item, "prev", SIDE)), ...(await chain(w0.modules.Carte, item, "next", SIDE))];
+      log(`site ${id} : ${near.length} voisines trouvées (${near.map((n) => n.id).join(" ")})`);
+      let good = 0;
+      for (const nb of near) {
+        const v = await view(nb);
+        if (!v) { log(`site ${id} photo ${nb.id} écartée : vue indisponible`); missing.push({ site: id, photo: nb.id, why: "vue indisponible" }); continue; }
+        if (!v.rtk) { log(`site ${id} photo ${nb.id} écartée : pas de position RTK vérifiée`); continue; }
+        const cam = at(v.pose), zone = { e: refPos[0] - cam[0], n: refPos[1] - cam[1], radius: RADIUS };
+        const m = locate(v.w.modules.Dessus, site, zone);
+        if (!m.centre) {
+          if (S.lastImage) await Marquages.capture(S.lastImage.img, `profondeur-${nb.id}-rien.png`).catch((e) => log("capture : " + e));
+          const any = locate(v.w.modules.Dessus, site);  // diagnostic : sans zone (à moins de 9,5 m de la caméra)
+          log(`site ${id} photo ${nb.id} : passage non trouvé (${m.n} bande(s)) près de (${f3(zone.e)}, ${f3(zone.n)}) m de la caméra, caméra en (${f3(cam[0])}, ${f3(cam[1])}) m de la référence, cap ${f3(v.pose.heading)}° ; sans zone : ${any.n} bande(s)`
+            + (any.centre ? ` en (${f3(any.centre[0])}, ${f3(any.centre[1])}) m` : ""));
+          missing.push({ site: id, photo: nb.id, why: `${m.n} bande(s)` }); continue;
+        }
+        const d = [cam[0] + m.centre[0] - refPos[0], cam[1] + m.centre[1] - refPos[1]];
+        const row = { site: id, photo: nb.id, vehicle, distance: Math.hypot(...m.centre), long: d[0] * ua[0] + d[1] * ua[1], across: d[0] * us[0] + d[1] * us[1], n: m.n, cut: m.cut };
+        const b = bounds(cam, m);
+        row.low = b[0] - refBounds[0]; row.high = b[1] - refBounds[1];
+        rows.push(row); good++;
+        log(`site ${id} photo ${nb.id} distance ${f3(row.distance)} écart_long ${sign(row.long, 3)} écart_travers ${sign(row.across, 3)} bandes ${m.n} `
+          + `(écart_bord_bas ${sign(row.low, 3)} écart_bord_haut ${sign(row.high, 3)}${m.cut ? " ; bandes au bord de la vue" : ""} ; ${vehicle}, calage ${calage(v.pose)}, profil ${v.pose.profile ? "oui" : "non"}, tangage par défaut ${v.pose.pitch_default}, hauteur ${f3(v.pose.height)} m ${v.pose.height_source ?? ""}, `
+          + `longueur des bandes ${f3(m.length)} m, caméra à ${f3(Math.hypot(...cam))} m de la référence)`);
+      }
+      kept.push(id);
+      log(`site ${id} : ${good} mesure(s) sur ${near.length} voisines, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    } catch (e) { await fail(`site ${id} : ${e.stack || e}`); }
+  }
+  const stat = (list, what) => {
+    const a = list.map((r) => Math.abs(r.long)), m = (key) => f3(med(list.map((r) => Math.abs(r[key]))));
+    return `${list.length} mesures, médiane de |écart_long| ${f3(med(a))} m, 90e centile ${f3(pct(a, 0.9))} m, médiane de |écart_bord_bas| ${m("low")} m, de |écart_bord_haut| ${m("high")} m, médiane de |écart_travers| ${f3(med(list.map((r) => Math.abs(r.across))))} m, écart_long médian signé ${sign(med(list.map((r) => r.long)), 3)} m${what ? ` (${what})` : ""}`;
+  };
+  log(`BILAN sites RTK gardés ${kept.length} (${kept.join(" ") || "aucun"}) ; écartés ${skipped.length} (${skipped.join(" ") || "aucun"}) ; photos voisines mesurées ${rows.length}, passage non trouvé ${missing.length}`);
+  for (const m of missing) log(`BILAN passage non trouvé : site ${m.site} photo ${m.photo} (${m.why})`);
+  const verdicts = {};
+  for (const [lo, hi] of BINS) {
+    const list = rows.filter((r) => r.distance >= lo && r.distance < hi);
+    log(`BILAN distance ${lo}-${hi} m : ${list.length ? stat(list) : "aucune mesure"}`);
+    for (const v of ["Clio", "Captur"]) { const part = list.filter((r) => r.vehicle === v); if (part.length) log(`BILAN distance ${lo}-${hi} m, ${v} : ${stat(part)}`); }
+    verdicts[lo] = list.length ? med(list.map((r) => Math.abs(r.long))) : NaN;
+  }
+  const verdict = (lo, limit) => (Number.isNaN(verdicts[lo]) ? "indéterminé (aucune mesure)" : verdicts[lo] <= limit ? `TENU (${f3(verdicts[lo])} m)` : `NON TENU (${f3(verdicts[lo])} m)`);
+  log(`BILAN viabilité : médiane au plus 0,5 m à 5-10 m : ${verdict(5, 0.5)} ; au plus 1 m à 10-15 m : ${verdict(10, 1)}`);
+  expect("mesures de profondeur obtenues", rows.length > 0, "aucune mesure");
+  await fin();
+})();
+</script>

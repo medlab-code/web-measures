@@ -39,7 +39,7 @@ COMPLET="essai-dessus-reference#rapide essai-releve navigateur essai-cache essai
   inclinaison-terrain essai-nuage essai-cadastre essai-ponts essai-dessus essai-profil-pdf essai-fiche-pdf
   essai-profil essai-disposition essai-import"
 PASSAGES="essai-passages"
-PORT=8766 DELAI=900  # secondes au plus par page
+PORT=8766 DELAI=${DELAI:-900}  # secondes au plus par page (DELAI=2700 tools/essais.sh essai-profondeur : page longue)
 # Vrai processeur graphique (Vulkan) : WebGL environ 1,5 fois plus rapide qu'en logiciel (SwiftShader), mêmes résultats
 # sur la vue du dessus (09/11/2026) ; CHROME_OPTIONS= tools/essais.sh … pour le rendu logiciel
 CHROME_OPTIONS=${CHROME_OPTIONS-"--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist"}

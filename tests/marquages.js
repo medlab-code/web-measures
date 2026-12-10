@@ -46,17 +46,34 @@ async function open(frame, id, { voisines = true, vider = false } = {}) {
   return ok ? w : null;
 }
 
-/** Profil de campagne attendu d'après la date STAC (py/web_profils.py : CAMPAIGN_PROFILES, producteur CD21) : hauteur (m) et tangage (°). */
-const profileOf = (date) => (date >= "2025-06-24" && date < "2026-01-01" ? { height: 2.07, pitch: 0.2 } : { height: 1.93, pitch: 0.7 });
+/** Fiches des profils de campagne, lues dans le même fichier que l'application (donnees/profils-campagnes.json, py/web_profils.py) :
+ * plus de valeurs recopiées ici, qui ne suivaient pas la table (1,93 / 2,07 m jusqu'au 10/12/2026, contre 1,90 / 2,04 m). */
+let profiles = null;
+async function profileTable() {
+  if (!profiles) {
+    const data = await (await fetch(new URL("../donnees/profils-campagnes.json", location.href))).json();
+    profiles = Array.isArray(data) ? data : data.profiles;
+  }
+  return profiles;
+}
+/** Fiche appliquée par l'application (pose.profile.id) si elle couvre la date STAC (fiche par date ou par séquence, période [first, end[) :
+ * { height, pitch } attendus, ou null (pas de fiche, fiche inconnue ou hors de la date). */
+function expectedOf(table, pose, date) {
+  const fiche = table.find((f) => f.id === pose?.profile?.id);
+  return fiche && fiche.first <= date && date < fiche.end ? { id: fiche.id, height: fiche.height, pitch: fiche.pitch ?? 0 } : null;
+}
 /** Attend que la vue du dessus affiche la photo demandée (pose.pic = id : sinon la capture part sur la photo précédente ou par défaut
- * de la page, première image de chaque page) avec le profil attendu pour la date (hauteur et tangage par défaut de la pose) : la
- * première photo d'une page part sinon avant le chargement des profils. Renvoie { ok, height, pitch, expected }. */
+ * de la page, première image de chaque page) avec un profil de campagne couvrant la date et ses valeurs (hauteur et tangage par défaut
+ * de la pose) : la première photo d'une page part sinon avant le chargement des profils. Renvoie { ok, height, pitch, expected }. */
 async function awaitProfile(w, date, id) {
-  const expected = profileOf(date), now = () => w.modules.Dessus.layersNow()?.layers[0]?.pose;
-  const same = (p) => p?.pic === id && Boolean(p?.profile) && Math.abs(p.height - expected.height) < 1e-6 && Math.abs((p.pitch_default ?? NaN) - expected.pitch) < 1e-6;
+  const table = await profileTable(), now = () => w.modules.Dessus.layersNow()?.layers[0]?.pose;
+  const same = (p) => {
+    const e = p?.pic === id ? expectedOf(table, p, date) : null;
+    return Boolean(e) && Math.abs(p.height - e.height) < 1e-6 && Math.abs((p.pitch_default ?? NaN) - e.pitch) < 1e-6;
+  };
   const ok = await soon(() => same(now()) && !busy(w), WAIT);
   const p = now();
-  return { ok, height: p?.height, pitch: p?.pitch_default, shown: p?.pic, expected };
+  return { ok, height: p?.height, pitch: p?.pitch_default, shown: p?.pic, expected: expectedOf(table, p, date) ?? { height: null, pitch: null } };
 }
 
 // Vue de la photo seule à PX px (0,73 cm par pixel), lue en (est, nord) depuis la caméra par interpolation bilinéaire
@@ -79,9 +96,9 @@ const RW = 800, RR = 1200, RPX = 0.02, along = (r) => 12 - r * RPX, across = (q)
 // passage à moins de NEAR m de la caméra (6 à 8 m devant elle d'ordinaire) : pas un autre passage du carrefour, plus loin
 const NEAR = 9.5, close = ({ r, run }) => Math.hypot(along(r), across((run[0][0] + run.at(-1)[1]) / 2)) < NEAR;
 const axes = (theta) => { const ua = [Math.sin(theta), Math.cos(theta)]; return { ua, us: [ua[1], -ua[0]] }; };
-function raster(sample, theta, r0 = 0, r1 = RR - 1, step = 1) {  // rangées r0 à r1 tous les step pixels (les autres vides)
+function raster(sample, theta, r0 = 0, r1 = RR - 1, step = 1, cols = [0, RW]) {  // rangées r0 à r1 tous les step pixels, colonnes cols[0] à cols[1] (les autres vides)
   const { ua, us } = axes(theta), img = new Float32Array(RW * RR).fill(NaN);
-  for (let r = Math.max(0, r0); r <= Math.min(RR - 1, r1); r += step) for (let q = 0; q < RW; q++) {
+  for (let r = Math.max(0, r0); r <= Math.min(RR - 1, r1); r += step) for (let q = Math.max(0, cols[0]); q < Math.min(RW, cols[1]); q++) {
     const a = along(r), s = across(q);
     img[r * RW + q] = sample(a * ua[0] + s * us[0], a * ua[1] + s * us[1]);
   }
@@ -142,14 +159,33 @@ async function capture(img, name) {  // #captures : image dans le repère des ba
   x.putImageData(data, 0, 0);
   await fetch(`/capture/${name}`, { method: "POST", body: await c.convertToBlob({ type: "image/png" }) });
 }
-function findStripes(sample, headingDeg, roadDeg) {
+/** zone (facultatif) : { e, n, radius } en m depuis la caméra, repère (est, nord) ; remplace le filtre « à moins de NEAR m de la caméra » par
+ * « rangée dont le milieu est à moins de radius m de (e, n) » (passage visé hors de NEAR, jusqu'à la portée de la vue). */
+function findStripes(sample, headingDeg, roadDeg, zone = null) {
   // Bandes parallèles à l'axe de la route (passages droits ; en biais : angle donné dans tests/passages-pietons.js).
   // Orientation affinée à ±4° par la netteté du profil des colonnes, toujours sur le même cadre (celui trouvé dans l'axe) :
   // une erreur de 2° ne change la largeur que de 0,06 %. Chercher sur ±45° trouvait parfois une direction à 20-30° des
   // bandes (rangées en biais qui les traversent aussi), d'où des largeurs fausses de 6 à 15 %.
-  const base = roadDeg * RAD, rows0 = detect(raster(sample, base, 0, RR - 1, 3), 3).filter(close);
+  const keep = (th) => {
+    if (!zone) return close;
+    const { ua, us } = axes(th);
+    return ({ r, run }) => {
+      const a = along(r), s = across((run[0][0] + run.at(-1)[1]) / 2);
+      return Math.hypot(a * ua[0] + s * us[0] - zone.e, a * ua[1] + s * us[1] - zone.n) < zone.radius;
+    };
+  };
+  // Avec une zone, la vue n'est lue que dans une fenêtre (zone élargie de 1,5 m) : les seuils de détection ne dépendent plus de ce qui est
+  // hors de la zone (trottoirs clairs, véhicule)
+  const win = (th) => {
+    if (!zone) return [0, RR - 1, [0, RW]];
+    const { ua, us } = axes(th), a = zone.e * ua[0] + zone.n * ua[1], s = zone.e * us[0] + zone.n * us[1], m = zone.radius + 1.5;
+    return [Math.floor((12 - a - m) / RPX), Math.ceil((12 - a + m) / RPX), [Math.floor((s - m + 8) / RPX), Math.ceil((s + m + 8) / RPX)]];
+  };
+  const rast = (th, r0, r1, step) => { const [w0, w1, cols] = win(th); return raster(sample, th, Math.max(r0, w0), Math.min(r1, w1), step, cols); };
+  const base = roadDeg * RAD, all0 = detect(rast(base, 0, RR - 1, 3), 3), rows0 = all0.filter(keep(base));
+  if (S.captures && zone) log(`  détail ${S.tag} : zone (${zone.e.toFixed(1)}, ${zone.n.toFixed(1)}) rayon ${zone.radius}, route ${roadDeg.toFixed(1)}°, rangées ${all0.length} dont ${rows0.length} dans la zone`);
   if (rows0.length < 3) return null;
-  const sharp = (phi) => sharpness(raster(sample, base + phi * RAD, Math.min(...rows0.map((x) => x.r)), Math.max(...rows0.map((x) => x.r)), 3), rows0, 3);
+  const sharp = (phi) => sharpness(rast(base + phi * RAD, Math.min(...rows0.map((x) => x.r)), Math.max(...rows0.map((x) => x.r)), 3), rows0, 3);
   const values = [], steps = [];
   for (let d = -4; d <= 4; d += 0.5) { steps.push(d); values.push(sharp(d)); }
   const k = values.indexOf(Math.max(...values));
@@ -158,8 +194,8 @@ function findStripes(sample, headingDeg, roadDeg) {
     const [l, m, r] = values.slice(k - 1, k + 2), curve = l - 2 * m + r;
     if (curve < 0) phi += 0.25 * (l - r) / curve;
   }
-  const theta = base + phi * RAD, [f0, f1] = span(detect(raster(sample, theta, 0, RR - 1, 3), 3).filter(close), 6);
-  const final = raster(sample, theta, f0, f1), rows = detect(final, 1, f0, f1).filter(close), { ua, us } = axes(theta);
+  const theta = base + phi * RAD, [f0, f1] = span(detect(rast(theta, 0, RR - 1, 3), 3).filter(keep(theta)), 6);
+  const final = rast(theta, f0, f1, 1), rows = detect(final, 1, f0, f1).filter(keep(theta)), { ua, us } = axes(theta);
   S.lastImage = { img: final, name: `passage-${S.tag}.png` };
   const hr = headingDeg * RAD, car = (s, a) => {  // empreinte du véhicule (3,2 m le long, 1,1 m en travers du cap)
     const e = a * ua[0] + s * us[0], n = a * ua[1] + s * us[1];
@@ -181,7 +217,7 @@ function findStripes(sample, headingDeg, roadDeg) {
   if (S.captures) log(`  détail ${S.tag} : angle ${phi.toFixed(2)}° de la route, rangées ${rows.length}, groupes ${groups.map((g) => `${(-8 + g.c * RPX).toFixed(2)}:${g.a.length}:${(pct(g.right.map((r, i) => r - g.left[i]), 0.75) - pct(g.right.map((r, i) => r - g.left[i]), 0.25)).toFixed(3)}`).join(" ")}`);
   let stripes = groups.filter((g) => g.a.length >= Math.max(10, most / 2)).map((g) => {
     const widths = g.left.map((l, i) => g.right[i] - l);
-    return { left: med(g.left), right: med(g.right), a: med(g.a), width: med(widths), iqr: pct(widths, 0.75) - pct(widths, 0.25) };
+    return { left: med(g.left), right: med(g.right), a: med(g.a), width: med(widths), a0: Math.min(...g.a), a1: Math.max(...g.a), iqr: pct(widths, 0.75) - pct(widths, 0.25) };
   }).filter((s) => s.iqr < 0.03);
   if (stripes.length >= 4) {  // largeur aberrante (bande usée, cachée) : à plus de 3 écarts médians de la médiane
     const m = med(stripes.map((s) => s.width)), mad = med(stripes.map((s) => Math.abs(s.width - m))) || 0.005;
@@ -212,6 +248,26 @@ function measure(Dessus, site) {
   const sxx = stripes.reduce((t, s) => t + (s.x - mx) ** 2, 0), b = stripes.reduce((t, s) => t + (s.x - mx) * (s.width - mw), 0) / sxx;
   const w0 = mw - b * mx;
   return { pose, n, stripes, median: med(stripes.map((s) => s.width)), roll: b / w0 / RAD, phi: phi / RAD };
+}
+
+/** Position du passage dans la vue affichée, en (est, nord) m depuis la caméra : moyenne des centres des bandes (milieu de leur étendue le
+ * long de la route). zone : voir findStripes (sans zone : passage à moins de NEAR m). Renvoie { pose, n, theta, centre, edges (milieux des deux extrémités des bandes), cut (bande au bord de la vue), stripes, length } ; centre
+ * absent sans trois bandes au moins. Sert à essai-profondeur.html. */
+function locate(Dessus, site, zone = null) {
+  const now = Dessus.layersNow(), main = now.layers[0], pose = main.pose;
+  const view = bigView(Dessus, main, now.terrain);
+  S.lastImage = null;
+  const road = site?.angle != null ? pose.heading + site.angle : Dessus.roadHeading(view, pose.heading) / RAD;
+  const found = findStripes(view, pose.heading, road, zone);
+  if ((!found || found.stripes.length < 3) && S.captures) S.lastImage = { img: raster(view, road * RAD), name: `passage-${S.tag}-rien.png` };
+  if (!found || found.stripes.length < 3) return { pose, n: found?.stripes.length || 0 };
+  const { ua, us } = axes(found.theta), at = (s, a) => [a * ua[0] + s * us[0], a * ua[1] + s * us[1]];
+  const centres = found.stripes.map((s) => at((s.left + s.right) / 2, (s.a0 + s.a1) / 2));
+  const mean = (i) => centres.reduce((t, c) => t + c[i], 0) / centres.length;
+  const sMid = med(found.stripes.map((s) => (s.left + s.right) / 2)), edges = [at(sMid, med(found.stripes.map((s) => s.a0))), at(sMid, med(found.stripes.map((s) => s.a1)))];
+  const cut = found.stripes.some((s) => s.a1 > along(0) - 0.3 || s.a0 < along(RR - 1) + 0.3 || Math.abs((s.left + s.right) / 2) > 7.7);  // bande touchant le bord de la vue
+  return { pose, n: found.stripes.length, theta: found.theta, centre: [mean(0), mean(1)], edges, cut, stripes: found.stripes,
+    length: med(found.stripes.map((s) => s.a1 - s.a0)) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -424,5 +480,5 @@ async function captureArrow(found, name) {
   await fetch(`/capture/${name}`, { method: "POST", body: await c.convertToBlob({ type: "image/png" }) });
 }
 
-return { state: S, busy, open, profileOf, awaitProfile, bigView, findStripes, measure, findArrow, captureArrow, capture, KEYS, f3, pct, med, PX, RAD };
+return { state: S, busy, open, awaitProfile, bigView, findStripes, measure, locate, findArrow, captureArrow, capture, KEYS, f3, pct, med, PX, RAD };
 })();
