@@ -4,6 +4,7 @@
 
 import importlib.util
 import io
+import itertools
 import math
 import multiprocessing
 import shutil
@@ -479,6 +480,101 @@ class SequenceProfileTest(unittest.TestCase):
         other.wait()
         self.assertGreaterEqual(time.monotonic() - t1, gap - 0.01)
 
+    def test_run_window_keep_curve_ignores_cross_slope(self):
+        feats = self._curved_feats()
+        geo = mock.Mock()
+        geo.get_json.side_effect = OSError("pas de réseau")
+        sc = scene()
+        fitted = aj.fit_window(sc.photos, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES, keep_raw=True)
+        fitted["ok"] = True
+        banked = aj.Terrain.from_function(lambda x, y: 0.10 * x, -80, 80, -80, 80)  # dévers 10 %, au-dessus de MAX_CROSS_PCT
+        with mock.patch.object(aj, "load_terrain", return_value=banked), mock.patch.object(aj, "load_image", return_value=np.zeros((4, 8, 3))), \
+                mock.patch.object(aj, "fit_window", return_value=fitted) as fit, tempfile.TemporaryDirectory() as d:
+            kept, _ = aj.run_window(feats, "http://api", "hd", True, geo, d, [], keep_curve=True)
+            plain, _ = aj.run_window(feats, "http://api", "hd", True, geo, d, [])
+        fit.assert_called_once()
+        self.assertGreater(kept["courbe"], 3)
+        self.assertTrue(kept["ok_hors_courbe"])
+        self.assertTrue(plain["reason"].startswith("écartée : virage"), plain)
+
+    def test_run_window_straight_banked_still_discarded(self):
+        n = 5
+        feats = [{"id": f"u-{k}", "geometry": {"coordinates": [5.0, 47.0 + k * 0.00005]}, "properties": {"view:azimuth": 0.0}} for k in range(n)]
+        banked = aj.Terrain.from_function(lambda x, y: 0.10 * x, -80, 80, -80, 80)
+        geo = mock.Mock()
+        geo.get_json.side_effect = OSError("pas de réseau")
+        with mock.patch.object(aj, "load_terrain", return_value=banked), mock.patch.object(aj, "load_image") as image, \
+                tempfile.TemporaryDirectory() as d:
+            res, _ = aj.run_window(feats, "http://api", "hd", True, geo, d, [], keep_curve=True)
+        self.assertTrue(res["reason"].startswith("écartée : dévers"), res)
+        image.assert_not_called()
+
+    @staticmethod
+    def _winding_items():
+        """Séquence synthétique : ligne droite (30 photos, 6 m), virage à 90° vers l'est, ligne droite, virage à 90° vers le nord."""
+        pts = [(5.0, 47.0 + k * 0.00005) for k in range(30)]
+        pts += [(5.0 + k * 0.00007, pts[-1][1]) for k in range(1, 30)]
+        pts += [(pts[-1][0], pts[-1][1] + k * 0.00005) for k in range(1, 30)]
+        return [{"id": f"{k:036d}", "geometry": {"coordinates": list(c)},
+                 "properties": {"view:azimuth": 0.0, "datetime": f"2025-06-24T08:{k // 60:02d}:{k % 60:02d}+00:00"}} for k, c in enumerate(pts)]
+
+    def test_curve_windows_only_bends_without_overlap(self):
+        items = self._winding_items()
+        index = {f["id"]: k for k, f in enumerate(items)}
+        chosen = aj.curve_windows(items, 6)
+        self.assertGreaterEqual(len(chosen), 2)
+        self.assertLessEqual(len(chosen), 6)
+        for feats in chosen:
+            self.assertGreater(aj.window_bend(feats), aj.calage.MAX_BEND_DEG)
+        for a, b in itertools.pairwise(chosen):
+            self.assertGreater(index[b[0]["id"]], index[a[-1]["id"]])
+        few = aj.curve_windows(items, 1)
+        self.assertEqual(len(few), 1)
+        self.assertEqual(aj.curve_windows(items, 0), [])
+        self.assertEqual(aj.curve_windows(items[:25], 6), [])  # ligne droite seule
+
+    def test_courbes_seules_run_day_computes_only_chosen_windows(self):
+        items = self._winding_items()
+        chosen = aj.curve_windows(items, 6)
+        wanted = {f[0]["id"] for f in chosen}
+        calls = []
+
+        def fake_run(feats, api, quality, free, geo, cache, profiles, log=None, no_filter=False, keep_curve=False):
+            calls.append((feats[0]["id"], keep_curve))
+            return {"ok": False, "courbe": 12.0, "reason": "écartée : virage"}, None
+
+        args = types.SimpleNamespace(api="http://api", cache="/nonexistent", results_cache=None, out="/nonexistent", une_sequence=False,
+                                     courbes_seules=True, courbes=6, refit=False, sd=False, bande=False)
+        with mock.patch.object(aj, "cached_items", return_value=items), mock.patch.object(aj, "run_window", side_effect=fake_run), \
+                mock.patch.object(aj.web_profils, "profile_of", return_value={"outline": "clio", "roll": 0.0}), \
+                mock.patch.object(aj, "ResultStore", return_value=aj.ResultStore(None)):
+            seqs = aj.run_day("2025-06-24", [{"id": "s1"}], args, [], time.time() + 100, geo=object())
+        self.assertEqual({c[0] for c in calls}, wanted)
+        self.assertTrue(all(c[1] for c in calls))
+        self.assertEqual((len(seqs), seqs[0]["curves"]), (1, len(chosen)))
+        redo = aj.curves_to_redo(seqs, ["2025-06-24", "2025-06-25"], 6)
+        self.assertEqual(redo[0]["raison"], f"peu de courbes exploitables ({len(chosen)} sur 6)")
+        self.assertEqual(redo[1]["raison"], "aucune séquence exploitable")
+
+    def test_courbes_seules_une_sequence_takes_next_sequences(self):
+        items = self._winding_items()
+        lengths = {"a": 900.0, "b": 800.0, "c": 700.0, "d": 600.0}
+        calls = []
+
+        def fake_curves(cid, its, wanted, *a):
+            calls.append((cid, wanted))
+            return 1, 1, False
+
+        args = types.SimpleNamespace(api="http://api", cache="/nonexistent", results_cache=None, out="/nonexistent", une_sequence=True,
+                                     courbes_seules=True, courbes=2)
+        with mock.patch.object(aj, "cached_items", side_effect=lambda api, cid, cache: [{**f, "cid": cid} for f in items]), \
+                mock.patch.object(aj, "run_curves", side_effect=fake_curves), \
+                mock.patch.object(aj, "sequence_length", side_effect=lambda its: (lengths[its[0]["cid"]], None, None)), \
+                mock.patch.object(aj.web_profils, "profile_of", return_value={"outline": "clio", "roll": 0.0}), mock.patch.object(aj, "ResultStore"):
+            seqs = aj.run_day("2025-06-24", [{"id": k} for k in lengths], args, [], time.time() + 100, geo=object())
+        self.assertEqual(calls, [("a", 2), ("b", 1)])  # 1 courbe par séquence : la deuxième suffit
+        self.assertEqual((len(seqs), seqs[0]["curves"]), (1, 2))
+
     def test_run_window_discards_steep_slope_before_loading_images(self):
         n = 5
         feats = [{"id": f"u-{k}", "geometry": {"coordinates": [5.0, 47.0 + k * 0.00005]}, "properties": {"view:azimuth": 0.0}} for k in range(n)]
@@ -552,9 +648,134 @@ class SequenceProfileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             aj.save_raw(aj.raw_path(d, feats[0]["id"], "hd"), res["raw"], {"virage": 12.3, "courbe": True})
             with mock.patch.object(aj, "pick_window", return_value=feats):
-                kept, tried, curves, _ = aj.run_sequence("seq", feats, 1, args, None, d, [], aj.ResultStore(None), time.time() + 100, logs.append)
+                kept, tried, curves, _, _ = aj.run_sequence("seq", feats, 1, args, None, d, [], aj.ResultStore(None), time.time() + 100, logs.append)
         self.assertEqual((kept, tried, curves), ([], 0, 1))
         self.assertTrue(any("en courbe (12,3°)" in m for m in logs), logs)
+
+    def _run_extension(self, accept_base):
+        """`run_sequence` sur 1000 m (un mètre par photo, 12 candidates pour 4 visées) ; `accept_base` : la grille de base est-elle acceptée ?"""
+        import bisect
+        n_cand, target, length = 12, 4, 1000.0
+        base = {f"w{bisect.bisect_left([float(k) for k in range(1000)], (c + 0.5) / n_cand * length)}" for c in range(n_cand)}
+        seen = []
+
+        def fake_window(feats, *a, **k):
+            seen.append(feats[0]["id"])
+            return ({"ok": accept_base if feats[0]["id"] in base else True, "reason": "refusée", "pitch": 0.0}, None)
+
+        args = types.SimpleNamespace(sd=False, bande=False, refit=False, courbes=0, api="http://api")
+        logs = []
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(aj, "sequence_length", return_value=(length, list(range(1000)), [float(k) for k in range(1000)])), \
+                mock.patch.object(aj, "pick_window", side_effect=lambda items, start: [{"id": f"w{start}"}]), \
+                mock.patch.object(aj, "run_window", side_effect=fake_window):
+            out = aj.run_sequence("seq", [{}] * 1000, target, args, None, d, [], aj.ResultStore(None), time.time() + 100, logs.append)
+        return out, seen, base, logs
+
+    def test_run_sequence_extends_when_too_few(self):
+        (kept, _, _, interrupted, extended), seen, base, logs = self._run_extension(False)
+        self.assertTrue(extended)
+        self.assertFalse(interrupted)
+        self.assertEqual(len(kept), 4)
+        self.assertLessEqual(len(seen), 2 * 12)
+        self.assertEqual(sum(1 for w in seen if w in base), 12)  # toute la grille de base d'abord, puis seulement des positions nouvelles
+        self.assertTrue(any("recherche étendue (×2)" in m for m in logs), logs)
+
+    def test_run_sequence_no_extension_when_target_reached(self):
+        (kept, _, _, _, extended), seen, base, logs = self._run_extension(True)
+        self.assertFalse(extended)
+        self.assertEqual(len(kept), 4)
+        self.assertTrue(all(w in base for w in seen))
+        self.assertFalse(any("étendue" in m for m in logs), logs)
+
+    def test_sequences_to_redo(self):
+        def seq(sid, kept, target, **kw):
+            return {"id": sid, "day": "2026-01-01", "vehicle": "clio", "photos": 100, "length": 500.0, "target": target,
+                    "windows": [{}] * kept, "tried": 9, "extended": False, "interrupted": False, **kw}
+        seqs = [seq("a" * 36, 8, 8), seq("b" * 36, 3, 8, extended=True), seq("c" * 36, 5, 8, interrupted=True)]
+        redo = aj.sequences_to_redo(seqs, ["2026-01-01", "2026-01-02"])
+        self.assertEqual([r["id"] for r in redo], ["b" * 36, "c" * 36, None])
+        self.assertEqual(redo[0]["raison"], "trop peu de fenêtres retenues (3 sur 8, après extension ×2)")
+        self.assertEqual((redo[0]["kept"], redo[0]["tried"], redo[0]["extended"]), (3, 9, True))
+        self.assertTrue(redo[1]["interrupted"])
+        self.assertIn("interrompue (échéance)", redo[1]["raison"])
+        self.assertEqual((redo[2]["day"], redo[2]["raison"]), ("2026-01-02", "aucune séquence exploitable"))
+        self.assertEqual(aj.sequences_to_redo(seqs[:1], ["2026-01-01"]), [])
+        self.assertIn("Aucune.", aj.redo_markdown([]))
+        self.assertIn("b" * 36, aj.redo_markdown(redo))
+
+    def _run_day_une_sequence(self, specs, accept):
+        """`run_day --une-sequence` sans réseau. `specs` : {id: (véhicule, longueur en m)} ; `accept(id_séquence, position)` : la fenêtre est-elle retenue ?
+        Rend (séquences, appels de run_sequence : (id, cible, positions maximales, extension fine))."""
+        calls = []
+        lengths = {sid: v[1] for sid, v in specs.items()}
+        profiles = {sid: {"outline": v[0], "roll": 0.0} for sid, v in specs.items()}
+        args = types.SimpleNamespace(api="http://api", cache="/nonexistent", results_cache=None, out="/nonexistent", une_sequence=True)
+
+        def fake_items(api, cid, cache):
+            return [{"properties": {"datetime": f"2025-06-24T{list(specs).index(cid) + 8:02d}:00:00Z"}, "cid": cid}] * 12
+
+        def fake_run(cid, items, target, *a, extend=True, max_positions=None, fine_only=False, n_cand=None, seen=None):
+            calls.append((cid, target, max_positions, fine_only))
+            count = n_cand or aj.candidate_count(lengths[cid], target)
+            count = min(count, max_positions) if max_positions is not None else count
+            kept = [{"ok": True, "height": 1.9, "pitch": 0.0, "roll": 0.0}] * min(target, accept(cid, count))
+            return kept, count, 0, False, fine_only
+
+        with mock.patch.object(aj, "cached_items", side_effect=fake_items), \
+                mock.patch.object(aj, "sequence_length", side_effect=lambda items: (lengths[items[0]["cid"]], None, None)), \
+                mock.patch.object(aj.web_profils, "profile_of", side_effect=lambda item, profs: profiles[item["cid"]]), \
+                mock.patch.object(aj.web_profils, "pitch_of", return_value=(0.0,)), \
+                mock.patch.object(aj, "run_sequence", side_effect=fake_run), \
+                mock.patch.object(aj, "ResultStore"):
+            seqs = aj.run_day("2025-06-24", [{"id": sid} for sid in specs], args, [], time.time() + 100, geo=object())
+        return seqs, calls
+
+    def test_une_sequence_longest_per_vehicle(self):
+        specs = {"s1": ("clio", 300.0), "s2": ("clio", 800.0), "s3": ("captur", 500.0)}
+        seqs, calls = self._run_day_une_sequence(specs, lambda cid, count: 99)
+        self.assertEqual([c[0] for c in calls], ["s2", "s3"])  # s1 (plus courte de la Clio) n'est pas calculée
+        self.assertEqual({s["id"]: s["groupe"] for s in seqs}, {"s2": "2025-06-24|clio", "s3": "2025-06-24|captur"})
+        self.assertFalse(any(s["complement"] for s in seqs))
+        self.assertEqual(aj.sequences_to_redo(seqs, ["2025-06-24"]), [])
+
+    def test_une_sequence_complement_and_budget(self):
+        specs = {"s1": ("clio", 420.0), "s2": ("clio", 400.0), "s3": ("clio", 300.0), "s4": ("clio", 200.0)}
+        # s1 : cible 12, 14 positions (420 m / 30) ; il en retient 5. Budget 28 : s2 (cible 7, 13 positions) en retient 1 ; s3 (cible 6) n'a plus qu'une position permise.
+        seqs, calls = self._run_day_une_sequence(specs, lambda cid, count: {"s1": 5, "s2": 1}.get(cid, 0))
+        self.assertEqual(calls[0], ("s1", 12, None, False))
+        self.assertEqual(calls[1][:2], ("s2", 7))
+        self.assertEqual((calls[1][2], calls[2][2]), (14, 1))
+        self.assertEqual(calls[2][:2], ("s3", 6))
+        self.assertIsNone(next((c for c in calls if c[0] == "s4"), None))  # budget épuisé : s4 n'est pas calculée
+        positions = 14 + sum(min(aj.candidate_count({"s2": 400.0, "s3": 300.0}[c[0]], c[1]), c[2]) for c in calls[1:] if not c[3])
+        self.assertLessEqual(positions, 2 * 14)
+        # Compléments fusionnés dans la première séquence (même montage) : une seule séquence dans `seqs`, avec leurs fenêtres.
+        self.assertEqual([(s["id"], s["complement"], s["target"], len(s["windows"])) for s in seqs], [("s1", False, 12, 6)])
+        self.assertEqual(seqs[0]["complements"], ["s2", "s3"])
+        redo = aj.sequences_to_redo(seqs, ["2025-06-24"])
+        self.assertEqual(len(redo), 1)
+        r = redo[0]
+        self.assertEqual((r["id"], r["complements"], r["target"], r["kept"], r["autres_sequences"]), ("s1", ["s2", "s3"], 12, 6, ["s4"]))
+        self.assertEqual(r["raison"], "trop peu de fenêtres retenues (6 sur 12, avec 2 séquences de complément, volume ×2 atteint)")
+        self.assertIn("s4", aj.redo_markdown(redo))
+
+    def test_une_sequence_single_sequence_extends_fine_grid(self):
+        seqs, calls = self._run_day_une_sequence({"s1": ("clio", 420.0)}, lambda cid, count: 5)
+        self.assertEqual(calls[0], ("s1", 12, None, False))
+        self.assertEqual(calls[1], ("s1", 7, 14, True))  # manque 7, au plus les 14 positions restantes de la grille fine
+        self.assertEqual(len(calls), 2)
+        self.assertEqual((len(seqs), len(seqs[0]["windows"]), seqs[0]["extended"]), (1, 10, True))
+        redo = aj.sequences_to_redo(seqs, ["2025-06-24"])
+        self.assertEqual((redo[0]["kept"], redo[0]["complements"], redo[0]["extended"]), (10, [], True))
+        self.assertEqual(redo[0]["raison"], "trop peu de fenêtres retenues (10 sur 12, volume ×2 atteint)")
+
+    def test_sequences_to_redo_group_interrupted(self):
+        seq = {"id": "a" * 36, "day": "2026-01-01", "vehicle": "clio", "photos": 100, "length": 500.0, "target": 8, "windows": [{}] * 8, "tried": 8,
+               "extended": False, "interrupted": True, "groupe": "2026-01-01|clio", "complement": False, "autres": ["b" * 36]}
+        redo = aj.sequences_to_redo([seq], ["2026-01-01"])
+        self.assertEqual([r["interrupted"] for r in redo], [True])
+        self.assertEqual(redo[0]["autres_sequences"], ["b" * 36])
 
     def test_result_store_roundtrip(self):
         import tempfile

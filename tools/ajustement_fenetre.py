@@ -137,6 +137,7 @@ WINDOW_SPAN = 28.0  # m
 SEQ_MIN_WINDOWS = 4  # fenêtres retenues au moins, faute de quoi la séquence est « insuffisante »
 SEQ_MAX_WINDOWS = 12
 SEQ_WINDOW_LENGTH = 35.0  # m de séquence par fenêtre visée
+SEQ_EXTEND_FACTOR = 2  # volume maximal d'une séquence : si trop peu de fenêtres sont retenues, la grille de candidates est affinée jusqu'à ce facteur
 SEQ_CANDIDATE_LENGTH = 30.0  # m : écart minimal entre deux fenêtres candidates (elles ne se recouvrent guère)
 REPOSE_PITCH, REPOSE_FACTOR = 0.15, 3.0  # degrés ; facteur de l'erreur de la moyenne
 ATTITUDE_ROUND = 0.05  # degrés : arrondi du tangage et du roulis des fiches proposées
@@ -1053,6 +1054,14 @@ def raw_path(cache, first_id, quality):
     return Path(cache) / "obs" / f"obs-{first_id}-{quality}.npz"
 
 
+def window_bend(feats):
+    """Virage maximal (degrés) d'une fenêtre de photos STAC (`calage.bend_angle` en chaque photo intérieure), ou None."""
+    lonlats = [calage._lonlat(f) for f in feats]
+    angles = [calage.bend_angle(lonlats[:k][::-1], lonlats[k], lonlats[k + 1:]) for k in range(1, len(feats) - 1)]
+    angles = [a for a in angles if a is not None]
+    return max(angles) if angles else None
+
+
 def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None, no_filter=False, keep_curve=False):
     """Ajuste une fenêtre de photos STAC (`feats`) : terrain, images, profil de départ, `fit_window`. Rend (résultat, ligne de contexte).
     `keep_curve` : une fenêtre en virage (> `calage.MAX_BEND_DEG`) est quand même ajustée et ses observations gardées (npz), mais son résultat
@@ -1063,9 +1072,7 @@ def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None,
     # Écarts de zone : virage, croisement, relief (pente, dévers) quand le filtre est actif (la fonction `zone` de l'outil de calage est locale à
     # `_analyze_group` : elle n'est pas réutilisable ; on en reprend ici les seuils et `bend_angle`, `junction_reason`).
     lonlats = [calage._lonlat(f) for f in feats]
-    angles = [calage.bend_angle(lonlats[:k][::-1], lonlats[k], lonlats[k + 1:]) for k in range(1, len(feats) - 1)]
-    angles = [a for a in angles if a is not None]
-    bend = max(angles) if angles else None  # virage maximal de la fenêtre (degrés)
+    bend = window_bend(feats)  # virage maximal de la fenêtre (degrés)
     curve = None
     if not no_filter:
         if bend is not None and bend > calage.MAX_BEND_DEG:
@@ -1090,7 +1097,9 @@ def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None,
         for sl in slopes:
             if abs(100.0 * math.tan(math.radians(sl[0]))) > MAX_SLOPE_PCT:
                 return {"ok": False, "reason": f"écartée : pente en long > {MAX_SLOPE_PCT:g} %".replace(".", ","), "n_obs": 0}, None
-            if abs(100.0 * math.tan(math.radians(sl[1]))) > MAX_CROSS_PCT:
+            # Fenêtre gardée au titre des courbes : pas de seuil de dévers. Une route en courbe est presque toujours relevée, et le dévers
+            # est l'un des effets étudiés avec le virage et la vitesse (constaté le 10/12/2026 : sinon aucune courbe n'est gardée).
+            if curve is None and abs(100.0 * math.tan(math.radians(sl[1]))) > MAX_CROSS_PCT:
                 return {"ok": False, "reason": f"écartée : dévers > {MAX_CROSS_PCT:g} %".replace(".", ","), "n_obs": 0}, None
     photos = []
     for f, (x, y) in zip(feats, pos):
@@ -1483,62 +1492,139 @@ class ResultStore:
                 os.close(fd)
 
 
-def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline, log):
-    """Fenêtres d'une séquence réparties sur sa longueur : jusqu'à `target` retenues. `deadline` : échéance en `time.time()` (commune à tous
-    les processus). Rend (résultats retenus, essais, fenêtres en courbe gardées, interrompue)."""
-    length, idx, cum = sequence_length(items)
-    n_cand = max(target, min(3 * target, int(length // SEQ_CANDIDATE_LENGTH)))
-    kept, tried, seen = [], 0, set()
-    curves = 0  # fenêtres en courbe gardées (observations seules, hors fiches)
-    for c in candidate_order(n_cand, target):
-        if len(kept) >= target:
-            break
+def candidate_count(length, target):
+    """Nombre de positions candidates (grille de base) d'une séquence de `length` m pour `target` fenêtres visées."""
+    return max(target, min(3 * target, int(length // SEQ_CANDIDATE_LENGTH)))
+
+
+def _window_result(feats, args, geo, cache, profiles, store, log, keep_curve, suffix=""):
+    """Résultat d'une fenêtre : dans `store` s'il y est, sinon réajusté depuis les observations en cache (`--refit`) ou calculé par `run_window`.
+    Rend None si le calcul échoue (message dans `log`). `suffix` : ajouté à la clé du `store` (le mode `--courbes-seules` ne réutilise pas
+    les écarts d'avant, qui ont pu être posés sans `keep_curve`)."""
+    quality = _quality(args)
+    key = f"{feats[0]['id']}|{quality}|libre{suffix}"
+    npz = raw_path(cache, feats[0]["id"], quality)
+    refit = getattr(args, "refit", False) and npz.exists()
+    if refit:
+        key += "|refit"
+    res = store.get(key)
+    if res is None and refit:
+        raw = load_raw(npz)
+        res = refit_window(raw, free_height=True)
+        if raw.get("courbe"):
+            _mark_curve(res, float(raw["virage"]))
+        store.put(key, res)
+    elif res is None:
+        try:
+            res, _ = run_window(feats, args.api, quality, True, geo, cache, profiles, keep_curve=keep_curve)
+        except Exception as exc:  # noqa: BLE001
+            log(f"  fenêtre {feats[0]['id']} : {type(exc).__name__} : {exc}")
+            return None
+        store.put(key, res)
+    return res
+
+
+def curve_windows(items, n):
+    """Au plus `n` fenêtres en virage (> `calage.MAX_BEND_DEG`) d'une séquence, sans recouvrement, réparties sur sa longueur, sans réseau.
+    Fenêtres candidates : `pick_window` tous les 3 indices de photo, gardées dans l'ordre si leur première photo suit la dernière de la
+    précédente retenue ; parmi elles, des indices régulièrement espacés (le plus simple pour couvrir toute la séquence)."""
+    index = {f["id"]: k for k, f in enumerate(items)}
+    cands, last_end = [], -1
+    for start in range(0, len(items), 3):
+        if start <= last_end:
+            continue
+        feats = pick_window(items, start)
+        if not feats:
+            continue
+        bend = window_bend(feats)
+        if bend is not None and bend > calage.MAX_BEND_DEG and index[feats[0]["id"]] > last_end:
+            cands.append(feats)
+            last_end = index[feats[-1]["id"]]
+    if n <= 0:
+        return []
+    if len(cands) <= n:
+        return cands
+    return [cands[int((i + 0.5) * len(cands) / n)] for i in range(n)]
+
+
+def run_curves(cid, items, wanted, args, geo, cache, profiles, store, deadline, log):
+    """Mode `--courbes-seules` : calcule des fenêtres en courbe d'une séquence (`curve_windows`), toutes avec `keep_curve`.
+    Rend (fenêtres en courbe gardées, fenêtres essayées, interrompue)."""
+    chosen = curve_windows(items, wanted)
+    log(f"{cid} : {len(chosen)} fenêtre(s) en virage choisie(s) pour {wanted} visées")
+    kept = tried = 0
+    for feats in chosen:
         if time.time() > deadline:
-            return kept, tried, curves, True
-        at = bisect.bisect_left(cum, (c + 0.5) / n_cand * length)
-        pos = idx[min(at, len(idx) - 1)]
-        feats = None
-        for start in range(pos, min(len(items), pos + 40), 3):
-            feats = pick_window(items, start)
-            if feats:
-                break
-        if not feats or feats[0]["id"] in seen:
-            continue
-        seen.add(feats[0]["id"])
-        quality = _quality(args)
-        key = f"{feats[0]['id']}|{quality}|libre"
-        npz = raw_path(cache, feats[0]["id"], quality)
-        refit = getattr(args, "refit", False) and npz.exists()
-        if refit:
-            key += "|refit"
-        res = store.get(key)
-        if res is None and refit:
-            raw = load_raw(npz)
-            res = refit_window(raw, free_height=True)
-            if raw.get("courbe"):
-                _mark_curve(res, float(raw["virage"]))
-            store.put(key, res)
-        elif res is None:
-            try:
-                res, _ = run_window(feats, args.api, quality, True, geo, cache, profiles,
-                                    keep_curve=curves < getattr(args, "courbes", 0))
-            except Exception as exc:  # noqa: BLE001
-                log(f"  fenêtre {feats[0]['id']} : {type(exc).__name__} : {exc}")
-                continue
-            store.put(key, res)
-        if res.get("courbe") is not None:
-            curves += 1
-            log(f"  fenêtre {feats[0]['id']} en courbe ({_fr(res['courbe'], 1)}°) : observations gardées")
-            continue
-        if res.get("reason", "").startswith("écartée"):
-            log(f"  fenêtre {feats[0]['id']} {res['reason']}")
+            return kept, tried, True
+        res = _window_result(feats, args, geo, cache, profiles, store, log, keep_curve=True, suffix="|courbes")
+        if res is None:
             continue
         tried += 1
-        if res.get("ok"):
-            kept.append(res)
+        if res.get("courbe") is not None:
+            kept += 1
+            log(f"  fenêtre {feats[0]['id']} en courbe ({_fr(res['courbe'], 1)}°) : observations gardées")
         else:
-            log(f"  fenêtre {feats[0]['id']} refusée : {res.get('reason')}")
-    return kept, tried, curves, False
+            log(f"  fenêtre {feats[0]['id']} {res.get('reason')}")
+    return kept, tried, False
+
+
+def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline, log,
+                 extend=True, max_positions=None, fine_only=False, n_cand=None, seen=None):
+    """Fenêtres d'une séquence réparties sur sa longueur : jusqu'à `target` retenues. `deadline` : échéance en `time.time()` (commune à tous
+    les processus). Si toutes les candidates sont épuisées avec moins de `target` retenues, une grille `SEQ_EXTEND_FACTOR` fois plus fine
+    est essayée (au plus `n_cand` positions de plus : le volume ne dépasse jamais `SEQ_EXTEND_FACTOR` fois le volume de base).
+    Rend (résultats retenus, essais, fenêtres en courbe gardées, interrompue, étendue).
+    `extend` faux : pas d'extension. `max_positions` : au plus ce nombre de positions parcourues par grille. `fine_only` : seulement les positions
+    nouvelles de la grille fine (la grille de base a déjà été parcourue, avec `n_cand` positions et l'ensemble `seen` des fenêtres déjà vues)."""
+    length, idx, cum = sequence_length(items)
+    n_cand = n_cand or candidate_count(length, target)
+    kept = []
+    seen = set() if seen is None else seen
+    state = {"tried": 0, "curves": 0}  # curves : fenêtres en courbe gardées (observations seules, hors fiches)
+
+    def walk(order, n_grid):
+        """Essaie les positions `order` d'une grille de `n_grid` positions ; rend vrai si l'échéance est dépassée."""
+        for c in order[:max_positions]:
+            if len(kept) >= target:
+                break
+            if time.time() > deadline:
+                return True
+            at = bisect.bisect_left(cum, (c + 0.5) / n_grid * length)
+            pos = idx[min(at, len(idx) - 1)]
+            feats = None
+            for start in range(pos, min(len(items), pos + 40), 3):
+                feats = pick_window(items, start)
+                if feats:
+                    break
+            if not feats or feats[0]["id"] in seen:
+                continue
+            seen.add(feats[0]["id"])
+            res = _window_result(feats, args, geo, cache, profiles, store, log, keep_curve=state["curves"] < getattr(args, "courbes", 0))
+            if res is None:
+                continue
+            if res.get("courbe") is not None:
+                state["curves"] += 1
+                log(f"  fenêtre {feats[0]['id']} en courbe ({_fr(res['courbe'], 1)}°) : observations gardées")
+                continue
+            if res.get("reason", "").startswith("écartée"):
+                log(f"  fenêtre {feats[0]['id']} {res['reason']}")
+                continue
+            state["tried"] += 1
+            if res.get("ok"):
+                kept.append(res)
+            else:
+                log(f"  fenêtre {feats[0]['id']} refusée : {res.get('reason')}")
+        return False
+
+    if not fine_only and walk(candidate_order(n_cand, target), n_cand):
+        return kept, state["tried"], state["curves"], True, False
+    if len(kept) >= target or SEQ_EXTEND_FACTOR <= 1 or not (extend or fine_only):
+        return kept, state["tried"], state["curves"], False, False
+    n_fine = SEQ_EXTEND_FACTOR * n_cand
+    log(f"{cid} : {len(kept)} retenue(s) sur {target} visées, recherche étendue (×{SEQ_EXTEND_FACTOR})")
+    extra = candidate_order(n_fine, n_fine - n_cand)[:n_fine - n_cand]  # positions régulièrement espacées de la grille fine
+    interrupted = walk(extra, n_fine)
+    return kept, state["tried"], state["curves"], interrupted, True
 
 
 class SharedGeoRateLimiter(calage.GeoRateLimiter):
@@ -1561,6 +1647,9 @@ class SharedGeoRateLimiter(calage.GeoRateLimiter):
 _SHARED_GEO = None  # (verrou, instant) posé dans chaque processus travailleur par `_init_worker`
 
 
+CURVES_MORE_SEQUENCES = 2  # --courbes-seules --une-sequence : séquences de plus, au plus, si la plus longue a trop peu de courbes
+
+
 def _init_worker(lock, last):
     global _SHARED_GEO
     _SHARED_GEO = (lock, last)
@@ -1576,6 +1665,7 @@ def run_day(day, collections, args, profiles, deadline, geo=None):
     store = ResultStore(args.results_cache or Path(args.out) / "fenetres.jsonl")
     log = lambda m: print(m if m.startswith(day) else f"{day} {m}", file=sys.stderr, flush=True)
     seqs = []
+    loaded = []  # (collection, photos, longueur, fiche) des séquences exploitables
     for c in collections:
         items = cached_items(args.api, c["id"], cache)
         if len(items) < 10:
@@ -1585,15 +1675,204 @@ def run_day(day, collections, args, profiles, deadline, geo=None):
         if profile is None:
             log(f"{c['id']} : aucune fiche pour cette date, ignorée")
             continue
+        loaded.append((c, items, length, profile))
+
+    def record(c, items, length, profile, target, res, append=True, **extra):
+        kept, tried, curves, interrupted, extended = res
+        log(f"  {len(kept)} retenue(s) sur {tried} ajustée(s), {curves} en courbe gardée(s)")
+        rec = {"id": c["id"], "day": day, "start": str((items[0].get("properties") or {}).get("datetime") or day),
+                     "vehicle": profile["outline"], "photos": len(items), "length": length, "target": target, "windows": kept,
+                     "tried": tried, "curves": curves, "extended": extended, "interrupted": interrupted, "profile": profile,
+                     "fiche": (web_profils.pitch_of(profile)[0], float(profile.get("roll") or 0.0)), **extra}
+        if append:
+            seqs.append(rec)
+        return rec
+
+    if getattr(args, "courbes_seules", False):
+        # Pas de fiche, pas de compléments : seulement des fenêtres en courbe. Avec --une-sequence : la plus longue de chaque groupe (journée et
+        # véhicule), puis au plus CURVES_MORE_SEQUENCES suivantes si elle a moins de courbes exploitables que visé.
+        wanted = getattr(args, "courbes", 0)
+        groups = {}
+        for entry in loaded:
+            groups.setdefault(entry[3]["outline"] if getattr(args, "une_sequence", False) else entry[0]["id"], []).append(entry)
+        for key, group in groups.items():
+            group.sort(key=lambda e: -e[2])
+            if getattr(args, "une_sequence", False):
+                group = group[:1 + CURVES_MORE_SEQUENCES]
+            total = tried = 0
+            interrupted = False
+            used = []
+            for c, items, length, profile in group:
+                if total >= wanted or interrupted:
+                    break
+                got, essais, interrupted = run_curves(c["id"], items, wanted - total, args, geo, cache, profiles, store, deadline, log)
+                total, tried = total + got, tried + essais
+                used.append(c["id"])
+            c, items, length, profile = group[0]
+            seqs.append({"id": c["id"], "day": day, "vehicle": profile["outline"], "photos": len(items), "length": length, "target": wanted,
+                         "curves": total, "tried": tried, "interrupted": interrupted, "sequences": used})
+        if not seqs:
+            log("aucune séquence exploitable")
+        return seqs
+    if getattr(args, "une_sequence", False):
+        by_vehicle = {}
+        for entry in loaded:
+            by_vehicle.setdefault(entry[3]["outline"], []).append(entry)
+        for vehicle, group in by_vehicle.items():
+            group.sort(key=lambda e: -e[2])
+            first = group[0]
+            key = f"{day}|{vehicle}"
+            log(f"{day} {vehicle} : {len(group)} séquence(s), la plus longue {first[0]['id']} ({first[2]:.0f} m)")
+            _run_group(key, group, args, geo, cache, profiles, store, deadline, log, record)
+        if not seqs:
+            log("aucune séquence exploitable")
+        return seqs
+    for c, items, length, profile in loaded:
         target = windows_target(length)
         log(f"{day} {c['id']} : {len(items)} photos, {length:.0f} m, {target} fenêtres visées ({time.strftime('%H:%M:%S')})")
-        kept, tried, curves, interrupted = run_sequence(c["id"], items, target, args, geo, cache, profiles, store, deadline, log)
-        log(f"  {len(kept)} retenue(s) sur {tried} ajustée(s), {curves} en courbe gardée(s)")
-        seqs.append({"id": c["id"], "day": day, "start": str((items[0].get("properties") or {}).get("datetime") or day),
-                     "vehicle": profile["outline"], "photos": len(items), "length": length, "target": target, "windows": kept,
-                     "interrupted": interrupted, "profile": profile,
-                     "fiche": (web_profils.pitch_of(profile)[0], float(profile.get("roll") or 0.0))})
+        record(c, items, length, profile, target,
+               run_sequence(c["id"], items, target, args, geo, cache, profiles, store, deadline, log))
+    if not seqs:
+        log("aucune séquence exploitable")
     return seqs
+
+
+def _run_group(key, group, args, geo, cache, profiles, store, deadline, log, record):
+    """Avec `--une-sequence` : la plus longue séquence d'un groupe (journée et véhicule), puis au besoin les suivantes (cible : le manque), puis
+    la grille fine de la première, sans dépasser `SEQ_EXTEND_FACTOR` fois ses positions candidates au total. `group` : séquences triées par
+    longueur décroissante ; `record` enregistre le résultat d'une séquence et rend son dictionnaire."""
+    c, items, length, profile = group[0]
+    target0 = windows_target(length)
+    n_cand0 = candidate_count(length, target0)
+    budget = SEQ_EXTEND_FACTOR * n_cand0
+    log(f"{key} : {c['id']}, {len(items)} photos, {length:.0f} m, {target0} fenêtres visées ({time.strftime('%H:%M:%S')})")
+    seen0 = set()
+    res = run_sequence(c["id"], items, target0, args, geo, cache, profiles, store, deadline, log, extend=False, seen=seen0)
+    rec = record(c, items, length, profile, target0, res, groupe=key, complement=False)
+    total, used, interrupted = len(res[0]), n_cand0, res[3]
+    computed = 1
+    for c2, items2, length2, profile2 in group[1:]:
+        missing, left = target0 - total, budget - used
+        if missing <= 0 or left <= 0 or interrupted:
+            break
+        log(f"{key} : {c2['id']} en complément, {missing} fenêtre(s) manquante(s), {left} position(s) au plus")
+        res2 = run_sequence(c2["id"], items2, missing, args, geo, cache, profiles, store, deadline, log,
+                            extend=False, max_positions=left)
+        # Même journée, même véhicule, donc même montage : les fenêtres du complément s'ajoutent à la première séquence (seule dans `seqs`),
+        # sinon un complément de moins de SEQ_MIN_WINDOWS fenêtres serait « insuffisant » et ses fenêtres perdues pour la fiche.
+        rec2 = record(c2, items2, length2, profile2, missing, res2, append=False)
+        rec["windows"] = rec["windows"] + rec2["windows"]
+        rec.update(tried=rec["tried"] + rec2["tried"], curves=rec["curves"] + rec2["curves"], interrupted=rec["interrupted"] or rec2["interrupted"])
+        rec.setdefault("complements", []).append(c2["id"])
+        total += len(res2[0])
+        computed += 1
+        used += min(left, candidate_count(length2, missing))
+        interrupted = res2[3]
+    missing, left = target0 - total, budget - used
+    if missing > 0 and left > 0 and not interrupted:
+        res3 = run_sequence(c["id"], items, missing, args, geo, cache, profiles, store, deadline, log,
+                            max_positions=left, fine_only=True, n_cand=n_cand0, seen=seen0)
+        # Plus de séquence de complément : les fenêtres de l'extension s'ajoutent à la première séquence.
+        rec["windows"] = rec["windows"] + res3[0]
+        rec.update(tried=rec["tried"] + res3[1], curves=rec["curves"] + res3[2], extended=True, interrupted=res3[3])
+    rec["autres"] = [e[0]["id"] for e in group[computed:]]  # non calculées : à refaire en fractionné si le groupe est insuffisant
+
+
+def _group_redo(members):
+    """Éléments à refaire des groupes (journée et véhicule) d'une passe `--une-sequence` : `members` : séquences calculées, groupées par `groupe`."""
+    out = []
+    for group in members.values():
+        first = next(s for s in group if not s["complement"])
+        comps = list(first.get("complements") or [])  # fenêtres déjà fusionnées dans la première séquence (`_run_group`)
+        kept = sum(len(s["windows"]) for s in group)
+        interrupted = any(s.get("interrupted") for s in group)
+        extended = any(s.get("extended") for s in group)
+        if interrupted:
+            reason = f"interrompue (échéance), {kept} retenue(s) sur {first['target']} visées"
+        elif kept < first["target"]:
+            more = f", avec {len(comps)} séquence{'s' if len(comps) > 1 else ''} de complément" if comps else ""
+            more += f", volume ×{SEQ_EXTEND_FACTOR} atteint" if extended or comps else ""
+            reason = f"trop peu de fenêtres retenues ({kept} sur {first['target']}{more})"
+        else:
+            continue
+        out.append({"day": first["day"], "vehicle": first["vehicle"], "id": first["id"], "complements": comps,
+                    "target": first["target"], "kept": kept, "tried": sum(s.get("tried", 0) for s in group), "extended": extended,
+                    "interrupted": interrupted, "raison": reason, "autres_sequences": list(first.get("autres") or [])})
+    return out
+
+
+def sequences_to_redo(seqs, days):
+    """À refaire en fractionné. Sans `--une-sequence` : les séquences qui ont moins de fenêtres retenues que visées (même après l'extension) ou
+    qui ont été interrompues. Avec (séquences à clé `groupe`) : les groupes journée et véhicule dont le total retenu est inférieur à la cible de
+    leur première séquence, ou dont une séquence a été interrompue. Dans les deux cas, les journées sans aucune séquence exploitable (`id` None).
+    `seqs` : dictionnaires de `run_day` ; `days` : journées demandées."""
+    out = []
+    members = {}
+    for s in seqs:
+        if "groupe" in s:
+            members.setdefault(s["groupe"], []).append(s)
+            continue
+        kept = len(s["windows"])
+        if s.get("interrupted"):
+            reason = f"interrompue (échéance), {kept} retenue(s) sur {s['target']} visées"
+        elif kept < s["target"]:
+            after = f", après extension ×{SEQ_EXTEND_FACTOR}" if s.get("extended") else ""
+            reason = f"trop peu de fenêtres retenues ({kept} sur {s['target']}{after})"
+        else:
+            continue
+        out.append({"day": s["day"], "id": s["id"], "vehicle": s["vehicle"], "photos": s["photos"], "length": s["length"], "target": s["target"],
+                    "kept": kept, "tried": s.get("tried", 0), "extended": bool(s.get("extended")), "interrupted": bool(s.get("interrupted")),
+                    "raison": reason})
+    out += _group_redo(members)
+    done = {s["day"] for s in seqs}
+    for day in dict.fromkeys(days):
+        if day not in done:
+            out.append({"day": day, "id": None, "vehicle": None, "photos": 0, "length": 0.0, "target": 0, "kept": 0, "tried": 0,
+                        "extended": False, "interrupted": False, "raison": "aucune séquence exploitable"})
+    return out
+
+
+def redo_markdown(redo):
+    """Section « À refaire en fractionné » de sortie.md."""
+    lines = ["\n## À refaire en fractionné\n"]
+    if not redo:
+        return "\n".join(lines + ["Aucune."]) + "\n"
+    lines += [f"- {r['day']} {(r.get('vehicle') + ' ') if r.get('vehicle') and 'complements' in r else ''}{r['id'] or '(journée entière)'} : {r['raison']}"
+              + (f" ; autres séquences du groupe : {', '.join(r['autres_sequences'])}" if r.get("autres_sequences") else "") for r in redo]
+    return "\n".join(lines) + "\n"
+
+
+def curves_to_redo(seqs, days, wanted):
+    """Séquences (ou groupes) d'une passe `--courbes-seules` qui ont moins de `wanted` courbes gardées, et journées sans séquence exploitable."""
+    out = []
+    for s in seqs:
+        if s["interrupted"]:
+            reason = f"interrompue (échéance), {s['curves']} courbe(s) sur {wanted} visées"
+        elif s["curves"] < wanted:
+            reason = f"peu de courbes exploitables ({s['curves']} sur {wanted})"
+        else:
+            continue
+        out.append({"day": s["day"], "id": s["id"], "vehicle": s["vehicle"], "kept": s["curves"], "target": wanted, "raison": reason})
+    done = {s["day"] for s in seqs}
+    out += [{"day": d, "id": None, "vehicle": None, "kept": 0, "target": wanted, "raison": "aucune séquence exploitable"}
+            for d in dict.fromkeys(days) if d not in done]
+    return out
+
+
+def _curves_report(seqs, days, args, out):
+    """Fin d'une passe `--courbes-seules` : sortie.md (courbes gardées par journée et par véhicule) et a-refaire.json ; ni fiche proposée ni
+    propositions-sequences.json."""
+    wanted = getattr(args, "courbes", 0)
+    redo = curves_to_redo(seqs, days, wanted)
+    lines = ["# Fenêtres en courbe (--courbes-seules)", "", f"Visées : {wanted} par séquence ; observations dans le cache, jamais retenues pour une fiche.", "",
+             "| Journée | Véhicule | Séquence | Courbes gardées | Essayées |", "|---|---|---|---|---|"]
+    lines += [f"| {s['day']} | {s['vehicle']} | {s['id']} | {s['curves']} | {s['tried']} |" for s in seqs]
+    lines += ["", "## Peu de courbes", ""] + ([f"- {r['day']} {r['id'] or '(journée entière)'} : {r['raison']}" for r in redo] or ["Aucune."])
+    text = "\n".join(lines) + "\n"
+    (out / "a-refaire.json").write_text(json.dumps({"version": 1, "sequences": redo}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out / "sortie.md").write_text(text, encoding="utf-8")
+    print(text)
+    return 0
 
 
 def by_sequence(args, profiles):
@@ -1614,6 +1893,9 @@ def by_sequence(args, profiles):
             futures = [pool.submit(run_day, day, by_date.get(day) or [], args, profiles, deadline) for day in days]
             per_day = [f.result() for f in futures]  # dans l'ordre de --day
     seqs = [s for day_seqs in per_day for s in day_seqs]
+    if getattr(args, "courbes_seules", False):
+        return _curves_report(seqs, days, args, out)
+    redo = sequences_to_redo(seqs, days)
     seqs, groups = assess_sequences(seqs)
     heights = vehicle_heights(seqs)
     proposals = proposed_profiles(groups, heights, profiles, seqs)
@@ -1624,7 +1906,8 @@ def by_sequence(args, profiles):
             found = web_profils.profile_of(item, list(profiles) + proposals)
             if found is None or found["id"] != p["id"]:
                 problems.append(f"{p['id']} : la séquence {sid} ne retrouve pas sa fiche")
-    text = report_markdown(seqs, groups, heights, proposals, problems, args.day, _quality(args))
+    text = report_markdown(seqs, groups, heights, proposals, problems, args.day, _quality(args)) + redo_markdown(redo)
+    (out / "a-refaire.json").write_text(json.dumps({"version": 1, "sequences": redo}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / "sortie.md").write_text(text, encoding="utf-8")
     (out / "propositions-sequences.json").write_text(json.dumps({"version": 1, "profiles": proposals}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(text)
@@ -1750,8 +2033,12 @@ def parse_args(argv=None):
     p.add_argument("--bande", action="store_true", help="HD recadrée sur la bande utile : image HD découpée par jpegtran (seul le recadré est gardé), à défaut les tuiles de la bande")
     p.add_argument("--free-height", action="store_true", help="Hauteur de caméra libre (sinon celle de la fiche)")
     p.add_argument("--refit", action="store_true", help="Avec --by-sequence : réajuste depuis les observations en cache (<cache>/obs) au lieu des images")
+    p.add_argument("--une-sequence", action="store_true", dest="une_sequence",
+                   help="Avec --by-sequence : une seule séquence par journée et par véhicule, la plus longue ; complétée au besoin par les suivantes, volume au plus ×2")
     p.add_argument("--courbes", type=int, default=6, metavar="N",
                    help="Avec --by-sequence : fenêtres en courbe gardées par séquence (observations seules, hors fiches ; 0 : aucune)")
+    p.add_argument("--courbes-seules", action="store_true", dest="courbes_seules",
+                   help="Avec --by-sequence : seulement des fenêtres en courbe (jusqu'à --courbes par séquence), pour l'étude des virages ; aucune fiche")
     p.add_argument("--residus-azimut", action="store_true",
                    help="Écarts au sol par azimut relatif au cap et par véhicule, depuis <cache>/obs (--out ; --day filtre par jour) : residus-azimut.md et .png")
     p.add_argument("--cache", default=str(DEFAULT_CACHE))
