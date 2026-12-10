@@ -64,9 +64,10 @@ Auteur : Cédric COCHART.
 - BD TOPO : sert à qualifier les voies (nature, importance, numéro, chaussées séparées, ponts, PR), jamais à caler
   la position de la vue du dessus ni à fonder un calcul sur `largeur_de_chaussee` (médiane 2 m d'erreur mesurée).
   Un repli sur elle se présente comme une hypothèse.
-- Références du banc (`tools/banc-bords.py`) : estimations de l'auteur sur la photo ou en vue du dessus, pas des
-  mesures de terrain. Dire « référence estimée », jamais « vrai bord » ni « fait foi » ; garder une marge de 0,1 à
-  0,4 m avant de conclure qu'un calcul est faux ; ne pas régler un seuil sur ces seules références.
+- Références de bords (relevés de l'auteur ; ancien banc `tools/banc-bords.py`, retiré le 28/11/2026) : estimations
+  de l'auteur sur la photo ou en vue du dessus, pas des mesures de terrain. Dire « référence estimée », jamais « vrai
+  bord » ni « fait foi » ; garder une marge de 0,1 à 0,4 m avant de conclure qu'un calcul est faux ; ne pas régler un
+  seuil sur ces seules références.
 - Documentation générale : pas de noms de lieux, d'organismes ni de marque de caméra, mais les noms des véhicules
   (Renault Clio 5 blanche, Captur bleu, Captur bicolore) restent : tout le calage est par véhicule.
 
@@ -106,6 +107,9 @@ Du plus rapide au plus long ; s'arrêter au premier niveau qui suffit.
 - Chrome : celui du paquet Fedora, profil temporaire, dans un scope limité en mémoire ; n'arrêter que ce Chrome-là,
   jamais tous les Chrome par nom (détails : `docs/DEVELOPPEMENT.md`).
 - Retirer les essais qui ne servent plus.
+- Règle absolue (10/12/2026) : toujours au moins 3 Go libres sur le disque du cache (`/home`), sinon la session de
+  l'auteur plante. Vérifier `df` avant tout téléchargement ou écriture de masse (photos, tuiles, compactage) ; s'arrêter
+  sous ce seuil.
 
 ## Priorité du dépôt
 

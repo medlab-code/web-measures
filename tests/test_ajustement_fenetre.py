@@ -3,6 +3,7 @@
 """Tests sans réseau de tools/ajustement_fenetre.py (ticket #77) : panoramas synthétiques d'une route bombée, à montage connu."""
 
 import importlib.util
+import io
 import math
 import sys
 import unittest
@@ -10,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py"))
@@ -415,12 +417,137 @@ class SequenceProfileTest(unittest.TestCase):
         self.assertIn(sid, text)
         self.assertIn("aucun problème", text)
 
+    def test_raw_cache_refit(self):
+        """Observations brutes : sauvegarde, relecture, réajustement sans images donnent le même résultat que l'ajustement d'origine."""
+        import tempfile
+        sc = scene()
+        res = aj.fit_window(sc.photos, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES, keep_raw=True)
+        raw = res.pop("raw")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "obs" / "obs-x-hd.npz"
+            aj.save_raw(path, raw, {"jour": "2025-06-24", "vehicule": "captur-bleu", "depart": (0.0, 0.0, CAMERA_HEIGHT)})
+            back = aj.load_raw(path)
+        self.assertEqual(back["jour"], "2025-06-24")
+        self.assertEqual(back["vehicule"], "captur-bleu")
+        again = aj.refit_window(back)
+        for key in ("pitch", "roll", "height"):
+            self.assertAlmostEqual(again[key], res[key], delta=1e-6)
+        self.assertEqual(again["ok"], res["ok"])
+        self.assertEqual(again["reason"], res["reason"])
+
+    def test_raw_cache_plane_terrain(self):
+        res = aj.fit_window(scene().photos, aj.PlaneTerrain(0.0), pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES, keep_raw=True)
+        again = aj.refit_window(res["raw"])
+        self.assertAlmostEqual(again["pitch"], res["pitch"], delta=1e-6)
+
+    def test_bin_residuals(self):
+        az = [-175.0, -172.0, 5.0, 185.0]
+        rows = aj.bin_residuals(az, [0.03, 0.01, 0.0, 0.02], [0.0, 0.0, 0.04, 0.0], ["a", "a", "a", "b"])
+        by = {(r["vehicle"], r["lo"]): r for r in rows}
+        first = by[("a", -180.0)]
+        self.assertEqual(first["n"], 2)
+        self.assertAlmostEqual(first["radial"], 2.0)
+        self.assertAlmostEqual(by[("a", 0.0)]["tangential"], 4.0)
+        self.assertAlmostEqual(by[("b", -180.0)]["abs"], 2.0)  # 185° revient à -175°
+
+
     def test_result_store_roundtrip(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "f.jsonl"
             aj.ResultStore(path).put("a|hd|libre", {"ok": True, "pitch": np.float64(0.3), "dist": (1.0, 2.0)})
             self.assertEqual(aj.ResultStore(path).get("a|hd|libre")["pitch"], 0.3)
+
+
+class BandeTests(unittest.TestCase):
+    """Chargement de la seule bande utile d'un panorama HD (tuiles) : lignes, rangées de tuiles, garde-fou, assemblage."""
+
+    def test_band_rows_contains_rows_of_limits(self):
+        h = 6144
+        first, last = aj.band_rows(h)
+        for el in (aj.EL_MAX, aj.VEHICLE_ELEVATION):
+            v = (0.5 - el / 180.0) * h - 0.5
+            self.assertGreaterEqual(math.floor(v) - aj.BAND_MARGIN_PX, first)
+            self.assertLessEqual(math.floor(v) + 1 + aj.BAND_MARGIN_PX, last)
+        self.assertEqual((first, last), (3171, 3893))
+        self.assertEqual(aj.band_rows(10, margin_px=50), (0, 9))  # bornée à l'image
+
+    def test_band_tile_rows(self):
+        self.assertEqual(aj.band_tile_rows(768, aj.band_rows(6144), 8), (4, 5))
+        self.assertEqual(aj.band_tile_rows(768, (0, 6143), 8), (0, 7))
+
+    def test_out_of_band_points_are_nan(self):
+        """Sans lecture hors bande : une image dont les lignes hors bande sont à 0 et marquées hors bande donne les mêmes observations
+        et le même ajustement que l'image entière ; sans marque, ces lignes seraient lues comme du noir."""
+        sc = scene()
+        rows = aj.band_rows(HEIGHT)
+        cut = []
+        for p in sc.photos:
+            img = p["image"].copy()
+            img[:rows[0]] = 0
+            img[rows[1] + 1:] = 0
+            cut.append({**p, "image": img, "rows": rows})
+        rig_full, rig_cut = (aj.Rig(ph, sc.terrain) for ph in (sc.photos, cut))
+        for rig in (rig_full, rig_cut):
+            rig.pitch, rig.roll, rig.height = 0.0, 0.0, CAMERA_HEIGHT
+        a, b = (aj.collect_observations(r, res=VIEW_RES) for r in (rig_full, rig_cut))
+        self.assertGreater(len(a["i"]), 100)
+        for key in a:
+            np.testing.assert_array_equal(a[key], b[key])
+        full = aj.fit_window(sc.photos, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES)
+        part = aj.fit_window(cut, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES)
+        for key in ("pitch", "roll", "n_obs", "rms"):
+            self.assertEqual(full[key], part[key])
+        # le garde-fou : un point de la bande valide est lu, un point juste hors bande rend NaN
+        rig = aj.Rig(cut, sc.terrain)
+        el_in = 90.0 - (0.5 * (rows[0] + rows[1]) + 0.5) / HEIGHT * 180.0
+        el_out = 90.0 - (rows[1] + 3.5) / HEIGHT * 180.0
+        az = np.array([10.0])
+        self.assertTrue(np.isfinite(rig.sample(0, az, np.array([el_in]))).all())
+        self.assertTrue(np.isnan(rig.sample(0, az, np.array([el_out]))).all())
+
+    def test_assemble_band_with_fake_downloader(self):
+        grid = {"template": "http://t/{TileCol}_{TileRow}.jpg", "cols": 3, "rows": 4, "tile_w": 8, "tile_h": 6}
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            c, r = (int(x) for x in url.rsplit("/", 1)[1][:-4].split("_"))
+            buf = io.BytesIO()
+            Image.fromarray(np.full((6, 8), 10 * r + c + 1, dtype=np.uint8)).save(buf, "PNG")
+            return buf.getvalue()
+
+        img = aj.assemble_band(grid, (1, 2), fetch)
+        self.assertEqual(img.shape, (24, 24))
+        self.assertEqual(len(asked), 6)
+        self.assertEqual(int(img[6, 0]), 11)
+        self.assertEqual(int(img[17, 23]), 23)
+        self.assertEqual(int(img[:6].max()), 0)
+        self.assertEqual(int(img[18:].max()), 0)
+
+    def test_band_tile_span_and_cropped_jpeg(self):
+        import tempfile
+        grid = {"cols": 16, "rows": 8, "tile_w": 768, "tile_h": 768}
+        self.assertEqual(aj.band_tile_span(grid, 6144), (3072, 4607))
+        feat = {"id": "u-1"}
+        with tempfile.TemporaryDirectory() as d:
+            band = np.arange(1536 * 8, dtype=np.uint32).reshape(1536, 8) % 251
+            Image.fromarray(band.astype(np.uint8)).save(Path(d) / "img-u-1-bande-3072-4607-6144.jpg", quality=100)
+            img, rows = aj.load_image_band(feat, d)
+            self.assertEqual((img.shape, rows), ((6144, 8), (3072, 4607)))
+            self.assertEqual(int(img[:3072].max()), 0)
+            self.assertGreater(int(img[3072:4608].max()), 0)
+            # bande recadrée trop étroite pour band_rows : ignorée
+            Image.fromarray(band[:100].astype(np.uint8)).save(Path(d) / "img-u-2-bande-3300-3399-6144.jpg")
+            self.assertIsNone(aj._cropped_band({"id": "u-2"}, d))
+
+    def test_tile_grid_and_fallback(self):
+        feat = {"properties": {"tiles:tile_matrix_sets": {"geovisio": {"tileMatrix": [
+            {"matrixHeight": 8, "matrixWidth": 16, "tileHeight": 768.0, "tileWidth": 768.0}]}}},
+            "asset_templates": {"tiles": {"href": "http://t/{TileCol}_{TileRow}.jpg"}}}
+        grid = aj.tile_grid(feat)
+        self.assertEqual((grid["cols"], grid["rows"], grid["tile_w"], grid["tile_h"]), (16, 8, 768, 768))
+        self.assertIsNone(aj.tile_grid({"properties": {}}))
 
 
 if __name__ == "__main__":

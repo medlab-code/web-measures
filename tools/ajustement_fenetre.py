@@ -38,7 +38,7 @@ entre dans le modèle : il est donc rendu tel quel, sans conversion supplémenta
 positif = caméra penchée vers l'avant (cœur et fiche concordent).
 
 Exemples :
-    python3 tools/ajustement_fenetre.py --day 2025-06-24 --windows 8 [--sd] [--free-height]
+    python3 tools/ajustement_fenetre.py --day 2025-06-24 --windows 8 [--sd | --bande] [--free-height]
     python3 tools/ajustement_fenetre.py --photos UUID [UUID…]
     python3 tools/ajustement_fenetre.py --by-sequence --day 2025-06-24 [--day 2025-07-10 …] --out DOSSIER
 
@@ -57,6 +57,7 @@ l'erreur de la moyenne (écart-type entre fenêtres / √n). Sortie : `sortie.md
 
 import argparse
 import bisect
+import concurrent.futures
 import datetime
 import hashlib
 import importlib.util
@@ -65,8 +66,10 @@ import itertools
 import json
 import math
 import os
+import shutil
 import statistics
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -99,6 +102,10 @@ VIEW_RANGE = (4.0, 15.0)  # m : distance au sol à chacune des deux caméras
 VIEW_HALF_WIDTH = 6.0  # m : couloir de la vue du dessus
 VIEW_RES = 0.03  # m : maille de la vue du dessus
 VEHICLE_ELEVATION = -24.0  # degrés : sous cette élévation, le véhicule (OUTLINES) peut cacher le sol
+EL_MAX = -3.0  # degrés : au-dessus de cette élévation, ce n'est plus le sol proche (seule la bande EL_MAX à VEHICLE_ELEVATION est lue)
+BAND_MARGIN_PX = 2  # lignes ajoutées de part et d'autre de la bande (interpolation bilinéaire et sécurité)
+TILE_WORKERS = 8  # téléchargements de tuiles en parallèle (au plus)
+MIN_FREE_BYTES = 3 * 1024 ** 3  # règle de l'auteur : toujours au moins 3 Go libres sur le disque du cache (sinon sa session plante)
 BLOCK, SEARCH, BLOCK_STEP = 1.44, 1.2, 0.6  # m : bloc, recherche de part et d'autre, pas des blocs (48, 40 et 20 px à 3 cm)
 MIN_NCC = 0.4
 ROUND_TRIP_PX = 2.0
@@ -367,11 +374,21 @@ class Rig:
         return (az + 180.0) % 360.0 - 180.0, np.degrees(np.arcsin(np.clip(v[:, 2], -1, 1)))
 
     def sample(self, k, az, el):
-        img = self.photos[k]["image"]
+        """Niveau de gris de la photo k dans la direction (az, el) ; NaN hors de l'image et, si la photo ne porte qu'une bande de lignes
+        (`photo["rows"]` = (première, dernière) ligne valides, incluses), pour tout point dont une des deux lignes de l'interpolation bilinéaire
+        sort de la bande : jamais lu comme du noir."""
+        photo = self.photos[k]
+        img = photo["image"]
         h, w = img.shape
         u = (az / 360.0 + 0.5) % 1.0 * w - 0.5
         v = (0.5 - el / 180.0) * h - 0.5
-        return _bilinear(img, u, v)
+        out = _bilinear(img, u, v)
+        rows = photo.get("rows")
+        if rows is not None:
+            with np.errstate(invalid="ignore"):
+                y0 = np.floor(v)
+                out = np.where((y0 >= rows[0]) & (y0 + 1 <= rows[1]), out, np.nan)
+        return out
 
 
 def _ground_points(rig, e, n):
@@ -410,8 +427,8 @@ def collect_observations(rig, res=VIEW_RES):
             r_j = np.hypot(pts[:, 0] - rig.x[j], pts[:, 1] - rig.y[j])
             pa = rig.sample(i, az_i, el_i)
             pb = rig.sample(j, az_j, el_j)
-            vis_a = np.isfinite(pts[:, 2]) & (el_i > VEHICLE_ELEVATION) & (el_i < -3) & np.isfinite(pa)
-            vis_b = np.isfinite(pts[:, 2]) & (el_j > VEHICLE_ELEVATION) & (el_j < -3) & np.isfinite(pb)
+            vis_a = np.isfinite(pts[:, 2]) & (el_i > VEHICLE_ELEVATION) & (el_i < EL_MAX) & np.isfinite(pa)
+            vis_b = np.isfinite(pts[:, 2]) & (el_j > VEHICLE_ELEVATION) & (el_j < EL_MAX) & np.isfinite(pb)
             zone = (vis_a & vis_b & (r_i >= VIEW_RANGE[0]) & (r_i <= VIEW_RANGE[1]) & (r_j >= VIEW_RANGE[0]) & (r_j <= VIEW_RANGE[1])
                     & (np.abs(gc.ravel()) <= VIEW_HALF_WIDTH))
             shape = (ny, nx)
@@ -499,8 +516,8 @@ class Problem:
         inc[1:] = x[self.n_global:].reshape(-1, 3)
         return pitch, roll, height, inc
 
-    def residuals(self, x):
-        """(écarts horizontaux des observations (n, 2) en m, pseudo-observations de l'a priori normalisées)."""
+    def ends(self, x):
+        """((points au sol vus de la photo i, de la photo j) chacun (n, 2) en m, tangage, roulis, hauteur, incréments par photo)."""
         rig, obs = self.rig, self.obs
         pitch, roll, height, inc = self._state(x)
         mats = np.stack([rig.matrix(k, pitch, roll, rig.psi[k] + inc[k, 2]) for k in range(rig.n)])
@@ -511,6 +528,12 @@ class Problem:
             r = _direction(obs["az_" + side], obs["el_" + side], rig.psi[idx] + inc[idx, 2])
             world = np.einsum("nba,nb->na", mats[idx], r)
             ends.append(_intersect(cam[idx], world, rig.terrain)[:, :2])
+        return ends, pitch, roll, height, inc
+
+    def residuals(self, x):
+        """(écarts horizontaux des observations (n, 2) en m, pseudo-observations de l'a priori normalisées)."""
+        rig = self.rig
+        ends, pitch, roll, height, inc = self.ends(x)
         diff = ends[0] - ends[1]
         prior = []
         for k in range(1, rig.n):
@@ -604,24 +627,49 @@ def solve(rig, obs, free_height=False, max_iter=10):
 
 
 def fit_window(photos, terrain, pitch=0.0, roll=0.0, height=1.95, free_height=False, rounds=2, roll_share=calibration.LIDAR_ROLL_SHARE,
-               res=VIEW_RES, log=None):
+               res=VIEW_RES, log=None, keep_raw=False):
     """Ajuste le tangage et le roulis du montage (convention des profils) sur une fenêtre de `photos` (voir `Rig`) posées sur `terrain`,
     à partir du montage `pitch`, `roll` et de la hauteur `height` (m) de départ. `rounds` : ajustements successifs, les correspondances
     étant refaites avec les paramètres du précédent. Rend {pitch, roll, height, sigma_pitch, sigma_roll, n_obs, rms, spread (m), dist
-    (min, max), ahead, behind, corrections (par photo : dE, dN, dcap), ok, reason}."""
+    (min, max), ahead, behind, corrections (par photo : dE, dN, dcap), ok, reason}. Avec `keep_raw`, ajoute `raw` : observations du dernier
+    tour et état de départ de son ajustement (voir `_raw_state`), pour `refit_window`."""
     rig = Rig(photos, terrain, pitch, roll, height, roll_share, use_slopes=not isinstance(terrain, PlaneTerrain))
     if not rig.usable():
         return {"ok": False, "reason": "terrain LiDAR HD incomplet sous les photos", "n_obs": 0}
-    out, obs = {}, {}
+    out, obs, start = {}, {}, None
     for r in range(rounds):
         obs = collect_observations(rig, res)
         if len(obs["i"]) == 0:
             return {"ok": False, "reason": "aucune correspondance", "n_obs": 0}
+        if keep_raw:
+            start = _raw_state(rig, free_height)
         out = solve(rig, obs, free_height)
         if log:
             log(f"tour {r + 1} : {out['n_obs']} observations, tangage {out.get('pitch', float('nan')):+.3f}°, roulis {out.get('roll', float('nan')):+.3f}°")
         if out["n_obs"] == 0:
             return {"ok": False, "reason": "aucune correspondance exploitable", "n_obs": 0}
+    _assess(out, obs, rig)
+    if keep_raw:
+        out["raw"] = {**start, **{"obs_" + k: np.array(v) for k, v in obs.items()}}
+    return out
+
+
+def _raw_state(rig, free_height):
+    """État du `rig` (avant un ajustement) et terrain, en tableaux et scalaires sérialisables : de quoi refaire cet ajustement sans images."""
+    st = {"pitch": rig.pitch, "roll": rig.roll, "height": rig.height, "x": rig.x.copy(), "y": rig.y.copy(), "psi": rig.psi.copy(),
+          "given_x": rig.given_x.copy(), "given_y": rig.given_y.copy(), "given_psi": rig.given_psi.copy(), "roll_share": rig.roll_share,
+          "use_slopes": not isinstance(rig.terrain, PlaneTerrain),
+          "free_height": bool(free_height), "ids": np.array([p["id"] for p in rig.photos])}
+    terrain = rig.terrain
+    if isinstance(terrain, PlaneTerrain):
+        st.update({"terrain_kind": "plane", "terrain_z0": terrain.z0})
+    else:
+        st.update({"terrain_kind": "grid", "terrain_x0": terrain.x0, "terrain_y0": terrain.y0, "terrain_step": terrain.step, "terrain_z": terrain.z.copy()})
+    return st
+
+
+def _assess(out, obs, rig):
+    """Contrôles d'acceptation d'une fenêtre ajustée : complète `out` (spread, dist, ahead, behind, corrections, ok, only_rms, reason)."""
     dist = obs["dist"]
     t = obs["t"]
     ahead, behind = int((t > 1.0).sum()), int((t < -1.0).sum())
@@ -646,10 +694,75 @@ def fit_window(photos, terrain, pitch=0.0, roll=0.0, height=1.95, free_height=Fa
     out["ok"] = not reasons
     out["only_rms"] = len(reasons) == 1 and reasons[0].startswith("écart robuste")
     out["reason"] = "; ".join(reasons)
-    return out
+
+
+# --- Observations brutes en cache (réajustement sans images ni réseau) --------------------------------------------------------------------
+
+OBS_KEYS = ("i", "j", "az_i", "el_i", "az_j", "el_j", "t", "dist", "ncc")
+
+
+def save_raw(path, raw, extra=None):
+    """Écrit `raw` (de `fit_window(keep_raw=True)`) en npz compressé. `extra` : jour, véhicule (None permis), départ (pitch0, roll0, height0)."""
+    extra = extra or {}
+    data = dict(raw)
+    data["jour"] = np.array(str(extra.get("jour") or ""))
+    data["vehicule"] = np.array(str(extra.get("vehicule") or ""))
+    data["depart"] = np.array(extra.get("depart") or (np.nan, np.nan, np.nan), dtype=np.float64)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("wb") as fh:
+        np.savez_compressed(fh, **data)
+    tmp.replace(path)
+
+
+def load_raw(path):
+    """Relit un npz de `save_raw` : dictionnaire de tableaux, les scalaires (0-d) redevenant des scalaires Python."""
+    with np.load(path, allow_pickle=False) as z:
+        return {k: (z[k].item() if z[k].ndim == 0 else z[k]) for k in z.files}
+
+
+def _refit(raw, free_height=None, height=None):
+    """Cœur de `refit_window` : rend (résultat, rig, observations filtrées)."""
+    if raw["terrain_kind"] == "plane":
+        terrain = PlaneTerrain(raw["terrain_z0"])
+    else:
+        terrain = Terrain(raw["terrain_x0"], raw["terrain_y0"], raw["terrain_step"], raw["terrain_z"])
+    photos = [{"id": str(pid), "x": float(x), "y": float(y), "heading": float(h), "image": None}
+              for pid, x, y, h in zip(raw["ids"], raw["given_x"], raw["given_y"], raw["given_psi"])]
+    rig = Rig(photos, terrain, raw["pitch"], raw["roll"], raw["height"] if height is None else height, raw["roll_share"], use_slopes=bool(raw["use_slopes"]))
+    rig.x, rig.y, rig.psi = np.array(raw["x"], dtype=np.float64), np.array(raw["y"], dtype=np.float64), np.array(raw["psi"], dtype=np.float64)
+    obs = {k: np.array(raw["obs_" + k]) for k in OBS_KEYS}
+    free = bool(raw["free_height"]) if free_height is None else bool(free_height)
+    out = solve(rig, obs, free)
+    if out["n_obs"] == 0:
+        return {"ok": False, "reason": "aucune correspondance exploitable", "n_obs": 0}, rig, obs
+    _assess(out, obs, rig)
+    return out, rig, obs
+
+
+def refit_window(raw, free_height=None, height=None):
+    """Refait l'ajustement final d'une fenêtre depuis ses observations en cache (`load_raw`), sans images : mêmes clés que `fit_window`.
+    `free_height` : hauteur libre (défaut : celle de l'ajustement d'origine) ; `height` : hauteur de départ (défaut : celle sauvegardée)."""
+    return _refit(raw, free_height, height)[0]
 
 
 # --- Données réelles --------------------------------------------------------------------------------------------------------------------
+
+class DisquePlein(RuntimeError):
+    """Moins de MIN_FREE_BYTES libres sur le disque du cache : arrêt avant d'écrire."""
+
+
+def ensure_free_space(path, needed=0):
+    """Lève DisquePlein si écrire `needed` octets sous `path` laisserait moins de MIN_FREE_BYTES libres sur son disque."""
+    p = Path(path)
+    while not p.exists():
+        p = p.parent
+    free = shutil.disk_usage(p).free
+    if free - needed < MIN_FREE_BYTES:
+        raise DisquePlein(f"disque du cache presque plein ({free / 1024 ** 3:.1f} Go libres, il en faut au moins "
+                          f"{MIN_FREE_BYTES / 1024 ** 3:.0f}) : arrêt avant d'écrire {p}")
+
 
 def _cache_path(cache, name):
     p = Path(cache)
@@ -675,8 +788,128 @@ def load_image(feat, quality, cache):
         href = ((feat.get("assets") or {}).get(quality) or {}).get("href")
         if not href:
             return None
-        path.write_bytes(calage._fetch_bytes(href, timeout=90))
+        data = calage._fetch_bytes(href, timeout=90)
+        ensure_free_space(path, len(data))
+        path.write_bytes(data)
     return np.asarray(Image.open(io.BytesIO(path.read_bytes())).convert("L"))
+
+
+def band_rows(height, el_hi=EL_MAX, el_lo=VEHICLE_ELEVATION, margin_px=BAND_MARGIN_PX):
+    """(première ligne, dernière ligne), incluses, des lignes d'un panorama de `height` lignes que `Rig.sample` peut lire pour des élévations
+    de `el_lo` à `el_hi` (degrés) : v = (0,5 - el/180) h - 0,5, lignes floor(v) et floor(v) + 1 (bilinéaire), élargies de `margin_px`
+    et bornées à l'image."""
+    v_hi = (0.5 - el_hi / 180.0) * height - 0.5  # ligne la plus haute (élévation la plus haute)
+    v_lo = (0.5 - el_lo / 180.0) * height - 0.5
+    first = math.floor(v_hi) - margin_px
+    last = math.floor(v_lo) + 1 + margin_px
+    return max(0, first), min(height - 1, last)
+
+
+def band_tile_rows(tile_height, rows, matrix_height):
+    """(première, dernière) rangée de tuiles, incluses, qui couvrent les lignes `rows` = (première, dernière) d'une image."""
+    first = max(0, int(rows[0] // tile_height))
+    last = min(matrix_height - 1, int(rows[1] // tile_height))
+    return first, last
+
+
+def tile_grid(feat):
+    """Grille de tuiles HD d'une fiche STAC : {"template", "cols", "rows", "tile_w", "tile_h"}, ou None si la fiche n'en porte pas."""
+    props = feat.get("properties") or {}
+    try:
+        matrix = props["tiles:tile_matrix_sets"]["geovisio"]["tileMatrix"][0]
+        template = feat["asset_templates"]["tiles"]["href"]
+        grid = {"template": template, "cols": int(matrix["matrixWidth"]), "rows": int(matrix["matrixHeight"]),
+                "tile_w": int(matrix["tileWidth"]), "tile_h": int(matrix["tileHeight"])}
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    return grid if grid["cols"] > 0 and grid["rows"] > 0 and grid["tile_w"] > 0 and grid["tile_h"] > 0 else None
+
+
+def assemble_band(grid, tile_rows, fetch):
+    """Image en niveaux de gris (uint8) de la taille de l'image HD entière dont seules les rangées de tuiles `tile_rows` (première, dernière)
+    sont remplies (0 ailleurs). `fetch(url)` rend les octets d'une tuile ; téléchargements en parallèle (TILE_WORKERS au plus)."""
+    img = np.zeros((grid["rows"] * grid["tile_h"], grid["cols"] * grid["tile_w"]), dtype=np.uint8)
+    jobs = [(c, r) for r in range(tile_rows[0], tile_rows[1] + 1) for c in range(grid["cols"])]
+
+    def one(job):
+        c, r = job
+        url = grid["template"].replace("{TileCol}", str(c)).replace("{TileRow}", str(r))
+        return job, np.asarray(Image.open(io.BytesIO(fetch(url))).convert("L"))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(TILE_WORKERS, len(jobs))) as pool:
+        for (c, r), tile in pool.map(one, jobs):
+            th, tw = tile.shape
+            y, x = r * grid["tile_h"], c * grid["tile_w"]
+            img[y:y + th, x:x + tw] = tile[:grid["tile_h"], :grid["tile_w"]]
+    return img
+
+
+def band_tile_span(feat_or_grid, image_height):
+    """(première, dernière) ligne, incluses, des rangées de tuiles entières qui couvrent `band_rows(image_height)` : la bande stockée en
+    cache (tuiles ou HD recadrée par jpegtran). `feat_or_grid` : fiche STAC ou grille de `tile_grid`. None sans grille."""
+    grid = feat_or_grid if "tile_h" in feat_or_grid else tile_grid(feat_or_grid)
+    if grid is None:
+        return None
+    tile_h = image_height // grid["rows"]
+    first, last = band_tile_rows(tile_h, band_rows(image_height), grid["rows"])
+    return first * tile_h, (last + 1) * tile_h - 1
+
+
+def _cropped_band(feat, cache):
+    """(image, lignes) lue dans un JPEG HD recadré <cache>/img-<UUID>-bande-<r0>-<r1>-<H>.jpg qui couvre `band_rows(H)`, sinon None."""
+    for path in sorted(Path(cache).glob(f"img-{feat['id']}-bande-*-*-*.jpg")):
+        try:
+            r0, r1, height = (int(v) for v in path.stem.rsplit("-bande-", 1)[1].split("-"))
+        except ValueError:
+            continue
+        need = band_rows(height)
+        if r0 > need[0] or r1 < need[1]:
+            continue
+        band = np.asarray(Image.open(io.BytesIO(path.read_bytes())).convert("L"))
+        if band.shape[0] != r1 - r0 + 1:
+            continue
+        img = np.zeros((height, band.shape[1]), dtype=np.uint8)
+        img[r0:r1 + 1] = band
+        return img, (r0, r1)
+    return None
+
+
+def load_image_band(feat, cache):
+    """(image, lignes valides) d'une photo STAC pour la qualité « bande » : image de la taille de l'HD entière dont seules les lignes
+    de `rows` = (première, dernière) (rangées de tuiles entières, `band_tile_span`) sont remplies (0 ailleurs : voir `Rig.sample`).
+    Dans l'ordre : 1) JPEG HD recadré du cache (`_cropped_band`) ; 2) HD entière du cache, découpée ; 3) téléchargement des tuiles de la
+    bande (octets JPEG gardés dans <cache>/tuiles/, sans recompression). Sans grille de tuiles dans la fiche : HD entière (toutes les
+    lignes). Rend (None, None) si la photo n'a pas d'image."""
+    found = _cropped_band(feat, cache)
+    if found:
+        return found
+    grid = tile_grid(feat)
+    if grid is None:
+        img = load_image(feat, "hd", cache)
+        return (None, None) if img is None else (img, (0, img.shape[0] - 1))
+    height = grid["rows"] * grid["tile_h"]
+    rows = band_tile_span(grid, height)
+    tile_rows = (rows[0] // grid["tile_h"], rows[1] // grid["tile_h"])
+    full = _cache_path(cache, f"img-{feat['id']}-hd.jpg")
+    if full.exists():
+        whole = np.asarray(Image.open(io.BytesIO(full.read_bytes())).convert("L"))
+        img = np.zeros_like(whole)
+        img[rows[0]:rows[1] + 1] = whole[rows[0]:rows[1] + 1]
+        return img, rows
+    folder = _cache_path(cache, "tuiles")
+
+    def fetch(url):
+        name = folder / f"{feat['id']}-{url.rsplit('/', 1)[1]}"
+        if name.exists():
+            return name.read_bytes()
+        data = calage._fetch_bytes(url, timeout=90)
+        ensure_free_space(folder, len(data))
+        tmp = name.with_name(name.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, name)
+        return data
+
+    return assemble_band(grid, tile_rows, fetch), rows
 
 
 def load_terrain(positions, origin, geo, cache):
@@ -730,6 +963,11 @@ def pick_window(items, start):
     return kept
 
 
+def raw_path(cache, first_id, quality):
+    """Fichier des observations brutes d'une fenêtre : <cache>/obs/obs-<UUID de la première photo>-<qualité>.npz."""
+    return Path(cache) / "obs" / f"obs-{first_id}-{quality}.npz"
+
+
 def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None, no_filter=False):
     """Ajuste une fenêtre de photos STAC (`feats`) : terrain, images, profil de départ, `fit_window`. Rend (résultat, ligne de contexte)."""
     first = calage._lonlat(feats[0])
@@ -754,10 +992,13 @@ def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None,
     terrain = load_terrain(pos, origin, geo, cache)
     photos = []
     for f, (x, y) in zip(feats, pos):
-        img = load_image(f, quality, cache)
+        if quality == "bande":
+            img, rows = load_image_band(f, cache)
+        else:
+            img, rows = load_image(f, quality, cache), None
         if img is None:
             return {"ok": False, "reason": "image absente", "n_obs": 0}, None
-        photos.append({"id": f["id"], "x": x, "y": y, "heading": metadata.item_heading(f), "image": img})
+        photos.append({"id": f["id"], "x": x, "y": y, "heading": metadata.item_heading(f), "image": img, "rows": rows})
     profile = web_profils.profile_of(feats[0], profiles)
     pitch0, _ = web_profils.pitch_of(profile)
     roll0 = float((profile or {}).get("roll") or 0.0)
@@ -769,7 +1010,11 @@ def run_window(feats, api, quality, free_height, geo, cache, profiles, log=None,
                 return {"ok": False, "reason": f"écartée : pente en long > {MAX_SLOPE_PCT:g} %".replace(".", ","), "n_obs": 0}, None
             if abs(100.0 * math.tan(math.radians(sl[1]))) > MAX_CROSS_PCT:
                 return {"ok": False, "reason": f"écartée : dévers > {MAX_CROSS_PCT:g} %".replace(".", ","), "n_obs": 0}, None
-    res = fit_window(photos, terrain, pitch0, roll0, height0, free_height, log=log)
+    res = fit_window(photos, terrain, pitch0, roll0, height0, free_height, log=log, keep_raw=True)
+    raw = res.pop("raw", None)
+    if raw is not None:  # observations brutes en cache : `refit_window` et `--residus-azimut` s'en servent
+        save_raw(raw_path(cache, feats[0]["id"], quality), raw, {"jour": str((feats[0].get("properties") or {}).get("datetime") or "")[:10],
+                                                                 "vehicule": (profile or {}).get("outline"), "depart": (pitch0, roll0, height0)})
     res["start"] = {"pitch": pitch0, "roll": roll0, "height": height0}
     return res, profile
 
@@ -1154,11 +1399,19 @@ def run_sequence(cid, items, target, args, geo, cache, profiles, store, deadline
         if not feats or feats[0]["id"] in seen:
             continue
         seen.add(feats[0]["id"])
-        key = f"{feats[0]['id']}|{'sd' if args.sd else 'hd'}|libre"
+        quality = _quality(args)
+        key = f"{feats[0]['id']}|{quality}|libre"
+        npz = raw_path(cache, feats[0]["id"], quality)
+        refit = getattr(args, "refit", False) and npz.exists()
+        if refit:
+            key += "|refit"
         res = store.get(key)
-        if res is None:
+        if res is None and refit:
+            res = refit_window(load_raw(npz), free_height=True)
+            store.put(key, res)
+        elif res is None:
             try:
-                res, _ = run_window(feats, args.api, "sd" if args.sd else "hd", True, geo, cache, profiles)
+                res, _ = run_window(feats, args.api, quality, True, geo, cache, profiles)
             except Exception as exc:  # noqa: BLE001
                 log(f"  fenêtre {feats[0]['id']} : {type(exc).__name__} : {exc}")
                 continue
@@ -1213,11 +1466,114 @@ def by_sequence(args, profiles):
             found = web_profils.profile_of(item, list(profiles) + proposals)
             if found is None or found["id"] != p["id"]:
                 problems.append(f"{p['id']} : la séquence {sid} ne retrouve pas sa fiche")
-    text = report_markdown(seqs, groups, heights, proposals, problems, args.day, "sd" if args.sd else "hd")
+    text = report_markdown(seqs, groups, heights, proposals, problems, args.day, _quality(args))
     (out / "sortie.md").write_text(text, encoding="utf-8")
     (out / "propositions-sequences.json").write_text(json.dumps({"version": 1, "profiles": proposals}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(text)
     return 0
+
+
+# --- Diagnostic : écarts au sol selon l'azimut dans le panorama ------------------------------------------------------------------------
+
+AZIMUT_PAS = 10.0  # degrés
+
+
+def bin_residuals(az, radial, tangential, vehicles, step=AZIMUT_PAS):
+    """Regroupe des écarts par véhicule et par tranche d'azimut relatif au cap (de -180 à 180°, `step` degrés). Entrées : tableaux de même
+    longueur (azimut en °, écarts radial et tangentiel en m, véhicule). Rend une liste de {vehicle, lo, hi, n, abs, radial, tangential}
+    triée par véhicule puis azimut : médiane de |d| (norme), médianes signées, en cm."""
+    az = (np.asarray(az, dtype=np.float64) + 180.0) % 360.0 - 180.0
+    radial, tangential = np.asarray(radial, dtype=np.float64), np.asarray(tangential, dtype=np.float64)
+    vehicles = np.asarray(vehicles)
+    cell = np.minimum(np.floor((az + 180.0) / step).astype(np.int64), round(360.0 / step) - 1)
+    rows = []
+    for veh in sorted(set(vehicles.tolist())):
+        for c in sorted(set(cell[vehicles == veh].tolist())):
+            sel = (vehicles == veh) & (cell == c)
+            rows.append({"vehicle": veh, "lo": -180.0 + c * step, "hi": -180.0 + (c + 1) * step, "n": int(sel.sum()),
+                         "abs": 100.0 * float(np.median(np.hypot(radial[sel], tangential[sel]))),
+                         "radial": 100.0 * float(np.median(radial[sel])), "tangential": 100.0 * float(np.median(tangential[sel]))})
+    return rows
+
+
+def window_residuals(raw):
+    """Écarts au sol par observation d'une fenêtre à son état final (refit) : (azimut i, azimut j, radial, tangentiel), en ° et en m.
+    Radial : composante de (point vu de i - point vu de j) le long de la direction caméra i -> point au sol ; tangentiel : à 90° à gauche."""
+    out, rig, obs = _refit(raw)
+    if out["n_obs"] == 0:
+        return None
+    prob = Problem(rig, obs, bool(raw["free_height"]))
+    ends = prob.ends(prob.x0)[0]
+    diff = ends[0] - ends[1]
+    idx = obs["i"].astype(np.int64)
+    ray = ends[0] - np.stack([rig.x[idx], rig.y[idx]], axis=1)
+    ray = ray / np.maximum(np.linalg.norm(ray, axis=1, keepdims=True), 1e-12)
+    radial = np.sum(diff * ray, axis=1)
+    tangential = diff[:, 1] * ray[:, 0] - diff[:, 0] * ray[:, 1]
+    ok = np.isfinite(radial) & np.isfinite(tangential)
+    return obs["az_i"][ok], obs["az_j"][ok], radial[ok], tangential[ok]
+
+
+def _residus_table(title, rows):
+    lines = [f"### {title}", "", r"| Véhicule | Azimut (°) | n | médiane de \|d\| (cm) | radial (cm) | tangentiel (cm) |", "|---|---|---|---|---|---|"]
+    for r in rows:
+        lines.append(f"| {r['vehicle']} | {r['lo']:+.0f} à {r['hi']:+.0f} | {r['n']} | {_fr(r['abs'], 1)} | {_fr(r['radial'], 1, True)} | {_fr(r['tangential'], 1, True)} |")
+    return "\n".join(lines)
+
+
+def residus_azimut(args):
+    """Passe `--residus-azimut` : réajuste les fenêtres de <cache>/obs et écrit residus-azimut.md et residus-azimut.png dans `args.out`."""
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    days = set(args.day or [])
+    parts = {"i": ([], [], [], []), "j": ([], [], [], [])}  # azimut, radial, tangentiel, véhicule
+    windows = 0
+    for path in sorted((Path(args.cache) / "obs").glob("obs-*.npz")):
+        raw = load_raw(path)
+        if days and raw.get("jour") not in days:
+            continue
+        res = window_residuals(raw)
+        if res is None:
+            continue
+        az_i, az_j, radial, tangential = res
+        veh = np.full(len(radial), raw.get("vehicule") or "inconnu", dtype=object)
+        for side, az in (("i", az_i), ("j", az_j)):
+            for lst, arr in zip(parts[side], (az, radial, tangential, veh)):
+                lst.append(arr)
+        windows += 1
+    if not windows:
+        print("Aucune observation en cache (lancer d'abord une passe --by-sequence)", file=sys.stderr)
+        return 1
+    tables = {side: bin_residuals(*[np.concatenate(lst) for lst in parts[side]]) for side in parts}
+    text = [f"## Écarts au sol selon l'azimut dans le panorama ({windows} fenêtres)", "",
+            ("Écart = point au sol vu de la photo i - point vu de la photo j, à l'état final de chaque fenêtre ; radial le long de la direction "
+             "caméra i -> point, tangentiel à 90° à gauche. Azimut relatif au cap (0° = devant), tranches de 10°."), "",
+            _residus_table("Azimut dans la photo i", tables["i"]), "", _residus_table("Azimut dans la photo j", tables["j"]), ""]
+    (out / "residus-azimut.md").write_text("\n".join(text), encoding="utf-8")
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, axes = plt.subplots(2, 3, figsize=(16, 8), sharex=True)
+    for row, side in enumerate(("i", "j")):
+        for col, (key, label) in enumerate((("abs", "médiane de |d| (cm)"), ("radial", "radial (cm)"), ("tangential", "tangentiel (cm)"))):
+            ax = axes[row][col]
+            for veh in sorted({r["vehicle"] for r in tables[side]}):
+                rows = [r for r in tables[side] if r["vehicle"] == veh]
+                ax.plot([(r["lo"] + r["hi"]) / 2 for r in rows], [r[key] for r in rows], marker="o", ms=3, label=veh)
+            ax.set_title(f"photo {side} : {label}")
+            ax.set_xlabel("azimut relatif au cap (°)")
+            ax.grid(alpha=0.3)
+    axes[0][0].legend()
+    fig.tight_layout()
+    fig.savefig(out / "residus-azimut.png", dpi=110)
+    plt.close(fig)
+    print("\n".join(text))
+    return 0
+
+
+def _quality(args):
+    """Qualité d'image demandée : « sd », « bande » (tuiles de la bande utile de l'HD) ou « hd »."""
+    return "sd" if args.sd else "bande" if getattr(args, "bande", False) else "hd"
 
 
 def parse_args(argv=None):
@@ -1232,7 +1588,11 @@ def parse_args(argv=None):
     p.add_argument("--windows", type=int, default=8, help="Nombre de fenêtres de la journée")
     p.add_argument("--photos", nargs="+", metavar="UUID", help="Une fenêtre autour de ces photos")
     p.add_argument("--sd", action="store_true", help="Images SD au lieu de HD")
+    p.add_argument("--bande", action="store_true", help="HD en tuiles : seules les rangées de tuiles de la bande utile sont téléchargées")
     p.add_argument("--free-height", action="store_true", help="Hauteur de caméra libre (sinon celle de la fiche)")
+    p.add_argument("--refit", action="store_true", help="Avec --by-sequence : réajuste depuis les observations en cache (<cache>/obs) au lieu des images")
+    p.add_argument("--residus-azimut", action="store_true",
+                   help="Écarts au sol par azimut relatif au cap et par véhicule, depuis <cache>/obs (--out ; --day filtre par jour) : residus-azimut.md et .png")
     p.add_argument("--cache", default=str(DEFAULT_CACHE))
     return p.parse_args(argv)
 
@@ -1264,11 +1624,16 @@ def photos_window(api, ids, cache):
 
 def main(argv=None):
     args = parse_args(argv)
-    quality = "sd" if args.sd else "hd"
+    quality = _quality(args)
     profiles = web_profils.load_profiles()
     geo = calage.GeoRateLimiter()
     cache = Path(args.cache)
     results, lines, details = [], [], []
+    if args.residus_azimut:
+        if not args.out:
+            print("--residus-azimut demande --out", file=sys.stderr)
+            return 2
+        return residus_azimut(args)
     if args.by_sequence:
         if not args.day or not args.out:
             print("--by-sequence demande --day (une ou plusieurs fois) et --out", file=sys.stderr)

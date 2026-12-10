@@ -70,7 +70,7 @@ def render_top(rig, k, res=RES, along=ALONG, half=HALF_WIDTH):
     az, el = rig.look(k, pts)
     r = np.hypot(pts[:, 0] - rig.x[k], pts[:, 1] - rig.y[k])
     pix = rig.sample(k, az, el)
-    valid = (np.isfinite(pts[:, 2]) & np.isfinite(pix) & (el > aj.VEHICLE_ELEVATION) & (el < -3)
+    valid = (np.isfinite(pts[:, 2]) & np.isfinite(pix) & (el > aj.VEHICLE_ELEVATION) & (el < aj.EL_MAX)
              & (r >= aj.VIEW_RANGE[0]) & (r <= aj.VIEW_RANGE[1]))
     img = np.where(valid, pix, np.nan).reshape(ga.shape)
     return img, valid.reshape(ga.shape)
@@ -182,11 +182,11 @@ def load_photo(api, uuid, cache, geo, profiles):
     pos = [triangulation.local(*calage._lonlat(f), *origin) for f in near]
     terrain = aj.load_terrain(pos, origin, geo, cache)
     here = near.index(next(f for f in near if f["id"] == uuid))
-    img = aj.load_image(feat, "hd", cache)
+    img, rows = aj.load_image_band(feat, cache)  # bande utile seule (recadré du cache, HD découpée ou tuiles) : Rig.sample garde le reste invisible
     heading = metadata.item_heading(feat)
     if img is None or heading is None:
         return None
-    photo = {"id": uuid, "x": pos[here][0], "y": pos[here][1], "heading": heading, "image": img}
+    photo = {"id": uuid, "x": pos[here][0], "y": pos[here][1], "heading": heading, "image": img, "rows": rows}
     return feat, photo, terrain, web_profils.profile_of(feat, profiles)
 
 
