@@ -16,7 +16,7 @@ import { echec } from "./erreurs.js";
 import {
   JOIN_REACH, LINE_REACH, MAX_HEIGHT, MIN_HEIGHT, MIN_NCC,
   REACH, SIZE, boxBlur,
-  median, orthoShift, parallax,
+  linesPitch, median, orthoShift, parallax,
   roadHeading,
 } from "./dessus-cv.js";
 import {
@@ -125,10 +125,9 @@ const Dessus = (() => {
     }
     return z;
   }
-  // Grilles brutes déjà lues (promesses), par position et portée : la même lecture sert la vue (±REACH), le diagnostic du relief
-  // (±WIDE_REACH, qui contient la vue : même maille, même centre) et l'activation de « Largeur dans la visionneuse »
+  // Grilles brutes déjà lues (promesses), par position et portée : la même lecture sert la vue (±REACH), le tangage sur les
+  // lignes (±LINES_WIDE, qui contient la vue : même maille, même centre) et l'activation de « Largeur dans la visionneuse »
   // (prefetch). Indépendante de l'annulation d'une vue : une lecture lancée n'est pas perdue. Huit au plus.
-  const WIDE_REACH = 25;  // m : portée de la grille lue d'un coup (contient la vue ±REACH et le diagnostic du relief)
   const grids = new Map();
   function readGrid(pose, reach) {
     const key = `${pose.lon.toFixed(7)},${pose.lat.toFixed(7)},${reach}`;
@@ -142,9 +141,9 @@ const Dessus = (() => {
 
   /** Altitudes LiDAR HD du maillage (lignes du sud au nord, colonnes d'ouest en est), lissées, ou null s'il en manque une ;
    * exception si le service ne répond pas. across : portée du lissage en travers (voir smoothTerrain). Extraites de la grille
-   * de ±WIDE_REACH m (readGrid), une seule lecture pour toutes les portées. */
+   * de ±LINES_WIDE m (readGrid), une seule lecture pour toutes les portées. */
   async function readTerrain(pose, signal, reach = REACH, across = TERRAIN_SMOOTH_ACROSS) {
-    const big = Math.max(reach, WIDE_REACH), all = await readGrid(pose, big);
+    const big = Math.max(reach, LINES_WIDE), all = await readGrid(pose, big);
     if (signal?.aborted) throw signal.reason ?? new DOMException("Annulé", "AbortError");
     const n = 2 * big / STEP + 1, m = 2 * reach / STEP + 1, off = (big - reach) / STEP, z = [];
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) z.push(all[(j + off) * n + i + off]);
@@ -158,7 +157,7 @@ const Dessus = (() => {
 
   /** Diagnostic du relief LiDAR HD autour de la photo (grille brute en mémoire, voir readGrid) ; exception si le service ne répond pas. */
   async function readRelief(pose) {
-    const big = Math.max(REACH, WIDE_REACH), all = await readGrid(pose, big);
+    const big = Math.max(REACH, LINES_WIDE), all = await readGrid(pose, big);
     const n = 2 * big / STEP + 1, m = 2 * REACH / STEP + 1, off = (big - REACH) / STEP, z = [];
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) z.push(all[(j + off) * n + i + off]);
     return diagnoseRelief(z, m, pose.heading, underDeck(pose, m, REACH));
@@ -651,20 +650,8 @@ const Dessus = (() => {
    * photo (pose.pitch_default, py/web_profils.py), 0 sans profil. Valeur de départ de la réglette quand aucun tangage n'est lu : un
    * tangage lu (raccords, lignes) ou réglé à la main le remplace, il ne s'y ajoute jamais (les deux sont absolus, relatifs à la route). */
   const pitchDefaultOf = (pose) => pose?.pitch_default ?? DEFAULT_PITCH;
-  /** Vrai si la séquence de la photo a une fiche (profil de campagne, pose.profile) : sa pente et son tangage priment sur le tangage lu sur
-   * les raccords et sur le modèle LiDAR. */
-  const hasSheet = (pose) => Boolean(pose?.profile);
-  /** Tangage par les raccords (rang 5) : demandé par l'utilisateur (setSeamPitch), éteint par défaut ; plus jamais automatique. */
-  let seamPitchOn = false;
-  /** Réglage à la main en usage : tangage (réglette ou calage sur l'orthophoto) ou roulis ajouté ; prime sur tout (rang 1). */
-  const manualTilt = () => pitchManual || rollOffset !== DEFAULT_ROLL;
-  // pitchManual : tangage réglé à la main en usage (manualPitch : sa valeur, retenue par séquence) ; il prime sur tout (rang 1 de
-  // l'ordre unique, décision de l'auteur du 10/12/2026), comme le roulis ajouté (rollOffset) : voir manualTilt. pitchForced reste
-  // porteur de l'état « réglette touchée » (#dessus-tangage-force, caché, lu par les essais).
-  // Ordre unique des sources d'inclinaison, celui de Calibration.tilt (py/core/calibration.py) pour les mesures de la visionneuse :
-  // 1 réglage à la main (manualTilt), 2 verticales de la photo (verticalsOn, pose.up), 3 fiche de la séquence (pose.profile) avec la pente
-  // et le dévers LiDAR sous la photo (groundUp), 4 modèle LiDAR sans fiche (pose.up, mêmes réserves que les verticales : verticalsOn),
-  // 5 tangage lu sur les raccords SEULEMENT si demandé (seamPitchOn, setSeamPitch ; éteint par défaut), 6 route seule (groundUp).
+  // pitchManual : tangage réglé à la main en usage (manualPitch : sa valeur, retenue par séquence) ; il ne sert qu'en dernier,
+  // faute de tangage lu (autoPitch), sauf « Forcer le réglage à la main » (pitchForced, demande de l'auteur, 13/11/2026)
   let rollOffset = DEFAULT_ROLL, pitchOffset = DEFAULT_PITCH, pitchManual = false, manualPitch, pitchForced = false;
   const readSettings = () => {
     try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; }  // stockage absent ou illisible
@@ -700,26 +687,31 @@ const Dessus = (() => {
       ...(pitchForced ? { forced: true } : {}) };
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(all)); } catch { /* sans stockage : pour cette page seulement */ }
   }
-  /** Tangage lu sur les raccords de la photo : { pitch (degrés), text (barre d'état) } ou null. Seulement si l'utilisateur l'a demandé
-   * (seamPitchOn) et sans fiche de la séquence (hasSheet : la fiche prime) ; celui de la photo, sinon la médiane des raccords de la
-   * séquence. Plus de tangage lu sur les lignes de la route (retiré le 10/12/2026). */
+  /** Tangage lu pour la photo, du plus sûr au moins sûr : { pitch (degrés), text (barre d'état) } ou null. Avec « Véhicule
+   * masqué », celui de la photo lu sur ses raccords ; puis la médiane de la séquence lue sur les lignes (LINES_SEQUENCE photos
+   * au moins), celui de la photo lu sur ses lignes sur 25 m (pas sur 10 m : à plus de 1° deux fois) ; enfin, avec « Véhicule
+   * masqué », la médiane des raccords de la séquence. */
   function autoPitch(sequence, pic) {
-    if (!seamPitchOn || hasSheet(shown?.pose)) return null;
-    const own = photoPitch(sequence, pic), joined = sequencePitch(sequence), round = (v) => Math.round(v * 20) / 20;
+    const own = photoPitch(sequence, pic), lines = readLines()[sequence] || {};
+    const values = Object.values(lines).map((v) => v.p ?? v);
+    const joined = sequencePitch(sequence), round = (v) => Math.round(v * 20) / 20;
     if (own !== undefined) return { pitch: round(own), text: "lu sur les raccords de la photo" };
+    if (values.length >= LINES_SEQUENCE)
+      return { pitch: round(median(values)), text: `de la séquence, lu sur ses lignes (${values.length} photos)` };
+    if (lines[pic]?.wide) return { pitch: round(lines[pic].p), text: "lu sur les lignes de la photo (25 m)" };
     if (joined)
       return { pitch: joined.pitch, text: `de la séquence, lu sur les raccords (${joined.count} photo${joined.count > 1 ? "s" : ""})` };
     return null;
   }
-  /** Réglage retenu pour la séquence (ou par défaut ; tangage : réglé à la main, sinon celui de la fiche (pitchDefaultOf, 0 sans fiche),
-   * sinon lu sur les raccords s'ils sont demandés (autoPitch)), curseurs compris. */
+  /** Réglage retenu pour la séquence (ou par défaut ; tangage : forcé à la main, sinon lu (autoPitch), sinon réglé à la main,
+   * sinon celui du profil de campagne (pitchDefaultOf, 0 sans profil)), curseurs compris. */
   function applySettings(sequence, pic) {
     const kept = readSettings()[sequence], auto = autoPitch(sequence, pic);
     const inLimits = (v) => v === undefined ? v : Math.max(-ROLL_PITCH_LIMIT, Math.min(ROLL_PITCH_LIMIT, v));  // retenu avec d'anciennes bornes
     rollOffset = inLimits(kept?.rollDeg) ?? DEFAULT_ROLL;
     manualPitch = inLimits(kept?.pitch);
     pitchForced = Boolean(kept?.forced);
-    pitchManual = manualPitch !== undefined;
+    pitchManual = manualPitch !== undefined && (pitchForced || !auto);
     pitchOffset = pitchManual ? manualPitch : auto ? auto.pitch : pitchDefaultOf(shown?.pose);
     showRoll();
     showShare(null);  // dévers de la nouvelle photo : au retour de showImage
@@ -765,12 +757,78 @@ const Dessus = (() => {
   const readPitches = () => {
     try { return JSON.parse(localStorage.getItem(PITCHES_KEY)) || {}; } catch { return {}; }
   };
+  // Tangage lu sur les lignes et les bords de la route (linesPitch), absolu, par photo, gardé dans le navigateur ; lecture gardée
+  // si ses lignes extrêmes sont à LINES_SPREAD m au moins l'une de l'autre (D33 : lignes à 4,9 à 5,6 m, lectures de -0,7 à
+  // +2,2° d'une photo à l'autre ; A38, RD 1074 à 6,5 m et plus : à 0,2° près des raccords). Seule la médiane de la séquence
+  // sert, dès LINES_SEQUENCE photos : une photo seule s'est trompée de plus de 1° (RD 1074,
+  // 81049c82-2ea6-481f-b0d0-a6a1864e5ea0 : +1,3° pour +0,15° dans
+  // la séquence ; D33, 7969fd3b-8c81-4f88-880b-c333b76e3586 : +1,6°, lignes à 7,9 m).
+  const LINES_KEY = "web-measures/dessus-tangages-lignes", LINES_SPREAD = 6, LINES_SEQUENCE = 3, LINES_WIDE = 25;
+  const readLines = () => {
+    try { return JSON.parse(localStorage.getItem(LINES_KEY)) || {}; } catch { return {}; }
+  };
+  /** Tangage de la photo affichée lu sur ses lignes (vue par la route seulement), seulement faute de tangage lu sur ses
+   * raccords (raccords en échec, ou sans « Véhicule masqué » ; demande de l'auteur, 13/11/2026), retenu ; tangage lu refait
+   * (autoPitch) et vue refaite s'il change d'au moins PITCH_STEP (au plus PITCH_PASSES fois par photo). Lu sur ±LINES_WIDE m
+   * avec le terrain LiDAR HD de cette portée : 1,5 à 2 fois plus stable que sur 10 m (A38 : -0,36 ± 0,09° contre
+   * -0,50 ± 0,16°, raccords -0,3 à -0,4° ; RD 1074 : +0,15 ± 0,09° contre +0,17 ± 0,14° ; petite RD : +0,5 ± 0,37°, raccords
+   * +0,5°) ; sur sol plat au-delà de 15 m, décalé de +0,3 à +0,4° (pente lointaine). Sinon sur 10 m. */
+  async function learnLines() {
+    const mine = shown, [main] = readyLayers(), alone = { ...main, fix: null, bend: null };
+    if (onLidar(mine) && mine.wideTerrain === undefined) {  // terrain sur ±LINES_WIDE m lu d'abord (une fois par photo)
+      mine.wideTerrain = "reading";
+      readTerrain(mine.pose, abort.signal, LINES_WIDE, TERRAIN_SMOOTH)
+        .then((z) => z && smoothTerrain(z, mine.pose.heading, TERRAIN_SMOOTH)).catch(() => null).then((terrain) => {
+        if (shown !== mine) return;
+        mine.wideTerrain = terrain;
+        showImage();
+      });
+      return;
+    }
+    if (mine.wideTerrain === "reading" || mine.learningLines) return;
+    mine.learningLines = true;
+    mine.linesAt = pitchOffset;  // lecture faite avec ce tangage
+    let found = null, wideRead = false;
+    try {
+      if (Array.isArray(mine.wideTerrain)) {
+        const wide = readViewRaw(alone, mine.wideTerrain, main.pose, LINES_WIDE, 2048);
+        found = await runCv("linesPitch", { ...wide, heading: main.pose.heading, height: main.pose.height, far: LINES_WIDE },
+          [wide.rgba.buffer]);
+        if (shown !== mine) return;
+        wideRead = Boolean(found);
+      }
+      if (!found) {  // sans LiDAR, ou rien de lu sur 25 m (route sinueuse) : sur 10 m, avec le terrain de la vue
+        const v = readViewRaw(alone, mine.terrain, main.pose);
+        found = await runCv("linesPitch", { ...v, heading: main.pose.heading, height: main.pose.height, far: null },
+          [v.rgba.buffer]);
+        if (shown !== mine) return;
+      }
+    } finally {
+      mine.learningLines = false;
+    }
+    if (found && !flatOption && found.spread >= LINES_SPREAD && Math.abs(pitchOffset + found.pitch) <= PITCH_MAX) {
+      const all = readLines(), kept = all[mine.sequence] || {};
+      kept[mine.pic] = { p: Math.round((pitchOffset + found.pitch) * 100) / 100, wide: wideRead };  // wide : lu sur 25 m
+      const pics = Object.keys(kept);
+      if (pics.length > 60) delete kept[pics[0]];  // les plus anciennes d'abord
+      all[mine.sequence] = kept;
+      try { localStorage.setItem(LINES_KEY, JSON.stringify(all)); } catch { /* sans stockage : pour cette page seulement */ }
+    }
+    mine.linesFound = found;
+    const auto = pitchManual ? null : autoPitch(mine.sequence, mine.pic);
+    mine.linePasses = (mine.linePasses || 0) + 1;
+    if (auto && Math.abs(auto.pitch - pitchOffset) >= PITCH_STEP && mine.linePasses <= PITCH_PASSES) {
+      pitchOffset = auto.pitch;
+      showPitch();
+    }
+    return showImage();
+  }
   /** Tangage d'une photo lu sur ses propres raccords (degrés), ou undefined. */
   const photoPitch = (sequence, pic) => readPitches()[sequence]?.[pic];
   /** Tangage appliqué à une photo : réglé à la main, sinon celui de la photo affichée, sinon le sien (raccords), sinon celui
    * de la photo affichée. Pas la médiane de la séquence : elle compte la photo affichée, que chaque passe réenregistre ; les
    * voisines changeaient alors à chaque passe et les raccords repartaient sans fin (RD 1074, 09/11/2026). */
-  const pitchFor = (pic) => pitchManual || !seamPitchOn || !shown || hasSheet(shown.pose) || pic === shown.pic ? pitchOffset
+  const pitchFor = (pic) => pitchManual || !shown || pic === shown.pic ? pitchOffset
     : photoPitch(shown.sequence, pic) ?? pitchOffset;
   /** Tangage de la séquence lu sur les raccords : { pitch (degrés, au 0,05° près), count }, ou null. */
   function sequencePitch(sequence) {
@@ -782,7 +840,6 @@ const Dessus = (() => {
    * chaque raccord vaut e + 0,9 δ a / H (a : position de la voisine le long, devant positif ; e commun) : droite ajustée, une
    * voisine devant et une derrière au moins. Photos à deux pas (10 m) : signal double, lecture moins souvent manquée. */
   function learnPitch(main, pairs) {
-    if (!seamPitchOn || hasSheet(main.pose)) return false;  // seulement demandé, et sans fiche (la fiche prime : rang 3 devant le rang 5)
     const both = pairs.filter(({ r }) => r?.fix);  // recalages appliqués seulement
     if (both.length < 2 || !main.pose.groundTilt || !pairs.every(({ other }) => other.pose.groundTilt)) return false;
     const h = main.pose.heading * toRad, along = both.map(({ other }) => other.at[0] * Math.sin(h) + other.at[1] * Math.cos(h));
@@ -881,7 +938,7 @@ const Dessus = (() => {
     showImage();
   }
 
-  const busy = () => shown.estimating || shown.joining || shown.locating || shown.pose.pending
+  const busy = () => shown.estimating || shown.joining || shown.locating || shown.learningLines || shown.pose.pending
     || (withNeighbours() && (outlines.get(shown.sequence) === "reading" || shown.features === null || shown.loading.size > 0
       || shown.pose.neighbours.some((p) => p.pending)));
   /** Photos prêtes à dessiner, la principale d'abord (seule sans « Véhicule masqué »). */
@@ -906,37 +963,22 @@ const Dessus = (() => {
     }
     return false;
   }
-  /** Vrai s'il faut tenter le tangage léger sur les raccords (sans « Véhicule masqué ») : seulement si l'utilisateur l'a demandé
-   * (seamPitchOn), sans réglage à la main ni fiche de la séquence. */
-  const wantSeamPitch = (mine = shown) => Boolean(mine && seamPitchOn && !mine.silent && !withNeighbours() && !pitchManual && !hasSheet(mine.pose)
+  /** Vrai s'il faut tenter le tangage léger sur les raccords (sans « Véhicule masqué »). */
+  const wantSeamPitch = (mine = shown) => Boolean(mine && !mine.silent && !withNeighbours() && !pitchManual
     && !mine.seamPitchCached && mine.terrain && !(verticalsOn && (mine.pose.up || mine.pose.pending)));
-  /** Demande (on vrai) ou retire (faux, par défaut) le tangage lu sur les raccords, rang 5 de l'ordre unique (voir manualTilt) : plus jamais
-   * automatique depuis le 10/12/2026. L'interface de l'option viendra en phase 3 ; la vue est refaite si elle est posée. */
-  function setSeamPitch(on) {
-    if (seamPitchOn === Boolean(on)) return;
-    seamPitchOn = Boolean(on);
-    if (!shown) return;
-    shown.seamPitchKey = null;
-    shown.pitchPasses = 0;
-    shown.seamPitchCached = seamPitchOn && photoPitch(shown.sequence, shown.pic) !== undefined;
-    applySettings(shown.sequence, shown.pic);
-    if (shown.corners) redo("Tangage");
-  }
   /** Voisines et photos à deux pas déjà chargées pour le tangage léger sur les raccords. */
   const seamPeers = () => [...shown.pose.neighbours.filter((p) => !p.pending), ...(onLidar(shown) ? shown.pose.far || [] : [])]
     .filter((pose) => shown.panos.has(pose.pic)).map(layerOf);
   const seamPitchKey = () => JSON.stringify([rollOffset, verticalsOn, shown.pose.height, pitchOffset,
     seamPeers().map((l) => l.pose.pic)]);
   /** Incertitude (degrés) du tangage par défaut du profil de campagne (pose.pitch_default_sigma), seulement tant qu'il est celui en
-   * usage : sans réglage à la main (la fiche prime sur le tangage lu sur les raccords) ; 0 sinon. */
-  const pitchDefaultSigma = (pose) => (pose.pitch_default && !pitchManual ? pose.pitch_default_sigma ?? 0 : 0);
+   * usage : ni tangage lu, ni réglage à la main ; 0 sinon. */
+  const pitchDefaultSigma = (pose) => (pose.pitch_default && !pitchManual && !autoPitch(shown.sequence, shown.pic) ? pose.pitch_default_sigma ?? 0 : 0);
   /** Couche d'une photo (pose) dans la vue affichée : position, inclinaison (verticales, sinon route), hauteur, contour. */
   function layerOf(pose) {
     const at = toLocal(pose.lon, pose.lat, shown.pose), ground = onLidar(shown) ? GROUND_SIGMA : DECK_SIGMA;
-    // Ordre unique (voir manualTilt) : le réglage à la main prime sur les verticales de la photo (pose.up, avec « Calage par les verticales »),
-    // qui priment sur la route (fiche, tangage lu sur les raccords demandé, route seule) ; virage : véhicule penché ; verticales écartées :
-    // incertitude de la route
-    const leveled = (pose.up && verticalsOn && !manualTilt()) || !shown.terrain ? pose : {
+    // virage : véhicule penché ; verticales écartées : incertitude de la route
+    const leveled = (pose.up && verticalsOn) || !shown.terrain ? pose : {
       ...pose, groundTilt: true,
       up: groundUp(levelOf(shown.terrain), at, pose.heading, rollShareOf(pose), pitchFor(pose.pic), (pose.roll_defect || 0) + rollOffset),
       sigma: Math.hypot(pose.up ? ground : Math.min(pose.sigma, ground), LEAN * (shown.lateral || 0), pitchDefaultSigma(pose)),
@@ -1323,7 +1365,7 @@ const Dessus = (() => {
   function remember(view) {
     if (!view?.panos.has(view.pic)) return;  // photo et terrain pas encore lus
     lruSet(computed, view.pic, {
-      terrain: view.terrain,
+      terrain: view.terrain, wideTerrain: view.wideTerrain === "reading" ? undefined : view.wideTerrain,
       terrainFailed: view.terrainFailed, estimated: view.estimated && !view.estimating,
       joins: view.joins, joinText: view.joinText, seamPitchKey: view.seamPitchKey, shift: view.shift, calage: view.calage,
       located: view.located, locatedWith: view.locatedWith, placed: view.placed, lateral: view.lateral,
@@ -1390,9 +1432,8 @@ const Dessus = (() => {
     return [height, origin.label, parallax && !retained ? parallax : null, origin.rtk ? null : shown.pose.rtk_height ?? null];
   }
   /** Ce que la vue du dessus applique à la photo affichée, annoncé à la page (Dessus.onTilt, App.birdeye_tilt_set) pour que la
-   * droite de « Largeur dans la visionneuse » mesure comme elle : inclinaison tirée de la route (groundTilt) SEULEMENT si elle est réglée à la
-   * main (manual : tangage ou roulis réglés à la main, ou calage sur l'orthophoto ; rang 1 de Calibration.tilt) : sinon up absent, les
-   * mesures suivent leur propre ordre (verticales de la photo, fiche, modèle LiDAR, raccords demandés, route seule) ; hauteur de la couche
+   * droite de « Largeur dans la visionneuse » mesure comme elle : inclinaison tirée de la route (groundTilt ; avec les verticales
+   * de la photo, up absent : la droite lit les mêmes ; manual : tangage ou part du dévers réglés à la main), hauteur de la couche
    * (monture, parallaxe ou RTK : layerOf) et son incertitude, terrain lissé sous la caméra (maillage du LiDAR HD, en m depuis son
    * centre, lignes du sud au nord ; ref : sol sous la caméra, plan de la route) ; null sans rien de tout cela. Annoncé seulement si
    * cela a changé. */
@@ -1412,15 +1453,13 @@ const Dessus = (() => {
       sigma: Math.hypot(GROUND_SIGMA, LEAN * (shown.lateral || 0)),
     } : null;
     // Tangage lu sur les raccords de la photo (learnPitch : voisines devant et derrière recalées), tel que la vue l'applique : annoncé pour
-    // que les mesures le prennent aussi (rang 5 de Calibration.tilt, py/web_pose.py _seam_tilt) ; absent si le tangage par les raccords n'est pas
-    // demandé (seamPitchOn), si la séquence a une fiche, si réglé à la main, sans voisines ou sans lecture. Relatif à la route : la pente
-    // LiDAR HD s'y ajoute, comme dans groundUp.
-    const read = seamPitchOn && !pitchManual && !hasSheet(main) && terrain ? photoPitch(shown.sequence, main.pic) : undefined;
-    const manual = Boolean(main.groundTilt) && manualTilt();
+    // que les mesures le prennent aussi (rang 3 bis de Calibration.tilt, py/web_pose.py _seam_tilt) ; absent si réglé à la main, sans voisines
+    // ou sans lecture. Relatif à la route : la pente LiDAR HD s'y ajoute, comme dans groundUp.
+    const read = !pitchManual && terrain ? photoPitch(shown.sequence, main.pic) : undefined;
     const tilt = {
-      up: manual ? main.up : null, sigma: main.sigma, manual,
+      up: main.groundTilt ? main.up : null, sigma: main.sigma, manual: Boolean(main.groundTilt) && (pitchManual || rollOffset !== DEFAULT_ROLL),
       height: main.height, height_sigma: main.height_sigma, ground, flat: flatGround(shown.pose), route,
-      route_manual: manualTilt(),
+      route_manual: pitchManual || rollOffset !== DEFAULT_ROLL,
       pitch_read: read === undefined ? null : Math.round(read * 20) / 20,
     };
     const text = JSON.stringify(tilt);
@@ -1454,7 +1493,7 @@ const Dessus = (() => {
     manualPitch = mp;
     pitchForced = pf;
     const auto = autoPitch(shown.sequence, shown.pic);
-    pitchManual = manualPitch !== undefined;
+    pitchManual = manualPitch !== undefined && (pitchForced || !auto);
     pitchOffset = p !== undefined ? p : (pitchManual ? manualPitch : auto ? auto.pitch : pitchDefaultOf(shown.pose));
     showRoll();
     showPitch();
@@ -1482,6 +1521,7 @@ const Dessus = (() => {
     showShare(layers[0]);
     // roulis et tangage : seulement pour l'inclinaison tirée de la route (pas de verticales lues, terrain LiDAR)
     $("#dessus-devers").disabled = $("#dessus-tangage-force").disabled = !layers[0].pose.groundTilt;
+    // tangage lu : il prime
     $("#dessus-tangage").disabled = !layers[0].pose.groundTilt;  // jamais grisée sinon : elle montre la valeur en usage, la toucher passe à la main
     showHand();
     $("#dessus-verticales").disabled = !(pose.up && shown.terrain);  // verticales lues, route pour les remplacer
@@ -1518,19 +1558,24 @@ const Dessus = (() => {
     const place = onLidar(shown) ? "Terrain LiDAR HD" : `Sol supposé plat (${flat})`;
     const parallax = withNeighbours() ? shown.height : null;
     const auto = pitchManual ? null : autoPitch(shown.sequence, shown.pic);
-    // tangage lu sur les raccords : seulement s'il est demandé (wantSeamPitch)
+    // lignes : faute de tangage lu sur les raccords de la photo, une fois les raccords faits (ou impossibles)
     const seamPossible = wantSeamPitch() && (shown.features === null
       || hasAheadAndBehind(pose, [...pose.neighbours, ...(onLidar(shown) ? pose.far || [] : [])]));
     const seamBusy = seamPossible && (shown.features === null || shown.loading.size > 0);
     const seamPending = seamPossible && !seamBusy && !busy()
       && hasAheadAndBehind(pose, seamPeers().map((l) => l.pose)) && shown.seamPitchKey !== seamPitchKey();
+    const joinsDone = withNeighbours() ? (!busy() && (layers.length < 2 || shown.joins?.key === shown.joinKeyNow))
+      : (!seamBusy && !seamPending && !shown.joining);
+    const linesPending = !pitchManual && !pose.pending && layers[0].pose.groundTilt && joinsDone
+      && photoPitch(shown.sequence, shown.pic) === undefined
+      && shown.linesAt !== pitchOffset && (shown.linePasses || 0) <= PITCH_PASSES;
     // Message d'état : terrain, photos, inclinaison, hauteur de caméra, puis ce qui est encore en cours
     const tilt = pose.pending ? "inclinaison en calcul" : layers[0].pose.groundTilt ? roadTiltText(layers[0].pose, auto)
       : `${pose.up ? "inclinaison" : "sans inclinaison,"} ±${number(pose.sigma, 1)}°`;
     const others = shown.terrain || !withNeighbours() ? 0 : pose.neighbours.filter((p) => !p.up && !p.pending).length;
     // Contour et photos voisines seulement avec « Véhicule masqué » ; l'inclinaison de la photo passe avant les voisines (sans texte
     // dans le panneau : « inclinaison en calcul » y est déjà en tête)
-    const step = seamPending || seamBusy || (shown.joining && !withNeighbours()) ? "tangage"
+    const step = linesPending || shown.learningLines || seamPending || seamBusy || (shown.joining && !withNeighbours()) ? "tangage"
       : shown.estimating ? "hauteur" : shown.joining ? "raccords" : shown.locating ? "position"
       : withNeighbours() && outlines.get(shown.sequence) === "reading" ? "contour" : pose.pending ? "inclinaison"
       : withNeighbours() && busy() ? "voisines" : "";
@@ -1546,7 +1591,15 @@ const Dessus = (() => {
     }
     // étape de l'attente : ce qui est encore en cours, avec les libellés de la pastille (WAIT_STEPS)
     if (step) shown.attente?.etape(WAIT_STEPS[step]);
+    // Calage sans affichage : l'inclinaison de la première lecture des lignes suffit à « Largeur dans la visionneuse », qui affiche
+    // sa largeur sans attendre le raffinement du tangage (passes suivantes) ; la page est avertie encore à la fin (final)
+    if (linesPending && shown.silent && !shown.calage && (shown.linePasses || 0) >= 1 && !pose.pending
+      && (layers[0].pose.groundTilt || layers[0].pose.up)) {
+      shown.calage = { ok: true };
+      calageListener?.(shown.pic, true, false);
+    }
     if (seamPending) learnSeamPitch();
+    else if (linesPending) learnLines();
     else if (withPosition() && shown.located === undefined && !shown.locating && !pose.pending) locate();  // la principale suffit
     else if (!busy() && withNeighbours() && !shown.estimated) measureHeight();
     else if (!busy() && withNeighbours() && layers.length > 1 && shown.joins?.key !== shown.joinKeyNow) alignJoins();
@@ -1760,7 +1813,7 @@ const Dessus = (() => {
       || computed.has(photo.id)) return;
     dropPrefetch();
     const controller = new AbortController();
-    readGrid(pose, WIDE_REACH).catch(() => {});
+    readGrid(pose, LINES_WIDE).catch(() => {});
     const tiles = tilesOf(photo);
     const part = loadPano(tiles, maxTextureSize(), controller.signal);
     part.catch(() => {});
@@ -1904,13 +1957,13 @@ const Dessus = (() => {
   }
 
   return {
-    setup, update, prefetch, exportView, setSeamPitch, shownView: () => (shown?.corners ? { canvas: displayed, corners: shown.corners, drawn } : null), onTilt: (listener) => { tiltListener = listener; }, calibrated,
+    setup, update, prefetch, exportView, shownView: () => (shown?.corners ? { canvas: displayed, corners: shown.corners, drawn } : null), onTilt: (listener) => { tiltListener = listener; }, calibrated,
     onCalibrated: (listener) => { calageListener = listener; }, geotiff, addPoint, cancelStart, setMeasuring, frameCalage,
     hasStart: () => trace.length > 0, measuring: () => measuringOn, setTool, tool: () => tool,
     layersNow: () => shown && { layers: readyLayers(), terrain: shown.terrain, height: shown.height, joins: shown.joins,
       outline: outlines.get(shown.sequence), locatedWith: shown.locatedWith },
     view, hidden, uncertainty, zoneRect, measureError, shownError, groundUp, pitchDefaultOf, roadAxis, sourceOf, toLocal, toLonLat, estimateHeight,
-    diagnoseRelief, profileLine, heightLine, HEIGHT_ALERT, render, renderBlended, panoTexture, loadPano, readOrtho, readView, roadHeading, orthoShift, REACH, SIZE,
+    diagnoseRelief, profileLine, heightLine, HEIGHT_ALERT, render, renderBlended, panoTexture, loadPano, readOrtho, readView, roadHeading, orthoShift, linesPitch, REACH, SIZE,
     calageOrtho: CalageOrtho,
   };
 })();

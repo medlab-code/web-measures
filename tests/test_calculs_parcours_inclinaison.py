@@ -53,8 +53,7 @@ class ParcoursInclinaison(Parcours):
 
     def test_ordre_inclinaison(self):
         """Un seul ordre d'inclinaison (Calibration.tilt) pour les mesures et la droite au nez, un cas par rang : 1 réglage de la
-        vue du dessus ou clics, 2 verticales, 3 fiche, 4 modèle LiDAR sans fiche, 5 raccords demandés, 6 route seule, 7 rien (décision de l'auteur,
-        10/12/2026 ; les rangs 3 à 5 ont leurs essais plus bas et dans tests/coeur/test_calibration.py)."""
+        vue du dessus, 2 clics, 3 verticales, 4 LiDAR, 5 verticales à seuil élargi, 6 roulis par défaut de la campagne seul, 7 rien."""
         a, cal, pic = self.app, self.app.calibration, "p1"
         source = lambda: (cal.tilt(pic) or {}).get("source")
         self.show(pic)
@@ -64,25 +63,29 @@ class ParcoursInclinaison(Parcours):
         self.assertEqual((t["source"], t["sigma"], t["fallback"]), ("roulis de campagne", calibration.UNCALIBRATED, True))
         for got, want in zip(t["up"], calibration.up_from_components(0.2, -1.0, 0.0)):
             self.assertAlmostEqual(got, want, places=6)
-        self.assertTrue(a.pose._has_sheet(pic))  # la séquence a une fiche (profil de campagne) : le modèle LiDAR ne s'appliquerait pas
-        self.assertIsNone(a.pose._sheet_tilt(pic))  # 3 : fiche, mais pas de pente LiDAR lisible : la route seule (6) reste
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # 5 : verticales à seuil élargi, avant le roulis par défaut de la campagne
+        self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("verticales (seuil élargi)", 0.4))
+        self.assertNotIn("fallback", cal.tilt(pic))
+        core = cal.auto_tilt
+        cal.auto_tilt = lambda p: calibration.tilt_entry(self._up(-0.5), 0.6, "lidar")  # 4 : LiDAR, avant le seuil élargi
+        self.assertEqual(source(), "lidar")
+        cal.auto_tilt = core
         cal.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": {"up": self._up(1.0), "count": 5, "sigma": 0.2}, "lidar": None}
         self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("verticales", 0.2))  # 3
         cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))
-        self.assertEqual(source(), "clics + verticales")  # 1 : un objet complété par les verticales
+        self.assertEqual(source(), "clics + verticales")  # 2 : un objet complété par les verticales
         cal.add_vertical(pic, (100.0, -11.3), (100.0, 21.8))
-        self.assertEqual(source(), "clics")  # 1 : deux objets
-        self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": False})))
-        self.assertEqual(source(), "clics")  # la route de la vue du dessus, non réglée à la main, ne passe pas en tête
-        self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": True})))  # 1
-        self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("vue du dessus (réglée à la main)", 0.8))
+        self.assertEqual(source(), "clics")  # 2 : deux objets
+        self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": False})))  # 1
+        self.assertEqual((source(), cal.tilt(pic)["sigma"]), ("vue du dessus", 0.8))
         a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": True}))
         self.assertEqual(source(), "vue du dessus (réglée à la main)")
         self.assertEqual(cal.tilt(pic, photo_only=True)["source"], "clics")  # la vue du dessus ne relit pas son propre réglage
         a.birdeye_tilt_set(pic, "null")
         cal.clear_tilt(pic)
         del cal.auto[pic]
-        self.assertEqual(cal.tilt(pic, photo_only=True), None)  # photo seule : ni fiche ni roulis par défaut de la campagne
+        a.pose.birdeye_loose.clear()
+        self.assertEqual(cal.tilt(pic, photo_only=True), None)  # photo seule : ni roulis par défaut de la campagne ni seuil élargi
         self.assertEqual(source(), "roulis de campagne")
         self.show(pic)  # même photo hors campagne : rien
         self.assertIsNone(cal.tilt(pic))
@@ -128,6 +131,10 @@ class ParcoursInclinaison(Parcours):
         self._lidar(pic, 2.0, "RGE ALTI")
         self.assertIn("terrain RGE ALTI", a.pose._roll_why(a.item))
         self._lidar(pic, 2.0)
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # 5 : verticales à seuil élargi, avant le rang 6
+        self.assertEqual(self._roll_of(pic)[0], "verticales (seuil élargi)")
+        self.assertAlmostEqual(self._roll_of(pic)[1], -2.0, places=6)  # inchangé : le dévers n'y est pas ajouté
+        a.pose.birdeye_loose.clear()
 
     SLOPE_OK: ClassVar[dict] = {"valid": 1.0, "rms": 0.01, "slope": 3.0, "rupture": 0.2, "reasons": []}
 
@@ -147,7 +154,7 @@ class ParcoursInclinaison(Parcours):
         return [gs / n, ga / n, 1 / n]
 
     def test_route_au_rang_6(self):
-        """Rang 3 (fiche) et 6 (sans fiche) « route (LiDAR HD) + profil » : pente LiDAR sous la caméra + tangage du profil, 100 % du dévers + défaut de roulis, incertitude
+        """Rang 6 « route (LiDAR HD) + profil » : pente LiDAR sous la caméra + tangage du profil, 100 % du dévers + défaut de roulis, incertitude
         ROUTE_* ; même verticale que la vue du dessus par la route (groundUp). Conditions : sol LiDAR HD, ni pont ni pont proche, relief non
         douteux ; sinon, le rang 6 d'avant (« roulis de campagne », UNCALIBRATED)."""
         a, cal, pic = self.app, self.app.calibration, "p1"
@@ -190,33 +197,28 @@ class ParcoursInclinaison(Parcours):
         self.assertEqual(cal.tilt(pic)["source"], "roulis de campagne")
         cal.set_bridge_photo(pic, False)
         self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")
-        cal.auto[pic]["verticals"] = {"up": self._up(2.0), "count": 5, "sigma": 0.2}  # verticales fiables de la photo (2) : devant la fiche (3)
-        self.assertEqual(cal.tilt(pic)["source"], "verticales")
-        cal.auto[pic]["verticals"] = None
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # verticales à seuil élargi (5) : devant la route
+        self.assertEqual(cal.tilt(pic)["source"], "verticales (seuil élargi)")
+        a.pose.birdeye_loose.clear()
         cal.add_vertical(pic, (10.0, -11.3), (10.0, 21.8))  # un objet à la main : complété par la route
         self.assertEqual(cal.tilt(pic)["source"], "clics + route (LiDAR HD) + profil")
         self.assertIn("à la main, avec route (LiDAR HD) + profil", a.pose._tilt_line()[0])
 
     def test_tangage_lu_sur_les_raccords(self):
-        """Rang 5, SEULEMENT si l'utilisateur l'a demandé (Calibration.set_seam_pitch) : tangage lu par la vue du dessus sur les raccords
-        (birdeye_tilt_set, pitch_read), relatif à la route (pente LiDAR HD ajoutée), roulis de la route ; devant la route seule (6), derrière
-        les verticales de la photo, le modèle LiDAR et la fiche (une photo avec fiche ne le prend jamais) ; mesures de la photo recalculées à
-        l'arrivée de la lecture ; sans route lisible (RGE ALTI, relief douteux), rien."""
+        """Rang 3 bis : tangage lu par la vue du dessus sur les raccords (birdeye_tilt_set, pitch_read), relatif à la route (pente LiDAR HD
+        ajoutée, pas le tangage du profil), roulis de la route ; devant le LiDAR et la route (6), derrière les verticales de la photo ;
+        mesures de la photo recalculées à l'arrivée de la lecture ; sans route lisible (RGE ALTI, relief douteux), rien."""
         a, cal, pic = self.app, self.app.calibration, "p1"
-        self.show(pic)  # sans fiche
+        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         self._route(pic, 3.0, 2.0)
-        read = json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45})
         self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")  # sans lecture
-        self.assertTrue(a.birdeye_tilt_set(pic, read))  # la lecture arrive
-        self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")  # non demandée : jamais prise (éteint par défaut)
-        self.assertFalse(cal.seam_pitch)
-        cal.set_seam_pitch(True)
+        self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45})))  # la lecture arrive
         t = cal.tilt(pic)
         self.assertEqual((t["source"], t["sigma"], t["sigma_pitch"]), ("tangage lu sur les raccords", 1.17, Pose.RACCORD_PITCH_SIGMA))
         self.assertNotIn("fallback", t)
-        for got, want in zip(t["up"], self._ground_up(3.0, 2.0, pitch=0.45)):  # +0,45° lu
+        for got, want in zip(t["up"], self._ground_up(3.0, 2.0, pitch=0.45, defect=1.0)):  # +0,45° lu, sans le +0,2° du profil
             self.assertAlmostEqual(got, want, places=4)
-        self.assertFalse(a.birdeye_tilt_set(pic, read))  # rien de changé
+        self.assertFalse(a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45})))  # rien de changé
         self.assertIn("tangage lu sur les raccords", a.pose._tilt_line()[0])
         self.assertEqual(cal.tilt(pic, photo_only=True), None)  # la vue du dessus ne relit pas ce qu'elle a produit
         cal.auto[pic]["verticals"] = {"up": self._up(1.0), "count": 5, "sigma": 0.2}
@@ -226,23 +228,17 @@ class ParcoursInclinaison(Parcours):
         cal._tilts.clear()
         self.assertTrue(a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": True})))  # plus de lecture : réglage à la main
         self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")
-        a.birdeye_tilt_set(pic, read)
+        a.birdeye_tilt_set(pic, json.dumps({"up": None, "sigma": 0.5, "manual": False, "pitch_read": 0.45}))
         a.birdeye_tilt_set(pic, "null")  # la vue du dessus n'a plus rien pour la photo : la lecture reste
         self.assertEqual(cal.tilt(pic)["source"], "tangage lu sur les raccords")
         self._route(pic, 3.0, 2.0, relief=dict(self.SLOPE_OK, reasons=["relief irrégulier (14 cm)"]))  # relief douteux : pente non fiable
         self.assertEqual(cal.tilt(pic)["source"], "roulis de campagne")
         self._route(pic, 3.0, 2.0, source="RGE ALTI")
-        self.assertIsNone(cal.tilt(pic))  # sans fiche ni dévers lisible : rien
-        # avec une fiche (profil de campagne), elle prime sur les raccords : même demandés
-        self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
-        self._route(pic, 3.0, 2.0)
-        self.assertEqual(cal.tilt(pic)["source"], "route (LiDAR HD) + profil")
-        for got, want in zip(cal.tilt(pic)["up"], self._ground_up(3.0, 2.0, pitch=0.2, defect=1.0)):  # +0,2° du profil, pas les +0,45° lus
-            self.assertAlmostEqual(got, want, places=4)
+        self.assertEqual(cal.tilt(pic)["source"], "roulis de campagne")
 
     def test_tangage_du_profil_au_rang_6(self):
         """Rang 6 : le tangage du profil de campagne (relatif à la route, + = caméra relevée vers l'avant) s'ajoute faute de tangage lu ;
-        0 sans profil (cas inchangé) ; jamais ajouté à un tangage lu (verticales) ; étiquette « tangage … de la campagne »."""
+        0 sans profil (cas inchangé) ; jamais ajouté à un tangage lu (verticales, seuil élargi) ; étiquette « tangage … de la campagne »."""
         a, cal, pic = self.app, self.app.calibration, "p1"
         pitch_of = lambda: round(calibration.tilt_components(cal.tilt(pic)["up"], 0.0)[0], 6)
         for date, want in (("2025-05-28T05:40:22Z", 0.7), ("2025-07-03T10:53:25Z", 0.2), ("2026-06-11T08:00:00Z", 0.4)):
@@ -255,9 +251,9 @@ class ParcoursInclinaison(Parcours):
         self.assertEqual(a.pose._pitch_label(a.item), "tangage +0,7° de la campagne (profil, ±0,3°)")
         self.assertIn("tangage +0,7° de la campagne", a.pose._tilt_line()[0])
         self.assertEqual(json.loads(a.calage_manuel())["pitch_label"], a.pose._pitch_label(a.item))
-        cal.auto[pic] = {"sequence": "s1", "heading": 0.0, "verticals": {"up": self._up(2.0), "count": 5, "sigma": 0.2}, "lidar": None}
-        self.assertAlmostEqual(pitch_of(), 0.0, places=6)  # tangage lu (verticales) : rien ajouté
-        del cal.auto[pic]
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})  # tangage lu (verticales à seuil élargi) : rien ajouté
+        self.assertAlmostEqual(pitch_of(), 0.0, places=6)
+        a.pose.birdeye_loose.clear()
         self.show(pic)  # sans profil : tangage inconnu, comme avant
         self.assertEqual((a.pose._pitch_default(a.item), a.pose._pitch_label(a.item)), ((0.0, None), "tangage inconnu"))
         self._lidar(pic, 2.0)
@@ -283,8 +279,7 @@ class ParcoursInclinaison(Parcours):
         self.assertTrue(any("vont ensemble" in p for p in web_profils.check_profiles([dict(profiles["cd21-2025-renault-clio5-blanche"], pitch_sigma=None)])))
 
     def test_lidar_prior_fusion_profil_sequence(self):
-        """Fusion profil de campagne + séquence : 1 seule photo verticale sur une séquence avec profil donne un modèle LiDAR, témoin de la confiance
-        (la photo, qui a une fiche, ne le retient pas)."""
+        """Fusion profil de campagne + séquence : 1 seule photo verticale sur une séquence avec profil suffit à caler via LiDAR."""
         a = self.app
         it1 = {"id": "p_ref", "collection": "seq_prior", "providers": [{"id": Pose.FLEET_PRODUCER}],
                "properties": {"datetime": "2026-06-11T10:00:00Z", "view:azimuth": 0.0}}
@@ -300,10 +295,7 @@ class ParcoursInclinaison(Parcours):
             "sequence": "seq_prior", "heading": 0.0, "verticals": None,
             "lidar": [0.5, 0.0], "lidar_source": "LiDAR HD", "relief": {"reasons": []},
         })
-        # p_tgt a une fiche (profil de campagne) : le modèle LiDAR n'est pas pris (décision du 10/12/2026), la photo prend la fiche ou la route seule ;
-        # le modèle reste un témoin de la confiance (tilt_sources)
-        self.assertNotEqual(a.calibration.tilt("p_tgt")["source"], "lidar")
-        self.assertIn("lidar", [x["source"] for x in a.calibration.tilt_sources("p_tgt", 0.0)])
+        self.assertEqual(a.calibration.tilt("p_tgt")["source"], "lidar")
 
     def test_set_terrain_relay_injects_and_clears(self):
         """Relais terrain : décocher retire les références injectées (relay_pics) de calibration.auto et invalide _models."""
@@ -420,7 +412,7 @@ class ParcoursInclinaison(Parcours):
         self.assertEqual(json.loads(a.calage_manuel())["retained"]["source"], "verticales")
 
     def test_ordre_inclinaison_ligne_etat(self):
-        """Ligne d'état : la source (réglage à la main de la vue du dessus, roulis par défaut de la campagne seul) et son incertitude."""
+        """Ligne d'état : la source (vue du dessus, seuil élargi, roulis par défaut de la campagne seul) et son incertitude."""
         a, pic = self.app, "p1"
         self.show(pic, "2025-07-03T10:53:25Z", Pose.FLEET_PRODUCER)
         a.tilts.pending = lambda p: False
@@ -438,9 +430,10 @@ class ParcoursInclinaison(Parcours):
         self.assertIn("±2,0°", text)
         self.assertTrue(alert)
         self.assertNotIn("ok", [v for n, v in a._lights(pic) if n == "Inclinaison"])  # pas une inclinaison calée
+        a.pose._set_loose(pic, {"up": self._up(2.0), "sigma": 0.4})
+        self.assertEqual(a.pose._tilt_line(), ("inclinaison calée par les verticales de la photo, seuil élargi (±0,4°)", False))
         a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": False}))
-        self.assertTrue(a.pose._tilt_line()[1])  # la route de la vue du dessus, non réglée à la main, ne devient pas l'inclinaison retenue
-        self.assertIn("non calée", a.pose._tilt_line()[0])
+        self.assertEqual(a.pose._tilt_line(), ("inclinaison calée dans la vue du dessus (±0,8°)", False))
         a.birdeye_tilt_set(pic, json.dumps({"up": self._up(3.0), "sigma": 0.8, "manual": True}))
         self.assertEqual(a.pose._tilt_line()[0], "inclinaison calée dans la vue du dessus (à la main) (±0,8°)")
 
@@ -470,7 +463,7 @@ class ParcoursInclinaison(Parcours):
 
     def test_mesures_suivent_la_vue_du_dessus(self):
         """Les mesures déjà faites (ici une visée) se recalculent quand la vue du dessus change l'inclinaison de la photo (comme à
-        l'arrivée de l'inclinaison automatique) quand elle est réglée à la main, et reprennent leur valeur quand elle la retire."""
+        l'arrivée de l'inclinaison automatique), et reprennent leur valeur quand elle la retire."""
         a = self.app
         a.set_mode("height")
         self.show("p1")
@@ -478,8 +471,6 @@ class ParcoursInclinaison(Parcours):
         sight = lambda: (a.triangulator.sightings[0]["heading"], a.triangulator.sightings[0]["elev"])
         before = sight()
         a.birdeye_tilt_set("p1", json.dumps({"up": self._up(4.0), "sigma": 0.8, "manual": False}))
-        self.assertEqual(sight(), before)  # la route de la vue du dessus, non réglée à la main, ne change pas les mesures
-        a.birdeye_tilt_set("p1", json.dumps({"up": self._up(4.0), "sigma": 0.8, "manual": True}))
         self.assertNotEqual(sight(), before)
         a.birdeye_tilt_set("p1", "null")
         self.assertEqual(sight(), before)

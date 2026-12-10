@@ -111,7 +111,7 @@ class CalibrationText(unittest.TestCase):
 
     def test_tilt_names_its_source(self):
         """La phrase nomme la vraie source, avec le nom de l'interface, pas le terrain IGN."""
-        for source, name in (("vue du dessus", "route (vue du dessus)"), ("tangage lu sur les raccords", "tangage lu sur les raccords"),
+        for source, name in (("vue du dessus", "route (vue du dessus)"), ("verticales (seuil élargi)", "verticales (seuil élargi)"),
                              ("roulis de campagne", "roulis par défaut")):
             text = tools.calibration_text(self.Cal(calibration.tilt_entry((0.0, 0.0, 1.0), 1.5, source)), "p1", "s1", LON0, LAT0)
             self.assertIn("inclinaison 0,0° estimée par " + name + " (±1,5°)", text)

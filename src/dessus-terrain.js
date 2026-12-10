@@ -397,7 +397,7 @@ const levelOf = (terrain) => terrain.level || terrain;
 // laissaient le milieu de la chaussée 3 à 5 cm trop bas et les caniveaux 7 à 9 cm trop haut, et les bouts des bandes d'un
 // passage piéton à 5 m dérivaient de 30 cm (57c93b75-964f-4645-9a9f-5a9000d549ca, ville, 14/11/2026 : écart au LiDAR
 // brut 4,5 → 2,6 cm, écart
-// milieu-caniveau 11 → 2,5 cm). Tangage lu sur les lignes (learnLines, ±25 m, retiré le 10/12/2026) : lissage isotrope gardé, à 20 m le bruit du
+// milieu-caniveau 11 → 2,5 cm). Tangage lu sur les lignes (learnLines, ±25 m) : lissage isotrope gardé, à 20 m le bruit du
 // MNT laissé en travers déplace les lignes de 10 cm par cm et la lecture échoue (A38, essai du 14/11/2026)
 const TERRAIN_SMOOTH = 2, TERRAIN_SMOOTH_ACROSS = 0.5;  // m
 /** Maillage lissé : plan moyen gardé tel quel, écarts au plan lissés (pas de biais au bord du maillage), gaussienne allongée

@@ -51,7 +51,7 @@ class VueDessus(unittest.TestCase):
         a.pose = Pose(None)
         a.pose.app = a
         a.pose.birdeye_items, a.pose.birdeye_checks = [dict(a.item, id="v", geometry={"coordinates": [5.0, 47.00005]})], (Tilts,)
-        a.pose.birdeye_far_items = []
+        a.pose.birdeye_loose, a.pose.birdeye_far_items = {}, []
         return a
 
     def test_defaut_de_roulis(self):
@@ -267,9 +267,10 @@ class VueDessus(unittest.TestCase):
         self.assertEqual((p26["height"], p26["mount_sigma"], p26["profile"]["id"]), (1.93, 0.05, "cd21-2026-renault-clio5-blanche"))
         self.assertEqual(pose_on("2024-05-28T05:40:22Z")["mount_sigma"], 0.05)
 
-    def test_verticales_moins_sures_retirees(self):
-        """Verticales refusées pour les mesures (±0,42° > autotilt.MAX_SIGMA) : web_tilt.estimate n'en rend plus à part (« loose », seuil
-        élargi, retiré le 10/12/2026) ; la vue du dessus ne les prend plus faute d'inclinaison retenue."""
+    def test_verticales_moins_sures(self):
+        """Verticales refusées pour les mesures (±0,42° > autotilt.MAX_SIGMA) : renvoyées à part par
+        web_tilt.estimate, et prises par la vue du dessus faute d'inclinaison retenue (giratoire b47b4351,
+        08/11/2026 : roulis du véhicule penché en virage, que la pente de la route ignore)."""
         import web_tilt
         loose = {"up": (0.0, -0.052, 0.9986), "tilt": 3.0, "count": 73, "sigma": 0.42, "auto": True}
         saved = web_tilt.host.decode_band, web_tilt.autotilt.segments, web_tilt.autotilt.fit
@@ -280,12 +281,15 @@ class VueDessus(unittest.TestCase):
             res = web_tilt.estimate(b"", 0.0)
         finally:
             web_tilt.host.decode_band, web_tilt.autotilt.segments, web_tilt.autotilt.fit = saved
-        self.assertEqual(res, {"reason": web_tilt.FEW_EDGES})
+        self.assertEqual((res["reason"], res["loose"]["sigma"]), (web_tilt.FEW_EDGES, 0.42))
         a = self.app_on(360)
-        self.assertFalse(hasattr(a.pose, "birdeye_loose"))
         a.calibration.tilt = staticmethod(lambda pic, photo_only=False: None)
-        self.assertIsNone(json.loads(a.birdeye_pose())["up"])  # rien de retenu : la vue applique elle-même son ordre
-        a.calibration.tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, 0.0, 1.0), "sigma": 0.2})  # calage sûr : gardé
+        a.pose.birdeye_loose = {"p": res["loose"]}
+        pose = json.loads(a.birdeye_pose())
+        self.assertEqual((pose["up"], pose["sigma"]), ([0.0, -0.052, 0.9986], 0.42))
+        a.calibration.tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, -0.016, 0.9999), "sigma": 0.5})  # relais par le terrain
+        self.assertEqual(json.loads(a.birdeye_pose())["sigma"], 0.42)
+        a.calibration.tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, 0.0, 1.0), "sigma": 0.2})  # calage plus sûr : gardé
         self.assertEqual(json.loads(a.birdeye_pose())["sigma"], 0.2)
 
     def test_voisine_sans_inclinaison(self):

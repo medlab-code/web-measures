@@ -64,6 +64,7 @@ class Pose:
         self.relay_models = {}  # séquence -> état de recherche des références
         self.birdeye_items = []  # voisines de la vue du dessus (fiches STAC)
         self.birdeye_far_items = []  # photos à deux pas de la vue du dessus (fiches STAC)
+        self.birdeye_loose = {}  # photo -> verticales à seuil élargi pour la vue du dessus (ou None en cours)
         self.birdeye_checks = (autotilt.TiltChecker(), autotilt.TiltChecker())
         if app is not None:
             app.tilts.run = self._run_tilt
@@ -73,8 +74,7 @@ class Pose:
                 checker.roads = app.roads
             app.calibration.ground_tilt = self._ground_tilt
             app.calibration.seam_tilt = self._seam_tilt
-            app.calibration.sheet_tilt = self._sheet_tilt
-            app.calibration.has_sheet = self._has_sheet
+            app.calibration.loose_tilt = self._loose_tilt
             app.calibration.route_tilt = self._route_tilt
             app.calibration.campaign_tilt = self._campaign_tilt
             app.calibration.lidar_prior = self._lidar_prior
@@ -86,6 +86,8 @@ class Pose:
         pic = self.app.tilts.current
 
         def got(res):
+            if res and res.get("loose"):
+                self._set_loose(pic, res["loose"])
             if res is None or "reason" in res:
                 self.tilt_reasons[pic] = (res or {}).get("reason", "calcul des verticales indisponible")
                 res = None
@@ -154,6 +156,8 @@ class Pose:
             source = tilt["source"]
             if source.startswith("vue du dessus"):
                 how = f"dans la vue du dessus{' (à la main)' if 'main' in source else ''} ({sigma})"
+            elif source.endswith("(seuil élargi)"):
+                how = f"{'à la main et ' if source.startswith('clics') else ''}par les verticales de la photo, seuil élargi ({sigma})"
             elif source == "clics":
                 how = "à la main ({} objet{}, {})".format(tilt["count"], "s" if tilt["count"] > 1 else "", sigma)
             elif source == "clics + roulis de campagne":
@@ -273,6 +277,30 @@ class Pose:
             pic = self.app.item.get("id")
             before = self.app.calibration.auto.get(pic)
             self.app.tilts.check(self.app.item, self.app.calibration, lambda: self._birdeye_tilt_done(pic, before))
+            self._birdeye_relook(self.app.item)
+
+    def _birdeye_relook(self, item):
+        """Photo déjà analysée sans verticales retenues (calage gardé d'une séance précédente : l'analyse
+        n'est pas refaite) : refaite une fois pour la vue du dessus, pour ses verticales moins sûres
+        (web_tilt.LOOSE_SIGMA)."""
+        pic, entry = item.get("id"), self.app.calibration.auto.get(item.get("id"))
+        href = ((item.get("assets") or {}).get("hd") or {}).get("href")
+        if not href or entry is None or entry.get("verticals") is not None or pic in self.birdeye_loose:
+            return
+        self.birdeye_loose[pic] = None  # en cours (ou sans résultat) : pas relancée
+        heading = metadata.precise_heading(item)
+        heading = metadata.item_heading(item) if heading is None else heading
+
+        def got_estimate(res):
+            if res and res.get("loose"):
+                self._set_loose(pic, res["loose"])
+                self.app.notify()
+
+        def got_image(data, error):
+            if not error and data and heading is not None:
+                web_host.run_task(web_tilt.estimate, (bytes(data), float(heading)), got_estimate)
+
+        host.fetch(href, got_image, prefer_cache=True)
 
     def _birdeye_tilt_done(self, pic, before):
         """Analyse d'une photo de la vue du dessus finie : la page est prévenue même sans inclinaison
@@ -290,14 +318,19 @@ class Pose:
         if not check:
             return
 
-        def runner(function, args, done):
-            web_host.run_task(web_tilt.estimate, args, lambda res: done(None if res is None or "reason" in res else res))
+        def runner(pic):
+            def got(res, done):
+                if res and res.get("loose"):
+                    self._set_loose(pic, res["loose"])
+                done(None if res is None or "reason" in res else res)
+            return lambda function, args, done: web_host.run_task(web_tilt.estimate, args, lambda res: got(res, done))
 
         for item, checker in zip(self.birdeye_items, self.birdeye_checks):
             pic = item.get("id")
-            checker.run = runner
+            checker.run = runner(pic)
             before = self.app.calibration.auto.get(pic)
             checker.check(item, self.app.calibration, lambda pic=pic, before=before: self._birdeye_tilt_done(pic, before))
+            self._birdeye_relook(item)
 
     def birdeye_far(self, items_json):
         """Photos à deux pas de la vue du dessus (fiches STAC, avant la précédente et après la suivante) : leur raccord à
@@ -316,10 +349,13 @@ class Pose:
         except (KeyError, TypeError, ValueError):
             return None
         pic, sequence, cal, q = item.get("id"), item.get("collection"), self.app.calibration, self.app.quality or {}
-        # Ce que la photo donne elle-même (photo_only : clics, verticales, modèle LiDAR sans fiche) : ni le réglage de la vue du dessus, ni la
-        # fiche, ni les raccords, ni la route, que la vue applique elle-même dans l'ordre de Calibration.tilt (groundUp, src/dessus.js)
+        # Ce que la photo donne elle-même (photo_only) : ni le réglage de la vue du dessus, ni le roulis par défaut de la campagne, qu'elle ajoute
+        # elle-même (groundUp, src/dessus.js) ; les verticales à seuil élargi sont choisies ci-dessous
         fixed, pose, cam = cal.position(sequence, lon, lat), cal.pose(sequence, lon, lat), cal.camera(sequence)
         tilt = cal.tilt(pic, photo_only=True)
+        loose = None if pic in cal.auto_off else self.birdeye_loose.get(pic)  # (écartées par l'utilisateur : aucune) verticales moins sûres : mieux que la pente de la route, ou que le relais par le
+        if loose and (not tilt or loose["sigma"] < tilt["sigma"]):  # terrain (±0,5°, sans le véhicule penché en virage)
+            tilt = loose
         verified = q.get("precise") and q.get("lidar") is True
         height, source, _ = self.app.camera_of(item, self.app.quality, mount=False)  # sans monture : la page la lit dans pose.mount (profil)
         rtk = q.get("height") if verified and q.get("height") is not None \
@@ -507,7 +543,7 @@ class Pose:
 
     def _roll_default(self, item, pic):
         """Roulis du véhicule par défaut (degrés, positif : penché à droite) = défaut du profil de campagne + part du dévers du LiDAR
-        HD (_roll_parts) ; rang 6 de Calibration.tilt (_campaign_tilt) et fiche du rang 3 (_sheet_tilt)."""
+        HD (_roll_parts) ; rang 6 de Calibration.tilt (_campaign_tilt)."""
         defect, share, _ = self._roll_parts(item, pic)
         return defect + (share or 0.0)
 
@@ -539,13 +575,12 @@ class Pose:
         return found or next((i for i in self.birdeye_items + self.birdeye_far_items if i.get("id") == pic), None)
 
     def _ground_tilt(self, pic):
-        """Rang 1 : le réglage à la main de la vue du dessus (réglette de tangage ou de roulis, calage sur l'orthophoto : birdeye_tilt_set,
-        manual), roulis par défaut de la campagne compris. La route que la vue applique sans réglage n'est pas rendue : elle n'est qu'un
-        témoin du terrain (_route_tilt) ; la vue suit elle-même l'ordre de Calibration.tilt."""
+        """Rang 1 : inclinaison que la vue du dessus applique à la photo (birdeye_tilt_set), roulis par défaut de la campagne compris."""
         ground = self.app.largeur.birdeye_ground.get(pic)
-        if not ground or not ground.get("up") or not ground.get("manual"):  # sans « up » : la vue du dessus lit les verticales, seuls hauteur et sol sont gardés
+        if not ground or not ground.get("up"):  # sans « up » : la vue du dessus lit les verticales, seuls hauteur et sol sont gardés
             return None
-        return calibration.tilt_entry(ground["up"], ground["sigma"], "vue du dessus (réglée à la main)")
+        return calibration.tilt_entry(ground["up"], ground["sigma"],
+                                      "vue du dessus (réglée à la main)" if ground["manual"] else "vue du dessus")
 
     def _route_tilt(self, pic):
         """Route de la vue du dessus pour la photo, annoncée même quand les verticales priment (birdeye_tilt_set, champ route) :
@@ -573,7 +608,12 @@ class Pose:
                 got["retained"] = {**got["retained"], "roll": roulis_vehicule_depuis_camera(got["retained"].get("roll"))}
         return got
 
-    # Fiche (rang 3), tangage lu sur les raccords (rang 5) et route seule (rang 6) : inclinaison tirée de la route comme la vue du dessus (src/dessus.js, groundUp).
+    def _loose_tilt(self, pic):
+        """Rang 5 : verticales de la photo à l'incertitude plus grande que autotilt.MAX_SIGMA (birdeye_loose)."""
+        loose = self.birdeye_loose.get(pic)
+        return calibration.tilt_entry(loose["up"], loose["sigma"], "verticales (seuil élargi)") if loose else None
+
+    # Route du rang 6 et tangage lu sur les raccords (rang 3 bis) : inclinaison tirée de la route comme la vue du dessus (src/dessus.js, groundUp).
     # Incertitudes PROVISOIRES, d'après les mires du 27/11/2026 (flèches de rabattement : tangage de la route seule avec celui du profil à
     # 0,3 à 0,4° près ; passages piétons : roulis à ±1° près) ; à caler sur d'autres mires. L'incertitude d'une inclinaison est un seul nombre
     # (Calibration.tilt) : celui de l'axe le moins sûr, le roulis, sert aux deux ; chaque valeur est aussi rendue seule (sigma_pitch, sigma_roll).
@@ -631,7 +671,7 @@ class Pose:
                                       sigma_pitch=sigma_pitch, sigma_roll=sigma_roll)
 
     def _campaign_tilt(self, pic):
-        """Rang 6 (et fiche du rang 3, _sheet_tilt) : route seule, repérée par « fallback » (pas une inclinaison calée), le véhicule penché par rapport au cap de l'axe de la
+        """Rang 6 : route seule, repérée par « fallback » (pas une inclinaison calée), le véhicule penché par rapport au cap de l'axe de la
         séquence (ou de la photo) ; le cœur la reçoit dans sa convention (roulis_vehicule_depuis_camera). Même effet que groundUp de
         src/dessus.js."""
         item = self._item_of(pic)
@@ -650,23 +690,8 @@ class Pose:
                                       max(calibration.UNCALIBRATED, profile["roll_sigma"] if profile else web_profils.ROLL_SIGMA_DEFAULT, pitch_sigma or 0.0),
                                       "roulis de campagne", fallback=True)
 
-    def _has_sheet(self, pic):
-        """Vrai si la séquence de la photo a une fiche (profil de campagne à sa date de prise de vue) : le modèle LiDAR n'est alors pas pris
-        (Calibration.has_sheet)."""
-        item = self._item_of(pic)
-        return bool(item and self._profile(item))
-
-    def _sheet_tilt(self, pic):
-        """Rang 3 : la fiche de la séquence avec la pente et le dévers du LiDAR HD sous la photo (« route (LiDAR HD) + profil », _campaign_tilt) ;
-        None sans fiche, ou quand la route n'est pas lisible (pont, relief douteux, sol sans LiDAR HD : la route seule du rang 6 prend alors
-        le tangage et le roulis de la fiche sans pente)."""
-        if not self._has_sheet(pic):
-            return None
-        tilt = self._campaign_tilt(pic)
-        return tilt if tilt and tilt["source"] == self.ROUTE_SOURCE else None
-
     def _seam_tilt(self, pic):
-        """Rang 5 (seulement si demandé : Calibration.seam_pitch) : tangage lu par la vue du dessus sur les raccords de la photo (birdeye_pitch, annoncé par birdeye_tilt_set), relatif
+        """Rang 3 bis : tangage lu par la vue du dessus sur les raccords de la photo (birdeye_pitch, annoncé par birdeye_tilt_set), relatif
         à la route : pente LiDAR HD sous la caméra ajoutée (comme groundUp), sans le tangage du profil (la lecture est absolue). Roulis : celui
         de la route (défaut du profil + part du dévers). Seulement si la route est lisible (_route_ground : mêmes conditions que le rang 6) ;
         incertitude RACCORD_PITCH_SIGMA en tangage. None sans lecture."""
@@ -678,6 +703,12 @@ class Pose:
             return None
         tilt = self._route_up(pic, self._item_of(pic), read, slope, self.SEAM_SOURCE, self.RACCORD_PITCH_SIGMA)
         return {k: v for k, v in tilt.items() if k not in ("fallback", "pitch", "roll")}
+
+    def _set_loose(self, pic, loose):
+        """Verticales à seuil élargi de la photo arrivées : mesures et visées qui en dépendent recalculées (rang 5)."""
+        if self.birdeye_loose.get(pic) != loose:
+            self.birdeye_loose[pic] = loose
+            self.app._recompute({pic})
 
     def _terrain_of(self, item, done):
         """Terrain sous la photo item : done({slopes, heading}, None), ou done(None, raison). Grille

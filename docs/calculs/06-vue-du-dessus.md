@@ -105,7 +105,7 @@ meilleur roulis vaut 45 % du dévers sur la RD 1074 et 100 % sur l'A38, pour des
 Tangage réglé à l'œil par l'auteur : de -0,2 à +0,5° selon la séquence, sans règle par période, mais identique
 (+0,2°) sur deux portions de l'A38 d'une même séquence. Roulis et tangage sont donc retenus par séquence, dans le
 navigateur (`web-measures/dessus-reglages`) ; la barre d'état l'indique (« réglé à la main »). Sans réglage, le
-tangage est celui de la fiche de la séquence (0 sans fiche) ; depuis le 10/12/2026 il n'est lu sur les raccords que si l'utilisateur le demande (`setSeamPitch`, éteint par défaut, jamais avec une fiche) (`learnPitch`, voir docs/BIRDEYE.md § 4.1 ; deux recalages appliqués seulement, écart
+tangage est lu sur les raccords (`learnPitch`, voir docs/BIRDEYE.md § 4.1 ; deux recalages appliqués seulement, écart
 au raccord sous 5 cm, `JOIN_GOOD`) : échelle de la voisine avant moins celle de
 l'arrière, environ 9,6 % pour 1° de tangage ; retenu et appliqué par photo (`web-measures/dessus-tangages`) : il bouge
 sur une bosse ou un creux, que le plan de la route ne suit pas ; médiane de la séquence pour une photo sans le sien.
@@ -128,15 +128,11 @@ de 60 %. Même écart (sans palier : plan ajusté sur les points gardés) dans l
 les points gardés, aucune pente s'il en reste moins de `LIDAR_MIN_KEEP` = 10 sur 15) et pour le terrain web (`web_terrain.slopes`) : avec la portée
 de 8 m du marquage, ces grilles étroites (±1,7 m, ±2,9 m) n'atteignent l'emprise que d'une photo à la culée non encore marquée.
 Le calage du tangage sur l'orthophoto (lignes de peinture repérées sur elle et sur chaque photo, essai du 07/11/2026)
-a été retiré le 08/11/2026 au profit du tangage lu sur les raccords. Le tangage lu sur les lignes et les bords de la route d'une photo seule (`linesPitch`, 13/11/2026 ; une erreur δ change l'échelle en travers de 1 + a δ / H à la distance a le
-long) a été retiré le 10/12/2026, avec `learnLines`, `LINES_*` et `src/dessus-cv.js` `linesPitch` (historique : docs/BIRDEYE.md § 4.1).
-**Ordre unique des sources d'inclinaison** (décision de l'auteur, 10/12/2026), le même que `Calibration.tilt` pour les mesures (`docs/calculs/01-communs.md`, § 1.3) :
-1 réglage à la main (réglette de tangage ou de roulis, calage sur l'orthophoto : `manualTilt` de `src/dessus.js`), qui prime sur tout, même sur les verticales de la photo ;
-2 verticales de la photo (case « Calage par les verticales », `verticalsOn`, `pose.up`) ; 3 fiche de la séquence (`pose.profile`) avec la pente et le dévers LiDAR sous la photo
-(`groundUp`, tangage `pitch_default`) ; 4 modèle LiDAR sans fiche (`pose.up`, appliqué avec la case des verticales) ; 5 tangage lu sur les raccords (`learnPitch`)
-seulement si l'utilisateur l'a demandé (`setSeamPitch`, éteint par défaut, jamais pris avec une fiche) ; 6 route seule (`groundUp`). Écarts avec le Python : la vue applique les
-verticales (2) et le modèle LiDAR (4) seulement quand la case « Calage par les verticales » est cochée (coche d'office en zone d'habitation, décoché ailleurs : à revoir en phase 2), alors que les mesures les prennent toujours.
-Option « Position calée sur l'orthophoto » (décochée par défaut depuis le 20/11/2026, à cocher dans les réglages de la vue du dessus ; `locate` et `orthoShift`) :
+a été retiré le 08/11/2026 au profit du tangage lu sur les raccords. Tangage lu aussi sur les lignes et les bords de la route
+d'une photo seule (`linesPitch`, 13/11/2026) : une erreur δ change l'échelle en travers de 1 + a δ / H à la distance a le
+long ; ajustement commun des lignes s_i(a) = p_i (1 + κ a) + q a + c a², δ = atan(κ H), sur ±25 m avec le terrain LiDAR HD de
+cette portée, seulement faute de tangage lu sur les raccords ; voir docs/BIRDEYE.md § 4.1
+(ordre : raccords de la photo, lignes de la séquence, raccords de la séquence, réglage à la main). Option « Position calée sur l'orthophoto » (décochée par défaut depuis le 20/11/2026, à cocher dans les réglages de la vue du dessus ; `locate` et `orthoShift`) :
 dès la photo principale prête, son profil en travers de la chaussée (6 m de part et d'autre, 9e décile le long, hors
 véhicule) est corrélé à celui de l'orthophoto, sur ±1,2 m ; au-delà de 30 cm d'écart, la vue s'y pose (décalée en
 travers), sinon la position GPS est gardée. Un appariement ligne à ligne ne convient pas ici :

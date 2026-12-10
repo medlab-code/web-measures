@@ -67,29 +67,27 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_largeur.py`), que 
   hauteur apparente en moins sur 1,93 m.
 - **Inclinaison de la photo** (`Largeur._nose_tilt`, qui lit `Calibration.tilt` : l'ordre unique des mesures et de la droite, § 1.3) :
   d'abord celle que **la vue du dessus** applique à cette photo quand elle la tire de
-  la route (`groundTilt` de `src/dessus.js` : pente de la route sous le véhicule, part du dévers prise en roulis (100 % depuis le 10/12/2026, 70 % avant, plus un roulis réglé à la main en degrés, positif : penché à droite ; la part du dévers est affichée en degrés signés au-dessus de la réglette), tangage réglé à la main, sinon celui de la fiche, sinon lu sur les
-  raccords s'ils sont demandés, roulis par défaut de la campagne 2025 ; `layerOf`, `groundUp`) : `src/dessus.js` l'annonce à
+  la route (`groundTilt` de `src/dessus.js` : pente de la route sous le véhicule, part du dévers prise en roulis (100 % depuis le 10/12/2026, 70 % avant, plus un roulis réglé à la main en degrés, positif : penché à droite ; la part du dévers est affichée en degrés signés au-dessus de la réglette), tangage lu sur les
+  raccords ou les lignes, ou réglé à la main, roulis par défaut de la campagne 2025 ; `layerOf`, `groundUp`) : `src/dessus.js` l'annonce à
   la page à chaque image (`Dessus.onTilt`), `App.birdeye_tilt_set` la garde par photo (les 20 dernières), la droite est refaite
   quand elle change (même vue du dessus ouverte après la droite) **et les mesures déjà faites sur la photo sont recalculées**. Même convention que `Calibration.tilt` (verticale vraie vue de la
   caméra, `[est, nord, haut]`), sans conversion : mêmes signes, aucun roulis par défaut de la campagne 2025 ajouté en plus (déjà dedans). Incertitude :
-  celle de la vue du dessus (route et virage, `LEAN`). Seul le **réglage à la main** (tangage ou roulis réglés, calage sur l'orthophoto : source « vue du dessus (réglée à la main) ») est annoncé comme
-  inclinaison (`up`) et passe en tête (rang 1 de `Calibration.tilt`) ; la route que la vue applique sans réglage n'est annoncée qu'à part (champ `route`, témoin de la
-  confiance) et n'est jamais retenue. Sinon l'ordre unique de `Calibration.tilt` s'applique (décision du 10/12/2026) : calée à la main (« clics »), puis verticales
-  calculées sur la photo HD (fiables seulement : les verticales à seuil élargi ont été retirées), puis la **fiche** de la séquence avec la pente LiDAR (« route (LiDAR HD) + profil »
-  avec le tangage et le roulis du profil), sinon, sans fiche, le modèle LiDAR de la séquence, puis le tangage lu sur les raccords (`pitch_read`) seulement si l'utilisateur l'a demandé
-  (`Calibration.seam_pitch`, éteint par défaut), enfin la **route seule** (« route (LiDAR HD) + profil » sans fiche quand le sol est du LiDAR HD sans pont proche ni relief douteux, sinon le **roulis par défaut de la campagne 2025** seul
+  celle de la vue du dessus (route et virage, `LEAN`). Source « vue du dessus », ou « vue du dessus (réglée à la main) » si le tangage ou
+  le roulis l'est. Quand la vue du dessus lit les verticales de la photo, elle n'annonce rien et la suite
+  s'applique : calée à la main (« clics »), puis verticales calculées sur la photo HD, sinon pente et dévers du LiDAR, puis les verticales à seuil
+  élargi (`birdeye_loose`, incertitude jusqu'à 0,5°, `web_tilt.LOOSE_SIGMA`, « verticales (seuil élargi) »), enfin la **route seule** (rang 6 : « route (LiDAR HD) + profil » quand le sol est du LiDAR HD sans pont proche ni relief douteux, sinon le **roulis par défaut de la campagne 2025** seul
   (profil de campagne, champ `roll` : +1° pour les photos de relevé en 2025, véhicule penché à droite, plus 100 % du dévers du LiDAR HD hors pont, même effet que dans `groundUp` de
-  `src/dessus.js`, qui reçoit la part par `roll_share` de la pose ; source « roulis de campagne », tangage inconnu ou celui du profil de campagne, incertitude 2°)), sinon rien (« aucune »). Le roulis par défaut n'est ajouté que seul (route seule, fiche) : jamais aux
+  `src/dessus.js`, qui reçoit la part par `roll_share` de la pose ; source « roulis de campagne », tangage inconnu ou celui du profil de campagne, incertitude 2°)), sinon rien (« aucune »). Le tangage lu sur les raccords par la vue du dessus (rang 3 bis, `pitch_read`) précède le LiDAR. Le roulis par défaut n'est ajouté que seul (rang 6) : jamais aux
   verticales, au LiDAR ni au réglage de la vue du dessus, qui le contient déjà. La droite est projetée comme les mesures (`Session._view_of`).
   **Calage de la vue du dessus au déplacement d'une poignée** (`src/largeur.js` : `needCalage`, `calibrated`, `reanchor` ; `Dessus.update(…, silent)` et
   `Dessus.onCalibrated` dans `src/dessus.js` ; `updateBirdeye` dans `src/resultats.js`). Le calcul de la droite en Python n'est pas
   modifié : il lisait déjà l'inclinaison de la vue du dessus quand elle existe (rang 1, ci-dessus), mais seulement si la vue avait été
   allumée. Désormais, au premier déplacement d'une poignée latérale sur une photo, la vue est calculée sans être affichée (terrain LiDAR,
-  inclinaison par la route ou verticales ; ni voisines, ni position sur l'orthophoto, qui sont des réglages
+  inclinaison par la route ou verticales, tangage lu sur les lignes ; ni voisines, ni position sur l'orthophoto, qui sont des réglages
   d'affichage) et annonce son inclinaison comme à l'ordinaire (`Dessus.onTilt` → `birdeye_tilt_set`) ; le calage est « fait » quand plus
   rien n'est en cours (`calage: { ok }` de la vue, repris avec `computed` : une photo déjà calée, par la vue allumée ou par un déplacement
-  antérieur, n'attend pas). Le tangage n'étant plus lu sur les lignes de la route (retiré le 10/12/2026) ni sur les raccords sans demande, le calage est signalé « fait » dès que
-  la vue n'a plus rien en cours (`Dessus.onCalibrated(pic, ok, final)`) : la largeur s'affiche aussitôt ; si le tangage par les raccords est demandé, ses passes
+  antérieur, n'attend pas). Dès la **première lecture des lignes** (première passe de `learnLines`) le calage est signalé « fait »
+  (`Dessus.onCalibrated(pic, ok, final = faux)`) : la largeur s'affiche aussitôt ; les passes suivantes (tangage, au plus 4 en tout)
   se poursuivent en arrière-plan (la vue reste calculée, `calageFor` gardé jusqu'au signal final), chaque nouveau tangage est annoncé
   (`onTilt` → `largeur.changed`) et la largeur est recalculée sans repasser par « en cours » (poignées replacées sur l'image, `reanchor`).
   Pose de la vue du dessus pas encore prête au déplacement (photo tout juste affichée) : attente de sa pose, puis calage, avec le message « en cours ».

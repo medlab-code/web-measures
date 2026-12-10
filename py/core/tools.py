@@ -106,7 +106,7 @@ def tilt_state(cal, pic, pending=False):
 
 # Noms des sources d'inclinaison donnés par l'hôte, identiques à ceux de l'interface (table SOURCES de src/calage.js)
 TILT_SOURCE_NAMES = {
-    "vue du dessus": "route (vue du dessus)",
+    "verticales (seuil élargi)": "verticales (seuil élargi)", "vue du dessus": "route (vue du dessus)",
     "vue du dessus (réglée à la main)": "route (vue du dessus)", "route (LiDAR HD) + profil": "route (LiDAR HD) + profil",
     "tangage lu sur les raccords": "tangage lu sur les raccords", "roulis de campagne": "roulis par défaut",
 }

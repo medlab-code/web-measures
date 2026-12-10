@@ -37,10 +37,13 @@ comparé à 1,4826 × la médiane des écarts, jamais moins de 0,3° ; douteuse 
 fois (0,6° et 0,9° au minimum). Le panneau le rappelle en degrés. 🗑 retire la verticale de sa ligne : l'inclinaison, la droite ↔
 et la vue du dessus sont recalculées comme après un ajout, et le calage gardé dans le navigateur est mis à jour. « Écarter les
 aberrantes » (grisé sans aberrante) les retire toutes, « Purger la photo » (grisé sans verticale) retire toutes celles de la photo.
-**Calcul automatique** : quand l'inclinaison retenue vient des verticales détectées automatiquement dans l'image (« verticales »), la pastille est bleue avec « A » et le panneau dit « Inclinaison calculée
-automatiquement : n verticales détectées, roulis x° ±σ, tangage y° » (seulement leur nombre, pas de tableau ; elle vient en tête du panneau, sous son titre « Calage de l'inclinaison », avec le bouton « Réinitialiser », dès qu'un calcul automatique existe pour la photo, retenu ou non ; écarté, ce bloc passe en bas du panneau avec « Rétablir le calcul automatique » ). Les verticales tracées à la main passent devant (deux verticales, ou une seule qui complète l'automatique) : le panneau dit
-« Verticales à la main : elles remplacent le calcul automatique ». Seul le réglage à la main de la vue du dessus (réglette de tangage ou de roulis, calage sur l'orthophoto) passe devant les verticales à la main ; la route que la vue applique sans réglage n'est plus une source retenue. Ordre complet (10/12/2026) : réglage à la main, verticales automatiques fiables, fiche de la séquence avec la pente LiDAR, modèle LiDAR sans fiche, tangage lu sur les raccords (seulement si demandé), route seule. **Réinitialiser** ignore le calcul automatique pour cette photo (comme
-pour le rang « verticales » : la source suivante de l'ordre prend le relais, fiche avec la pente LiDAR HD, LiDAR HD sans fiche, roulis par défaut (part du dévers et campagne 2025) ou rien) ; la pastille
+**Calcul automatique** : quand l'inclinaison retenue vient des verticales détectées automatiquement dans l'image (« verticales », ou
+« verticales (seuil élargi) », moins sûres), la pastille est bleue avec « A » et le panneau dit « Inclinaison calculée
+automatiquement : n verticales détectées, roulis x° ±σ, tangage y° » (seulement leur nombre, pas de tableau ; elle vient en tête du panneau, sous son titre « Calage de l'inclinaison », avec le bouton « Réinitialiser », dès qu'un calcul automatique existe pour la photo, retenu ou non ; écarté, ce bloc passe en bas du panneau avec « Rétablir le calcul automatique » ; pas de nombre au seuil
+élargi). Les verticales tracées à la main passent devant (deux verticales, ou une seule qui complète l'automatique) : le panneau dit
+« Verticales à la main : elles remplacent le calcul automatique ». Seule l'inclinaison de la vue du dessus de la photo (réglée par la vue
+du dessus elle-même) passe devant les verticales à la main. **Réinitialiser** ignore le calcul automatique pour cette photo (comme
+pour les deux rangs « verticales » : la source suivante de l'ordre prend le relais, LiDAR HD, roulis par défaut (part du dévers et campagne 2025) ou rien) ; la pastille
 est alors grisée et barrée, le bouton devient « Rétablir le calcul automatique ». Le choix est gardé par photo avec le calage (navigateur,
 export, import) ; inclinaison, droite ↔ et vue du dessus sont recalculées. Quand l'inclinaison vient d'une autre source (vue du dessus,
 LiDAR HD, terrain, roulis par défaut), le panneau le dit simplement, sans réinitialisation.

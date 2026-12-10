@@ -62,7 +62,7 @@ const Calage = {
     // la pastille existe : verticales à la main, calcul automatique, ou seulement une inclinaison dont on dit la confiance (« i »)
     const present = () => Boolean(data || auto().available || confidence());
 
-    const SOURCES = { clics: "verticales à la main", verticales: "verticales", lidar: "LiDAR", "terrain web": "terrain (source IGN)",
+    const SOURCES = { clics: "verticales à la main", verticales: "verticales", "verticales (seuil élargi)": "verticales (seuil élargi)", lidar: "LiDAR", "terrain web": "terrain (source IGN)",
       "vue du dessus": "route (vue du dessus)", "vue du dessus (réglée à la main)": "route (vue du dessus)",
       "route (LiDAR HD) + profil": "route (LiDAR HD) + profil", "tangage lu sur les raccords": "tangage lu sur les raccords" };
     const rollLabel = () => info?.roll_label ?? "roulis par défaut";
@@ -113,7 +113,7 @@ const Calage = {
       const nb = a.count ? plural(a.count, "verticale") + (a.count > 1 ? " détectées" : " détectée") : "verticales détectées";
       const off = a.off ? "Calcul automatique des verticales ignoré pour cette photo. " : "";
       if (got.source === "clics") return a.off ? "Calcul automatique des verticales ignoré pour cette photo." : a.available ? "Verticales à la main : elles remplacent le calcul automatique." : "";
-      if (got.source === "verticales") return "";  // dit en tête du panneau (autoText)
+      if (got.source === "verticales" || got.source === "verticales (seuil élargi)") return "";  // dit en tête du panneau (autoText)
       if (got.source.startsWith("clics + ")) return `Verticale à la main complétée par ${got.source.endsWith("verticales") ? `le calcul automatique (${nb})` : got.source.slice(8)}.`;
       const names = { lidar: "LiDAR HD sous la caméra", "terrain web": "pente et dévers du terrain (expérimental)", "roulis de campagne": `${rollLabel()}, ${info?.pitch_label ?? "tangage inconnu"}` };
       const name = got.source.startsWith("vue du dessus") ? got.source : (names[got.source] ?? got.source);
@@ -128,8 +128,9 @@ const Calage = {
       const angles = riche ? `roulis ${signe(a.roll)}° ±${nombre(Math.max(a.sigma_roll, 0.1))}°, tangage ${signe(a.pitch)}° ±${nombre(Math.max(a.sigma_pitch, 0.1))}°`
         : `roulis ${signe(a.roll)}° ±${nombre(Math.max(a.sigma, 0.1))}°, tangage ${signe(a.pitch)}°`;
       const kept = info?.retained?.source;
-      const used = kept === "verticales" || kept?.startsWith("clics + verticales");
-      const text = riche ? `Inclinaison calculée automatiquement : ${plural(a.edges, "arête")} (${plural(a.segments, "segment")}), plus grand secteur sans verticale ${nombre(a.gap, 0)}°, ${angles}.`
+      const used = kept === "verticales" || kept === "verticales (seuil élargi)" || kept?.startsWith("clics + verticales");
+      const text = a.loose ? `Inclinaison calculée automatiquement (seuil élargi, verticales moins sûres) : ${angles}.`
+        : riche ? `Inclinaison calculée automatiquement : ${plural(a.edges, "arête")} (${plural(a.segments, "segment")}), plus grand secteur sans verticale ${nombre(a.gap, 0)}°, ${angles}.`
         : `Inclinaison calculée automatiquement : ${plural(a.count, "verticale")} ${a.count > 1 ? "détectées" : "détectée"}, ${angles}.`;
       return used || !kept ? text : text + " Non retenue.";
     }
@@ -231,6 +232,7 @@ const Calage = {
       "tangage lu sur les raccords": "Inclinaison calculée par les raccords de la vue du dessus",
       "vue du dessus (réglée à la main)": "Inclinaison par correction manuelle (vue du dessus)",
       clics: "Inclinaison calée par verticales manuelles",
+      "verticales (seuil élargi)": "Inclinaison estimée par verticales (seuil élargi)",
       lidar: "Inclinaison estimée par le LiDAR HD et la séquence",
       "terrain web": "Inclinaison estimée par le relief LiDAR HD (option terrain)",
       "route (LiDAR HD) + profil": "Inclinaison estimée par la route (LiDAR HD) et le profil",
@@ -241,6 +243,7 @@ const Calage = {
       "tangage lu sur les raccords": "raccords",
       lidar: "LiDAR HD",
       "terrain web": "relief LiDAR HD",
+      "verticales (seuil élargi)": "verticales (seuil élargi)",
       "route (LiDAR HD) + profil": "profil",
       "roulis de campagne": "roulis par défaut",
     };

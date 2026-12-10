@@ -401,6 +401,166 @@ function orthoShift(view, ortho, theta) {
   return { shift: (best - MAX + dk) * 0.02, us: [ua[1], -ua[0]], score: scores[best] };
 }
 
+// en travers sans la faire varier le long : il ne se confond pas avec le tangage.
+// m : tranche, portée, écart de suivi ; tranches par ligne au moins ; écart admis à l'ajustement (m)
+const LINE_BIN = 1, LINE_FAR = 10, LINE_GAP = 0.25, LINE_MIN = 3, LINE_FIT = 0.04;
+// Balayage de la courbure κ (±3° pour 2 m de hauteur) : pas initial puis affinage autour du minimum
+const LINE_KAPPA_MAX = 0.026, LINE_KAPPA_STEP = 0.0005, LINE_KAPPA_FINE = 0.00005;
+/** Lignes claires d'un profil en travers (passe-haut, pas de 2 cm) : { s (m en travers, centre de gravité du pic), w (largeur à
+ * mi-hauteur, m) }. */
+function linePeaks(profile) {
+  const top = percentile(profile, 0.98), out = [];
+  if (!(top > 60)) return out;  // pas de marquage net
+  const floor = Math.max(60, 0.4 * top);
+  for (let c = 2; c < profile.length - 2; c++) {
+    const v = profile[c];
+    if (!(v > floor) || !(v >= profile[c - 1]) || !(v > profile[c + 1])) continue;
+    let i = c, j = c;
+    while (i > 0 && profile[i - 1] > v / 2) i--;
+    while (j < profile.length - 1 && profile[j + 1] > v / 2) j++;
+    // largeur à mi-hauteur, bords interpolés entre colonnes
+    const left = i > 0 ? i - 1 + (v / 2 - profile[i - 1]) / (profile[i] - profile[i - 1]) : i;
+    const right = j < profile.length - 1 ? j + (profile[j] - v / 2) / (profile[j] - profile[j + 1]) : j;
+    const width = (right - left) * 0.02;
+    if (width < 0.06 || width > 0.45) continue;  // ni grain ni zone claire (bande de passage, tache)
+    let sum = 0, weight = 0;
+    for (let k = i; k <= j; k++) { sum += profile[k] * k; weight += profile[k]; }
+    out.push({ s: sideOf(sum / weight), w: width });
+    c = j;
+  }
+  return out;
+}
+// Bords de chaussée (enrobé contre accotement, herbe, gravillons), sans peinture : marche de teinte du profil brut, médiane
+// de la tranche, pente sur ±EDGE_HALF ; flous, mais nombreux le long d'une route (demande de l'auteur, 13/11/2026)
+const EDGE_HALF = 5, EDGE_MIN = 40, EDGE_FIT = 0.06;  // colonnes de 2 cm ; marche minimale (somme RVB) ; écart admis (m)
+/** Bords (m en travers, signe de la marche) d'un profil brut, loin des lignes peintes (paint : leurs positions). */
+function lineEdges(profile, paint) {
+  const n = profile.length, p = smooth(profile, 3);
+  const g = p.map((_, c) => (c >= EDGE_HALF && c < n - EDGE_HALF ? p[c + EDGE_HALF] - p[c - EDGE_HALF] : NaN));
+  const strength = g.map(Math.abs), top = percentile(strength, 0.99), floor = Math.max(EDGE_MIN, 0.5 * top), out = [];
+  for (let c = EDGE_HALF + 1; c < n - EDGE_HALF - 1; c++) {
+    const v = strength[c];
+    if (!(v > floor) || !(v >= strength[c - 1]) || !(v > strength[c + 1])) continue;
+    const d = (strength[c - 1] - strength[c + 1]) / (2 * (strength[c - 1] - 2 * v + strength[c + 1])) || 0, s = sideOf(c + d);
+    if (!paint.some((x) => Math.abs(x.s - s) < 0.3)) out.push({ s, kind: Math.sign(g[c]) });
+    c += EDGE_HALF;
+  }
+  return out.sort((x, y) => strength[Math.round((y.s + SIDE) / 0.02)] - strength[Math.round((x.s + SIDE) / 0.02)]).slice(0, 4);
+}
+/** Tangage à ajouter à celui de la vue (degrés), lu sur ses lignes en long (sample : readView, theta : cap de la route en
+ * rad, height : hauteur de caméra) : { pitch, lines, spread (m entre les lignes extrêmes), rms (m) } ou null (moins de
+ * deux lignes vues devant et derrière). */
+function linesPitch(sample, theta, height, far = LINE_FAR) {
+  const along = Math.max(ALONG, far + 1);
+  const [frame, rawFrame] = roadFrames(sample, theta, along, (a) => Math.abs(a) < CAR_GAP - LINE_BIN || Math.abs(a) > far + LINE_BIN);
+  const per = Math.round(LINE_BIN / GRID), cols = Math.round(2 * SIDE / 0.02), colBuf = new Float32Array(per), bins = [];
+  const hpProf = new Float32Array(cols), rawProf = new Float32Array(cols);
+  const colPercentile = (rows, r0, c, q) => {
+    let n = 0;
+    for (let k = 0; k < per; k++) { const v = rows[r0 + k][c]; if (!Number.isNaN(v)) colBuf[n++] = v; }
+    if (!n) return NaN;
+    const view = colBuf.subarray(0, n);
+    view.sort();
+    return view[Math.min(n - 1, Math.floor(q * n))];
+  };
+  for (let r0 = 0; r0 + per <= frame.length; r0 += per) {
+    const a = -along + (r0 + per / 2) * GRID;
+    if (Math.abs(a) - LINE_BIN / 2 < CAR_GAP || Math.abs(a) > far) continue;
+    for (let c = 0; c < cols; c++) {
+      hpProf[c] = colPercentile(frame, r0, c, 0.75);
+      rawProf[c] = colPercentile(rawFrame, r0, c, 0.5);
+    }
+    const paint = linePeaks(smooth(hpProf, 1));
+    const edges = lineEdges(rawProf, paint);
+    bins.push({ a, peaks: [...paint.map(({ s, w }) => ({ s, w, kind: 0 })), ...edges] });
+  }
+  // suivi de chaque côté du véhicule, du plus près au plus loin (une ligne peut n'être vue que d'un côté)
+  const follow = (side) => {
+    const tracks = [];
+    for (const { a, peaks } of side) {
+      for (const { s, w, kind } of peaks) {  // kind : 0 ligne peinte, ±1 bord (sens de la marche) ; suivis chacun avec les siens
+        const guess = (t) => { const [p0, p1] = t.slice(-2); return p1 ? p1.s + (p1.s - p0.s) / (p1.a - p0.a) * (a - p1.a) : p0.s; };
+        const best = tracks.map((t) => ({ t, d: Math.abs(guess(t) - s) })).filter(({ t, d }) => t.kind === kind
+          && d < LINE_GAP && t.at(-1).a !== a)
+          .sort((x, y) => x.d - y.d)[0];
+        if (best) best.t.push({ a, s, w }); else tracks.push(Object.assign([{ a, s, w }], { kind }));
+      }
+    }
+    return tracks.filter((t) => t.length >= LINE_MIN);
+  };
+  const lines = [...follow(bins.filter((b) => b.a > 0)), ...follow(bins.filter((b) => b.a < 0).reverse())];
+  // s_i(a) = p_i (1 + κ a) + q a + c a² : à κ donné, linéaire en p_i, q, c ; chaque piste ne dépend des autres
+  // que par (q, c) : élimination analytique des p_i (complément de Schur) -> système 2×2 en (q, c), sans matrice dense
+  let stats = lines.map((t) => {
+    let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0, yy = 0;
+    for (const { a, s } of t) {
+      const a2 = a * a;
+      s0 += 1; s1 += a; s2 += a2; s3 += a2 * a; s4 += a2 * a2;
+      y0 += s; y1 += a * s; y2 += a2 * s; yy += s * s;
+    }
+    return { t, s0, s1, s2, s3, s4, y0, y1, y2, yy };
+  });
+  const evalSse = (set, kappa) => {
+    let m11 = 0, m12 = 0, m22 = 0, r1 = 0, r2 = 0, baseSse = 0;
+    for (let i = 0; i < set.length; i++) {
+      const st = set[i], d = st.s0 + kappa * (2 * st.s1 + kappa * st.s2);
+      if (d < 1e-12) return null;
+      const g1 = st.s1 + kappa * st.s2, g2 = st.s2 + kappa * st.s3, b = st.y0 + kappa * st.y1, inv = 1 / d;
+      m11 += st.s2 - g1 * g1 * inv;
+      m12 += st.s3 - g1 * g2 * inv;
+      m22 += st.s4 - g2 * g2 * inv;
+      r1 += st.y1 - g1 * b * inv;
+      r2 += st.y2 - g2 * b * inv;
+      baseSse += st.yy - b * b * inv;
+    }
+    const det = m11 * m22 - m12 * m12;
+    if (Math.abs(det) < 1e-12) return null;
+    const q = (m22 * r1 - m12 * r2) / det, c = (m11 * r2 - m12 * r1) / det;
+    return { sse: baseSse - (q * r1 + c * r2), q, c };
+  };
+  const search = (set) => {
+    let best = null;
+    for (let kappa = -LINE_KAPPA_MAX; kappa <= LINE_KAPPA_MAX; kappa += LINE_KAPPA_STEP) {
+      const f = evalSse(set, kappa);
+      if (f && (!best || f.sse < best.sse)) best = { ...f, kappa };
+    }
+    if (!best) return null;
+    for (let kappa = best.kappa - LINE_KAPPA_STEP; kappa <= best.kappa + LINE_KAPPA_STEP; kappa += LINE_KAPPA_FINE) {
+      const f = evalSse(set, kappa);
+      if (f && f.sse < best.sse) best = { ...f, kappa };
+    }
+    const { kappa, q, c } = best;
+    const p = set.map((st) => (st.y0 + kappa * st.y1 - (st.s1 + kappa * st.s2) * q - (st.s2 + kappa * st.s3) * c)
+      / (st.s0 + kappa * (2 * st.s1 + kappa * st.s2)));
+    let sse = 0, count = 0;
+    const rms = set.map((st, i) => {
+      let e = 0;
+      for (const { a, s } of st.t) {
+        const r = p[i] * (1 + kappa * a) + q * a + c * a * a - s;
+        e += r * r;
+      }
+      sse += e; count += st.t.length;
+      return Math.sqrt(e / st.t.length);
+    });
+    return { p, sse, rms, count, kappa };
+  };
+  let best = null;
+  // lignes qui ne s'accordent pas (bord flou, ombre) écartées une à une : 4 au plus sur 10 m, 20 sur 25 m (A38 : 22 pistes)
+  for (let pass = 0; pass < (far > LINE_FAR ? 20 : 4) && stats.length >= 2; pass++) {
+    best = search(stats);
+    if (!best) break;
+    const ratio = best.rms.map((v, i) => v / (stats[i].t.kind ? EDGE_FIT : LINE_FIT)), worst = ratio.indexOf(Math.max(...ratio));
+    if (ratio[worst] < 1) break;
+    stats = stats.filter((_, i) => i !== worst);
+    best = null;
+  }
+  if (!best || stats.length < 2) return null;
+  const spread = Math.max(...best.p) - Math.min(...best.p);
+  if (spread < 1.5) return null;  // lignes trop proches (ligne double) : κ mal déterminé
+  return { pitch: -Math.atan(best.kappa * height) / toRad, lines: stats.length, edges: stats.filter((st) => st.t.kind).length,
+    spread, rms: Math.sqrt(best.sse / best.count) };
+}
+
 const SEAM = 1.5;  // m : demi-zone du raccord, où l'ajustement est vérifié
 const BLOCK = 48, SEARCH = 40, BLOCK_STEP = 20;  // px (3 cm) : côté d'un bloc, recherche de part et d'autre, pas des blocs
 const JOIN_REACH = 11;  // m : au-delà, photo trop floue pour s'y fier
@@ -887,10 +1047,10 @@ function lineField(main, other, a, b, ax, isHidden) {
 }
 
 export {
-  ALONG, BEND, CAR_GAP, GRID, JOIN_REACH, LINE_REACH,
+  ALONG, BEND, CAR_GAP, GRID, JOIN_REACH, LINE_FAR, LINE_REACH,
   MAX_HEIGHT, MIN_HEIGHT, MIN_NCC, REACH, ROAD, SIDE, SIZE,
   alignJoin, allocSums, bendField, boxBlur, fft, fft2, fftPlan,
-  highPass, highPassRow, leastSquares, lineField,
-  median, orthoShift, parallax, percentile, prepareRasterSums,
+  highPass, highPassRow, leastSquares, lineEdges, lineField, linePeaks,
+  linesPitch, median, orthoShift, parallax, percentile, prepareRasterSums,
   roadFrame, roadFrames, roadHeading, smooth, blockShifts,
 };

@@ -35,8 +35,8 @@ class Largeur:
 
     def _nose_tilt(self):
         """(source, incertitude en degrés ou None) de l'inclinaison de la photo affichée : celle de Calibration.tilt, l'ordre
-        unique des mesures et de la largeur dans la visionneuse (réglage à la main, clics, verticales, fiche avec la pente LiDAR,
-        modèle LiDAR sans fiche, raccords si demandés, route seule) ; « aucune » sans inclinaison. La droite est projetée avec elle (_view_of), comme les
+        unique des mesures et de la largeur dans la visionneuse (vue du dessus, clics, verticales, LiDAR, verticales à seuil
+        élargi, roulis par défaut de la campagne seul) ; « aucune » sans inclinaison. La droite est projetée avec elle (_view_of), comme les
         mesures. Les verticales sont lancées par birdeye_request (calcul en arrière-plan, le même que pour la vue du dessus,
         gardé par photo dans Calibration.auto)."""
         tilt = self.app.calibration.tilt(self.app.item.get("id"))
@@ -92,7 +92,7 @@ class Largeur:
 
     def _set_pitch_read(self, pic, read):
         """Tangage lu sur les raccords de la photo (degrés, relatif à la route : src/dessus.js, photoPitch ; read None ou absent : plus de
-        lecture, par exemple tangage réglé à la main) gardé pour Calibration.tilt (_seam_tilt, rang 5, seulement si demandé) ; les 60 dernières photos. La
+        lecture, par exemple tangage réglé à la main) gardé pour Calibration.tilt (_seam_tilt, rang 3 bis) ; les 60 dernières photos. La
         lecture ne s'efface pas quand la vue du dessus n'a plus rien pour la photo (annonce nulle) : elle reste celle de la séquence lue.
         Vrai si la valeur a changé (mesures recalculées par birdeye_tilt_set, comme pour les autres sources)."""
         read = None if read is None else round(float(read), 2)
@@ -278,7 +278,7 @@ class Largeur:
     def nose_line(self, distance=None, rotation=0.0, relief=True):
         """JSON de la droite au sol à `distance` m devant la caméra (None ou 0 : NOSE_START, 5 m, ramenée dans les butées ; sinon bornée par _nose_range, rendue
         dans `d`, `d_min` et `d_max` : glissement de la droite en profondeur), perpendiculaire
-        à l'axe de la séquence à l'endroit de la droite (_nose_axis_at) : {d, virage (écart en degrés entre l'axe à la photo et à la droite, si > 3°, pas affiché), lonlat: [[lon, lat] à -NOSE_REACH, [lon, lat] à +NOSE_REACH] (position recalée de la photo), hauteur, hauteur_source, sigma_h, roulis_campagne, inclinaison_source (_nose_tilt : vue du dessus, clics, verticales, route (LiDAR HD) + profil, lidar, tangage lu sur les raccords, roulis par défaut de la campagne, aucune), inclinaison_sigma (degrés ou None), inclinaison_en_calcul (verticales pas encore arrivées : droite refaite à leur arrivée), points: [[décalage en m (positif à
+        à l'axe de la séquence à l'endroit de la droite (_nose_axis_at) : {d, virage (écart en degrés entre l'axe à la photo et à la droite, si > 3°, pas affiché), lonlat: [[lon, lat] à -NOSE_REACH, [lon, lat] à +NOSE_REACH] (position recalée de la photo), hauteur, hauteur_source, sigma_h, roulis_campagne, inclinaison_source (_nose_tilt : vue du dessus, clics, verticales, verticales (seuil élargi), lidar, roulis par défaut de la campagne, aucune), inclinaison_sigma (degrés ou None), inclinaison_en_calcul (verticales pas encore arrivées : droite refaite à leur arrivée), points: [[décalage en m (positif à
         droite de l'axe de la droite), yaw, pitch]]} (radians, repère de la photo affichée), de -NOSE_REACH à +NOSE_REACH tous les
         NOSE_STEP m. Les décalages sont des positions horizontales ; le relief est celui du MNT LiDAR HD (_nose_ground) : un point de
         la droite dont le sol est à dz au-dessus du sol sous la caméra est vu à l'élévation -atan2(H - dz, distance horizontale).
