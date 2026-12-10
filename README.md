@@ -95,7 +95,7 @@ rubrique « Précision ».
 
 ## Version
 
-**0.8.3** (07/12/2026) : durcissement sécurité (validation des couleurs contre XSS, SRI SHA-384 sur les CDN, CSP et en-têtes `_headers` Cloudflare, filtrage de `dist/`), sauvegarde des recalages face à QGIS (`wm_recalages`), colonnes `lieu` et `lien_photo` dans l'export CSV, et tests unitaires Node sur `couche.js` et `carte-styles.js`. Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
+**0.8.4** (10/12/2026) : calage de l'inclinaison par campagne et par véhicule (#77 : fiches des 40 journées, hauteurs de caméra ramenées à 1,90 m pour la Clio 5 blanche et 2,04 m pour les Captur), verticales automatiques en agglomération dense seulement, calage vertical manuel retiré, précision RTK vérifiée à 15 cm en altitude, carte détachée en fenêtre ordinaire (#102) et outils de travail plus rapides (#103). Détail et versions précédentes : [docs/VERSIONS.md](docs/VERSIONS.md).
 
 ## Licence
 

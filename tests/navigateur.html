@@ -137,9 +137,9 @@ async function feature(id) {
   // Montbard (imajbox) : inclinaison automatique, calculée en arrière-plan
   await open(MONTBARD);
   const wasActive = app.active, wasMode = app.mode;
-  app.set_mode("tri");  // calcul automatique à la demande (vue du dessus, largeur) : ni la hauteur ni le relevé ne le lancent
+  app.set_mode("tri");  // hors mesure : calcul attendu à l'activation de la mesure (« pas calculée dans ce mode » : mesure sur la carte seule)
   app.set_active(false);
-  expect("inclinaison pas calculée avant la demande", state().quality.includes("pas calculée dans ce mode"), state().quality);
+  expect("inclinaison pas calculée avant la demande", state().quality.includes("calculée à l'activation de la mesure"), state().quality);
   app.birdeye_request();  // la demande de la vue du dessus
   expect("inclinaison calculée dès la demande", state().quality.includes("inclinaison : calcul en cours"), state().quality);
   log("== Montbard : inclinaison auto en " + await until(() => state().quality.includes("inclinaison calée"),
@@ -362,9 +362,9 @@ async function feature(id) {
   }
   log("alerte RTK : " + rtk.querySelector("p").textContent);
   rtk.close();
-  // Bouton « Mesure » : un clic dans la photo prend un point, sans changer de photo (calage de
-  // la hauteur : flèches masquées)
-  doc.querySelector("#mode").value = "height";
+  // Bouton « Mesure » : un clic dans la photo prend un point, sans changer de photo (visée du
+  // relevé : flèches masquées) ; le bouton « Hauteur » plus bas passe ensuite en mode Hauteur
+  doc.querySelector("#mode").value = "releve";
   doc.querySelector("#mode").dispatchEvent(new Event("change"));
   log("== clic dans la photo, Mesure activée : " + app.status());
   const before = w.mesures.psv.getPictureMetadata?.()?.id;
