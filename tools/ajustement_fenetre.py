@@ -344,8 +344,12 @@ class Rig:
 
     `photos` : liste de {"id", "x", "y" (m locaux), "heading" (°), "image" (niveaux de gris, tableau 2D)}."""
 
-    def __init__(self, photos, terrain, pitch=0.0, roll=0.0, height=1.95, roll_share=calibration.LIDAR_ROLL_SHARE, use_slopes=True):
+    def __init__(self, photos, terrain, pitch=0.0, roll=0.0, height=1.95, roll_share=calibration.LIDAR_ROLL_SHARE, use_slopes=True,
+                 offsets=None):
         self.photos = photos
+        # Termes dynamiques : (écarts de tangage, écarts de roulis) par photo en degrés, ajoutés au tangage et au roulis globaux ; None = aucun
+        # (comportement d'avant, au bit près).
+        self.offsets = None if offsets is None else (np.asarray(offsets[0], dtype=np.float64), np.asarray(offsets[1], dtype=np.float64))
         self.terrain = terrain
         self.n = len(photos)
         self.given_x = np.array([p["x"] for p in photos], dtype=np.float64)
@@ -364,7 +368,9 @@ class Rig:
         return all(np.isfinite(self.zt)) and all(s is not None for s in self.slopes)
 
     def matrix(self, k, pitch, roll, psi):
-        """Matrice 3x3 (repère vrai est-nord-haut -> repère de la photo k) pour ce montage et ce cap."""
+        """Matrice 3x3 (repère vrai est-nord-haut -> repère de la photo k) pour ce montage et ce cap (plus les écarts dynamiques de la photo k)."""
+        if self.offsets is not None:
+            pitch, roll = pitch + self.offsets[0][k], roll + self.offsets[1][k]
         up = calage.expected_up(self.slopes[k], psi, {"pitch": pitch, "pitch_sigma": 0.0, "roll": roll}, self.roll_share)
         return calage._rotation_matrix(up)
 
@@ -631,13 +637,13 @@ def solve(rig, obs, free_height=False, max_iter=10):
 
 
 def fit_window(photos, terrain, pitch=0.0, roll=0.0, height=1.95, free_height=False, rounds=2, roll_share=calibration.LIDAR_ROLL_SHARE,
-               res=VIEW_RES, log=None, keep_raw=False):
+               res=VIEW_RES, log=None, keep_raw=False, offsets=None):
     """Ajuste le tangage et le roulis du montage (convention des profils) sur une fenêtre de `photos` (voir `Rig`) posées sur `terrain`,
     à partir du montage `pitch`, `roll` et de la hauteur `height` (m) de départ. `rounds` : ajustements successifs, les correspondances
     étant refaites avec les paramètres du précédent. Rend {pitch, roll, height, sigma_pitch, sigma_roll, n_obs, rms, spread (m), dist
     (min, max), ahead, behind, corrections (par photo : dE, dN, dcap), ok, reason}. Avec `keep_raw`, ajoute `raw` : observations du dernier
-    tour et état de départ de son ajustement (voir `_raw_state`), pour `refit_window`."""
-    rig = Rig(photos, terrain, pitch, roll, height, roll_share, use_slopes=not isinstance(terrain, PlaneTerrain))
+    tour et état de départ de son ajustement (voir `_raw_state`), pour `refit_window`. `offsets` : écarts dynamiques par photo (voir `Rig`)."""
+    rig = Rig(photos, terrain, pitch, roll, height, roll_share, use_slopes=not isinstance(terrain, PlaneTerrain), offsets=offsets)
     if not rig.usable():
         return {"ok": False, "reason": "terrain LiDAR HD incomplet sous les photos", "n_obs": 0}
     out, obs, start = {}, {}, None
@@ -740,7 +746,7 @@ def _mark_curve(res, angle):
     return res
 
 
-def _refit(raw, free_height=None, height=None):
+def _refit(raw, free_height=None, height=None, offsets=None):
     """Cœur de `refit_window` : rend (résultat, rig, observations filtrées)."""
     if raw["terrain_kind"] == "plane":
         terrain = PlaneTerrain(raw["terrain_z0"])
@@ -748,7 +754,8 @@ def _refit(raw, free_height=None, height=None):
         terrain = Terrain(raw["terrain_x0"], raw["terrain_y0"], raw["terrain_step"], raw["terrain_z"])
     photos = [{"id": str(pid), "x": float(x), "y": float(y), "heading": float(h), "image": None}
               for pid, x, y, h in zip(raw["ids"], raw["given_x"], raw["given_y"], raw["given_psi"])]
-    rig = Rig(photos, terrain, raw["pitch"], raw["roll"], raw["height"] if height is None else height, calibration.LIDAR_ROLL_SHARE, use_slopes=bool(raw["use_slopes"]))
+    rig = Rig(photos, terrain, raw["pitch"], raw["roll"], raw["height"] if height is None else height, calibration.LIDAR_ROLL_SHARE, use_slopes=bool(raw["use_slopes"]),
+               offsets=offsets)
     rig.x, rig.y, rig.psi = np.array(raw["x"], dtype=np.float64), np.array(raw["y"], dtype=np.float64), np.array(raw["psi"], dtype=np.float64)
     obs = {k: np.array(raw["obs_" + k]) for k in OBS_KEYS}
     free = bool(raw["free_height"]) if free_height is None else bool(free_height)
@@ -759,10 +766,131 @@ def _refit(raw, free_height=None, height=None):
     return out, rig, obs
 
 
-def refit_window(raw, free_height=None, height=None):
+def refit_window(raw, free_height=None, height=None, offsets=None):
     """Refait l'ajustement final d'une fenêtre depuis ses observations en cache (`load_raw`), sans images : mêmes clés que `fit_window`.
-    `free_height` : hauteur libre (défaut : celle de l'ajustement d'origine) ; `height` : hauteur de départ (défaut : celle sauvegardée)."""
-    return _refit(raw, free_height, height)[0]
+    `free_height` : hauteur libre (défaut : celle de l'ajustement d'origine) ; `height` : hauteur de départ (défaut : celle sauvegardée) ou,
+    hauteur non libre, hauteur fixée ; `offsets` : écarts dynamiques par photo (`window_offsets`)."""
+    return _refit(raw, free_height, height, offsets)[0]
+
+
+# --- Termes dynamiques par photo (freinage et virage) -------------------------------------------------------------------------------------
+
+GRAVITY = 9.80665  # m/s²
+ACC_SMOOTH_S = 1.5  # s : fenêtre de lissage (±0,75 s) des accélérations
+ACC_MAX_GAP = 2.0  # s : écart maximal entre deux photos voisines dans (et autour de) la fenêtre de lissage
+ACC_MIN_POINTS = 4  # photos au moins dans la fenêtre de lissage
+ACC_MAX_HALF_S = 1.5  # s : demi-fenêtre maximale quand la fenêtre de lissage, trop courte à basse vitesse, est élargie aux voisines
+ACC_MIN_SPEED = 1.0  # m/s : en dessous, le véhicule est à l'arrêt et le GPS ne donne plus de direction
+KP_MEASURED, KR_MEASURED = 3.1, -4.1  # °/g : régressions de l'étude du 10/12/2026 sur 236 fenêtres (23/06, 24/06, 10/07 et 11/07/2025)
+
+
+def _photo_time(feat):
+    """Heure de la photo en secondes (au millième), ou None."""
+    value = (feat.get("properties") or {}).get("datetime")
+    try:
+        return datetime.datetime.fromisoformat(str(value)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def photo_accelerations(items, smooth_s=ACC_SMOOTH_S, flagged=None):
+    """Accélérations de chaque photo d'une séquence entière `items` (fiches STAC) : {id: (a_long, a_lat)} en g.
+
+    Définitions (celles de l'étude du 10/12/2026 qui a donné +3,1 °/g de tangage et -4 °/g de roulis) : a_long = dv/dt (positive à
+    l'accélération, négative au freinage) ; a_lat = v² × courbure, positive quand l'accélération est vers la droite du sens de marche (virage à
+    droite). Avec les conventions des fiches, tangage_k = tangage + kp × a_long (kp > 0 : le nez plonge au freinage) et roulis_k = roulis +
+    kr × a_lat (kr < 0 : la caisse penche vers l'extérieur du virage, donc à gauche dans un virage à droite).
+
+    Pour chaque photo, ajustement par moindres carrés d'un mouvement uniformément accéléré x(t), y(t) (repère local métrique) sur les
+    photos des `smooth_s` secondes centrées sur elle (élargie à deux voisines de chaque côté, sur ±`ACC_MAX_HALF_S` s au plus, quand elle en
+    compte moins de `ACC_MIN_POINTS` : à basse vitesse, aux croisements, les photos prises à la distance s'espacent), heures STAC au millième ; vitesse et accélération du centre, puis projection sur la vitesse
+    (long) et sur sa droite (latéral). Pas d'accélération (0, 0) à travers un trou ou un arrêt : moins de `ACC_MIN_POINTS` photos, photos de
+    chaque côté absentes, écart de plus de `ACC_MAX_GAP` s entre voisines, vitesse sous `ACC_MIN_SPEED` m/s ou position ou heure absente ; les
+    identifiants de ces photos sont ajoutés à `flagged` (ensemble) s'il est donné."""
+    out = {f["id"]: (0.0, 0.0) for f in items}
+    pts, origin = [], None
+    for f in items:
+        pos, t = calage._lonlat(f), _photo_time(f)
+        if pos is None or t is None:
+            continue
+        origin = origin or pos
+        pts.append((t, *triangulation.local(pos[0], pos[1], origin[0], origin[1]), f["id"]))
+    pts.sort(key=lambda p: p[0])
+    keep = [p for k, p in enumerate(pts) if k == 0 or p[0] > pts[k - 1][0]]  # deux photos à la même heure : la première
+    ids = [p[3] for p in keep]
+    t, xy = np.array([p[0] for p in keep]), np.array([[p[1], p[2]] for p in keep])
+    bad = set(out) - set(ids)
+    half = smooth_s / 2.0
+    lo, hi = np.searchsorted(t, t - half, "left"), np.searchsorted(t, t + half, "right")
+    for k in range(len(t)):
+        a, b = int(lo[k]), int(hi[k])
+        if b - a < ACC_MIN_POINTS:  # basse vitesse (photos prises à la distance, plus espacées) : deux voisines de chaque côté, sur ±ACC_MAX_HALF_S au plus
+            a, b = min(a, max(k - 2, 0)), max(b, min(k + 3, len(t)))
+            if t[b - 1] - t[k] > ACC_MAX_HALF_S or t[k] - t[a] > ACC_MAX_HALF_S:
+                a, b = k, k  # trop étalée : pas d'accélération
+        if b - a < ACC_MIN_POINTS or a == k or b == k + 1:
+            bad.add(ids[k])
+            continue
+        a2, b2 = max(a - 1, 0), min(b + 1, len(t))  # un voisin de part et d'autre : un trou juste au bord de la fenêtre compte aussi
+        dt = np.diff(t[a2:b2])
+        if dt.max() > ACC_MAX_GAP or (np.hypot(*np.diff(xy[a2:b2], axis=0).T) / dt).min() < ACC_MIN_SPEED:
+            bad.add(ids[k])
+            continue
+        u = t[a:b] - t[k]
+        coef = np.linalg.lstsq(np.stack([np.ones(b - a), u, 0.5 * u * u], axis=1), xy[a:b] - xy[k], rcond=None)[0]
+        v, acc = coef[1], coef[2]  # base (1, u, 0,5 u²) : les coefficients sont la position, la vitesse et l'accélération
+        speed = float(np.hypot(*v))
+        if speed < ACC_MIN_SPEED:
+            bad.add(ids[k])
+            continue
+        out[ids[k]] = (float((acc[0] * v[0] + acc[1] * v[1]) / speed / GRAVITY), float((acc[0] * v[1] - acc[1] * v[0]) / speed / GRAVITY))
+    for i in bad:
+        out[i] = (0.0, 0.0)
+    if flagged is not None:
+        flagged.update(bad)
+    return out
+
+
+def window_offsets(ids, acc, kp, kr):
+    """Écarts dynamiques (tangage, roulis) en degrés des photos `ids` d'une fenêtre : kp × a_long et kr × a_lat (°/g), ou None sans terme
+    (kp et kr nuls, ou accélérations absentes)."""
+    if not (kp or kr) or acc is None:
+        return None
+    values = np.array([acc.get(str(i), (0.0, 0.0)) for i in ids], dtype=np.float64)
+    return kp * values[:, 0], kr * values[:, 1]
+
+
+def acceleration_stats(ids, acc, flagged=()):
+    """Accélérations des photos `ids` d'une fenêtre : {a_long, a_lat : [moyenne, minimum, maximum] en g, n_flagged : photos sans accélération}."""
+    values = [acc[str(i)] for i in ids if str(i) in acc]
+    if not values:
+        return None
+    out = {name: [float(np.mean(col)), float(np.min(col)), float(np.max(col))] for name, col in (("a_long", [v[0] for v in values]), ("a_lat", [v[1] for v in values]))}
+    out["n_flagged"] = sum(1 for i in ids if str(i) in flagged)
+    return out
+
+
+_ACCELERATIONS = {}  # identifiant de séquence -> (accélérations, photos signalées) : par processus
+
+
+def sequence_accelerations(cid, items=None, api=None, cache=None):
+    """(accélérations, photos signalées) de la séquence `cid`, calculées une fois par processus ; `items` : photos déjà chargées (sinon lues du cache)."""
+    if cid not in _ACCELERATIONS:
+        items = items if items is not None else cached_items(api, cid, cache)
+        flagged = set()
+        _ACCELERATIONS[cid] = (photo_accelerations(items, flagged=flagged), flagged)
+    return _ACCELERATIONS[cid]
+
+
+def parse_vehicle_heights(text):
+    """`--hauteur-vehicule` : « clio5-blanche=1.902,captur-bleu=2.037 » -> {véhicule: hauteur en m} ; « mediane » ou vide -> None."""
+    if not text or text.strip() == "mediane":
+        return None
+    out = {}
+    for part in text.split(","):
+        name, _, value = part.partition("=")
+        out[name.strip()] = float(value.replace(",", "."))
+    return out
 
 
 # --- Données réelles --------------------------------------------------------------------------------------------------------------------
@@ -1505,12 +1633,20 @@ def _window_result(feats, args, geo, cache, profiles, store, log, keep_curve, su
     key = f"{feats[0]['id']}|{quality}|libre{suffix}"
     npz = raw_path(cache, feats[0]["id"], quality)
     refit = getattr(args, "refit", False) and npz.exists()
+    kp, kr = getattr(args, "kp", 0.0) or 0.0, getattr(args, "kr", 0.0) or 0.0
+    heights = getattr(args, "hauteur_fixe", None)
     if refit:
-        key += "|refit"
+        key += "|refit" + (f"|kp={kp:g}|kr={kr:g}" if kp or kr else "") + ("|h=" + ",".join(f"{k}={v:.3f}" for k, v in sorted(heights.items())) if heights else "")
     res = store.get(key)
     if res is None and refit:
         raw = load_raw(npz)
-        res = refit_window(raw, free_height=True)
+        acc = flagged = None
+        if feats[0].get("collection") is not None:  # déjà calculées par `run_day` (séquence chargée) : sans coût
+            acc, flagged = sequence_accelerations(feats[0]["collection"], api=args.api, cache=cache)
+        height = (heights or {}).get(raw.get("vehicule"))
+        res = refit_window(raw, free_height=height is None, height=height, offsets=window_offsets(raw["ids"], acc, kp, kr))
+        if acc is not None:
+            res["accel"] = acceleration_stats(raw["ids"], acc, flagged)
         if raw.get("courbe"):
             _mark_curve(res, float(raw["virage"]))
         store.put(key, res)
@@ -1670,6 +1806,8 @@ def run_day(day, collections, args, profiles, deadline, geo=None):
         items = cached_items(args.api, c["id"], cache)
         if len(items) < 10:
             continue
+        if getattr(args, "refit", False):
+            sequence_accelerations(c["id"], items)
         length, _, _ = sequence_length(items)
         profile = web_profils.profile_of(items[0], profiles)
         if profile is None:
@@ -1883,6 +2021,11 @@ def by_sequence(args, profiles):
     deadline = time.time() + 60.0 * args.max_minutes
     by_date = calage.list_producer_collections(args.producer, args.api)
     days = list(dict.fromkeys(args.day))  # une journée donnée deux fois n'est calculée qu'une fois
+    if args.refit and args.hauteur_vehicule:  # second tour à hauteur fixée (C) : valeurs données, ou médiane des fenêtres du véhicule de la passe
+        args.hauteur_fixe = parse_vehicle_heights(args.hauteur_vehicule)
+        if args.hauteur_fixe is None:
+            args.hauteur_fixe = _heights_from_rows(scan_days(days, by_date, args, profiles, [(args.kp or 0.0, args.kr or 0.0, None)])[0])
+            print(f"Hauteurs fixées (médiane des fenêtres de la passe) : {args.hauteur_fixe}", file=sys.stderr)
     jobs = min(max(1, getattr(args, "jobs", 1)), len(days))
     if jobs <= 1:
         geo = calage.GeoRateLimiter()
@@ -1893,6 +2036,8 @@ def by_sequence(args, profiles):
             futures = [pool.submit(run_day, day, by_date.get(day) or [], args, profiles, deadline) for day in days]
             per_day = [f.result() for f in futures]  # dans l'ordre de --day
     seqs = [s for day_seqs in per_day for s in day_seqs]
+    if args.refit:
+        print(dynamics_report(days, by_date, args, profiles, out))
     if getattr(args, "courbes_seules", False):
         return _curves_report(seqs, days, args, out)
     redo = sequences_to_redo(seqs, days)
@@ -1910,6 +2055,216 @@ def by_sequence(args, profiles):
     (out / "a-refaire.json").write_text(json.dumps({"version": 1, "sequences": redo}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / "sortie.md").write_text(text, encoding="utf-8")
     (out / "propositions-sequences.json").write_text(json.dumps({"version": 1, "profiles": proposals}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(text)
+    return 0
+
+
+# --- Termes dynamiques : réajustement de toutes les fenêtres en cache, critère de choix de kp et kr ---------------------------------------
+
+MIN_SD_WINDOWS = 3  # fenêtres droites retenues au moins pour qu'une dispersion entre fenêtres compte
+
+
+def _first_ids(cache, quality):
+    """{UUID de la première photo : chemin du npz} des observations en cache de cette qualité."""
+    return {p.name[4:40]: p for p in (Path(cache) / "obs").glob(f"obs-*-{quality}.npz")}
+
+
+def cached_days(cache, quality):
+    """Journées (AAAA-MM-JJ) des observations en cache, triées (lecture du seul champ `jour` de chaque npz)."""
+    days = set()
+    for path in _first_ids(cache, quality).values():
+        with np.load(path, allow_pickle=False) as z:
+            if "jour" in z.files:
+                days.add(str(z["jour"]))
+    days.discard("")
+    return sorted(days)
+
+
+def scan_day(day, collections, args, profiles, cells):
+    """Réajuste toutes les fenêtres en cache (droites et en courbe) des séquences d'une journée, pour chaque cellule de `cells` (liste de
+    (kp, kr, hauteurs par véhicule ou None)). Rend {indice de cellule : liste de lignes {seq, vehicle, courbe, id, ok, pitch, roll, height,
+    rms_robust, accel}}. Les séquences sont lues une fois et les observations gardées en mémoire d'une cellule à l'autre."""
+    cache = Path(args.cache)
+    files = _first_ids(cache, _quality(args))
+    out = {k: [] for k in range(len(cells))}
+    raws = {}
+    for c in collections:
+        if not files:
+            break
+        items = cached_items(args.api, c["id"], cache)
+        profile = web_profils.profile_of(items[0], profiles) if items else None
+        mine = [fid for fid in (f["id"] for f in items) if fid in files]
+        if not mine:
+            continue
+        acc, flagged = sequence_accelerations(c["id"], items)
+        vehicle = (profile or {}).get("outline")
+        for fid in mine:
+            raw = raws.get(fid)
+            if raw is None:
+                raw = raws[fid] = load_raw(files.pop(fid))
+            vehicle_w = vehicle or raw.get("vehicule")
+            for k, (kp, kr, heights) in enumerate(cells):
+                height = (heights or {}).get(vehicle_w)
+                res = refit_window(raw, free_height=height is None, height=height, offsets=window_offsets(raw["ids"], acc, kp, kr))
+                curve = bool(raw.get("courbe"))
+                if curve:
+                    _mark_curve(res, float(raw["virage"]))
+                out[k].append({"seq": c["id"], "day": day, "vehicle": vehicle_w, "courbe": curve, "id": fid,
+                               "ok": bool(res.get("ok_hors_courbe") if curve else res.get("ok")), "pitch": res.get("pitch"), "roll": res.get("roll"),
+                               "height": res.get("height"), "rms_robust": res.get("rms_robust"), "accel": acceleration_stats(raw["ids"], acc, flagged)})
+    return out
+
+
+def _median(values):
+    values = [v for v in values if v is not None and math.isfinite(v)]
+    return statistics.median(values) if values else None
+
+
+def _sd(values):
+    values = [v for v in values if v is not None and math.isfinite(v)]
+    return statistics.stdev(values) if len(values) >= 2 else None
+
+
+def sequence_dynamics(rows):
+    """Une ligne par séquence : médiane et écart-type (entre fenêtres) du tangage et du roulis des fenêtres droites retenues, médiane de celles
+    en courbe (observations exploitables), et écart courbes - droites."""
+    seqs = {}
+    for r in rows:
+        if r["ok"] and r["pitch"] is not None:
+            seqs.setdefault(r["seq"], []).append(r)
+    out = []
+    for seq, rs in seqs.items():
+        straight, curves = [r for r in rs if not r["courbe"]], [r for r in rs if r["courbe"]]
+        e = {"seq": seq, "day": rs[0]["day"], "vehicle": rs[0]["vehicle"], "n": len(straight), "n_curves": len(curves),
+             "pitch": _median([r["pitch"] for r in straight]), "roll": _median([r["roll"] for r in straight]),
+             "pitch_sd": _sd([r["pitch"] for r in straight]) if len(straight) >= MIN_SD_WINDOWS else None,
+             "roll_sd": _sd([r["roll"] for r in straight]) if len(straight) >= MIN_SD_WINDOWS else None,
+             "pitch_curve": _median([r["pitch"] for r in curves]), "roll_curve": _median([r["roll"] for r in curves])}
+        both = e["pitch"] is not None and e["pitch_curve"] is not None
+        e["d_pitch"] = e["pitch_curve"] - e["pitch"] if both else None
+        e["d_roll"] = e["roll_curve"] - e["roll"] if both else None
+        out.append(e)
+    return sorted(out, key=lambda e: (e["day"], e["vehicle"] or "", e["seq"]))
+
+
+def vehicle_dynamics(rows):
+    """Critère par véhicule (et « tous ») : médiane sur les séquences de la dispersion du tangage et du roulis entre fenêtres droites, médiane de
+    l'écart courbes - droites, écart robuste moyen des résidus (cm) des fenêtres exploitables, nombres de séquences et de fenêtres."""
+    out = {}
+    seqs = sequence_dynamics(rows)
+    for vehicle in sorted({e["vehicle"] or "?" for e in seqs}) + ["tous"]:
+        es = [e for e in seqs if vehicle == "tous" or (e["vehicle"] or "?") == vehicle]
+        rs = [r for r in rows if r["ok"] and r["rms_robust"] is not None and (vehicle == "tous" or (r["vehicle"] or "?") == vehicle)]
+        out[vehicle] = {"sequences": len(es), "windows": len(rs), "pitch_sd": _median([e["pitch_sd"] for e in es]), "roll_sd": _median([e["roll_sd"] for e in es]),
+                        "d_pitch": _median([e["d_pitch"] for e in es]), "d_roll": _median([e["d_roll"] for e in es]),
+                        "rms_cm": 100.0 * statistics.fmean(r["rms_robust"] for r in rs) if rs else None}
+    return out
+
+
+def _heights_from_rows(rows):
+    """Hauteur de caméra par véhicule : médiane des fenêtres droites retenues de la passe (hauteur libre)."""
+    by = {}
+    for r in rows:
+        if r["ok"] and not r["courbe"] and r["height"] is not None:
+            by.setdefault(r["vehicle"], []).append(r["height"])
+    return {v: round(statistics.median(h), 3) for v, h in by.items() if v}
+
+
+def scan_days(days, by_date, args, profiles, cells):
+    """`scan_day` des journées `days`, `args.jobs` processus en parallèle. Rend {indice de cellule : lignes de toutes les journées}."""
+    jobs = min(max(1, getattr(args, "jobs", 1)), max(1, len(days)))
+    if jobs <= 1:
+        results = [scan_day(day, by_date.get(day) or [], args, profiles, cells) for day in days]
+    else:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=jobs) as pool:
+            futures = [pool.submit(scan_day, day, by_date.get(day) or [], args, profiles, cells) for day in days]
+            results = [f.result() for f in futures]
+    return {k: [r for res in results for r in res[k]] for k in range(len(cells))}
+
+
+def _sign(value, digits=2):
+    return "—" if value is None else _fr(value, digits, True)
+
+
+def _plain(value, digits=2):
+    return "—" if value is None else _fr(value, digits)
+
+
+def dynamics_markdown(cells_rows, cells):
+    """Rapport par séquence des cellules (kp, kr, hauteurs) : tangage et roulis médians des fenêtres droites et en courbe, écarts-types."""
+    lines = ["", "## Termes dynamiques : tangage et roulis par séquence", "",
+             ("Médiane des fenêtres droites retenues, médiane des fenêtres en courbe exploitables (observations gardées, hors fiches), écart-type entre "
+              "fenêtres droites (au moins trois). Critère : les courbes rejoignent les droites (écart proche de 0) et la dispersion baisse."), ""]
+    for k, (kp, kr, heights) in enumerate(cells):
+        lines += [f"### kp = {_fr(kp, 2, True)} °/g, kr = {_fr(kr, 2, True)} °/g" + (f", hauteurs fixées {heights}" if heights else ""), "",
+                  "| journée | véhicule | séquence | droites | tangage | écart-type | roulis | écart-type | courbes | tangage | roulis | tangage c. − d. | roulis c. − d. |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for e in sequence_dynamics(cells_rows[k]):
+            lines.append(f"| {e['day']} | {e['vehicle']} | {e['seq']} | {e['n']} | {_sign(e['pitch'])} | {_plain(e['pitch_sd'])} | {_sign(e['roll'])} | "
+                         f"{_plain(e['roll_sd'])} | {e['n_curves']} | {_sign(e['pitch_curve'])} | {_sign(e['roll_curve'])} | {_sign(e['d_pitch'])} | {_sign(e['d_roll'])} |")
+        lines += ["", "| véhicule | séquences | fenêtres | dispersion tangage | dispersion roulis | courbes − droites tangage | courbes − droites roulis | écart robuste moyen |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for vehicle, v in vehicle_dynamics(cells_rows[k]).items():
+            lines.append(f"| {vehicle} | {v['sequences']} | {v['windows']} | {_plain(v['pitch_sd'])} | {_plain(v['roll_sd'])} | {_sign(v['d_pitch'])} | "
+                         f"{_sign(v['d_roll'])} | {'—' if v['rms_cm'] is None else _fr(v['rms_cm'], 1) + ' cm'} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def dynamics_report(days, by_date, args, profiles, out):
+    """Fin d'une passe `--by-sequence --refit` : réajuste toutes les fenêtres en cache des journées, sans termes dynamiques (référence) puis avec
+    `--kp` et `--kr` quand l'un des deux est non nul, hauteurs fixées si `args.hauteur_fixe`. Écrit dynamique.md et dynamique.json dans `out`."""
+    kp, kr = args.kp or 0.0, args.kr or 0.0
+    heights = getattr(args, "hauteur_fixe", None)
+    cells = [(0.0, 0.0, None)] + ([(kp, kr, heights)] if kp or kr or heights else [])
+    rows = scan_days(days, by_date, args, profiles, cells)
+    text = dynamics_markdown(rows, cells)
+    (Path(out) / "dynamique.md").write_text(text, encoding="utf-8")
+    (Path(out) / "dynamique.json").write_text(json.dumps({"cells": [[a, b, c] for a, b, c in cells], "rows": [rows[k] for k in range(len(cells))]},
+                                                          ensure_ascii=False, default=float) + "\n", encoding="utf-8")
+    return text
+
+
+def parse_grid(text):
+    """`--grille-dynamique "kr=0,-2,-4;kp=0,3.1"` -> ([kp…], [kr…]) (kp ou kr absent : [0.0])."""
+    values = {"kp": [0.0], "kr": [0.0]}
+    for part in text.split(";"):
+        name, _, vals = part.partition("=")
+        if name.strip() not in values:
+            raise ValueError(f"paramètre inconnu dans la grille : {name.strip()!r}")
+        values[name.strip()] = [float(v.replace(",", ".")) for v in vals.split(",") if v.strip()]
+    return values["kp"], values["kr"]
+
+
+def grid_dynamics(args, profiles):
+    """`--grille-dynamique` : enchaîne les réajustements pour chaque (kp, kr) sur les journées de `--day` (défaut : toutes celles des observations
+    en cache), `args.jobs` journées en parallèle, observations lues une fois par journée. Écrit grille-dynamique.md et .json dans `--out`."""
+    kps, krs = parse_grid(args.grille_dynamique)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    days = list(dict.fromkeys(args.day or cached_days(args.cache, _quality(args))))
+    by_date = calage.list_producer_collections(args.producer, args.api)
+    cells = [(kp, kr, None) for kr in krs for kp in kps]
+    rows = scan_days(days, by_date, args, profiles, cells)
+    vehicles = sorted({r["vehicle"] or "?" for k in rows for r in rows[k]}) + ["tous"]
+    lines = ["# Grille des termes dynamiques", "",
+             (f"{len(days)} journée(s) ; hauteur libre ; par véhicule : médiane sur les séquences de la dispersion (écart-type entre "
+              "fenêtres droites, degrés), médiane de l'écart courbes − droites, écart robuste moyen des résidus."), ""]
+    table = {}
+    for vehicle in vehicles:
+        lines += [f"## {vehicle}", "", "| kp (°/g) | kr (°/g) | séquences | fenêtres | dispersion tangage | dispersion roulis | courbes − droites tangage | courbes − droites roulis | écart robuste |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        for k, (kp, kr, _) in enumerate(cells):
+            v = vehicle_dynamics(rows[k]).get(vehicle)
+            if v is None:
+                continue
+            table.setdefault(vehicle, []).append({"kp": kp, "kr": kr, **v})
+            lines.append(f"| {_fr(kp, 2, True)} | {_fr(kr, 2, True)} | {v['sequences']} | {v['windows']} | {_plain(v['pitch_sd'])} | {_plain(v['roll_sd'])} | {_sign(v['d_pitch'])} | "
+                         f"{_sign(v['d_roll'])} | {'—' if v['rms_cm'] is None else _fr(v['rms_cm'], 1) + ' cm'} |")
+        lines.append("")
+    text = "\n".join(lines) + "\n"
+    (out / "grille-dynamique.md").write_text(text, encoding="utf-8")
+    (out / "grille-dynamique.json").write_text(json.dumps({"days": days, "table": table}, ensure_ascii=False, default=float) + "\n", encoding="utf-8")
     print(text)
     return 0
 
@@ -2033,6 +2388,13 @@ def parse_args(argv=None):
     p.add_argument("--bande", action="store_true", help="HD recadrée sur la bande utile : image HD découpée par jpegtran (seul le recadré est gardé), à défaut les tuiles de la bande")
     p.add_argument("--free-height", action="store_true", help="Hauteur de caméra libre (sinon celle de la fiche)")
     p.add_argument("--refit", action="store_true", help="Avec --by-sequence : réajuste depuis les observations en cache (<cache>/obs) au lieu des images")
+    p.add_argument("--kp", type=float, default=0.0, help="Avec --refit : tangage par g d'accélération en long (°/g, défaut 0 : sans terme dynamique ; mesuré +3,1)")
+    p.add_argument("--kr", type=float, default=0.0, help="Avec --refit : roulis par g d'accélération latérale (°/g, défaut 0 ; mesuré -4)")
+    p.add_argument("--hauteur-vehicule", dest="hauteur_vehicule", metavar="mediane|VEHICULE=H,…",
+                   help="Avec --refit : second tour à hauteur fixée par véhicule, « mediane » (médiane des fenêtres du véhicule de la passe) ou "
+                        "des valeurs : clio5-blanche=1.902,captur-bleu=2.037,captur-bicolore=2.036")
+    p.add_argument("--grille-dynamique", dest="grille_dynamique", metavar="\"kr=0,-2,-4,-6;kp=0,1.5,3.1,4.5\"",
+                   help="Réajuste les fenêtres en cache pour chaque (kp, kr) et sort le tableau par véhicule (avec --out ; --day facultatif : toutes les journées en cache ; --jobs)")
     p.add_argument("--une-sequence", action="store_true", dest="une_sequence",
                    help="Avec --by-sequence : une seule séquence par journée et par véhicule, la plus longue ; complétée au besoin par les suivantes, volume au plus ×2")
     p.add_argument("--courbes", type=int, default=6, metavar="N",
@@ -2077,6 +2439,11 @@ def main(argv=None):
     geo = calage.GeoRateLimiter()
     cache = Path(args.cache)
     results, lines, details = [], [], []
+    if args.grille_dynamique:
+        if not args.out:
+            print("--grille-dynamique demande --out", file=sys.stderr)
+            return 2
+        return grid_dynamics(args, profiles)
     if args.residus_azimut:
         if not args.out:
             print("--residus-azimut demande --out", file=sys.stderr)

@@ -24,8 +24,10 @@ et roulis de la verticale mesurée dans le repère de la route.
     d_roll  = (0 - (vr - lidar_roll(dévers, part))) - roulis de la fiche   (roulis de la fiche positif : véhicule penché à droite)
 Un écart nul veut dire que la fiche et les verticales s'accordent.
 
-Limites : les termes dynamiques (freinage au croisement : tangage +3,1 °/g ; roulis -4 °/g en virage) ne sont pas retirés ;
-aux croisements le véhicule ralentit ou tourne, l'écart attendu n'est donc pas nul. Aucun filtre de zone (pente, dévers, relief) :
+Limites : les termes dynamiques (freinage au croisement : tangage +3,1 °/g ; roulis -4 °/g en virage) ne sont retirés que
+avec `--kp` et `--kr` (°/g, défaut 0), photo par photo, d'après les accélérations de toute la séquence (`photo_accelerations` de
+`ajustement_fenetre.py`) : d_pitch et d_roll sont alors mesurés moins (fiche + terme dynamique). Colonnes de `controle.jsonl` : a_long et
+a_lat (g), d_pitch_dyn et d_roll_dyn (degrés retirés). Sans eux, aux croisements le véhicule ralentit ou tourne, l'écart attendu n'est donc pas nul. Aucun filtre de zone (pente, dévers, relief) :
 les valeurs de pente et de dévers sont notées, à l'utilisateur de lire.
 
 Sorties dans `--out` : `controle.jsonl` (une ligne par photo) et `controle.md` (tableau par journée et par véhicule).
@@ -86,11 +88,12 @@ def lire_journal(texte, motif="croisement"):
     return sortie
 
 
-def ecarts(vp, vr, pente, deversement, tangage_fiche, roulis_fiche, part=calibration.LIDAR_ROLL_SHARE):
+def ecarts(vp, vr, pente, deversement, tangage_fiche, roulis_fiche, part=calibration.LIDAR_ROLL_SHARE, dyn_pitch=0.0, dyn_roll=0.0):
     """(d_pitch, d_roll) en degrés : verticales (vp, vr) moins ce que la fiche prédit sur la route (pente en long, dévers LiDAR HD).
-    Mêmes formules que `calage-campagne.py` (étape 4) et `expected_up` ; roulis de la fiche positif = véhicule penché à droite."""
-    d_pitch = vp - pente - tangage_fiche
-    d_roll = (0.0 - (vr - calibration.lidar_roll(deversement, part))) - roulis_fiche
+    Mêmes formules que `calage-campagne.py` (étape 4) et `expected_up` ; roulis de la fiche positif = véhicule penché à droite.
+    `dyn_pitch`, `dyn_roll` : termes dynamiques de la photo (kp × a_long, kr × a_lat), ajoutés à la fiche (zéro : comme avant)."""
+    d_pitch = vp - pente - (tangage_fiche + dyn_pitch)
+    d_roll = (0.0 - (vr - calibration.lidar_roll(deversement, part))) - (roulis_fiche + dyn_roll)
     return d_pitch, d_roll
 
 
@@ -135,14 +138,16 @@ def _fr(v, chiffres=2, signe=True):
     return f"{v:+.{chiffres}f}".replace(".", ",") if signe else f"{v:.{chiffres}f}".replace(".", ",")
 
 
-def rapport_md(agregats, motif, jours, comptes=None):
-    """Texte de `controle.md`."""
+def rapport_md(agregats, motif, jours, comptes=None, termes=(0.0, 0.0)):
+    """Texte de `controle.md`. `termes` : (kp, kr) des termes dynamiques retirés (°/g)."""
     out = ["# Contrôle des fiches de calage par les verticales de la photo (croisements)", "",
            (f"Critère de fiabilité : seules les verticales d'`autotilt.estimate` aux seuils stricts (au moins {autotilt.MIN_SEGMENTS} segments, "
             f"incertitude au plus {autotilt.MAX_SIGMA:g}°, inclinaison au plus {calibration.MAX_TILT:g}°) et non fragiles (`fragile` faux, comme "
             "`web_pose._verticals_fragile`) entrent dans les médianes, jamais le seuil élargi de la vue du dessus ; les autres photos sont des refus."), "",
-           ("**Attention : les termes dynamiques ne sont pas encore retirés** (freinage au croisement : tangage +3,1 °/g ; roulis −4 °/g "
-            "en virage). Un écart non nul n'est donc pas forcément une erreur de la fiche."), "",
+           (("**Attention : les termes dynamiques ne sont pas retirés** (freinage au croisement : tangage +3,1 °/g ; roulis −4 °/g "
+             "en virage). Un écart non nul n'est donc pas forcément une erreur de la fiche.") if not any(termes) else
+            (f"Termes dynamiques retirés photo par photo : tangage + {_fr(termes[0])} °/g × accélération en long, roulis + {_fr(termes[1])} °/g × accélération "
+             "latérale (positive vers la droite) ; d_pitch et d_roll sont mesurés moins (fiche + terme).")), "",
            (f"Photos : croisements « {motif} » (source séquence : BD TOPO, zones d'habitation et tronçons ; source journal : fenêtres écartées de l'ajustement des fenêtres) ; croisement = photo du milieu de "
            "la fenêtre, avec ses voisines. Écart = verticales de la photo moins ce que la fiche prédit sur la route (pente et dévers LiDAR HD) : "
            "d_pitch = vp − pente − tangage de la fiche ; d_roll = −(vr − roulis du dévers) − roulis de la fiche."), "",
@@ -457,6 +462,16 @@ class Sequences:
         return None
 
 
+_ACCELERATIONS = {}
+
+
+def _accelerations(sequences, cid):
+    """Accélérations (g) des photos de la séquence `cid` : {id: (a_long, a_lat)}, calculées une fois par séquence."""
+    if cid not in _ACCELERATIONS:
+        _ACCELERATIONS[cid] = aj.photo_accelerations(sequences.liste(cid))
+    return _ACCELERATIONS[cid]
+
+
 def zone_lidar(feat, geo):
     """Pentes LiDAR HD (pente en long, dévers) sous la photo, ou None (comme `calage-campagne.py`, mode `--photos`)."""
     cap, pos = metadata.item_heading(feat), calage._lonlat(feat)
@@ -475,9 +490,17 @@ def ligne_de_base(feat, croisement, jour, fiche):
             "cap": metadata.item_heading(feat)}
 
 
-def analyser_photo(feat, croisement, jour, fiche, args, geo):
-    """Ligne de `controle.jsonl` d'une photo."""
+def analyser_photo(feat, croisement, jour, fiche, args, geo, sequences=None):
+    """Ligne de `controle.jsonl` d'une photo. Avec `sequences` : accélérations de la photo (`aj.photo_accelerations` sur toute sa séquence) ;
+    les termes dynamiques `--kp` et `--kr` (°/g, défaut 0) en sont retirés photo par photo."""
     ligne = ligne_de_base(feat, croisement, jour, fiche)
+    a_long = a_lat = None
+    if sequences is not None and feat.get("collection"):
+        accelerations = _accelerations(sequences, feat["collection"])
+        a_long, a_lat = accelerations.get(feat["id"], (0.0, 0.0))
+        ligne.update({"a_long": round(a_long, 4), "a_lat": round(a_lat, 4)})
+    dyn_pitch, dyn_roll = (args.kp or 0.0) * (a_long or 0.0), (args.kr or 0.0) * (a_lat or 0.0)
+    ligne.update({"d_pitch_dyn": round(dyn_pitch, 3), "d_roll_dyn": round(dyn_roll, 3)})
     pentes = zone_lidar(feat, geo)
     if not pentes:
         return {**ligne, "refus": "LiDAR HD absent"}
@@ -486,7 +509,7 @@ def analyser_photo(feat, croisement, jour, fiche, args, geo):
     if raison:
         return {**ligne, "refus": raison}
     vp, vr = calibration.tilt_components(est["up"], ligne["cap"])
-    d_pitch, d_roll = ecarts(vp, vr, pentes[0], pentes[1], ligne["fiche_pitch"], ligne["fiche_roll"], args.part_devers)
+    d_pitch, d_roll = ecarts(vp, vr, pentes[0], pentes[1], ligne["fiche_pitch"], ligne["fiche_roll"], args.part_devers, dyn_pitch, dyn_roll)
     return {**ligne, "vp": round(vp, 3), "vr": round(vr, 3), "sigma_pitch": est.get("sigma_pitch"), "sigma_roll": est.get("sigma_roll"),
             "edges": est.get("edges"), "d_pitch": round(d_pitch, 3), "d_roll": round(d_roll, 3)}
 
@@ -505,6 +528,8 @@ def parse_args(argv=None):
     p.add_argument("--min-batiments", type=int, default=8, help="Source séquence : bâtiments au moins de chaque côté de la route pour garder le croisement (défaut : 8)")
     p.add_argument("--max-photos", type=int, default=None, help="Photos essayées au plus par journée (défaut : 40 avec la source journal, sans limite avec la source séquence)")
     p.add_argument("--motif", default="croisement", help="Source journal : raison d'écart cherchée (défaut : croisement)")
+    p.add_argument("--kp", type=float, default=0.0, help="Termes dynamiques retirés : tangage par g d'accélération en long (°/g, défaut 0 ; mesuré +3,1)")
+    p.add_argument("--kr", type=float, default=0.0, help="Termes dynamiques retirés : roulis par g d'accélération latérale (°/g, défaut 0 ; mesuré -4)")
     p.add_argument("--part-devers", type=float, default=calibration.LIDAR_ROLL_SHARE, help="Part du dévers prise en roulis (défaut : celle du cœur, 1,0)")
     p.add_argument("--producer", default=web_profils.FLEET_PRODUCER, help="UUID producteur Panoramax (défaut : CD21)")
     p.add_argument("--api", default=calage.DEFAULT_API)
@@ -643,7 +668,7 @@ def main(argv=None):
                     continue
                 essayees += 1
                 try:
-                    ligne = analyser_photo(feat, centre, jour, fiche, args, geo)
+                    ligne = analyser_photo(feat, centre, jour, fiche, args, geo, sequences)
                 except aj.DisquePlein:
                     raise
                 except Exception as exc:  # noqa: BLE001
@@ -653,7 +678,7 @@ def main(argv=None):
                 print(f"{jour} {feat['id']} : {detail}", file=sys.stderr)
     Path(args.out, "controle.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lignes), encoding="utf-8")
     Path(args.out, "controle.md").write_text(rapport_md(agreger(lignes), args.motif if args.source == "journal" else "croisement en zone urbaine",
-                                                        jours, comptes_jours), encoding="utf-8")
+                                                        jours, comptes_jours, (args.kp, args.kr)), encoding="utf-8")
     print(f"{len(lignes)} photo(s) essayée(s), résultats dans {args.out}", file=sys.stderr)
     return 0
 

@@ -43,6 +43,14 @@ class TestJournal(unittest.TestCase):
 
 
 class TestEcarts(unittest.TestCase):
+    def test_termes_dynamiques_retires(self):
+        """Photo prise au freinage (tangage -0,9°) en virage à droite (roulis -0,8°) : l'écart est nul une fois le terme ajouté à la fiche."""
+        d_pitch, d_roll = cv.ecarts(0.7 - 0.9, -(1.0 - 0.8), 0.0, 0.0, 0.7, 1.0, dyn_pitch=-0.9, dyn_roll=-0.8)
+        self.assertAlmostEqual(d_pitch, 0.0, places=9)
+        self.assertAlmostEqual(d_roll, 0.0, places=9)
+        sans = cv.ecarts(0.7 - 0.9, -(1.0 - 0.8), 0.0, 0.0, 0.7, 1.0)
+        self.assertAlmostEqual(sans[0], -0.9, places=9)
+
     def test_fiche_exacte_donne_zero(self):
         # Route en pente de 2° et de dévers 1,5° ; fiche : tangage 0,7°, roulis +1,0° (véhicule penché à droite).
         pente, deversement, tangage, roulis = 2.0, 1.5, 0.7, 1.0

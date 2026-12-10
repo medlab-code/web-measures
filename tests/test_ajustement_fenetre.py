@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests sans réseau de tools/ajustement_fenetre.py (ticket #77) : panoramas synthétiques d'une route bombée, à montage connu."""
 
+import datetime
 import importlib.util
 import io
 import itertools
@@ -115,15 +116,17 @@ def window_terrain(cameras, step):
 class Scene:
     """Fenêtre synthétique : photos prêtes pour `fit_window` (caps et positions annoncés bruités)."""
 
-    def __init__(self, roll=TRUE_ROLL, terrain_func=None):
+    def __init__(self, roll=TRUE_ROLL, terrain_func=None, roll_offsets=None):
+        """`roll_offsets` : écart de roulis (degrés) de chaque photo, ajouté à `roll` (termes dynamiques imposés)."""
         rng = np.random.default_rng(3)
         true, given, heads = true_cameras(rng)
         fine = window_terrain(true, 0.1)
         texture = Texture()
         self.photos = []
-        for (tx, ty), (gx, gy), h_given in zip(true, given, heads):
+        for k, ((tx, ty), (gx, gy), h_given) in enumerate(zip(true, given, heads)):
             slopes = aj.window_slopes(fine, tx, ty, ROAD_HEADING)
-            up = calage.expected_up(slopes, ROAD_HEADING, {"pitch": TRUE_PITCH, "pitch_sigma": 0.0, "roll": roll}, calibration.LIDAR_ROLL_SHARE)
+            roll_k = roll + (roll_offsets[k] if roll_offsets is not None else 0.0)
+            up = calage.expected_up(slopes, ROAD_HEADING, {"pitch": TRUE_PITCH, "pitch_sigma": 0.0, "roll": roll_k}, calibration.LIDAR_ROLL_SHARE)
             img = render_panorama(tx, ty, ROAD_HEADING, up, fine, texture)
             self.photos.append({"id": f"p{len(self.photos)}", "x": gx - given[0][0], "y": gy - given[0][1], "heading": h_given, "image": img})
         # le terrain et les photos sont dans le repère local de la fenêtre (origine : première photo annoncée)
@@ -928,6 +931,133 @@ class BandeTests(unittest.TestCase):
         grid = aj.tile_grid(feat)
         self.assertEqual((grid["cols"], grid["rows"], grid["tile_w"], grid["tile_h"]), (16, 8, 768, 768))
         self.assertIsNone(aj.tile_grid({"properties": {}}))
+
+
+def _items_trajectoire(points, temps):
+    """Fiches STAC synthétiques : positions locales (est, nord) en mètres autour de (5, 47), heures en secondes (au millième)."""
+    t0 = datetime.datetime(2025, 7, 10, 8, 0, 0, tzinfo=datetime.UTC)
+    items = []
+    for k, ((x, y), t) in enumerate(zip(points, temps)):
+        lon, lat = aj.triangulation.geographic(x, y, 5.0, 47.0)
+        items.append({"id": f"{k:036d}", "geometry": {"coordinates": [lon, lat]},
+                      "properties": {"datetime": (t0 + datetime.timedelta(seconds=float(t))).isoformat()}})
+    return items
+
+
+DT_PHOTO = 0.28  # s : une photo toutes les 0,28 s
+
+
+class AccelerationsTests(unittest.TestCase):
+    """`photo_accelerations` : lignes droites, freinage, cercles, trous, arrêts (scènes à réponse connue)."""
+
+    def interieur(self, acc, items, marge=6):
+        return [acc[f["id"]] for f in items[marge:-marge]]
+
+    def test_ligne_droite_vitesse_constante(self):
+        t = np.arange(60) * DT_PHOTO
+        items = _items_trajectoire([(0.0, 10.0 * s) for s in t], t)
+        for a_long, a_lat in aj.photo_accelerations(items).values():
+            self.assertAlmostEqual(a_long, 0.0, places=4)
+            self.assertAlmostEqual(a_lat, 0.0, places=4)
+
+    def test_freinage_uniforme(self):
+        """Cap est, 20 m/s puis -1,5 m/s² : a_long = -1,5/g et rien en latéral ; le même freinage vers l'ouest donne la même valeur."""
+        t = np.arange(40) * DT_PHOTO
+        s = 20.0 * t - 0.75 * t ** 2
+        for signe in (1.0, -1.0):
+            items = _items_trajectoire([(signe * d, 0.0) for d in s], t)
+            for a_long, a_lat in self.interieur(aj.photo_accelerations(items), items):
+                self.assertAlmostEqual(a_long, -1.5 / aj.GRAVITY, places=3)
+                self.assertAlmostEqual(a_lat, 0.0, places=3)
+
+    def test_acceleration_positive(self):
+        t = np.arange(40) * DT_PHOTO
+        items = _items_trajectoire([(0.0, 5.0 * s + 1.0 * s * s) for s in t], t)  # cap nord, +2 m/s²
+        for a_long, _ in self.interieur(aj.photo_accelerations(items), items):
+            self.assertAlmostEqual(a_long, 2.0 / aj.GRAVITY, places=3)
+
+    def test_cercle_signe_a_droite_et_a_gauche(self):
+        """Rayon 50 m à 10 m/s : a_lat = v²/(gR), positive dans un virage à droite (centre à droite), négative à gauche ; a_long nulle."""
+        rayon, v = 50.0, 10.0
+        t = np.arange(60) * DT_PHOTO
+        theta = v * t / rayon
+        attendu = v * v / rayon / aj.GRAVITY
+        for signe in (1.0, -1.0):  # +1 : virage à droite (cap nord, centre à l'est) ; -1 : à gauche
+            items = _items_trajectoire([(signe * rayon * (1.0 - math.cos(a)), rayon * math.sin(a)) for a in theta], t)
+            for a_long, a_lat in self.interieur(aj.photo_accelerations(items), items):
+                self.assertAlmostEqual(a_lat, signe * attendu, delta=0.03 * attendu)
+                self.assertAlmostEqual(a_long, 0.0, delta=0.01)
+
+    def test_basse_vitesse_fenetre_elargie(self):
+        """Croisement au ralenti : photos toutes les 0,64 s (3 seulement sur ±0,75 s) ; freinage de -0,3 m/s² mesuré quand même, sur les deux
+        voisines de chaque côté ; espacées de 1 s, la fenêtre élargie dépasserait ±1,5 s : pas d'accélération."""
+        t = np.arange(30) * 0.64
+        items = _items_trajectoire([(0.0, 8.0 * x - 0.15 * x * x) for x in t], t)
+        flagged = set()
+        acc = aj.photo_accelerations(items, flagged=flagged)
+        for a_long, a_lat in self.interieur(acc, items, marge=3):
+            self.assertAlmostEqual(a_long, -0.3 / aj.GRAVITY, places=3)
+            self.assertAlmostEqual(a_lat, 0.0, places=3)
+        t2 = np.arange(12) * 1.0
+        items2 = _items_trajectoire([(0.0, 5.0 * x) for x in t2], t2)
+        flagged2 = set()
+        aj.photo_accelerations(items2, flagged=flagged2)
+        self.assertEqual(len(flagged2), len(items2))
+
+    def test_trou_et_arret(self):
+        """Pas d'accélération à travers un trou de 3 s ni un arrêt (photos signalées) ; loin de là, le freinage reste mesuré."""
+        t = np.arange(120) * DT_PHOTO
+        keep = [k for k in range(len(t)) if not 3.0 < t[k] < 6.0]  # trou de 3 s dans les heures, à vitesse constante de 12 m/s
+        items = [_items_trajectoire([(0.0, 12.0 * x) for x in t], t)[k] for k in keep]
+        flagged = set()
+        acc = aj.photo_accelerations(items, flagged=flagged)
+        autour = [f["id"] for f, k in zip(items, keep) if 2.0 < t[k] < 7.0]
+        self.assertTrue(all(acc[i] == (0.0, 0.0) for i in autour))
+        self.assertTrue(flagged >= set(autour[:1]) and len(flagged) < len(items))
+        # arrêt : freinage de 12 m/s à l'arrêt en 10 s (a = -1,2 m/s²), puis immobile
+        t2 = np.arange(100) * DT_PHOTO
+        d = np.where(t2 < 10.0, 12.0 * t2 - 0.6 * t2 ** 2, 12.0 * 10.0 - 0.6 * 100.0)
+        items2 = _items_trajectoire([(0.0, x) for x in d], t2)
+        flagged2 = set()
+        acc2 = aj.photo_accelerations(items2, flagged=flagged2)
+        self.assertEqual(acc2[items2[-1]["id"]], (0.0, 0.0))
+        self.assertIn(items2[-1]["id"], flagged2)
+        self.assertNotIn(items2[10]["id"], flagged2)
+        self.assertAlmostEqual(acc2[items2[10]["id"]][0], -1.2 / aj.GRAVITY, places=3)
+
+
+class TermesDynamiquesTests(unittest.TestCase):
+    def test_signes_et_offsets(self):
+        acc = {"a": (-0.3, 0.2), "b": (0.1, -0.1)}
+        pitch, roll = aj.window_offsets(["a", "b"], acc, 3.1, -4.0)
+        self.assertAlmostEqual(pitch[0], -0.93)  # freinage : le nez plonge, le tangage baisse
+        self.assertAlmostEqual(roll[0], -0.8)  # virage à droite : la caisse penche à gauche, le roulis baisse
+        self.assertAlmostEqual(roll[1], 0.4)
+        self.assertIsNone(aj.window_offsets(["a"], acc, 0.0, 0.0))
+
+    def test_sans_offsets_comportement_inchange_au_bit_pres(self):
+        sc = scene()
+        res = aj.fit_window(sc.photos, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES, keep_raw=True)
+        raw = res.pop("raw")
+        rig = aj.Rig(sc.photos, sc.terrain, 0.3, -0.2, CAMERA_HEIGHT)
+        zero = aj.Rig(sc.photos, sc.terrain, 0.3, -0.2, CAMERA_HEIGHT, offsets=(np.zeros(len(sc.photos)), np.zeros(len(sc.photos))))
+        for k in range(len(sc.photos)):
+            self.assertTrue(np.array_equal(rig.matrix(k, 0.3, -0.2, 31.0), zero.matrix(k, 0.3, -0.2, 31.0)))
+        sans, zeros = aj.refit_window(raw), aj.refit_window(raw, offsets=(np.zeros(len(sc.photos)), np.zeros(len(sc.photos))))
+        for key in ("pitch", "roll", "height", "rms", "rms_robust", "n_obs"):
+            self.assertEqual(sans[key], zeros[key], key)
+
+    def test_roulis_dynamique_retrouve(self):
+        """Roulis réel = roulis du montage + kr × a_lat photo par photo : sans les termes le roulis global est faux, avec le bon kr il est constant et juste."""
+        kr = -4.0
+        a_lat = np.array([0.05, 0.15, 0.25, 0.30, 0.20, 0.10])
+        sc = Scene(roll_offsets=kr * a_lat)
+        sans = aj.fit_window(sc.photos, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES)
+        avec = aj.fit_window(sc.photos, sc.terrain, pitch=0.0, roll=0.0, height=CAMERA_HEIGHT, res=VIEW_RES,
+                             offsets=(np.zeros(len(a_lat)), kr * a_lat))
+        self.assertAlmostEqual(avec["roll"], TRUE_ROLL, delta=0.2)
+        self.assertGreater(abs(sans["roll"] - TRUE_ROLL), abs(avec["roll"] - TRUE_ROLL) + 0.15)
+        self.assertLess(avec["rms"], sans["rms"])
 
 
 if __name__ == "__main__":
