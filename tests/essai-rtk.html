@@ -68,64 +68,9 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
         expect("vue tournée vers le pied sur la 2e photo", Math.abs(wrap(pos.yaw - yawTo(f, target))) < 0.1,
           `cap ${pos.yaw.toFixed(3)} au lieu de ${yawTo(f, target).toFixed(3)}`);
         expect("zoom gardé pour viser le pied", Math.abs(w.mesures.psv.getZoomLevel() - zoom0) < 1, `zoom ${w.mesures.psv.getZoomLevel()} au lieu de ${zoom0}`);
-        // Ticket #26 : trait vertical au centre et visée de la 1re photo tracée sur celle-ci
-        expect("trait vertical au centre en hauteur", !doc.querySelector("#axe-vue").hidden);
+        // Ticket #26 : plus de visée de la 1re photo tracée (remplacée par la droite verte du curseur de sommet)
         const epi = JSON.parse(app.viewer_marks()).filter((m) => m.epipolar);
-        const near = epi.length === 1 && epi[0].points.some(([y]) => Math.abs(Math.atan2(Math.sin(y - yawTo(f, target)), Math.cos(y - yawTo(f, target)))) < 0.05);
-        expect("visée de la 1re photo tracée vers le pied", near, `${epi.length} tracé(s)`);
-        // Traits en WebGL (src/traits.js) : pixels verts de la visée lus sur la toile, juste après une image
-        const toile = doc.querySelector("canvas.traits");
-        const green = await new Promise((done) => {
-          const read = () => {
-            w.mesures.psv.removeEventListener("render", read);
-            const g = toile.getContext("webgl"), px = new Uint8Array(toile.width * toile.height * 4);
-            g.readPixels(0, 0, toile.width, toile.height, g.RGBA, g.UNSIGNED_BYTE, px);
-            const isGreen = (i) => px[i + 1] > 150 && px[i] < 120 && px[i + 3] > 200;
-            let n = 0;
-            for (let i = 0; i < px.length; i += 4) if (isGreen(i)) n++;
-            // Calage : vert à moins de 2 px des points de la visée placés par la visionneuse elle-même
-            const r = toile.width / toile.clientWidth;
-            let placed = 0, onScreen = 0;
-            for (const [yaw, pitch] of epi[0].points) {
-              const c = w.mesures.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch });
-              if (c.x < 5 || c.y < 5 || c.x > toile.clientWidth - 5 || c.y > toile.clientHeight - 5) continue;
-              onScreen++;
-              let hit = false;
-              for (let dx = -2; dx <= 2 && !hit; dx++) for (let dy = -2; dy <= 2 && !hit; dy++) {
-                const x = Math.round((c.x + dx) * r), y = toile.height - 1 - Math.round((c.y + dy) * r);
-                hit = isGreen((y * toile.width + x) * 4);
-              }
-              if (hit) placed++;
-            }
-            log(`trait WebGL : ${n} pixels verts, ${placed} points sur ${onScreen} à leur place`);
-            done(onScreen > 0 && placed === onScreen ? n : 0);
-          };
-          w.mesures.psv.addEventListener("render", read);
-          w.mesures.psv.needsUpdate();
-        });
-        expect("visée tracée en WebGL", green > 200, `${green} pixels verts`);
-        if (location.hash === "#perf") {  // fluidité : rotation zoomée, avec puis sans les traits
-          const psv = w.mesures.psv;
-          const run = (label) => new Promise((done) => {
-            const t0 = performance.now(), start = psv.getPosition();
-            let n = 0, last = t0, worst = 0;
-            const step = (now) => {
-              n++; worst = Math.max(worst, now - last); last = now;
-              psv.rotate({ yaw: start.yaw + 0.15 * Math.sin((now - t0) / 400), pitch: start.pitch });
-              if (now - t0 < 4000) w.requestAnimationFrame(step);
-              else { log(`perf ${label} : ${(n / 4).toFixed(1)} images/s, pire ${worst.toFixed(0)} ms`); done(); }
-            };
-            w.requestAnimationFrame(step);
-          });
-          for (const z of [60, 90]) {
-            psv.zoom(z); await sleep(500);
-            await run(`zoom ${z}, traits`);
-            toile.hidden = true; await sleep(300);
-            await run(`zoom ${z}, sans traits`);
-            toile.hidden = false;
-          }
-          psv.zoom(60); await sleep(300);
-        }
+        expect("aucune visée tracée sur la 2e photo", epi.length === 0, `${epi.length} tracé(s)`);
       }
       const announced = f === photos[1] ? predicted(f.id) : null;
       psvClick(yawTo(f, target), -0.35);
@@ -146,13 +91,147 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     log("point à " + d.toFixed(2) + " m de la photo, écart à la cible " + Math.hypot(...metres(ref, target)).toFixed(3) + " m");
     log("étape 2 : " + doc.querySelector("#statut").textContent.slice(0, 120));
     // Point de référence sélectionnable dès sa validation (recalage sur sa verticale)
-    const refMark = JSON.parse(app.viewer_marks()).find((m) => m.points.length === 1 && !m.guide && !m.sighting && !m.vertical);
+    const refMark = JSON.parse(app.viewer_marks()).find((m) => m.points.length === 1 && !m.guide && !m.sighting);
     psvClick(refMark.points[0][0], refMark.points[0][1]);
     expect("A sélectionné avant la hauteur", JSON.parse(app.state()).point_sel);
     doc.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect("Entrée : A désélectionné", !JSON.parse(app.state()).point_sel);
-    psvClick(yawTo(photos[1], target), 0.3);  // seul le sommet : le pied est la visée du point (-0,35)
-    await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 30000, "hauteur");
+    // Curseur du sommet (src/hauteur-curseur.js) : droite verte et curseur du pied fixe ; le sommet se pose en le GLISSANT (un clic ne le pose plus).
+    const hc = () => w.modules.hauteurCurseur;
+    const psv = w.mesures.psv;
+    const xy = ({ yaw, pitch }) => psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch });
+    const screenH = (h) => {  // écran (px de la visionneuse) du point de la droite à h m
+      const g = hc().geometry.points, f = (h - hc().geometry.start) / 0.1, i = Math.min(g.length - 2, Math.floor(f)), t = f - i, a = xy(g[i]), b = xy(g[i + 1]);
+      return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+    };
+    const ptr = (type, p, extra = {}) => {
+      const box = psv.container.getBoundingClientRect();
+      psv.container.dispatchEvent(new w.PointerEvent(type, { pointerId: 9, pointerType: "mouse", isPrimary: true, button: 0, buttons: type === "pointerup" ? 0 : 1,
+        clientX: box.left + p.x, clientY: box.top + p.y, bubbles: true, cancelable: true, ...extra }));
+    };
+    const dragTop = async (h) => {  // glisser du curseur du sommet jusqu'à h m ; rend l'état de la loupe pendant le glisser
+      const from = screenH(hc().top), to = screenH(h);
+      ptr("pointerdown", from);
+      for (let k = 1; k <= 4; k++) ptr("pointermove", { x: from.x + (to.x - from.x) * k / 4, y: from.y + (to.y - from.y) * k / 4 });
+      const loupeOpen = Boolean(doc.querySelector("#hauteur-loupe"));
+      ptr("pointerup", to);
+      return loupeOpen;
+    };
+    const dragFoot = async (dh) => {  // glisser du curseur du pied de dh m (le pied est à h = 0) ; rend l'étiquette en direct
+      const from = screenH(0), to = screenH(dh);
+      ptr("pointerdown", from);
+      for (let k = 1; k <= 4; k++) ptr("pointermove", { x: from.x + (to.x - from.x) * k / 4, y: from.y + (to.y - from.y) * k / 4 });
+      const live = hc().liveFoot, loupeOpen = Boolean(doc.querySelector("#hauteur-loupe"));
+      ptr("pointerup", to);
+      return { live, loupeOpen };
+    };
+    const leave = async () => {  // pointeur sorti de la visionneuse : loupe fermée après son délai
+      psv.container.dispatchEvent(new w.PointerEvent("pointerleave", { pointerId: 9, pointerType: "mouse", bubbles: false }));
+      await until(() => !doc.querySelector("#hauteur-loupe"), 5000, "loupe de la hauteur fermée");
+    };
+    await until(() => hc().read()?.editable, 30000, "curseur du sommet modifiable");
+    psv.rotate({ yaw: yawTo(photos[1], target), pitch: 0 });
+    await soon(() => { const p = screenH(hc().geometry.top ?? 2); return p.y > 0 && p.y < psv.container.clientHeight; });
+    expect("droite verte et curseur du pied dans la couche « hauteur »", hc().geometry.points.length === 141 && hc().geometry.start === -2 && w.modules.Traits.hasExtra() && hc().top === 2,
+      `${hc().geometry.points.length} points, sommet d'attente ${hc().top}`);
+    psvClick(yawTo(photos[1], target), 0.3);  // un simple clic ne pose pas le sommet
+    await sleep(400);
+    expect("clic simple : pas de sommet posé", !doc.querySelector("#statut").textContent.startsWith("Hauteur :") && hc().read().top === null,
+      doc.querySelector("#statut").textContent.slice(0, 80));
+    const want1 = d * (Math.tan(0.3) + Math.tan(0.35));  // sans inclinaison : la hauteur attendue du glisser
+    expect("loupe #hauteur-loupe ouverte pendant le glisser", await dragTop(want1));
+    await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 30000, "hauteur posée par glisser");
+    near("hauteur posée par le glisser du sommet", metresIn(doc.querySelector("#statut").textContent), want1, 0.06);
+    near("curseur du sommet à la hauteur posée", hc().read().top, want1, 0.06);
+    {  // molette sur le curseur : un cran = un pixel de la photo affichée ; envoi après le délai
+      const before = hc().top, p0 = screenH(before), box = psv.container.getBoundingClientRect();
+      psv.container.dispatchEvent(new w.WheelEvent("wheel", { deltaY: -100, clientX: box.left + p0.x, clientY: box.top + p0.y, bubbles: true, cancelable: true }));
+      const moved = Math.abs(screenH(hc().top).y - p0.y) + Math.abs(screenH(hc().top).x - p0.x);
+      expect("molette : un cran déplace le sommet d'environ 1 px, sans envoi immédiat", hc().top !== before && moved > 0.5 && moved < 1.6 && hc().pending,
+        `${before} -> ${hc().top}, ${moved.toFixed(2)} px, en attente : ${hc().pending}`);
+      expect("molette vers le haut : sommet plus haut sur l'écran", screenH(hc().top).y < p0.y);
+      expect("loupe ouverte pendant la molette", Boolean(doc.querySelector("#hauteur-loupe")));
+      const stated = doc.querySelector("#statut").textContent;
+      await until(() => !hc().pending, 5000, "envoi de la molette");
+      await until(() => doc.querySelector("#statut").textContent !== stated, 10000, "hauteur recalculée après la molette");
+      near("molette : hauteur envoyée après le délai", metresIn(doc.querySelector("#statut").textContent), hc().top, 0.02);
+      await leave();
+    }
+    {  // curseur du pied : glisser, puis molette ; le sommet garde sa place dans l'image, la hauteur change
+      const h0 = metresIn(doc.querySelector("#statut").textContent), stated = doc.querySelector("#statut").textContent;
+      const { live, loupeOpen } = await dragFoot(-0.25);
+      expect("pied glissé : décalage en direct et loupe ouverte", live !== null && live < -0.15 && live > -0.35 && loupeOpen, `décalage ${live}, loupe ${loupeOpen}`);
+      await until(() => doc.querySelector("#statut").textContent !== stated, 30000, "hauteur recalculée après le glisser du pied");
+      const h1 = metresIn(doc.querySelector("#statut").textContent);
+      near("pied descendu de 25 cm : la hauteur grandit d'autant", h1 - h0, 0.25, 0.06);
+      expect("curseur du pied de nouveau à h = 0 après le glisser", hc().read().top !== null && Math.abs(hc().top - h1) < 0.02, `top ${hc().top}, hauteur ${h1}`);
+      const p0 = screenH(0), box = psv.container.getBoundingClientRect(), before = doc.querySelector("#statut").textContent, top1 = hc().top;
+      psv.container.dispatchEvent(new w.WheelEvent("wheel", { deltaY: -100, clientX: box.left + p0.x, clientY: box.top + p0.y, bubbles: true, cancelable: true }));
+      expect("molette sur le pied : le pied monte d'environ 1 px, sans envoi immédiat", hc().liveFoot > 0 && hc().pending && screenH(hc().liveFoot).y < p0.y,
+        `décalage ${hc().liveFoot}, en attente : ${hc().pending}`);
+      await until(() => !hc().pending, 5000, "envoi de la molette du pied");
+      await until(() => doc.querySelector("#statut").textContent !== before, 10000, "hauteur recalculée après la molette du pied");
+      expect("molette sur le pied : la hauteur (valeur exacte du curseur) diminue de quelques millimètres", hc().read().top < top1 && top1 - hc().top < 0.03,
+        `${top1} -> ${hc().top}`);
+      await leave();
+      // retour au pied d'origine, pour que la suite de l'essai retrouve la hauteur visée
+      w.mesures.refresh(app.set_foot_height(metresIn(doc.querySelector("#statut").textContent) - h0));
+      await until(() => Math.abs(metresIn(doc.querySelector("#statut").textContent) - h0) < 0.02, 30000, "pied remis à sa place");
+    }
+    {  // Redresser la verticale : glisser sur le CORPS de la droite verte (src/hauteur-curseur.js, src/redresse.js) ; l'image tourne, la droite reste fixe à l'écran
+      const redresse = w.modules.redresse, pic = photos[1].id, helper = psv.dataHelper;
+      const greenLine = () => w.modules.Traits.items().extra.lines.find((l) => l.color === "#39ff14");
+      const onScreen = (k) => helper.vector3ToViewerCoords(greenLine().vectors[k]);  // point k de la droite tracée, tel que rendu à l'écran
+      const K1 = 20, K2 = 100;
+      const handTilt = () => { const t = app.calibration.tilt(pic, false, true); return t ? t.toJs({ dict_converter: Object.fromEntries }) : null; };
+      const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const mid = screenH(hc().top / 2);  // entre les deux curseurs rouges
+      expect("corps de la droite hors portée des curseurs", gap(mid, screenH(hc().top)) > 14 && gap(mid, screenH(0)) > 14, JSON.stringify([mid, screenH(0), screenH(hc().top)]));
+      ptr("pointermove", mid, { buttons: 0 });
+      expect("survol du corps de la droite : curseur à flèches en cercle et bulle", psv.container.classList.contains("redresse-tourne")
+        && /Glisser : redresser/.test(doc.querySelector("#redresse-bulle")?.textContent || ""));
+      expect("fiche du redressement visible avec la droite", !doc.querySelector("#redresse-fiche").hidden);
+      const same = (m, n) => m.every((row, i) => row.every((v, j) => Math.abs(v - n[i][j]) < 1e-9));
+      // Un glisser sur le corps de la droite : la droite reste figée pendant le glisser et garde son orientation au relâchement (plus de saut de l'angle du calage précédent) ; l'image n'est pas recalée au relâchement. Mesures : deux points de la droite tracée (K1, K2), juste avant le relâchement
+      // et après le retour de Python (droite retracée d'après la verticale enregistrée) : orientation inchangée (un saut = l'angle de l'ancien calage).
+      const dragOnce = async (from, dx, label) => {
+        const before1 = onScreen(K1), before2 = onScreen(K2);
+        const tilt0 = handTilt()?.source === "redressée à la main (droite verte)" ? handTilt().tilt : null;
+        ptr("pointerdown", from);
+        let still = 0;
+        for (let k = 1; k <= 4; k++) {
+          ptr("pointermove", { x: from.x + dx / 4 * k, y: from.y });
+          still = Math.max(still, gap(onScreen(K1), before1), gap(onScreen(K2), before2));
+        }
+        expect(`${label} : pendant le glisser, la droite reste immobile à l'écran (≤ 1 px)`, still <= 1, `${still.toFixed(2)} px`);
+        const turned = redresse.matrix.map((row) => [...row]), angle = redresse.angle, last = [onScreen(K1), onScreen(K2)];
+        ptr("pointerup", { x: from.x + dx, y: from.y });
+        await until(() => handTilt()?.source === "redressée à la main (droite verte)" && handTilt().tilt !== tilt0, 30000, `${label} : verticale enregistrée`);
+        await soon(() => gap(onScreen(K1), last[0]) <= 1 && gap(onScreen(K2), last[1]) <= 1);
+        // L'image tourne autour du pied (pivot de turnStart) : le pied reste immobile à l'écran, la droite figée et celle que Python
+        // retrace au rafraîchissement coïncident ; contrôlés : son orientation et son passage par le pied.
+        const dir = (a, b) => Math.atan2(b.x - a.x, a.y - b.y) * 180 / Math.PI;
+        const pivot = Math.abs(dir(onScreen(K1), onScreen(K2)) - dir(last[0], last[1]));
+        expect(`${label} : après le relâchement et le rafraîchissement, la droite n'a pas pivoté (≤ 0,05°)`, pivot <= 0.05, `${pivot.toFixed(3)}°`);
+        const foot = screenH(0), a = onScreen(K1), b = onScreen(K2);
+        const off = Math.abs((b.x - a.x) * (a.y - foot.y) - (a.x - foot.x) * (b.y - a.y)) / Math.hypot(b.x - a.x, b.y - a.y);
+        expect(`${label} : la droite retracée passe par le pied (≤ 1 px)`, off <= 1, `${off.toFixed(2)} px`);
+        expect(`${label} : la rotation de l'image est inchangée au relâchement`, same(redresse.matrix, turned) && redresse.angle === angle);
+      };
+      await dragOnce(mid, 300, "1er glisser");
+      near("l'image tourne : +3,0° (glisser de 300 px vers la droite)", redresse.angle, 3, 0.001);
+      near("verticale de la photo penchée de 3,0° (source : droite verte)", handTilt().tilt, 3, 0.05);
+      // 2e glisser : la photo a déjà un calage (3°), la droite n'est plus la verticale de l'écran
+      await dragOnce(screenH(hc().top / 2), -120, "2e glisser (photo déjà calée)");
+      near("l'image a tourné de 3,0 − 1,2 = 1,8° au total", redresse.angle, 1.8, 0.001);
+      const there = screenH(hc().top / 2);
+      psv.container.dispatchEvent(new w.MouseEvent("dblclick", { clientX: psv.container.getBoundingClientRect().left + there.x,
+        clientY: psv.container.getBoundingClientRect().top + there.y, bubbles: true, cancelable: true }));
+      await until(() => redresse.angle === 0 && handTilt()?.source !== "redressée à la main (droite verte)", 30000, "double clic : image remise à zéro");
+      expect("double clic sur la droite : angle 0", redresse.angle === 0);
+      await leave();
+      await until(() => hc().read()?.editable, 30000, "curseur de nouveau modifiable");
+    }
     log("résultat : " + doc.querySelector("#statut").textContent);
     const box = w.mesures.psv.container;
     await soon(() => [...box.querySelectorAll(".psv-virtual-tour-arrows")].every((a) => a.ownerDocument.defaultView.getComputedStyle(a).visibility === "hidden"));
@@ -164,7 +243,10 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     expect("hauteur en attente : valeur en grand et « Valider la mesure » actif, rien dans Mesures",
       !doc.querySelector("#hauteur-lecture").hidden && !doc.querySelector("#hauteur-valider").disabled
       && !JSON.parse(app.results()).some((r) => r.kind === "mesure"));
+    const endMark = () => JSON.parse(app.viewer_marks()).find((m) => m.end)?.end;
+    expect("sommet en attente : nom provisoire (pastille grise)", endMark()?.provisional === true, JSON.stringify(endMark()));
     doc.querySelector("#hauteur-valider").click();
+    expect("« Valider la mesure » : nom du sommet définitif (pastille rouge, comme A)", endMark()?.name && endMark().provisional === false, JSON.stringify(endMark()));
     expect("« Valider la mesure » : hauteur dans Mesures, bouton grisé",
       JSON.parse(app.results()).some((r) => r.kind === "mesure") && doc.querySelector("#hauteur-valider").disabled);
     near("hauteur depuis la photo 2", metresIn(JSON.parse(app.results()).find((r) => r.kind === "mesure").text), d * (Math.tan(0.3) + Math.tan(0.35)), 0.02);
@@ -186,7 +268,7 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       && JSON.parse(app.results()).filter((r) => r.text.startsWith("↕")).length <= 1);
     again.click();
     expect("« Nouvelle mesure » : bouton masqué", again.hidden);
-    psvClick(yawTo(photos[0], target), 0.2);
+    w.mesures.refresh(app.set_top_height(d0 * (Math.tan(0.2) + Math.tan(0.35))));  // sommet posé directement (le glisser est contrôlé plus haut)
     await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 30000, "hauteur 2");
     log("2e hauteur : " + doc.querySelector("#statut").textContent.slice(0, 110));
     log("attendu sans inclinaison : " + (d0 * (Math.tan(0.2) + Math.tan(0.35))).toFixed(3) + " m");
@@ -221,29 +303,25 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
     // Recalage au clic, sur la photo de la mesure
     w.mesures.openPhoto(photos[0]);
     await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === photos[0].id, 30000, "photo 1 bis");
-    const top = second().points[1];
-    psvClick(top[0], top[1]);  // clic gauche sur la croix : sélection
-    log("clic sur le sommet : " + doc.querySelector("#statut").textContent.slice(0, 60));
-    psvClick(yawTo(photos[0], target), 0.25);
+    w.mesures.refresh(app.set_top_height(d0 * (Math.tan(0.25) + Math.tan(0.35))));  // sommet déplacé (recalage)
     await until(() => !JSON.parse(app.state()).point_sel && doc.querySelector("#statut").textContent.startsWith("Hauteur"), 30000, "recalage");
     log("sommet revisé (0,25) : " + doc.querySelector("#statut").textContent.slice(0, 160));
     log("attendu sans inclinaison : " + (d0 * (Math.tan(0.25) + Math.tan(0.35))).toFixed(3) + " m");
     near("sommet recalé au clic", metresIn(doc.querySelector("#statut").textContent), d0 * (Math.tan(0.25) + Math.tan(0.35)), 0.02);
-    // Hauteur suivante depuis A sur la même photo : sommet pris sur l'axe de la première (A–C)
+    // Hauteur suivante depuis A sur la même photo : le nouveau curseur attend à mi-chemin entre le pied et le sommet le plus bas, sans réticule,
+    // et se saisit en le glissant
     again.click();
-    const axis = JSON.parse(app.height_axis());
-    expect("axe de la 1re hauteur proposé pour la suivante", Array.isArray(axis) && axis.length === 2);
-    psvClick(axis[1][0] + 0.03, 0.1);  // clic à côté de l'axe
-    await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 30000, "hauteur sur l'axe");
-    const onAxisTop = second().points[1];
-    const onLine = (() => {  // sommet sur le grand cercle pied–sommet de la première
-      const vec = (y, p) => [Math.cos(p) * Math.sin(y), Math.sin(p), Math.cos(p) * Math.cos(y)];
-      const [a, c, v] = [vec(...axis[0]), vec(...axis[1]), vec(onAxisTop[0], onAxisTop[1])];
-      const n = [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
-      return Math.abs(v[0] * n[0] + v[1] * n[1] + v[2] * n[2]) / Math.hypot(...n);
-    })();
-    expect("sommet de la hauteur suivante sur l'axe", onLine < 1e-4, `écart ${onLine.toExponential(2)}`);
-    log("hauteur sur l'axe : " + doc.querySelector("#statut").textContent.slice(0, 80) + " · écart à l'axe " + onLine.toExponential(1));
+    await until(() => hc().read()?.editable && hc().geometry.top === null && hc().geometry.others.length === 1, 30000, "nouveau curseur");
+    psv.rotate({ yaw: yawTo(photos[0], target), pitch: 0 });
+    await soon(() => { const p = screenH(hc().top); return p.y > 0 && p.y < psv.container.clientHeight; });
+    near("nouveau curseur à mi-chemin entre le pied et le sommet le plus bas", hc().top, hc().geometry.others[0] / 2, 0.05);
+    expect("nouveau curseur : plus de réticule (ni « sur-droite », ni pointeur de mesure sur la visionneuse)",
+      !psv.container.classList.contains("sur-droite") && psv.container.classList.contains("hauteur-curseurs")
+      && !w.getComputedStyle(psv.container).cursor.includes("data:image/svg"), w.getComputedStyle(psv.container).cursor.slice(0, 60));
+    await dragTop(0.8);
+    await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 30000, "hauteur au curseur");
+    near("seconde hauteur posée en glissant le nouveau curseur", metresIn(doc.querySelector("#statut").textContent), 0.8, 0.05);
+    log("hauteur au curseur : " + doc.querySelector("#statut").textContent.slice(0, 80));
     doc.querySelector("#effacer").click();  // retirée : la suite de l'essai l'ignore
     expect("hauteur sur l'axe effacée", heights().length === 1, `${heights().length} hauteur(s)`);
     {  // Fiche PDF du point A (deux hauteurs) : page construite, photo et lignes du tableau

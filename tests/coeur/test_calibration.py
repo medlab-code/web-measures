@@ -138,28 +138,39 @@ class TiltOrder(unittest.TestCase):
         self.assertEqual(calibration.tilt_family("route (LiDAR HD) + profil"), "constante")
 
     def test_hand_rank(self):
-        """Rang 0 (#81, verticale redressée à la main sur la ligne bleue) : devant les sources calculées, absent de photo_only, retirable ;
-        une photo calée dans la vue du dessus garde ce calage, le redressement à la main n'y est que visuel (11/12/2026)."""
+        """Redressement à la main (#81) non forcé : ignoré par défaut (vue du dessus, largeur), source de rang 0 seulement si l'appelant
+        le demande (hand=True : mesure de hauteur) ; absent de photo_only ; plus de dernier recours ; retirable."""
         cal = self.cal
         cal.set_hand_tilt("p", tilted_up(2.0, 0.0))
-        self.assertEqual(self.source(), "vue du dessus")
-        cal.ground_tilt = None  # photo sans calage de la vue du dessus
-        t = cal.tilt("p")
-        self.assertEqual((t["source"], t["sigma"]), ("redressée à la main (ligne bleue)", calibration.HAND_SIGMA))
-        self.assertEqual(self.source(photo_only=True), "verticales")
+        self.assertEqual(self.source(), "vue du dessus")  # ignoré
+        t = cal.tilt("p", hand=True)
+        self.assertEqual((t["source"], t["sigma"]), ("redressée à la main (droite verte)", calibration.HAND_SIGMA))
         self.assertEqual(calibration.tilt_family(t["source"]), "image")
+        self.assertEqual(cal.tilt("p", photo_only=True, hand=True)["source"], "verticales")  # absent de photo_only
+        cal.ground_tilt = cal.loose_tilt = cal.campaign_tilt = None
+        cal.auto["p"]["verticals"] = None
+        cal.auto_tilt = lambda pic: None
+        self.assertIsNone(cal.tilt("p"))  # plus de dernier recours : sans hand, rien
         cal.set_hand_tilt("p", None)
-        self.assertEqual(self.source(), "verticales")
+        self.assertIsNone(cal.tilt("p", hand=True))
+
+    def test_hand_forced(self):
+        """Redressement à la main imposé (forced) : rang 0, devant toutes les sources, absent de photo_only, retirable."""
+        cal = self.cal
+        cal.set_hand_tilt("p", tilted_up(2.0, 0.0), forced=True)
+        self.assertEqual(self.source(), "redressée à la main (droite verte)")  # sans hand : imposée à tous les calculs
+        self.assertEqual(self.source(photo_only=True), "verticales")
+        cal.set_hand_tilt("p", None)
+        self.assertEqual(self.source(), "vue du dessus")
 
     def test_hand_signs(self):
         """Verticale redressée penchée vers l'avant : tangage ; vers la droite : roulis (mêmes conventions que tilt_components)."""
         cal = self.cal
-        cal.ground_tilt = None  # la vue du dessus passerait devant
-        cal.set_hand_tilt("p", tilted_up(2.0, 40.0))  # vers l'avant du cap 40
+        cal.set_hand_tilt("p", tilted_up(2.0, 40.0), forced=True)  # vers l'avant du cap 40
         pitch, roll = calibration.tilt_components(cal.tilt("p")["up"], 40.0)
         self.assertAlmostEqual(pitch, 2.0, places=6)
         self.assertAlmostEqual(roll, 0.0, places=6)
-        cal.set_hand_tilt("p", tilted_up(2.0, 130.0))  # vers la droite du cap 40
+        cal.set_hand_tilt("p", tilted_up(2.0, 130.0), forced=True)  # vers la droite du cap 40
         pitch, roll = calibration.tilt_components(cal.tilt("p")["up"], 40.0)
         self.assertAlmostEqual(pitch, 0.0, places=6)
         self.assertAlmostEqual(roll, 2.0, places=6)

@@ -92,7 +92,7 @@ class CalibrationText(unittest.TestCase):
             self._tilt = tilt
             self.landmarks = {}
 
-        def tilt(self, pic):
+        def tilt(self, pic, photo_only=False, hand=False):
             return self._tilt
 
         def camera(self, sequence):

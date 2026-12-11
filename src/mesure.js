@@ -58,11 +58,10 @@ const Mesure = {
       + "<path d='M16.5 2v11M16.5 20v11M2 16.5h11M20 16.5h11' stroke='#ff8a80' stroke-width='1.5'/>"
       + "<circle cx='16.5' cy='16.5' r='1' fill='white'/></svg>";
     const reticleColor = (tilted, sighting) => sighting ? VISEE : tilted ? "#2ecc40" : "#ffeb00";
-    // .sur-droite : réticule tenu sur l'axe de la hauteur (slideOnGuide), qui remplace le pointeur
-    const cursorCss = (tilted, sighting) => `.psv-container, .psv-container * { cursor: url("data:image/svg+xml;utf8,${
+    // .hauteur-curseurs (src/hauteur-curseur.js) : curseurs de la hauteur réglables, le clic ne mesure pas : pointeur de la visionneuse, sans réticule
+    const cursorCss = (tilted, sighting) => `.psv-container:not(.hauteur-curseurs), .psv-container:not(.hauteur-curseurs) * { cursor: url("data:image/svg+xml;utf8,${
       encodeURIComponent(reticle(reticleColor(tilted, sighting)))}") 16 16, crosshair !important; }
-      .psv-container .psv-virtual-tour-link, .psv-container .psv-virtual-tour-link * { cursor: pointer !important; }
-      .psv-container.sur-droite, .psv-container.sur-droite * { cursor: none !important; }`;
+      .psv-container .psv-virtual-tour-link, .psv-container .psv-virtual-tour-link * { cursor: pointer !important; }`;
 
     /** Flèches de navigation au sol (ellipse violette, triangle blanc) : masquées pendant une mesure (visée comprise, la photo
      * se change par le lecteur ou la carte) et pendant la largeur dans la visionneuse (bouton « Largeur dans la visionneuse » enfoncé, lu sans toucher à largeur.js) ;
@@ -202,9 +201,9 @@ const Mesure = {
           return `Mesure envoyée dans l'onglet Mesures. Autre hauteur depuis ce point : « Nouvelle mesure depuis ${etat.newMeasure} » ; autre objet : « Nouveau point de référence ».`;
         }
         if (etat.newMeasure) {
-          return `Hauteur faite : « Valider la mesure » l'envoie dans l'onglet Mesures (sans validation, elle est abandonnée) ; cliquez une de ses croix pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`;
+          return `Hauteur faite : « Valider la mesure » l'envoie dans l'onglet Mesures (« Nouvelle mesure depuis ${etat.newMeasure} » la garde aussi) ; glissez le curseur du sommet pour l'ajuster ; autre hauteur : « Nouvelle mesure depuis ${etat.newMeasure} »`;
         }
-        return "Hauteur, étape 2 : cliquez le sommet (le pied est le point visé) ; autre photo : par la carte";
+        return "Hauteur, étape 2 : glissez le curseur du sommet le long de la droite verte (le pied est le point visé) ; autre photo : par la carte";
       }
       if (mode === "carte") {
         if (Dessus.tool() === "surface") {
@@ -225,10 +224,6 @@ const Mesure = {
       // Longueur sur la carte : tout se fait sur la carte, pas d'aide dans la visionneuse
       $("#mode-mesure").hidden = !etat.measuring || mode === "carte";
       const { sighting, taking } = syncFrame();
-      // Largeur, hauteur, relevé : trait vertical au centre de la vue, le cap tracé sur la
-      // carte ; la vue tournée vers le point à viser (take_aim_frame), il le désigne (ticket #26)
-      $("#axe-vue").hidden = !etat.measuring || !["height", "releve"].includes(mode) || viewer.hidden;
-      host.redresse?.sync();  // poignée de redressement de l'image (src/redresse.js) et sa fiche
       $("#croix-cadastre").hidden = !$("#cadastre").checked || !$("#cadastre-visionneuse").checked || viewer.hidden;
       // Même état en toutes lettres, sous le rappel du mode (comme les voyants)
       // Carte d'étape (en bas, en mesure) : nom de la mesure et ses étapes, la courante en couleur
@@ -352,13 +347,15 @@ const Mesure = {
       const names = namesOf(marks);
       // traits, croix et étiquettes des mesures : dessinés en WebGL (Traits), sous les repères HTML de la couche
       const lines = [], crosses = [], labels = [];
+      // Hauteur à curseurs (src/hauteur-curseur.js, relue avant ce tracé au même rafraîchissement) : la droite verte et ses curseurs
+      // rouges remplacent le trait rouge et les croix jaunes des mesures ; les croix bleues des visées et les étiquettes restent
+      const cursorLine = Boolean(host.hauteurCurseur?.geometry);
+      const LABEL_GAP_CURSOR = 24;  // px : étiquette de la hauteur décollée de la droite verte, au-delà de la moitié d'un curseur (14 px) et de son liseré
       marks.forEach((mark) => {
         const points = mark.points.map(([yaw, pitch]) => ({ yaw, pitch }));
-        if (mark.guide) {  // sans croix : droite de mesure (largeur, tirets bleus), verticale (hauteur,
-          // tirets verts), visée d'une autre photo (ligne épipolaire, trait plein vert)
+        if (mark.guide) {  // sans croix : droite de mesure (largeur, tirets bleus) ; la verticale de la hauteur est tracée par src/hauteur-curseur.js
           if (points.length >= 2) {
-            lines.push({ points: mark.points, color: mark.vertical || mark.epipolar ? "#2ecc40" : "#00bce6", width: 2,
-              dash: mark.epipolar ? null : [8, 5] });
+            lines.push({ points: mark.points, color: "#00bce6", width: 2, dash: [8, 5] });
           }
           return;
         }
@@ -367,23 +364,26 @@ const Mesure = {
           labels.push({ at: mark.points[0], type: "nom", place: mark.side || "below", text: mark.label, provisional: mark.provisional });
           return;
         }
-        if (points.length >= 2) {  // mesure : rouge
+        if (points.length >= 2 && !cursorLine) {  // mesure : rouge
           lines.push({ points: mark.points, color: "#e53935", width: 4, dash: null });
         }
         // croix jaunes, bleues pour les visées ; la choisie dans un cercle
         const color = mark.sighting ? "#00bce6" : "#ffeb00";
-        mark.points.forEach(([yaw, pitch, sel]) => {
-          crosses.push({ at: [yaw, pitch], color, ring: sel ? "#ffeb00" : null, visee: !!mark.sighting });
-        });
+        if (!cursorLine || mark.sighting) {
+          mark.points.forEach(([yaw, pitch, sel]) => {
+            crosses.push({ at: [yaw, pitch], color, ring: sel ? "#ffeb00" : null, visee: !!mark.sighting });
+          });
+        }
         if (mark.label && mark.end && points.length >= 2) {
           // Hauteur, largeur : étiquette au point d'arrivée (à droite du sommet, sous le bord), ouverte par son nom
           // (pastille bordeaux, grise s'il est provisoire) ; écartée vers le bas d'une autre, avec un trait de renvoi
           labels.push({ at: mark.points[mark.points.length - 1], type: "fin", place: mark.beside ? "cote" : "dessous",
-            text: measureLabel(mark, names), chip: mark.end.name, provisional: mark.end.provisional });
+            text: withoutUncertainty(measureLabel(mark, names)), chip: mark.end.name, provisional: mark.end.provisional,
+            gap: cursorLine ? LABEL_GAP_CURSOR : undefined });
         } else if (mark.label) {  // au milieu du trait, un peu au-dessus (à côté pour une hauteur)
           const mid = middle(points);
           labels.push({ at: [mid.yaw, mid.pitch], type: "mesure", place: mark.beside ? "cote" : "dessus",
-            text: measureLabel(mark, names) });
+            text: withoutUncertainty(measureLabel(mark, names)) });
         }
       });
       // Couche importée : lignes et contours en traits de sa couleur, points en pastilles, étiquettes
@@ -475,6 +475,9 @@ const Mesure = {
      * points aux extrémités du trait, dans l'ordre alphabétique, de part et d'autre du symbole
      * (« B↔C 4,84 m ± 0,33 m »). Un point est nommé quand une croix nommée est à moins de 0,1°.
      */
+    /** Étiquette de la visionneuse sans l'incertitude (« B↕ 3,77 m ± 0,12 m » → « B↕ 3,77 m ») : elle reste dans la fiche, la liste et les exports. */
+    const withoutUncertainty = (text) => text.replace(/ ± [^ ]+ m$/, "");
+
     function measureLabel(mark, names) {
       const match0 = /^([↔↕]) (.*)$/.exec(mark.label);
       if (mark.names?.length && match0) {  // hauteur, largeur : noms donnés par le cœur
@@ -673,7 +676,7 @@ const Mesure = {
 
     return {
       applyMeasureUi, showParcelMark, showModeOptions, showGuide, photoReady, frameView, drawViewerMarks,
-      openPhotoReady, reticleColor, onArrow, LOADING, scheduleDeclutter, waitParcelTiles, goToPhoto,
+      openPhotoReady, onArrow, LOADING, scheduleDeclutter, waitParcelTiles, goToPhoto,
     };
   },
 };

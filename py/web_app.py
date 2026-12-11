@@ -41,11 +41,6 @@ CALIBRATION_REMOVED = "Calage vertical manuel retiré : verticales enregistrées
 SINGLE_MIN_ELEV = 2.0  # degrés : objet à 70 m au plus pour une caméra à 2,5 m
 # Objet relevé posé d'un clic sur la mini-carte (App.keep_map) : précision des orthophotos IGN (environ 1 m)
 MAP_PLACE_ERROR = 1.0  # m
-# Visées des autres photos tracées dans la photo affichée (Session._epipolar_mark) : sans leurs premiers
-# mètres, vus très en biais, projetés à des milliers de pixels hors de l'écran et redessinés à chaque
-# image par la visionneuse (lenteur, surtout zoomé)
-EPIPOLAR_START = 2.0  # m depuis la caméra de la visée
-EPIPOLAR_NEAR = 3.0  # m au moins de la caméra de la photo affichée
 def _length_text(value, sigma):
     """« 7,60 m ± 0,38 m », ou « 7,60 m hors vue » (longueur sur le fond de carte seul, voir App.add_map_length)."""
     suffix = "hors vue" if sigma is None else f"± {measures._num(sigma, 2)} m"
@@ -453,37 +448,12 @@ class App(session.Session):
     def select_point(self, yaw, pitch, on_cross=None):
         return self._with_cross(on_cross, super().select_point, yaw, pitch)
 
-    def _epipolar_mark(self, s):
-        """Session._epipolar_mark raccourcie : de EPIPOLAR_START m (pas 0,5 m) depuis la caméra de la visée
-        jusqu'un peu au-delà du sol touché (80 m au plus), sans les points à moins de EPIPOLAR_NEAR m de
-        la caméra affichée (caméras à la hauteur de celle-ci, au-dessus d'un sol plat)."""
-        lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
-        height = self._camera_height()
-        sx, sy = triangulation.local(s["lon"], s["lat"], lon, lat)
-        a, e = math.radians(s["heading"]), math.radians(s.get("elev") or 0.0)
-        reach = 80.0 if e >= -0.002 else min(80.0, height / -math.tan(e) * 1.2 + 1.0)
-        reach = max(reach, EPIPOLAR_START * 1.5)
-        points = []
-        for k in range(41):  # pas plus serrés près de la caméra de la visée
-            t = EPIPOLAR_START * (reach / EPIPOLAR_START) ** (k / 40)
-            x, y, z = sx + t * math.sin(a), sy + t * math.cos(a), t * math.tan(e)
-            d = math.hypot(x, y)
-            if d < EPIPOLAR_NEAR:
-                continue
-            view = self._view_of(math.degrees(math.atan2(x, y)), math.degrees(math.atan2(z, d)))
-            points.append({"pic": self.item.get("id"), "yaw": view["yaw"], "pitch": view["pitch"]})
-        return {"points": points, "guide": True, "epipolar": True}
-
     def viewer_marks(self):
-        marks = self._filtered(super().viewer_marks)
-        if self.active and self.item and self.mode == "height" and self._aiming():
-            # Visées des autres photos tracées aussi en hauteur (le cœur : relevé) :
-            # le pied visé est sur leur trait, même parmi des objets semblables (ticket #26)
-            pic = self.item.get("id")
-            lines = [self._epipolar_mark(s)["points"] for s in self.triangulator.sightings if s["pic"] != pic]
-            marks = [{"points": [[p["yaw"], p["pitch"], False] for p in pts], "label": "", "guide": True,
-                      "epipolar": True} for pts in lines if pts] + marks
-        return json.dumps(marks)
+        return json.dumps(self._filtered(super().viewer_marks))
+
+    def height_cursor(self):
+        """Session.height_cursor en JSON (null hors mesure de hauteur ou sans point de référence)."""
+        return json.dumps(super().height_cursor())
 
     def focus(self):
         return json.dumps(super().focus())
@@ -545,7 +515,11 @@ class App(session.Session):
         return self.status()
 
     def new_measure(self):
-        self._drop_pending()  # « Nouvelle mesure depuis A » : la hauteur non validée est abandonnée
+        """« Nouvelle mesure depuis A » : la hauteur en attente est gardée (validée d'office : son sommet, B, reste sur la droite verte en
+        curseur fixe et devient rouge) ; le curseur du point suivant (C) apparaît entre le pied et le plus bas des sommets faits."""
+        m = self._pending()
+        if m is not None:
+            m.validated = True
         return super().new_measure()
 
     def new_reference(self):
@@ -622,7 +596,7 @@ class App(session.Session):
             r, end = m.result, self._end_name(m)
             end_name = end["name"] if end else "?"
             rows.append({"kind": "point", "point": end_name, "valeur": "", "incert": "", "commentaire": "",
-                         "mesure": "Sommet, cliqué sur la photo"})
+                         "mesure": "Sommet, posé sur la photo"})
             rows.append({"kind": "mesure", "point": f"{name} ↕ {end_name}",
                          "mesure": f"Hauteur entre {name} et {end_name}",
                          "valeur": f"{measures._num(r['value'], 2)} m",
@@ -1038,49 +1012,9 @@ class App(session.Session):
             host.fetch_json(precision.lidar_url(chunk, precision.LIDAR_RESOURCE), got(chunk), timeout_ms=self.OVERLAY_TIMEOUT_MS)
         return known
 
-    # Hauteurs suivantes depuis le point de référence, sur l'axe de la première -------------------
-    # Une fois une hauteur faite depuis A sur la photo affichée (ligne A–C), le sommet des suivantes
-    # (« Nouvelle mesure depuis A ») est pris sur le prolongement de cette ligne, au plus près du clic :
-    # même objet, même verticale. La page y tient le réticule, avec un trait jaune en travers.
-
-    def height_axis(self):
-        """JSON [[cap, élévation] du pied, [cap, élévation] du sommet] (radians, repère de la photo) de
-        la première hauteur depuis le point de référence prise sur la photo affichée, quand le
-        prochain clic donnera le sommet d'une autre hauteur depuis lui ; sinon null."""
-        return json.dumps(self._height_axis())
-
-    def _height_axis(self):
-        ref, tool = self.ref_point, self.tool
-        if not (self.active and self.item and self.mode == "height" and ref) or self._aiming() or self._locked() \
-                or self.ref_sel or tool.selected is not None:
-            return None
-        if tool.current is not None and len(tool.current.clicks) < tool.current.needed():
-            return None
-        pic = self.item.get("id")
-        first = next((m for m in self._heights() if (m.reference or {}).get("name") == ref["name"]
-                      and m.clicks[0].get("pic") == pic), None)
-        if first is None:
-            return None
-        foot, top = self._height_points(first)[:2]
-        if foot["yaw"] is None or top["yaw"] is None:
-            return None
-        return [[foot["yaw"], foot["pitch"]], [top["yaw"], top["pitch"]]]
-
     def click(self, yaw, pitch, on_cross=None):
         """Clic dans la photo ; on_cross : la page a vu une croix sous le pointeur (CROSS_PX), ou None (en degrés)."""
-        return self._with_cross(on_cross, self._click, yaw, pitch)
-
-    def _click(self, yaw, pitch):
-        axis = self._height_axis() if self.mode == "height" else None
-        if axis:
-            click = tools.photo_click(self.item, (math.degrees(yaw) + self._heading()) % 360, math.degrees(pitch),
-                                      self.calibration, self.quality, [yaw, pitch], self._axis(self.item))
-            if click is not None and self._height_near(click) is None and not self._ref_near(click):
-                # pas sur une croix : ramené sur l'axe, et plus une sélection (le pied, A et les sommets depuis A sont
-                # sur l'axe : le point ramené tomberait près d'eux)
-                yaw, pitch = _on_axis(axis, yaw, pitch)
-                self.cross_hit = False
-        return super().click(yaw, pitch)
+        return self._with_cross(on_cross, super().click, yaw, pitch)
 
     # État remis par Ctrl+Y : listes copiées (les objets gardés tels quels : « Effacer » ne fait que
     # les retirer), 
@@ -1277,12 +1211,12 @@ class App(session.Session):
             alt = host.ngf_altitude(lon, lat, metadata.item_altitude(self.item)) \
                 if (self.quality or {}).get("precise") else None
             z = r.get("z")
-            p = self._project(r["lon"], r["lat"], alt - z if alt is not None and z is not None else None)
+            p = self._project(r["lon"], r["lat"], alt - z if alt is not None and z is not None else None, hand=True)
         else:
             target = self._provisional_point()
             if target is None:
                 return "null"
-            p = self._project(*target)
+            p = self._project(*target, hand=True)  # vue de la hauteur : redressement à la main compris (Calibration.tilt)
         return json.dumps([[p["yaw"], p["pitch"]]])
 
     def _provisional_point(self):
@@ -1639,19 +1573,3 @@ def _densified(pts, step):
                         z1 + t * (z2 - z1) if z1 is not None and z2 is not None else None))
         out.append((lon2, lat2, z2))
     return out
-
-
-def _on_axis(axis, yaw, pitch):
-    """(cap, élévation) en radians du point du grand cercle passant par les deux directions de axis
-    (droite dans la vue) le plus proche de (yaw, pitch)."""
-    def vec(y, p):
-        return (math.cos(p) * math.sin(y), math.sin(p), math.cos(p) * math.cos(y))
-    a, c, v = vec(*axis[0]), vec(*axis[1]), vec(yaw, pitch)
-    n = (a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0])
-    norm = math.sqrt(sum(k * k for k in n))
-    if norm < 1e-9:
-        return yaw, pitch
-    d = sum(vk * nk for vk, nk in zip(v, n)) / norm
-    w = [vk - d * nk / norm for vk, nk in zip(v, n)]
-    length = math.sqrt(sum(k * k for k in w))
-    return math.atan2(w[0], w[2]), math.asin(max(-1.0, min(1.0, w[1] / length)))

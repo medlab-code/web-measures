@@ -1,0 +1,70 @@
+<!doctype html><meta charset="utf-8"><title>Essai de la loupe ronde (src/loupe.js)</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Loupe partagée de la largeur et de la hauteur : placement (Loupe.place, fonction pure ; Largeur.placeLoupe y renvoie), barre d'échelle,
+     cycle de vie des éléments (création cachée, fermeture immédiate ou différée, rappel onHide) avec une visionneuse factice.
+     Sans réseau. Lancer : tools/essais.sh essai-loupe -->
+<script src="commun.js"></script>
+<div id="vue" style="position:relative;width:800px;height:600px"></div>
+<script type="module">
+import { Loupe } from "../src/loupe.js";
+import { Largeur } from "../src/largeur.js";
+const { expect, expectSoon, fail, fin } = Essai;
+Essai.verbose = true;
+const size = { w: Loupe.PX + 30, h: Loupe.PX + 26 }, bounds = { w: 800, h: 600 };
+(async () => {
+  try {
+    // Placement : au-dessus du point visé tant que rien ne gêne
+    const free = Loupe.place({ x: 400, y: 400 }, size, bounds, [], 30, 14, null, []);
+    expect("place libre : dessus", free.name === "dessus" && free.top + size.h <= 400 - 30 + 1e-6, JSON.stringify(free));
+    expect("Largeur.placeLoupe renvoie Loupe.place", JSON.stringify(Largeur.placeLoupe({ x: 400, y: 400 }, size, bounds, [], 30, 14, null, [])) === JSON.stringify(free));
+    // Tracé plus haut que le point : la loupe remonte au-dessus du tracé
+    const trace = [{ x: 0, y: 300 }, { x: 800, y: 300 }];
+    const lifted = Loupe.place({ x: 400, y: 400 }, size, bounds, [], 30, 14, null, trace);
+    expect("tracé : loupe au-dessus du tracé", lifted.top + size.h <= 300, JSON.stringify(lifted));
+    // Côté gardé tant qu'il reste possible, même si un obstacle le recouvre
+    const kept = Loupe.place({ x: 400, y: 400 }, size, bounds, [{ left: 0, top: 0, right: 800, bottom: 600 }], 30, 14, "dessus-droite", []);
+    expect("côté gardé", kept.name === "dessus-droite", JSON.stringify(kept));
+    // Ne couvre jamais le point visé
+    const edge = Loupe.place({ x: 5, y: 5 }, size, bounds, [], 30, 14, null, []);
+    expect("point en coin : jamais recouvert", !(5 > edge.left - 14 && 5 < edge.left + size.w + 14 && 5 > edge.top - 14 && 5 < edge.top + size.h + 14), JSON.stringify(edge));
+
+    // Barre d'échelle : longueurs rondes
+    expect("échelle : 10 cm à 300 px/m", Loupe.scaleLength(300) === 0.2 && Loupe.lengthText(0.2) === "20 cm", String(Loupe.scaleLength(300)));
+    expect("échelle : texte en mètres", Loupe.lengthText(0.5) === "50 cm" && Loupe.lengthText(2) === "2 m" && Loupe.lengthText(1) === "1 m");
+
+    // Cycle de vie avec une visionneuse factice
+    const events = new Map();
+    let updates = 0;
+    const psv = { needsUpdate() { updates++; }, container: document.querySelector("#vue"),
+      addEventListener(n, f) { events.set(n, f); }, removeEventListener(n) { events.delete(n); } };
+    let hidden = 0, answer = null;
+    const loupe = Loupe.create({ etat: { psv }, id: "loupe-essai", source: () => answer, onHide() { hidden++; } });
+    expect("fermée au départ", !loupe.isOpen && !document.querySelector("#loupe-essai"));
+    loupe.show();
+    const root = document.querySelector("#loupe-essai");
+    expect("ouverte : élément, cachée jusqu'au premier dessin", loupe.isOpen && root?.hidden === true && updates === 1);
+    expect("ouverte : pastille, calque, légende", root.querySelectorAll("canvas").length === 2 && Boolean(root.querySelector(".legende")));
+    expect("tailles lues par la feuille de style", root.style.getPropertyValue("--loupe-px") === `${Loupe.PX}px`);
+    expect("branchée sur « render »", events.has("render"));
+    events.get("render")();  // source rend null : reste cachée
+    expect("source nulle : cachée", root.hidden === true);
+    loupe.repaint();
+    expect("repaint demande un rendu", updates === 2);
+    loupe.hide(50);
+    expect("fermeture différée en attente", loupe.pending && loupe.isOpen);
+    loupe.cancelHide();
+    expect("fermeture annulée", !loupe.pending && loupe.isOpen);
+    loupe.hideSoon();
+    loupe.hideSoon();
+    expect("hideSoon : une seule fermeture en attente", loupe.pending);
+    await expectSoon("fermée après le délai", () => !loupe.isOpen && !document.querySelector("#loupe-essai") && hidden === 1 && !events.has("render"), "", Loupe.LEAVE + 1500);
+    loupe.show();
+    loupe.hide();
+    expect("fermeture immédiate", !loupe.isOpen && hidden === 2 && !document.querySelector("#loupe-essai"));
+  } catch (e) {
+    fail("exception : " + (e?.stack || e));
+  }
+  await fin();
+})();
+</script>

@@ -12,6 +12,7 @@ import types
 import unittest
 from pathlib import Path
 from typing import ClassVar
+from unittest import mock
 
 for name in ("pyodide", "pyodide.ffi", "pyodide.http"):
     sys.modules.setdefault(name, types.ModuleType(name))
@@ -79,6 +80,10 @@ class Parcours(unittest.TestCase):
     def setUp(self):
         self.app = App(lambda *args: None)
         host.install(**HOST)  # App installe le réseau du navigateur : retiré
+        # Sommet posé par un clic (chemin gardé pour les tests de calcul) : le curseur le remplace dans l'application
+        self.no_cursor = mock.patch.object(App, "_cursor_ready", return_value=False)
+        self.no_cursor.start()
+        self.addCleanup(self.no_cursor.stop)
 
     def tearDown(self):
         host.install(**HOST)

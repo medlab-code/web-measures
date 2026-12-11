@@ -23,7 +23,7 @@
 | `src/fiche-pdf.js` | mise en page des fiches PDF (A4 portrait, jsPDF) : en-tête, photo, tableau paginé, mini-carte, pied, QR code |
 | `src/pdf.js` | socle des PDF : chargement de jsPDF et svg2pdf.js, polices Inter, rendu SVG, QR code vectoriel |
 | `src/carte.js` | carte MapLibre : fonds, filaire, points de repère (PR), mesures, étiquettes, poignées, photo la plus proche |
-| `src/traits.js` | surcouche des mesures dans la visionneuse, en WebGL : traits, croix, réticule glissant, étiquettes des mesures et noms des points (la couche importée reste en repères HTML) |
+| `src/traits.js` | surcouche des mesures dans la visionneuse, en WebGL : traits, croix, étiquettes des mesures et noms des points (la couche importée reste en repères HTML) |
 | `src/attente.js`, `src/attente.css` | animation d'attente au centre d'une zone (visionneuse ou carte) : pastille avec l'icône de l'action, ondes, message et étape, coche ou croix à la fin |
 | `src/calcul.js` | chargement de Pyodide (page) et des fichiers Python (`fetch`, liste `PY_FILES`) |
 | `src/worker-calcul.js` | Web Worker du Pyodide d'arrière-plan (module) |

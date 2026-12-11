@@ -8,16 +8,16 @@ le texte dit « (incertitude non calculable) », l'étiquette sur la photo ne do
 GeoJSON laissent le champ d'incertitude vide. La valeur mesurée reste donnée. Un point triangulé dont l'incertitude est infinie
 (visées qui ne se croisent pas de façon mesurable) est traité de même : « incertitude non calculable », jamais « inf ».
 
-**Hauteur : deux clics refusés** (message dans la bulle de la visionneuse, le sommet est à viser de nouveau) : un sommet à plus de
+**Hauteur : deux sommets refusés** (message dans la bulle de la visionneuse, le sommet est à poser de nouveau) : un sommet à plus de
 80° au-dessus de l'horizon (« Sommet trop près de la verticale : mesurez depuis une photo plus éloignée de l'objet. »), où la
 hauteur devient démesurée et 1° d'erreur de visée change tout ; et une mesure dont l'incertitude dépasse 1,5 fois la valeur (« Mesure trop
 imprécise (±85,39 m pour 83,05 m) : visez depuis une photo plus proche ou mieux placée. »). Une incertitude non calculable ne
 provoque pas ce second refus. Le seuil est à 1,5 et non à 1 : à 5 m sans calage, l'incertitude d'une hauteur normale atteint déjà environ 0,8 fois sa valeur. Les très petites hauteurs (quelques centimètres) sont refusées : elles sont sous le bruit de la mesure.
 
-**Inclinaison redressée à la main** (ligne bleue de la visionneuse, mode « appliqué au calage des calculs ») : source de rang 0, devant les verticales
-calculées et le LiDAR, mais pas devant un calage fait dans la vue du dessus (la rotation n'est alors que visuelle), d'incertitude ±0,3° (jugée à l'œil sur un poteau ou un angle de mur, qui ne sont pas toujours droits). Elle
-vaut ce que vaut la verticale choisie : à vérifier sur une seconde verticale de la photo avant de lui faire confiance. En mode « à l'affichage
-seulement » (par défaut), la rotation ne touche aucun calcul et n'ajoute aucune incertitude.
+**Inclinaison redressée à la main** (droite verte de la mesure de hauteur) : la case « Forcer le calage manuel vertical » règle sa place. Décochée (par défaut) : elle passe devant
+toutes les sources pour la seule mesure de hauteur (clics, visées et triangulation), sans effet sur la vue du dessus ni sur les mesures de largeur.
+Cochée : elle passe devant toutes les sources pour tous les calculs (rang 0). D'incertitude ±0,3° (jugée à l'œil sur un poteau ou un angle de mur, qui ne sont
+pas toujours droits). Elle vaut ce que vaut la verticale choisie : à vérifier sur une seconde verticale de la photo avant de lui faire confiance.
 
 **Inclinaison « fragile »** : le panneau de calage (voyant « A ») et le message disent « fragile » quand l'inclinaison
 calculée par les verticales de la photo repose sur de mauvaises bases, même si elle est acceptée : arêtes toutes du même côté

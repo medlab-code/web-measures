@@ -15,6 +15,7 @@ from unittest import mock
 from support import distance, module, point
 
 session = module("core.session")
+calibration = module("core.calibration")
 
 CAMERA = 1.9
 
@@ -40,6 +41,10 @@ class Base(unittest.TestCase):
         self.s.set_camera_height(CAMERA)
         self.p1, self.p2 = photo("p1", 0.0), photo("p2", 6.0)
         self.s.set_active(True)
+        # Sommet posé par un clic (chemin gardé pour les tests de calcul) : le curseur (classe Cursor) le remplace dans l'application
+        self.no_cursor = mock.patch.object(session.Session, "_cursor_ready", return_value=False)
+        self.no_cursor.start()
+        self.addCleanup(self.no_cursor.stop)
 
     def aim(self, item, north, target):
         self.s.set_picture(item)
@@ -57,20 +62,34 @@ def linked(*specs):
 
 
 class HandTilt(Base):
-    """Photo redressée à la main sur la ligne bleue (#81) : verticale donnée dans le repère de la photo, tournée du cap du centre."""
+    """Photo redressée à la main sur la droite verte de la hauteur (#81) : verticale donnée dans le repère de la photo, tournée du cap du centre."""
 
     def test_set_and_clear(self):
         item = photo("p1", 0.0)
         item["properties"]["view:azimuth"] = 90
         self.s.set_picture(item)
         a = math.radians(2.0)
-        self.s.set_hand_tilt(math.sin(a), 0.0, math.cos(a))  # penchée de 2° vers la droite de l'image (cap relatif +90°)
+        self.s.set_hand_tilt(math.sin(a), 0.0, math.cos(a), forced=True)  # penchée de 2° vers la droite de l'image (cap relatif +90°)
         t = self.s.calibration.tilt("p1")
-        self.assertEqual(t["source"], "redressée à la main (ligne bleue)")
+        self.assertEqual(t["source"], "redressée à la main (droite verte)")
         self.assertAlmostEqual(t["up"][0], 0.0, places=9)  # cap du centre 90° : la droite de l'image est le sud
         self.assertAlmostEqual(t["up"][1], -math.sin(a), places=9)
         self.s.set_hand_tilt(None, None, None)
-        self.assertNotEqual((self.s.calibration.tilt("p1") or {}).get("source"), "redressée à la main (ligne bleue)")
+        self.assertNotEqual((self.s.calibration.tilt("p1") or {}).get("source"), "redressée à la main (droite verte)")
+
+    def test_not_forced_serves_height_only(self):
+        """Case décochée : la session (clics de hauteur) utilise la verticale redressée à la main ; la lecture sans hand (vue du
+        dessus, largeur) garde la source calculée."""
+        item = photo("p1", 0.0)
+        self.s.set_picture(item)
+        cal = self.s.calibration
+        cal.ground_tilt = lambda pic: calibration.tilt_entry((0.0, 0.0, 1.0), 0.3, "vue du dessus")
+        a = math.radians(2.0)
+        self.s.set_hand_tilt(math.sin(a), 0.0, math.cos(a))  # non forcée
+        self.assertEqual(cal.tilt("p1")["source"], "vue du dessus")
+        self.assertEqual(cal.tilt("p1", hand=True)["source"], "redressée à la main (droite verte)")
+        click = module("core.tools").photo_click(item, 0.0, 0.0, cal, None)  # clic de hauteur (hand=True)
+        self.assertEqual(click["elev_error"], calibration.HAND_SIGMA)  # incertitude de la main, pas celle de la vue du dessus (0,3)
 
 
 class TiltOnClick(Base):
@@ -89,31 +108,170 @@ class TiltOnClick(Base):
         self.assertEqual(asked, ["p1"])
 
 
-class Epipolar(Base):
-    """Visées des autres photos tracées dans la photo affichée (relevé de points)."""
+class Cursor(Base):
+    """Sommet d'une hauteur posé par le curseur sur la droite verticale du point de référence (plus de visées tracées)."""
 
-    def test_target_on_the_line(self):
+    FOOT, TOP = (5.0, 3.0, 0.0), (5.0, 3.0, 4.0)
+
+    def setUp(self):
+        super().setUp()
+        self.no_cursor.stop()  # le curseur est actif ici
+        self.s.set_mode("height")
+
+    def reference(self):
+        self.aim(self.p1, 0.0, self.FOOT)
+        self.aim(self.p2, 6.0, self.FOOT)
+        self.s.keep_point()
+
+    def test_no_sighting_line_traced(self):
         edge = (4.0, 9.0, 0.0)
+        self.aim(self.p1, 0.0, edge)
+        self.s.set_picture(self.p2)
+        self.assertFalse(any(m.get("epipolar") or m.get("vertical") for m in self.s.viewer_marks()))
         self.s.set_mode("tri")
         self.aim(self.p1, 0.0, edge)
         self.s.set_picture(self.p2)
-        lines = [m for m in self.s.viewer_marks() if m["epipolar"]]
-        self.assertEqual(len(lines), 1)
-        yaw, pitch = direction(6.0, edge)  # le bord vu de la seconde photo : sur le trait
-        pts = lines[0]["points"]
+        self.assertFalse(any(m.get("epipolar") for m in self.s.viewer_marks()))
 
-        def to_segment(p, q):  # écart (radians) du bord au segment pq du trait
-            dx, dy = q[0] - p[0], q[1] - p[1]
-            t = max(0.0, min(1.0, ((yaw - p[0]) * dx + (pitch - p[1]) * dy) / (dx * dx + dy * dy or 1)))
-            return math.hypot(p[0] + t * dx - yaw, p[1] + t * dy - pitch)
+    def test_cursor_up_vanishing_point(self):
+        # Sans inclinaison : le point de fuite de la droite est au zénith ; photo penchée : il penche de cet angle, et la droite converge vers lui
+        self.reference()
+        self.assertAlmostEqual(self.s.height_cursor()["up"]["pitch"], math.pi / 2, places=6)
+        calibration = module("core.calibration")
+        up = calibration.vector(60.0, 86.0)  # verticale vraie dans le repère de la caméra penchée (4° du zénith)
+        self.s.calibration.set_auto("p2", {"sequence": "s", "heading": 0.0, "lidar": None,
+                                           "verticals": {"up": list(up), "count": 6, "sigma": 0.2}})
+        c = self.s.height_cursor()
+        heading = self.s._heading()
+        vec = calibration.vector(math.degrees(c["up"]["yaw"]) + heading, math.degrees(c["up"]["pitch"]))
+        self.assertAlmostEqual(math.degrees(math.acos(vec[2])), 4.0, places=4)  # à 4° du zénith
+        self.assertAlmostEqual(vec[0], up[0], places=6)  # dans le sens de la verticale calée
+        self.assertAlmostEqual(vec[1], up[1], places=6)
 
-        self.assertLess(min(to_segment(p, q) for p, q in itertools.pairwise(pts)), math.radians(0.1))
-        self.s.set_picture(self.p1)  # sur la photo de la visée : pas de trait
-        self.assertFalse(any(m["epipolar"] for m in self.s.viewer_marks()))
-        self.s.set_mode("height")  # hauteur : pas de trait
-        self.aim(self.p1, 0.0, edge)
-        self.s.set_picture(self.p2)
-        self.assertFalse(any(m["epipolar"] for m in self.s.viewer_marks()))
+        def gap(point):  # écart angulaire (rad) à up
+            v = calibration.vector(math.degrees(point["yaw"]) + heading, math.degrees(point["pitch"]))
+            return math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(v, vec)))))
+        k = round(-c["start"] / session.CURSOR_STEP)
+        self.assertLess(gap(c["points"][k + 120]), gap(c["points"][k]))  # le point à 12 m est plus près de up que le pied
+
+    def test_cursor_line(self):
+        self.assertIsNone(self.s.height_cursor())  # pas de point de référence
+        self.reference()
+        c = self.s.height_cursor()
+        self.assertEqual((c["name"], c["top"], c["editable"]), ("A", None, True))
+        self.assertAlmostEqual(c["distance"], math.hypot(5.0, 3.0), places=1)
+        pts = c["points"]
+        self.assertEqual(c["start"], -session.FOOT_RANGE)
+        self.assertEqual(len(pts), 141)  # -2 à 12 m, pas de 0,1 m
+        yaw, pitch = direction(6.0, self.FOOT)  # h = 0 : le pied tel que vu depuis cette photo (point 20)
+        self.assertAlmostEqual(pts[20]["yaw"], yaw, places=6)
+        self.assertAlmostEqual(pts[20]["pitch"], pitch, places=6)
+        top_yaw, top_pitch = direction(6.0, (5.0, 3.0, 4.0))  # 4 m au-dessus : au point 60
+        self.assertAlmostEqual(pts[60]["pitch"], top_pitch, places=6)
+        self.assertAlmostEqual(pts[60]["yaw"], top_yaw, places=6)
+        self.assertTrue(all(b["pitch"] > a["pitch"] for a, b in itertools.pairwise(pts)))
+        self.s.set_mode("tri")
+        self.assertIsNone(self.s.height_cursor())
+
+    def test_set_top_height_creates_then_moves(self):
+        self.reference()
+        self.s.set_top_height(2.0)
+        heights = self.s._heights()
+        self.assertEqual(len(heights), 1)
+        # Écart de 2 cm : le pied est posé sur le point triangulé (distance 5,8 m), et la verticale vraie suit le sol de la photo
+        self.assertAlmostEqual(heights[0].result["value"], 2.0, delta=0.02)
+        self.assertAlmostEqual(self.s.height_cursor()["top"], 2.0, delta=0.02)
+        self.s.set_top_height(3.5)
+        self.assertEqual(self.s._heights(), heights)  # même mesure, déplacée
+        self.assertAlmostEqual(heights[0].result["value"], 3.5, delta=0.02)
+        self.assertAlmostEqual(self.s.height_cursor()["top"], 3.5, delta=0.02)
+        self.s.set_top_height(50.0)  # borné à la longueur de la droite
+        self.assertAlmostEqual(heights[0].result["value"], session.VERTICAL_LENGTH, delta=0.2)
+
+    def test_set_foot_height_lowers_foot_of_made_height(self):
+        self.reference()
+        self.s.set_top_height(2.0)
+        heights = self.s._heights()
+        self.s.set_foot_height(-0.30)  # pied descendu : le sommet garde sa place, la hauteur grandit
+        self.assertEqual(self.s._heights(), heights)  # même mesure, pied visé à nouveau
+        self.assertAlmostEqual(heights[0].result["value"], 2.30, delta=0.03)  # 2 cm de la pose + 1 cm de visée
+        self.assertAlmostEqual(self.s.height_cursor()["top"], 2.30, delta=0.03)
+        self.assertIn("Pied recalé de 30 cm", self.s.message)
+        self.s.set_foot_height(-50.0)  # borné à FOOT_RANGE, relatif au pied déjà recalé : 2,3 + 2 = 4,3 m
+        self.assertAlmostEqual(heights[0].result["value"], 4.3, delta=0.1)
+
+    def test_set_foot_height_without_height_moves_reference_foot(self):
+        self.reference()
+        self.s.set_foot_height(0.20)
+        self.assertEqual(self.s._heights(), [])
+        self.s.set_top_height(1.0)  # 1 m au-dessus du NOUVEAU pied (h = 0 de la droite suit le pied recalé)
+        heights = self.s._heights()
+        self.assertEqual(len(heights), 1)
+        self.assertAlmostEqual(heights[0].result["value"], 1.0, delta=0.03)
+        self.assertAlmostEqual(self.s.height_cursor()["top"], 1.0, delta=0.03)
+
+    def test_click_does_not_set_top(self):
+        self.reference()
+        text = self.s.click(*direction(6.0, self.TOP))
+        self.assertEqual(text, session.CURSOR_TEXT)
+        self.assertEqual(self.s._heights(), [])
+        self.assertIsNone(self.s.tool.current)
+
+    def test_locked_on_other_photo_is_not_editable(self):
+        self.reference()
+        self.s.set_top_height(2.0)
+        self.s.set_picture(self.p1)  # le sommet est posé sur p2 : ici, rien à régler
+        c = self.s.height_cursor()
+        self.assertEqual((c["top"], c["editable"]), (None, False))
+        self.s.set_top_height(1.0)
+        self.assertEqual(len(self.s._heights()), 1)
+        self.assertTrue(self.s.message.startswith("Hauteur mesurée depuis le point A"), self.s.message)
+        self.s.new_measure()  # autre hauteur : le curseur redevient libre
+        self.assertTrue(self.s.height_cursor()["editable"])
+        self.s.set_top_height(1.0)
+        self.assertEqual(len(self.s._heights()), 2)
+
+    def test_new_measure_keeps_previous_top_as_fixed_cursor(self):
+        """« Nouvelle mesure depuis A » : le sommet déjà fait reste sur la droite (others), un nouveau curseur est libre."""
+        self.reference()
+        self.s.set_top_height(2.0)
+        self.assertEqual(self.s.height_cursor()["others"], [])
+        self.s.new_measure()
+        c = self.s.height_cursor()
+        self.assertIsNone(c["top"])
+        self.assertTrue(c["editable"])
+        self.assertEqual(len(c["others"]), 1)
+        self.assertAlmostEqual(c["others"][0], 2.0, delta=0.02)
+        self.s.set_top_height(3.0)
+        c = self.s.height_cursor()
+        self.assertEqual(len(self.s._heights()), 2)
+        self.assertAlmostEqual(c["top"], 3.0, delta=0.02)
+        self.assertAlmostEqual(c["others"][0], 2.0, delta=0.02)
+
+    def test_end_name_provisional_until_validated(self):
+        """Le nom du sommet (« B ») est provisoire (pastille grise) tant que la hauteur n'est pas validée, puis définitif."""
+        self.reference()
+        self.s.set_top_height(2.0)
+        m = self.s._heights()[0]
+        self.assertEqual(self.s._end_name(m)["provisional"], True)
+        m.validated = True
+        self.assertEqual(self.s._end_name(m)["provisional"], False)
+
+    def test_fixed_cursor_stays_in_place_after_foot_recalibration(self):
+        """Le pied recalé après « Nouvelle mesure depuis A » : le sommet déjà fait garde sa place dans l'image, donc sa hauteur
+        au-dessus du NOUVEAU pied grandit (l'ancienne valeur, comptée depuis l'ancien pied, le décalait de 30 cm)."""
+        self.reference()
+        self.s.set_top_height(2.0)
+        old = self.s.height_cursor()
+        self.s.new_measure()
+        self.s.set_foot_height(-0.30)  # pied descendu de 30 cm : sans hauteur en cours, c'est le pied du point de référence
+        c = self.s.height_cursor()
+        self.assertEqual(len(c["others"]), 1)
+        # tolérance 3 cm : 2 cm de pose du sommet par le curseur + 1 cm de visée (comme test_set_foot_height_lowers_foot_of_made_height)
+        self.assertAlmostEqual(c["others"][0], 2.30, delta=0.03)
+        # même direction dans l'image qu'avant le recalage : le point à h = 2,30 de la droite recalée est celui à h = 2,00 de l'ancienne
+        i_old, i_new = round((2.0 - old["start"]) / 0.1), round((2.30 - c["start"]) / 0.1)
+        self.assertAlmostEqual(c["points"][i_new]["pitch"], old["points"][i_old]["pitch"], delta=math.radians(0.1))
 
 
 class UndoLastPoint(Base):
@@ -271,7 +429,6 @@ class Height(Base):
         self.assertTrue(text.startswith("Hauteur : 2,50 m"), text)
         self.assertEqual(len(self.s._heights()), 2)
         self.assertEqual([m["end"]["name"] for m in self.s.viewer_marks() if m["end"]], ["B", "C"])
-        self.assertEqual(sum(1 for m in self.s.viewer_marks() if m.get("vertical")), 1)
 
     def test_new_measure_keeps_corrected_foot(self):
         # Pied de la hauteur relevé à la main (↑ ×3) : « Nouvelle mesure depuis A » repart du pied
@@ -315,7 +472,7 @@ class Height(Base):
 
 
     def test_vertical_follows_tilt(self):
-        # Photo p2 penchée de 4°, inclinaison calée : la verticale verte passe par la croix du
+        # Photo p2 penchée de 4°, inclinaison calée : la droite du curseur passe par la croix du
         # pied et suit un vrai objet vertical vu par la caméra penchée, pas le bord de l'image
         calibration = module("core.calibration")
         up = calibration.vector(60.0, 86.0)  # verticale vraie dans le repère de la caméra penchée
@@ -336,13 +493,15 @@ class Height(Base):
         self.s.set_picture(self.p2)
         self.s.click(*tilted(foot))
         self.s.keep_point()
-        line = next(m for m in self.s.viewer_marks() if m.get("vertical"))["points"]
+        self.no_cursor.stop()
+        cursor = self.s.height_cursor()
+        line = [[p["yaw"], p["pitch"]] for p in cursor["points"]][round(-cursor["start"] / session.CURSOR_STEP):]  # de h = 0
         self.assertAlmostEqual(line[0][0], tilted(foot)[0], places=6)  # depuis la croix du pied
         self.assertAlmostEqual(line[0][1], tilted(foot)[1], places=6)
         for z in (1.0, 2.5, 4.0):  # points du vrai objet vertical : sur la ligne tracée
             yaw, pitch = tilted((5.0, 3.0, z))
             k = min(range(len(line) - 1), key=lambda i: abs(line[i][1] - pitch))
-            (y0, p0, _), (y1, p1, _) = line[k], line[k + 1]
+            (y0, p0), (y1, p1) = line[k], line[k + 1]
             t = (pitch - p0) / (p1 - p0)
             self.assertAlmostEqual(y0 + t * (y1 - y0), yaw, delta=math.radians(0.05))
         self.assertGreater(abs(line[-1][0] - line[0][0]), math.radians(0.5))  # penchée dans l'image

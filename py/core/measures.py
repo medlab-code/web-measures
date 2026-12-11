@@ -358,7 +358,7 @@ class Measure:
     def _tilt_sigma(self, pic):
         """Incertitude (degrés) de l'inclinaison appliquée aux clics de la photo."""
         cal = self.tool.calibration
-        tilt = cal.tilt(pic) if cal is not None and pic else None
+        tilt = cal.tilt(pic, hand=True) if cal is not None and pic else None
         return tilt["sigma"] if tilt and tilt.get("sigma") is not None else UNCALIBRATED
 
     def _camera_sigma(self, pic):

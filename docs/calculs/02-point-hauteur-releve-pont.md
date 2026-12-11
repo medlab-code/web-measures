@@ -32,8 +32,8 @@ hauteur de caméra de la photo. Cela ne sert qu'à l'affichage : la mesure n'en 
 ## 3. Hauteur d'un objet
 
 Le point triangulé est le **pied**. Sur une photo qui a servi à le viser, le pied est placé sur
-la visée de cette photo, à la profondeur du point triangulé. Le **sommet** est cliqué sur la même
-photo, dans le plan vertical qui passe par le pied :
+la visée de cette photo, à la profondeur du point triangulé. Le **sommet** est posé sur la même
+photo, dans le plan vertical qui passe par le pied : l'utilisateur glisse un curseur le long de la verticale vraie du pied (droite verte, de −2 à 12 m), donc le sommet est toujours un point de cette verticale (`Session.set_top_height`), et le calcul ci-dessous n'en est pas changé :
 
 ```
 hauteur = d · (tan e_sommet − tan e_pied)
@@ -44,7 +44,7 @@ le terrain ni la hauteur de caméra n'interviennent : le pied est posé sur le p
 avant tout calcul (`Measure.add_click(…, anchor=…)`), sans intersection avec le sol, donc sans la
 limite de 60 m du terrain (`ground.MAX_DISTANCE`) quand le point triangulé est plus loin. L'incertitude combine l'inclinaison de la
 photo, la visée des clics et la position du pied, déplacé d'un bloc avec le sommet. Les flèches
-↑ ↓ recalent le sommet par pas de 1 cm sur la verticale. Quand l'une des variantes du calcul de l'incertitude échoue
+↑ ↓ recalent le sommet par pas de 1 cm sur la verticale. Le **pied** se recale au curseur ou à la molette (`Session.set_foot_height`, ±2 m) : sa nouvelle direction est celle du point de la verticale à `dh` m du pied (`_vertical_direction`), visée à nouveau pour la hauteur réglable (le sommet garde sa place dans l'image, la hauteur devient `d · (tan e_sommet − tan e_pied')`) et reportée sur le point de référence de la photo (`ref["feet"]`), d'où partent les hauteurs suivantes. Quand l'une des variantes du calcul de l'incertitude échoue
 (une visée déplacée qui ne coupe plus le sol, par exemple), l'incertitude est « non calculable » (`None` dans le cœur, jamais
 infinie) : le texte dit « Hauteur : 3,92 m (incertitude non calculable) », l'étiquette donne la valeur seule (« ↕ 3,67 m »)
 et les exports laissent le champ vide (`null` en GeoJSON, case vide en CSV). La valeur, elle, reste donnée.

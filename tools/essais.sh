@@ -32,12 +32,12 @@
 # Chrome est lancé dans son propre scope limité en mémoire et arrêté seul (jamais celui de l'utilisateur) ; le
 # serveur est attendu par son numéro de processus (chercher son nom trouverait aussi la commande qui l'attend).
 
-RAPIDE="essai-dessus essai-profil essai-disposition essai-import"
+RAPIDE="essai-dessus essai-profil essai-disposition essai-import essai-loupe"
 BIRDEYE="essai-dessus essai-dessus-reference#rapide essai-passages#rapide"
 # pages longues d'abord : la file des voies finit sur les courtes
 COMPLET="essai-dessus-reference#rapide essai-releve navigateur essai-cache essai-rtk essai-bords
   inclinaison-terrain essai-nuage essai-cadastre essai-ponts essai-dessus essai-profil-pdf essai-fiche-pdf
-  essai-profil essai-disposition essai-import"
+  essai-profil essai-disposition essai-import essai-loupe"
 PASSAGES="essai-passages"
 PORT=8766 DELAI=${DELAI:-900}  # secondes au plus par page (DELAI=2700 tools/essais.sh essai-profondeur : page longue)
 # Vrai processeur graphique (Vulkan) : WebGL environ 1,5 fois plus rapide qu'en logiciel (SwiftShader), mêmes résultats

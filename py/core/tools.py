@@ -35,11 +35,11 @@ def photo_click(item, yaw, elev, cal, quality=None, pos=None, axis=None):
     if axis is None:
         axis, axis_source = metadata.item_heading(item), "orientation de la photo"
     pic, sequence = item.get("id", ""), item.get("collection")
-    cyaw, celev = cal.correct(pic, sequence, float(yaw), float(elev), lon, lat)
+    cyaw, celev = cal.correct(pic, sequence, float(yaw), float(elev), lon, lat, hand=True)
     accuracy = _accuracy(item, quality)
     fixed = cal.position(sequence, lon, lat)  # position recalée par les repères de la séquence
     clon, clat, caccuracy = fixed if fixed else (lon, lat, accuracy)
-    tilt = cal.tilt(pic)
+    tilt = cal.tilt(pic, hand=True)
     return {"pic": pic, "lon": clon, "lat": clat,
             "gps": [lon, lat], "gps_accuracy": accuracy,
             "yaw": cyaw, "elev": celev, "raw": [float(yaw) % 360, float(elev)],
@@ -61,7 +61,7 @@ def photo_sighting(item, heading, pitch, cal, quality=None):
         return None
     pic, sequence = item.get("id", ""), item.get("collection")
     heading_raw = heading
-    heading, elev = cal.correct(pic, sequence, float(heading), float(pitch), lon, lat)
+    heading, elev = cal.correct(pic, sequence, float(heading), float(pitch), lon, lat, hand=True)
     fixed = cal.position(sequence, lon, lat)
     clon, clat, accuracy = fixed if fixed else (lon, lat, _accuracy(item, quality))
     alt = ground = spread = None
@@ -70,7 +70,7 @@ def photo_sighting(item, heading, pitch, cal, quality=None):
         if alt is not None and quality.get("lidar") is True and quality.get("height") is not None:
             ground = alt - quality["height"]  # hauteur de caméra médiane de la séquence
             spread = quality.get("spread")  # sa dispersion d'une photo à l'autre
-    tilt = cal.tilt(pic)
+    tilt = cal.tilt(pic, hand=True)
     return {"pic": pic, "sequence": sequence, "lon": clon, "lat": clat, "heading": heading,
             "accuracy": accuracy, "precise": metadata.precise_heading(item) is not None,
             "heading_error": cal.heading_error(sequence, lon, lat),
@@ -89,7 +89,7 @@ def _accuracy(item, quality):
 def tilt_state(cal, pic, pending=False):
     """(texte, manquante) : inclinaison de la photo pic, pour la ligne d'état (voir
     precision.state_text). pending : inclinaison automatique en cours de calcul."""
-    tilt = cal.tilt(pic) if pic else None
+    tilt = cal.tilt(pic, hand=True) if pic else None
     if tilt:
         how = "verticales de la photo" if tilt["source"] == "verticales" else "pente et dévers du terrain IGN"
         return "inclinaison calée ({}, ±{:.1f}°)".format(how, max(tilt["sigma"], 0.1)).replace(".", ","), False
@@ -110,7 +110,7 @@ TERRAIN_SOURCES = ("lidar", "terrain web")
 def calibration_text(cal, pic, sequence, lon, lat):
     """Calage de la photo et de la séquence affichées (texte, vide sans calage)."""
     parts = []
-    tilt = cal.tilt(pic) if pic else None
+    tilt = cal.tilt(pic, hand=True) if pic else None
     if tilt and tilt["source"] == "verticales":
         parts.append("inclinaison {:.1f}° corrigée automatiquement ({} verticales de la photo, ±{:.1f}°)".format(
             tilt["tilt"], tilt["count"], max(tilt["sigma"], 0.1)).replace(".", ","))

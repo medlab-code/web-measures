@@ -60,8 +60,6 @@
     <section id="vue">
       <!-- Liseré de la vue (#vue.visee, .prise) : les clics y font une mesure, la navigation est désactivée -->
       <p id="invite">Cliquez sur le filaire orange de la carte pour choisir une photo.</p>
-      <!-- Largeur, hauteur, relevé : centre de la vue, même cap que le trait de la mini-carte -->
-      <div id="axe-vue" hidden></div>
       <!-- Cadastre sur la carte : croix discrète au centre de la vue, sur la ligne de cap (parcelle visée) -->
       <div id="croix-cadastre" hidden aria-hidden="true"></div>
       <pnx-photo-viewer id="visionneuse" endpoint="https://api.panoramax.xyz/api" widgets="false"
@@ -240,11 +238,10 @@ enregistrée en PNG et copiée dans le presse-papiers">
             <div class="corps-fiche">
               <p id="mode-mesure" class="consigne" hidden>Navigation désactivée dans la visionneuse pendant une mesure</p>
               <div id="largeur-emplacement"></div>
-              <!-- Hauteur et relevé : redresser la verticale de l'image en glissant sur la ligne bleue (src/redresse.js, #81) -->
+              <!-- Hauteur : redresser la verticale de l'image en glissant sur la droite verte (src/redresse.js, src/hauteur-curseur.js, #81) -->
               <fieldset id="redresse-fiche" class="choix-fiche" hidden>
                 <legend>Redressement</legend>
-                <label><input type="radio" name="redressement" value="affichage" checked> à l'affichage seulement (calculs inchangés)</label>
-                <label><input type="radio" name="redressement" value="calcul"> appliqué au calage des calculs</label>
+                <label title="Coché : la verticale redressée à la main passe devant toutes les inclinaisons, pour tous les calculs (vue du dessus, largeur comprises). Décoché : elle ne sert qu'à la mesure de hauteur"><input type="checkbox" id="redresse-forcer" disabled> Forcer le calage manuel vertical</label>
                 <p id="redresse-lecture" class="discret"></p>
                 <button id="redresse-retablir" type="button" disabled title="L'image n'est pas tournée : rien à rétablir">Rétablir l'image</button>
               </fieldset>

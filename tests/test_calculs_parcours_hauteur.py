@@ -181,6 +181,8 @@ class ParcoursHauteur(Parcours):
         hauteurs = lambda: [r for r in json.loads(a.results()) if r["kind"] == "mesure"]
         card = json.loads(a.state())["height"]
         self.assertEqual((card["validee"], card["nom"]), (False, "B"))
+        ends = lambda: [m["end"] for m in json.loads(a.viewer_marks()) if m.get("end")]
+        self.assertEqual(ends(), [{"name": "B", "provisional": True}])  # pastille grise avant la validation
         self.assertEqual((hauteurs(), [t["type"] for _, t in a._records()]), ([], ["point triangulé"]))  # A est gardé, pas la hauteur
         self.assertEqual([f["properties"]["type"] for f in json.loads(a.export_geojson())["features"]], ["point triangulé"])
         self.assertTrue(a.map_geojson())  # toujours dessinée
@@ -194,14 +196,16 @@ class ParcoursHauteur(Parcours):
         self.assertEqual(a.validate_height(), "Hauteur gardée : {} m.".format(after["texte"].split(" m")[0]))
         self.assertEqual(len(hauteurs()), 1)
         self.assertTrue(json.loads(a.state())["height"]["validee"])
+        self.assertEqual(ends(), [{"name": "B", "provisional": False}])  # validée : pastille bordeaux, comme le nom du pied
         self.assertEqual([t["type"] for _, t in a._records() if t["type"] == "hauteur"], ["hauteur"])
         a.validate_height()  # déjà validée : pas de doublon
         self.assertEqual(len(hauteurs()), 1)
         self.assertEqual(len([1 for _, t in a._records() if t["type"] == "hauteur"]), 1)
 
     def test_hauteur_sans_validation_abandonnee(self):
-        """Nouvelle mesure, autre photo, autre outil, mesure arrêtée : la hauteur non validée est abandonnée, sans fenêtre."""
-        for leave in (lambda a: a.new_measure(), lambda a: a.new_reference(), lambda a: self.show("p1"),
+        """Nouveau point de référence, autre photo, autre outil, mesure arrêtée : la hauteur non validée est abandonnée, sans fenêtre
+        (« Nouvelle mesure depuis A », elle, la garde : test_hauteur_nouvelle_mesure_garde_la_hauteur)."""
+        for leave in (lambda a: a.new_reference(), lambda a: self.show("p1"),
                       lambda a: a.set_mode("releve"), lambda a: a.set_active(False)):
             self.setUp()
             a = self.height_p2()
@@ -217,6 +221,14 @@ class ParcoursHauteur(Parcours):
         self.assertEqual(len(a.tool.measures()), 2)
         a.set_mode("tri")
         self.assertEqual(len(a.tool.measures()), 1)
+        self.assertEqual(sum(r["kind"] == "mesure" for r in json.loads(a.results())), 1)
+
+    def test_hauteur_nouvelle_mesure_garde_la_hauteur(self):
+        """« Nouvelle mesure depuis A » sans « Valider la mesure » : la hauteur faite (B) est gardée, validée d'office."""
+        a = self.height_p2()
+        a.new_measure()
+        self.assertEqual(len(a.tool.measures()), 1)
+        self.assertTrue(a.tool.measures()[0].validated)
         self.assertEqual(sum(r["kind"] == "mesure" for r in json.loads(a.results())), 1)
 
     def test_hauteur_effacer_retire_la_hauteur_en_attente(self):

@@ -17,77 +17,23 @@
 // perpendiculaire à l'axe du véhicule (hors rotation) : butées renvoyées par nose_line (d_min : capot ; d_max : nez + écart à la photo suivante + 1 m,
 // nez + 6 m sans suivante), les extrémités gardent leur écart latéral en mètres, la largeur est recalculée aussitôt, sans relancer
 // le calage. Une fois prête, la droite est verte si la photo est calée (vue du dessus), rouge si le calage est impossible ici (largeur sans calage) ; sa distance est dans l'étiquette et l'encart.
-// Au doigt (événements Pointer, pointerType « touch ») : la poignée garde son décalage initial sous le doigt, la visionneuse ne prend pas le geste (touch-action: none sur son conteneur, pointercapture), la loupe s'ouvre plus haut (LOUPE_GAP_TOUCH) et l'appui long n'ouvre pas de menu.
+// Au doigt (événements Pointer, pointerType « touch ») : la poignée garde son décalage initial sous le doigt, la visionneuse ne prend pas le geste (touch-action: none sur son conteneur, pointercapture), la loupe s'ouvre plus haut (Loupe.GAP_TOUCH, src/loupe.js) et l'appui long n'ouvre pas de menu.
 // Réglage fin d'une poignée des bords : pendant son glissement et pendant la molette (un pixel de la photo affichée par cran, vers
 // la droite de l'écran en roulant vers le haut, la gauche vers le bas, pour les deux poignées), une loupe ronde (×3) suit la poignée et montre le point visé avec la droite, la poignée,
-// un réticule, l'échelle au sol et la distance du bord à la caméra. Image : la scène de la visionneuse (three.js) est redessinée en
+// un réticule, l'échelle au sol et la distance du bord à la caméra (partagée avec la hauteur : src/loupe.js, qui détaille placement, rendu et échelle). Image : la scène de la visionneuse (three.js) est redessinée en
 // plein format sur le seul carré de la loupe, au milieu de l'événement « render » de la visionneuse (sans cela, le tampon WebGL
 // est vidé et illisible), puis la vue normale est redessinée aussitôt.
 
 import { Attente } from "./attente.js";
 import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
+import { Loupe } from "./loupe.js";
 import { Traits } from "./traits.js";
 
 const Largeur = {
-  /** Place de la loupe, fonction pure (essais : Largeur.placeLoupe). target {x, y} : point visé (px de la visionneuse) ; size {w, h} : encombrement de
-   * la loupe (pastille et légende) ; bounds {w, h} : visionneuse ; obstacles [{left, top, right, bottom}] : poignée de l'autre bord, étiquette de largeur,
-   * barre d'outils, bandeaux ; line [{x, y}] : tracé de la droite à l'écran (entre les poignées, droite éventuellement inclinée).
-   * Règle : la loupe reste AU-DESSUS DE LA DROITE tant qu'elle le peut. Candidats : dessus, dessus-droite, dessus-gauche, droite, gauche (ceux-ci
-   * remontés au besoin pour que toute la loupe passe au-dessus du tracé, sur sa largeur : segment visible, pas seulement le point visé), puis dessous,
-   * dessous-droite, dessous-gauche ; chacun décalé au besoin pour rentrer dans la visionneuse (si ce décalage la ramène sur la droite, il n'est plus « au-dessus »).
-   * Deux niveaux : tout candidat au-dessus de la droite passe avant tout candidat qui la chevauche ou est dessous, même s'il recouvre des obstacles souples
-   * (étiquettes, encart, barre d'outils : on les recouvre plutôt que de passer sous la droite). Dans un niveau, score (le plus bas gagne) = surface recouverte
-   * d'obstacles + 30 par pixel de décalage pour rentrer + 5 par pixel de remontée + 50 par rang de préférence. Un candidat qui couvre le point visé (marge `margin`)
-   * est écarté. Rend { left, top, name }.
-   * keep : côté déjà retenu au début du geste (le nom rendu auparavant). Tant qu'il reste possible (au-dessus de la droite s'il l'était, sans couvrir le point
-   * visé, sans se décaler de plus de la moitié de sa taille), il est gardé tel quel, sans regarder les obstacles : la loupe suit le point sans sauter. Sinon le
-   * choix complet est refait, sans ce côté (d'abord un autre candidat au-dessus de la droite) ; le nouveau est gardé à son tour (l'appelant le repasse en keep). */
-  placeLoupe(target, size, bounds, obstacles = [], gap = 30, margin = 14, keep = null, line = []) {
-    const { w, h } = size, { x, y } = target;
-    const candidates = [
-      ["dessus", x - w / 2, y - gap - h, true], ["dessus-droite", x + gap / 2, y - gap - h, true], ["dessus-gauche", x - gap / 2 - w, y - gap - h, true],
-      ["droite", x + gap, y - h / 2, true], ["gauche", x - gap - w, y - h / 2, true],
-      ["dessous", x - w / 2, y + gap, false], ["dessous-droite", x + gap / 2, y + gap, false], ["dessous-gauche", x - gap / 2 - w, y + gap, false],
-    ];
-    const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left))
-      * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-    // ordonnée la plus haute du tracé sur la largeur [left, right] (segments coupés à cette largeur) ; null si le tracé n'y passe pas
-    const lineTop = (left, right) => {
-      let top = null;
-      for (let i = 1; i < line.length; i++) {
-        const [p, q] = line[i - 1].x <= line[i].x ? [line[i - 1], line[i]] : [line[i], line[i - 1]];
-        const from = Math.max(left, p.x), to = Math.min(right, q.x);
-        if (from > to) continue;
-        const at = (px) => (q.x === p.x ? Math.min(p.y, q.y) : p.y + (q.y - p.y) * (px - p.x) / (q.x - p.x));
-        top = Math.min(top ?? Infinity, at(from), at(to));
-      }
-      return top;
-    };
-    const LIFT_COST = 5, CLEAR = 4;  // px : coût d'un pixel de remontée ; jeu entre la loupe et le tracé
-    let best = null, fallback = null, kept = null;
-    candidates.forEach(([name, left0, top0, upper], rank) => {
-      // au-dessus : remontée jusqu'à passer au-dessus du tracé sur toute la largeur de la loupe
-      const left1 = Math.max(0, Math.min(bounds.w - w, left0));  // la largeur de la loupe vue ne change pas avec la remontée : tracé lu sur [left1, left1 + w]
-      const trace = upper ? lineTop(left1, left1 + w) : null;
-      const top1 = trace === null ? top0 : Math.min(top0, trace - CLEAR - h);
-      // rentrer dans la visionneuse : décalage horizontal et vertical minimal (la loupe plus grande que la vue reste collée en haut à gauche)
-      const left = left1, top = Math.max(0, Math.min(bounds.h - h, top1));
-      const rect = { left, top, right: left + w, bottom: top + h };
-      const shift = Math.abs(left - left0) + Math.abs(top - top1), lift = top0 - top1;
-      const above = upper && (trace === null || rect.bottom <= trace - CLEAR + 1e-6) || (!upper && lineTop(left, left + w) === null);
-      const score = (above ? 0 : 1e9) + obstacles.reduce((sum, o) => sum + overlap(rect, o), 0) + 30 * shift + LIFT_COST * Math.max(0, lift) + 50 * rank;
-      const covers = x > left - margin && x < rect.right + margin && y > top - margin && y < rect.bottom + margin;
-      const item = { left, top, name, score };
-      if (name === keep) {
-        if (!covers && shift <= Math.max(w, h) / 2 && (above || !upper)) kept = item;
-        return;  // le côté retenu qui n'est plus possible n'est pas rechoisi
-      }
-      if (!covers && (!best || score < best.score)) best = item;
-      if (!fallback || score < fallback.score) fallback = item;
-    });
-    if (kept) return kept;
-    return best || fallback;  // jamais sur le point visé, sauf si la visionneuse est trop petite pour l'éviter
+  /** Place de la loupe, fonction pure : renvoi à Loupe.place (src/loupe.js, règle de placement détaillée), gardé pour les essais. */
+  placeLoupe(...args) {
+    return Loupe.place(...args);
   },
 
   /** Branche le bouton de la visionneuse ; host : etat (état partagé), map (carte MapLibre), notice. Rend update (photo affichée changée ou
@@ -111,7 +57,6 @@ const Largeur = {
     const TICK_UP_PX = 21;  // px : longueur à l'écran d'un curseur rouge de la visionneuse : seule une moitié haute, du point mesuré vers le haut, avec un point blanc de 1 px de rayon au pied
     const HANDLE_PX = 10;  // px : portée d'une poignée (distance du pointeur au trait)
     const LINE_PX_TOUCH = 22, HANDLE_PX_TOUCH = 22;  // px : mêmes zones de saisie au doigt (pointerType « touch »), plus larges : le doigt couvre ce qu'il vise
-    const LOUPE_GAP_TOUCH = 64;  // px : écart de la loupe au point visé au doigt (30 à la souris) : la pastille reste au-dessus du doigt, pas dessous
     let touch = false;  // dernier pointeur vu : un doigt (zones de saisie élargies, poignée gardant son décalage sous le doigt, loupe plus haute), sinon souris ou stylet
     const linePx = () => (touch ? LINE_PX_TOUCH : LINE_PX), handlePx = () => (touch ? HANDLE_PX_TOUCH : HANDLE_PX);
     const MIN_OFFSET = 0.2;  // m : bord minimal d'un profil en travers repris comme position de départ d'une poignée
@@ -125,17 +70,11 @@ const Largeur = {
     const CALAGE_WAIT = "Calage de la vue du dessus en cours";
     const DOUBLE_MS = 400, TAP_PX = 5;  // double clic sur la droite : délai entre les deux appuis ; déplacement (px) en deçà duquel un appui reste un simple clic
     const toRad = Math.PI / 180;
-    const LOUPE_PX = 180, LOUPE_ZOOM = 3;  // px : diamètre de la pastille de la loupe (les autres tailles en dérivent) ; agrandissement maximal de la photo (plafond)
-    const LOUPE_TEXEL_MAX = 1.5;  // agrandissement d'un texel natif de la photo au plus dans la loupe : au-delà, l'image serait pixellisée (la photo n'a pas plus de détail), l'agrandissement est réduit (plancher ×1)
-    const LOUPE_WAIT = "chargement";  // pastille tant que la tuile pleine résolution de la zone n'est pas arrivée (sinon, l'aperçu flou de la base)
-    const LOUPE_W = LOUPE_PX + 30, LOUPE_H = LOUPE_PX + 26;  // px : encombrement de la loupe, légende comprise (marge de 15 px de part et d'autre ; légende de 22 px sous la pastille, écart de 4 px)
     const LOUPE_GAP_PX = 9;  // px (dans la loupe) : rayon du vide autour du point visé de chaque poignée agrandie ; ni la tige rouge ni la droite verte n'y entrent
     const LOUPE_DOT_PX = 1.5;  // px (dans la loupe) : rayon du point blanc de visée au centre de chaque poignée agrandie
-    const LOUPE_LEAVE = 300, LOUPE_TOLERANCE = 10;  // ms : délai après que le pointeur a quitté la poignée avant que la loupe se ferme (pas de clignotement au bord) ; px de tolérance de plus que la portée de la poignée (HANDLE_PX)
+    const LOUPE_TOLERANCE = 10;  // px de tolérance de plus que la portée de la poignée (HANDLE_PX) avant que la loupe (src/loupe.js, fermée après Loupe.LEAVE ms) se ferme
     const WHEEL_NOTCH = 40;  // deltaY (px) au-delà duquel un événement de molette vaut un cran entier (pas d'accélération) ; en deçà : pavé tactile, fractions
     const WHEEL_PX = 1;  // px de la photo affichée par cran de molette
-    const SCALE_LENGTHS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10];  // m : longueurs rondes possibles de la barre d'échelle de la loupe
-    const SCALE_MAX_PX = LOUPE_PX / 2;  // px (dans la loupe) : longueur maximale de la barre d'échelle, la moitié de la pastille (visée : 45 à 90 px, selon les longueurs rondes disponibles)
 
     let active = false, raw = null, line = null;  // raw : dernière réponse de nose_line (texte), line : son contenu
     let photoId = null;
@@ -147,9 +86,8 @@ const Largeur = {
     let lastTap = null;  // dernier appui sans glissement sur la droite : { t (ms), x, y (px) }
     let hoverLine = false, rotatedAt = 0;  // droite survolée (épaissie) ; instant (ms) de la fin d'une rotation (menu contextuel de la fin du clic droit)
     let drag = null, bound = null, readout = null, retry = null, waiting = null;
-    let loupeSharp = null;  // dernière image nette de la loupe : { x, y (point visé), half (demi-côté du carré source, px d'écran) }, ou null
-    let loupePlace = null, loupePlaceTimer = null;  // place retenue : { name (côté), left, top } ; minuterie de la transition d'un changement de côté
-    let loupe = null, loupeSide = null, loupeTimer = null, wheelSide = null;  // loupe (éléments), poignée qu'elle suit, minuterie de fermeture après la sortie du pointeur, poignée engagée (glissement relâché ou molette : loupe gardée à sa place tant qu'elle est survolée)
+    let loupeSide = null, wheelSide = null;  // poignée que la loupe suit ; poignée engagée (glissement relâché ou molette : loupe gardée à sa place tant qu'elle est survolée)
+    const loupe = Loupe.create({ etat, source: loupeSource, onHide() { loupeSide = null; wheelSide = null; } });  // loupe ronde partagée (src/loupe.js)
     // Calage de la vue du dessus de la photo (voir en tête) : state « none » (pas demandé), « waiting » (en cours), « done », « impossible » (reason : cause)
     let calage = { pic: null, state: "none", reason: "" }, calageTimer = null, calageApi = null;
     let anchors = { gauche: null, droit: null };  // [yaw, pitch] de chaque poignée déplacée à la main : sa place dans l'image
@@ -643,8 +581,7 @@ const Largeur = {
       } catch { /* pointeur déjà relâché : le glisser s'arrêtera au pointerup */ }
       setCursor(found, true);
       if (side === "gauche" || side === "droit") {
-        clearTimeout(loupeTimer);
-        loupeTimer = null;
+        loupe.cancelHide();
         wheelSide = null;  // glissement : la loupe suit le point (elle n'est plus figée)
         showLoupe(side);
       }
@@ -759,116 +696,36 @@ const Largeur = {
       event.stopImmediatePropagation();
       wheelSide = side;
       showLoupe(side);
-      clearTimeout(loupeTimer);  // loupe gardée tant que la poignée est survolée (fermée à la sortie : voir onMove)
-      loupeTimer = null;
+      loupe.cancelHide();  // loupe gardée tant que la poignée est survolée (fermée à la sortie : voir onMove)
       const notches = wheelNotches(event);
       if (notches) nudge(side, notches);
     }
 
     /** Loupe gardée après un glissement ou un cran de molette tant que le pointeur reste à la portée de la poignée (HANDLE_PX + LOUPE_TOLERANCE) ;
-     * à la sortie, fermée après LOUPE_LEAVE ms (rentrer avant annule la fermeture). Le simple survol d'une poignée n'ouvre pas la loupe. */
+     * à la sortie, fermée après Loupe.LEAVE ms (rentrer avant annule la fermeture). Le simple survol d'une poignée n'ouvre pas la loupe. */
     function checkLoupeHover(x, y) {
       const s = line && !line.error ? screenOf(...locate(handles[loupeSide])) : null;
       const near = s && segmentDistance(x, y, s.x, s.y - TICK_UP_PX, s.x, s.y) <= handlePx() + LOUPE_TOLERANCE;
-      if (near) {
-        clearTimeout(loupeTimer);
-        loupeTimer = null;
-      } else if (!loupeTimer) {
-        loupeTimer = setTimeout(hideLoupe, LOUPE_LEAVE);
-      }
+      if (near) loupe.cancelHide();
+      else loupe.hideSoon();
     }
 
     function showLoupe(side) {
       loupeSide = side;
-      if (!loupe) {
-        const root = document.createElement("div");
-        root.id = "largeur-loupe";
-        root.setAttribute("aria-hidden", "true");
-        root.style.setProperty("--loupe-w", `${LOUPE_W}px`);  // tailles lues par style.css : une seule constante, LOUPE_PX
-        root.style.setProperty("--loupe-px", `${LOUPE_PX}px`);
-        root.innerHTML = "<div class=\"disque\"><canvas class=\"photo\"></canvas><canvas class=\"calque\"></canvas></div><div class=\"legende\"></div>";
-        const ratio = window.devicePixelRatio || 1;
-        for (const canvas of root.querySelectorAll("canvas")) canvas.width = canvas.height = Math.round(LOUPE_PX * ratio);
-        $("#vue").append(root);
-        loupe = { root, photo: root.querySelector(".photo").getContext("2d"), over: root.querySelector(".calque").getContext("2d"),
-          legend: root.querySelector(".legende") };
-      }
-      if (!loupePlace) loupe.root.hidden = true;  // à l'ouverture : montrée à l'image suivante, une fois dessinée et placée
-      etat.psv.needsUpdate();
+      loupe.show();
     }
 
-    function hideLoupe() {
-      loupeSide = null;
-      loupeSharp = null;
-      loupePlace = null;  // le prochain geste refait le choix du côté
-      clearTimeout(loupePlaceTimer);
-      clearTimeout(loupeTimer);
-      loupeTimer = null;
-      wheelSide = null;
-      loupe?.root.remove();
-      loupe = null;
-    }
-
-    /** Photo agrandie de la loupe : la scène de la visionneuse redessinée en plein format sur le seul carré (LOUPE_PX / agrandissement effectif px de l'écran) autour du
-     * point, par un décalage de vue de la caméra et un cadre réduit, puis relue ; à appeler pendant l'événement « render » (le tampon WebGL est vidé ensuite).
-     * Repli (texture moins fine) : le carré de la vue déjà dessinée, agrandi. La vue normale est redessinée dans tous les cas. */
-    function paintLoupePhoto(point, box, zoom, view = null) {
-      const rend = etat.psv.renderer, renderer = rend.renderer, camera = rend.camera, element = renderer.domElement;
-      const ratio = renderer.getPixelRatio(), size = LOUPE_PX;
-      view ??= element.getBoundingClientRect();
-      const cx = point.x - (view.left - box.left), cy = point.y - (view.top - box.top), half = size / zoom / 2;
-      const target = loupe.photo, pixels = target.canvas.width;
-      const saved = { copy(v) { Object.assign(this, { x: v.x, y: v.y, z: v.z, w: v.w }); return this; } };
-      let touched = false;
-      target.imageSmoothingQuality = "high";
-      target.clearRect(0, 0, pixels, pixels);
-      try {
-        if (rend.customRenderer) throw new Error("rendu personnalisé");
-        renderer.getViewport(saved);
-        touched = true;
-        camera.setViewOffset(element.clientWidth, element.clientHeight, cx - half, cy - half, 2 * half, 2 * half);
-        renderer.setViewport(0, 0, size, size);
-        renderer.render(rend.scene, camera);
-        target.drawImage(element, 0, element.height - size * ratio, size * ratio, size * ratio, 0, 0, pixels, pixels);
-      } catch {
-        const s = 2 * half * ratio;
-        target.drawImage(element, cx * ratio - s / 2, cy * ratio - s / 2, s, s, 0, 0, pixels, pixels);
-      } finally {
-        if (touched) {
-          if (camera.view) camera.clearViewOffset();
-          if ("x" in saved) renderer.setViewport(saved.x, saved.y, saved.z, saved.w);
-          (rend.customRenderer || renderer).render(rend.scene, camera);
-        }
-      }
-    }
-
-    /** Longueur ronde (m) de la barre d'échelle : la plus grande de SCALE_LENGTHS qui tient dans SCALE_MAX_PX px de la loupe (la plus petite sinon) ;
-     * ppm : px de la loupe par mètre au sol. */
-    function scaleLength(ppm) {
-      let best = SCALE_LENGTHS[0];
-      for (const length of SCALE_LENGTHS) if (length * ppm <= SCALE_MAX_PX) best = length;
-      return best;
-    }
-
-    const lengthText = (m) => m < 1 ? `${Math.round(m * 100)} cm` : `${String(m).replace(".", ",")} m`;
-
-    /** Calque de la loupe : droite, poignées, réticule, barre d'échelle (px de la loupe : écran × agrandissement effectif Z autour du point visé). */
-    function paintLoupeOverlay(point, ppm, Z) {
-      const ctx = loupe.over, pixels = ctx.canvas.width, ratio = pixels / LOUPE_PX, c = LOUPE_PX / 2;
-      const map = (s) => [c + (s.x - point.x) * Z, c + (s.y - point.y) * Z];
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.clearRect(0, 0, LOUPE_PX, LOUPE_PX);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
+    /** Calque de la loupe : droite, poignées, réticule… (le réticule et l'échelle sont ajoutés par src/loupe.js) ; px de la loupe : écran × agrandissement effectif Z autour du point visé. */
+    function drawLoupeOverlay(ctx, project, Z, px) {
       const pts = [locate(handles.gauche), ...line.points.filter(([o]) => o > handles.gauche && o < handles.droit).map(([, yaw, pitch]) => [yaw, pitch]),
         locate(handles.droit)];
       ctx.save();  // la droite s'arrête au bord de la mire (LOUPE_GAP_PX autour du point visé de chaque poignée), centre dégagé autour du point blanc
       ctx.beginPath();
-      ctx.rect(0, 0, LOUPE_PX, LOUPE_PX);
+      ctx.rect(0, 0, px, px);
       for (const side of ["gauche", "droit"]) {
         const s = screenOf(...locate(handles[side]));
         if (!s) continue;
-        const [x, y] = map(s);
+        const [x, y] = project(s);
         ctx.moveTo(x + LOUPE_GAP_PX, y);
         ctx.arc(x, y, LOUPE_GAP_PX, 0, 2 * Math.PI);
       }
@@ -878,7 +735,7 @@ const Largeur = {
       for (const [yaw, pitch] of pts) {
         const s = screenOf(yaw, pitch);
         if (!s) { pen = false; continue; }
-        const [x, y] = map(s);
+        const [x, y] = project(s);
         if (pen) ctx.lineTo(x, y);
         else ctx.moveTo(x, y);
         pen = true;
@@ -890,7 +747,7 @@ const Largeur = {
       for (const side of ["gauche", "droit"]) {  // poignées agrandies, vide au milieu pour garder le point visé visible, petit point blanc de visée au centre (dessiné après les traits)
         const s = screenOf(...locate(handles[side]));
         if (!s) continue;
-        const [x, y] = map(s), half = TICK_PX * Z / 2, gap = LOUPE_GAP_PX;
+        const [x, y] = project(s), half = TICK_PX * Z / 2, gap = LOUPE_GAP_PX;
         for (const [width, color] of [[5, "rgba(0,0,0,0.45)"], [3, RED]]) {
           ctx.strokeStyle = color;
           ctx.lineWidth = width;
@@ -903,33 +760,6 @@ const Largeur = {
         ctx.beginPath();
         ctx.arc(x, y, LOUPE_DOT_PX, 0, 2 * Math.PI);
         ctx.fill();
-      }
-      for (const [width, color] of [[3, "rgba(0,0,0,0.55)"], [1, "#fff"]]) {  // réticule fin, centre ouvert
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.beginPath();
-        ctx.moveTo(c - 14, c); ctx.lineTo(c - 4, c); ctx.moveTo(c + 4, c); ctx.lineTo(c + 14, c);
-        ctx.moveTo(c, c - 14); ctx.lineTo(c, c - 4); ctx.moveTo(c, c + 4); ctx.lineTo(c, c + 14);
-        ctx.stroke();
-      }
-      if (ppm > 0) {  // barre d'échelle au bas de la pastille : longueur au sol ronde, mesurée le long de la droite
-        const length = scaleLength(ppm), half = length * ppm / 2, y = LOUPE_PX - 18;
-        for (const [width, color] of [[5, "rgba(0,0,0,0.6)"], [2, "#fff"]]) {
-          ctx.strokeStyle = color;
-          ctx.lineWidth = width;
-          ctx.beginPath();
-          ctx.moveTo(c - half, y); ctx.lineTo(c + half, y);
-          ctx.moveTo(c - half, y - 4); ctx.lineTo(c - half, y + 4);
-          ctx.moveTo(c + half, y - 4); ctx.lineTo(c + half, y + 4);
-          ctx.stroke();
-        }
-        ctx.font = "bold 11px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(0,0,0,0.7)";
-        ctx.strokeText(lengthText(length), c, y - 8);
-        ctx.fillStyle = "#fff";
-        ctx.fillText(lengthText(length), c, y - 8);
       }
     }
 
@@ -947,95 +777,25 @@ const Largeur = {
       return list;
     }
 
-    /** Agrandissement effectif de la loupe : au plus LOUPE_ZOOM, et tel qu'un texel natif de la photo ne soit pas agrandi de plus de LOUPE_TEXEL_MAX
-     * (texels par radian de la photo chargée : largeur de son panorama / 2π ; pixels d'écran par radian au centre de la vue : demi-hauteur × cotangente
-     * du demi-champ vertical) ; jamais moins de ×1. */
-    function loupeZoom() {
-      const width = etat.psv.config.panorama?.width || etat.photo?.properties?.["pers:interior_orientation"]?.sensor_array_dimensions?.[0];
-      const pxPerRad = etat.psv.renderer.camera.projectionMatrix.elements[5] * etat.psv.container.clientHeight / 2;
-      if (!width || !(pxPerRad > 0)) return LOUPE_ZOOM;
-      return Math.max(1, Math.min(LOUPE_ZOOM, LOUPE_TEXEL_MAX * (width / (2 * Math.PI)) / pxPerRad));
-    }
-
-    /** La tuile pleine résolution est-elle arrivée sous chaque point (écran) ? Rayon de la caméra vers la direction du point, lancé sur le maillage des
-     * tuiles de l'adaptateur de la visionneuse : la face touchée a un matériau avec texture une fois sa tuile chargée (sinon seule la base sd.jpg, floue,
-     * apparaît dessous). Vrai si on ne sait pas le dire (adaptateur sans tuiles). */
-    function tilesReady(points) {
-      const rend = etat.psv.renderer;
-      let mesh = null;
-      rend.scene.traverse((o) => { if (Array.isArray(o.material) && o.geometry?.groups?.length) mesh = o; });
-      if (!mesh || !rend.raycaster) return true;
-      return points.every((p) => {
-        const hit = etat.psv.dataHelper.viewerCoordsToVector3(p);  // point du monde (repère de l'écran, image redressée comprise : src/redresse.js)
-        if (!hit) return true;
-        const vector = hit.clone().normalize();
-        rend.raycaster.set(vector.clone().set(0, 0, 0), vector);
-        const found = rend.raycaster.intersectObject(mesh, false)[0];
-        if (!found) return true;
-        const group = mesh.geometry.groups.find((g) => found.faceIndex * 3 >= g.start && found.faceIndex * 3 < g.start + g.count);
-        return group ? Boolean(mesh.material[group.materialIndex]?.map) : true;
-      });
-    }
-
-    /** Pastille sombre « chargement… » (photo et calque effacés) en attendant la tuile. */
-    function paintLoupeWaiting() {
-      const { photo, over } = loupe, n = photo.canvas.width;
-      photo.setTransform(1, 0, 0, 1, 0, 0);
-      photo.fillStyle = "#222";
-      photo.fillRect(0, 0, n, n);
-      over.setTransform(1, 0, 0, 1, 0, 0);
-      over.clearRect(0, 0, n, n);
-      over.setTransform(n / LOUPE_PX, 0, 0, n / LOUPE_PX, 0, 0);
-      over.font = "bold 13px system-ui, sans-serif";
-      over.textAlign = "center";
-      over.fillStyle = "#fff";
-      over.fillText(LOUPE_WAIT, LOUPE_PX / 2, LOUPE_PX / 2 + 4);
-    }
-
-    /** Loupe dessinée à l'événement « render » de la visionneuse (photo, calque, légende, place). Cachée si la poignée est derrière la vue. */
-    function paintLoupe() {
-      if (!loupe) return;
+    /** Ce que la loupe montre à chaque « render » (voir src/loupe.js) : le point visé de la poignée suivie, null (loupe cachée) si l'outil est inactif ou la poignée derrière la vue. */
+    function loupeSource() {
       const side = loupeSide, o = handles[side], other = side === "gauche" ? "droit" : "gauche";
-      const point = screenOf(...locate(o));
-      if (!active || !usable() || !point) { loupe.root.hidden = true; return; }
-      const box = etat.psv.container.getBoundingClientRect();
-      const zoom = loupeZoom(), half = LOUPE_PX / zoom / 2;
-      // tuile pleine résolution sous le carré agrandi (centre et quatre coins) : sinon, dernière image nette si le point est encore dans sa zone, sinon « chargement… »
-      const view = etat.psv.renderer.renderer.domElement.getBoundingClientRect();
-      const [ox, oy] = [point.x - (view.left - box.left), point.y - (view.top - box.top)];
-      const ready = tilesReady([[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dy]) => ({ x: ox + dx * half, y: oy + dy * half })));
-      if (ready) {
-        paintLoupePhoto(point, box, zoom, view);
-        // échelle locale au sol : écart à l'écran de deux points de la droite à ±5 cm du bord
-        const a = screenOf(...locate(o - 0.05)), b = screenOf(...locate(o + 0.05));
-        paintLoupeOverlay(point, a && b ? zoom * Math.hypot(b.x - a.x, b.y - a.y) / 0.1 : 0, zoom);
-        loupeSharp = { x: point.x, y: point.y, half };
-      } else if (!(loupeSharp && Math.abs(point.x - loupeSharp.x) < loupeSharp.half / 2 && Math.abs(point.y - loupeSharp.y) < loupeSharp.half / 2)) {
-        loupeSharp = null;
-        paintLoupeWaiting();
-      }
+      const point = side ? screenOf(...locate(o)) : null;
+      if (!active || !usable() || !point) return null;
+      const a = screenOf(...locate(o - 0.05)), b = screenOf(...locate(o + 0.05));  // échelle locale au sol : écart à l'écran de deux points de la droite à ±5 cm du bord
       const wrong = side === "gauche" ? o > 0 : o < 0;  // poignée passée de l'autre côté de la caméra
-      loupe.legend.textContent = calageWaiting() ? "calage en cours"
-        : `bord ${side} : ${Math.abs(o) < 0.005 ? "au droit" : `${metres(Math.abs(o))}${wrong ? ` à ${o < 0 ? "gauche" : "droite"}` : ""}`}`;
-      const size = { w: LOUPE_W, h: LOUPE_H }, bounds = { w: box.width, h: box.height }, margin = 14;
-      // Molette : loupe figée à sa place tant que le point visé reste hors d'elle (marge comprise) ; glissement : même côté, qui suit le point
-      let at = null;
-      const frozen = wheelSide && loupePlace;
-      if (frozen && !(point.x > loupePlace.left - margin && point.x < loupePlace.left + size.w + margin
-        && point.y > loupePlace.top - margin && point.y < loupePlace.top + size.h + margin)) at = loupePlace;
-      const trace = [locate(handles.gauche), ...line.points.filter(([q]) => q > handles.gauche && q < handles.droit).map(([, yaw, pitch]) => [yaw, pitch]), locate(handles.droit)]
-        .map(([yaw, pitch]) => screenOf(yaw, pitch)).filter(Boolean);  // tracé de la droite à l'écran : la loupe reste au-dessus
-      at ??= Largeur.placeLoupe(point, size, bounds, loupePlace ? [] : loupeObstacles(box, other), touch ? LOUPE_GAP_TOUCH : 30, margin, loupePlace?.name, trace);
-      if (loupePlace && at.name !== loupePlace.name) {  // changement forcé de côté : la loupe glisse vers sa nouvelle place (pas de transition au simple suivi)
-        loupe.root.classList.add("saute");
-        clearTimeout(loupePlaceTimer);
-        loupePlaceTimer = setTimeout(() => loupe?.root.classList.remove("saute"), 200);
-      }
-      loupePlace = { name: at.name, left: at.left, top: at.top };
-      const vue = $("#vue").getBoundingClientRect();
-      loupe.root.style.left = `${box.left - vue.left + at.left}px`;
-      loupe.root.style.top = `${box.top - vue.top + at.top}px`;
-      loupe.root.hidden = false;
+      return {
+        target: point,
+        trace: [locate(handles.gauche), ...line.points.filter(([q]) => q > handles.gauche && q < handles.droit).map(([, yaw, pitch]) => [yaw, pitch]), locate(handles.droit)]
+          .map(([yaw, pitch]) => screenOf(yaw, pitch)).filter(Boolean),  // tracé de la droite à l'écran : la loupe reste au-dessus
+        obstacles: (box) => loupeObstacles(box, other),
+        ppm: a && b ? Math.hypot(b.x - a.x, b.y - a.y) / 0.1 : 0,
+        legend: calageWaiting() ? "calage en cours"
+          : `bord ${side} : ${Math.abs(o) < 0.005 ? "au droit" : `${metres(Math.abs(o))}${wrong ? ` à ${o < 0 ? "gauche" : "droite"}` : ""}`}`,
+        drawOverlay: drawLoupeOverlay,
+        touch,
+        frozen: Boolean(wheelSide),
+      };
     }
 
     // Droite sur la carte : mêmes gestes (profondeur le long du cap, rotation, double clic) ---------------
@@ -1183,7 +943,7 @@ const Largeur = {
       drag = null;
       ghost = null;  // pointillés retirés
       if (side === "gauche" || side === "droit") wheelSide = side;  // loupe gardée, figée, tant que la poignée est survolée (fermée à la sortie)
-      else hideLoupe();
+      else loupe.hide();
       if (side === "profondeur") {
         lastTap = null;
         if (second) resetRotation();  // double clic sur la droite : perpendiculaire au trajet
@@ -1218,7 +978,7 @@ const Largeur = {
 
     /** Pointeur sorti de la visionneuse : loupe gardée fermée après le délai (sauf glissement en cours). */
     function onLeave() {
-      if (loupeSide && !drag && !loupeTimer) loupeTimer = setTimeout(hideLoupe, LOUPE_LEAVE);
+      if (loupeSide && !drag) loupe.hideSoon();
     }
 
     function bind() {
@@ -1235,7 +995,6 @@ const Largeur = {
       container.addEventListener("contextmenu", onMenu, true);
       container.addEventListener("wheel", onWheel, { capture: true, passive: false });
       container.addEventListener("pointerleave", onLeave);
-      etat.psv.addEventListener("render", paintLoupe);
     }
 
     function unbind() {
@@ -1252,8 +1011,7 @@ const Largeur = {
       container.removeEventListener("contextmenu", onMenu, true);
       container.removeEventListener("wheel", onWheel, { capture: true });
       container.removeEventListener("pointerleave", onLeave);
-      etat.psv.removeEventListener("render", paintLoupe);
-      hideLoupe();
+      loupe.hide();
       container.classList.remove("largeur-poignee", "largeur-glisse", "largeur-droite");
       hoverLine = false;
       bound = null;
@@ -1352,7 +1110,7 @@ const Largeur = {
         resetCalage();
         drag = null;
         ghost = null;
-        hideLoupe();
+        loupe.hide();
         map?.dragPan.enable();
         rotation = 0;
         depth = null;

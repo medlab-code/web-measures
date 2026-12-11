@@ -63,17 +63,16 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
 (`_ground_tilt`, `_seam_tilt`, `_loose_tilt`, `_campaign_tilt`, `py/web_pose.py`) et rangées par les crochets
 `ground_tilt`, `seam_tilt`, `loose_tilt`, `campaign_tilt` de `Calibration` :
 
-0. **redressée à la main sur la ligne bleue** (ticket #81 ; `Calibration.hand_tilt`, `set_hand_tilt`, `Session.set_hand_tilt`, source « redressée à la
-   main (ligne bleue) », famille « image », incertitude `HAND_SIGMA` = 0,3°, choisie à l'œil : un poteau jugé droit à quelques dixièmes de degré près).
-   Réglage de la session, pas enregistré avec le calage ; devant les sources calculées, absent de `photo_only`. Seul le rang 1 passe devant
-   (11/12/2026) : une photo calée dans la vue du dessus garde ce calage, le redressement n'y est que visuel. La rotation de chaque photo (les deux
-   modes) est gardée par `src/redresse.js` et reposée au retour sur la photo. Origine : en mode « appliqué au calage des
-   calculs », le glisser sur la ligne bleue (`src/redresse.js`) tourne la sphère de la photo d'un angle ρ autour de l'axe horizontal de cap ψ (celui
-   de la vue), composition exacte des glissers par matrice ; la verticale vraie vue de la photo est `R^T · haut`, donnée à Python dans le repère de la photo
+0. **redressée à la main sur la droite verte de la hauteur** (ticket #81 ; `Calibration.hand_tilt`, `set_hand_tilt`, `Session.set_hand_tilt`, source « redressée à la
+   main (droite verte) », famille « image », incertitude `HAND_SIGMA` = 0,3°, choisie à l'œil : un poteau jugé droit à quelques dixièmes de degré près).
+   Réglage de la session, pas enregistré avec le calage ; absent de `photo_only`. Rang 0, devant toutes les sources, dans deux cas : FORCÉE (`forced` de `set_hand_tilt` ; case « Forcer le calage manuel vertical » cochée dans `src/redresse.js`) : pour tous les calculs ; ou demandée par l'appelant (`tilt(hand=True)`, case décochée) : pour la seule mesure de hauteur et sa triangulation (`Session` : clics, visées, repères, incertitude ; `tools.photo_click`, `photo_sighting`, `Measure._tilt_sigma`). Sans `hand`, `tilt` l'ignore : la vue du dessus, la largeur et le calage des hauteurs de caméra ne la voient pas, et il n'y a plus de dernier recours. La rotation de chaque photo (case cochée ou non)
+   est gardée par `src/redresse.js` et reposée au retour sur la photo. Origine : le glisser sur la droite verte de la mesure de hauteur
+   (`src/hauteur-curseur.js` et `src/redresse.js` ; la hauteur seulement, plus le relevé) tourne la sphère de la photo d'un angle ρ autour de l'axe horizontal de cap ψ (celui
+   du point saisi de la droite, dans le repère de l'écran ; la droite reste fixe à l'écran pendant le glisser, l'image tourne jusqu'à ce que l'objet s'aligne dessus), composition exacte des glissers par matrice ; la verticale vraie vue de la photo est la direction de la droite TELLE QU'ELLE EST FIGÉE À L'ÉCRAN : avec `u0` la direction de la droite dans la photo au départ (point de fuite vers le haut, `up` de `Session.height_cursor`, l'inverse du calage appliqué au zénith) et `R0` la rotation au départ, la droite est à `R0 · u0` à l'écran et la verticale enregistrée est `u = R^T · R0 · u0` (sans calage préalable, `u0` est le zénith et `u = R^T · haut` ; `R` n'est jamais recalée, rien ne bouge au relâchement ; l'orientation de la droite est conservée, seul son pied, qui suit l'image, la décale). Elle est donnée à Python dans le repère de la photo
    (est = sin yaw, nord = cos yaw, haut) puis tournée du cap du centre de l'image. Une verticale qui penche de +ρ vers l'avant de la caméra (cap de la
    vue ψ) se redresse par une rotation dans le sens des aiguilles d'une montre vu de l'avant : vers l'avant du véhicule, c'est du roulis, sur le côté du
-   tangage (`tilt_components`). Le mode « à l'affichage seulement » (par défaut) ne touche pas au calcul : les clics sont ramenés dans le repère de la
-   photo avant d'arriver à Python (`dataHelper` de la visionneuse et clics, `src/redresse.js`) ;
+   tangage (`tilt_components`). Les clics sont ramenés dans le repère de la
+   photo avant d'arriver à Python, quel que soit l'état de la case (`dataHelper` de la visionneuse et clics, `src/redresse.js`) ;
 1. **réglage de la vue du dessus pour cette photo** (`birdeye_ground`, `App.birdeye_tilt_set` :
    tangage et roulis réglés ou calés sur la route dans la vue du dessus ; elle ne l'annonce que
    si elle ne lit pas les verticales de la photo). Il contient déjà le roulis par défaut de la campagne 2025 : il

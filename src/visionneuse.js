@@ -7,7 +7,6 @@
 
 import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
-import { Traits } from "./traits.js";
 
 const Visionneuse = {
   /** Branche la visionneuse sur la page ; host : etat (état partagé), fonctions de la page, et noms déclarés plus
@@ -57,25 +56,6 @@ const Visionneuse = {
       }
     }
 
-    /**
-     * Largeur : réticule tenu sur la droite de mesure (tirets bleus) sous le pointeur, masqué pendant ce
-     * temps, là où le bord se posera : seule la direction du clic compte, le bord est sur cette droite (ticket #18).
-     * event null : repère retiré.
-     */
-
-    /** Point de la droite de la vue passant par les directions a et c (grand cercle) le plus proche
-     * de (yaw, pitch) ; même calcul que web_app._on_axis, qui contraint le clic. */
-    function onAxis([a, c], yaw, pitch) {
-      const vec = (y, p) => [Math.cos(p) * Math.sin(y), Math.sin(p), Math.cos(p) * Math.cos(y)];
-      const [va, vc, v] = [vec(...a), vec(...c), vec(yaw, pitch)];
-      const n = [va[1] * vc[2] - va[2] * vc[1], va[2] * vc[0] - va[0] * vc[2], va[0] * vc[1] - va[1] * vc[0]];
-      const norm = Math.hypot(...n);
-      if (norm < 1e-9) return { yaw, pitch };
-      const d = (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]) / norm;
-      const w = v.map((k, i) => k - d * n[i] / norm), length = Math.hypot(...w);
-      return { yaw: Math.atan2(w[0], w[2]), pitch: Math.asin(Math.max(-1, Math.min(1, w[1] / length))) };
-    }
-
     /** Croix sélectionnable (App.pick_points : celles du mode en cours) à CROSS_PX pixels au plus du point (x, y) de la
      * visionneuse : un clic là la sélectionne (App.click, on_cross). En pixels, quel que soit le zoom ; le calcul ne
      * connaît que des degrés. */
@@ -89,36 +69,6 @@ const Visionneuse = {
         const p = etat.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch });
         return Math.hypot(p.x - x, p.y - y) <= CROSS_PX;
       });
-    }
-
-    function slideOnGuide(event) {
-      if (!etat.psv) return;
-      // Hauteur suivante depuis A : réticule sur l'axe de la première, sauf sur une croix (sélection)
-      const box = event && etat.psv.container.getBoundingClientRect();
-      const onPhoto = event?.target?.closest?.(".psv-canvas-container, .psv-markers")
-        && !event.target.closest(".psv-virtual-tour-link") && !nearCross(event.clientX - box.left, event.clientY - box.top);
-      if (event && etat.measuring && $("#mode").value === "height" && etat.heightAxis && onPhoto) {
-        const pointer = etat.psv.dataHelper?.viewerCoordsToSphericalCoords?.({ x: event.clientX - box.left, y: event.clientY - box.top });
-        if (pointer) {
-          const position = onAxis(etat.heightAxis, pointer.yaw, pointer.pitch);
-          const [a, c] = etat.heightAxis.map(([yaw, pitch]) => etat.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch }));
-          showSlide(position, "hauteur", Math.atan2(c.y - a.y, c.x - a.x) * 180 / Math.PI + 90);
-          return;
-        }
-      }
-      showSlide(null);
-    }
-
-    /** Réticule glissant à position (ou retiré si null) ; hauteur : trait jaune en travers de l'axe
-     * (angle en degrés à l'écran), environ six fois la largeur du réticule. */
-    function showSlide(position, kind, angle = 0) {
-      if (position || etat.slideKind) {  // dessiné en WebGL (Traits), comme les mesures ; couleur hors visée
-        Traits.attach(etat.psv);
-        Traits.setSlide(position && { at: [position.yaw, position.pitch], color: host.reticleColor(etat.tilted, false),
-          angle: kind === "hauteur" ? angle : null });
-      }
-      etat.slideKind = position ? kind : null;
-      etat.psv.container.classList.toggle("sur-droite", !!position);
     }
 
     /** Branche les clics, la vue et les changements de photo, une fois la visionneuse prête. */
@@ -182,7 +132,6 @@ const Visionneuse = {
           if (event?.type === "click" && $("#largeur-bords")?.getAttribute("aria-pressed") === "true") return true;
           return dispatch.call(this, event);
         };
-        etat.psv.container.addEventListener("pointermove", slideOnGuide);
         // Appui dans la photo : le bouton ou la liste qui avait le focus le perd (sinon les flèches et Entrée, destinées
         // au point sélectionné, changeraient le mode ou relanceraient le bouton : onNudgeKey les lui laisse)
         etat.psv.container.addEventListener("pointerdown", (event) => {
@@ -190,7 +139,6 @@ const Visionneuse = {
           if (event.target.closest?.(".psv-canvas-container, .psv-markers") && active?.matches?.("input, select, textarea, button"))
             active.blur();
         });
-        etat.psv.container.addEventListener("pointerleave", () => slideOnGuide(null));
         host.attachPlayer();
         etat.psv.addEventListener("position-updated", updateCursor);
         etat.psv.addEventListener("zoom-updated", updateCursor);
@@ -233,7 +181,7 @@ const Visionneuse = {
     }
 
     return {
-      slideOnGuide, coneHeading, viewCross, viewFov, attachViewer, viewHeading,
+      coneHeading, viewCross, viewFov, attachViewer, viewHeading,
     };
   },
 };

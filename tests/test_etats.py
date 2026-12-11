@@ -825,7 +825,7 @@ else:
             """Toutes les sorties que la page lit : JSON strict, valeurs plausibles."""
             a = self.app
             for nom in ("state", "results", "viewer_marks", "map_geojson", "calibration_json", "releve_json", "handles",
-                        "height_axis", "pick_points", "focus", "calage_info"):
+                        "pick_points", "focus", "calage_info"):
                 if nom == "map_geojson" and not actif("map_geojson"):
                     continue
                 plausible(strict(getattr(a, nom)(), nom), nom)

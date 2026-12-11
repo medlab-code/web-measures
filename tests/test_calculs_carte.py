@@ -190,7 +190,7 @@ class TestOptimisationsPyodide(unittest.TestCase):
             "properties": {"view:azimuth": 120.0},
         }
         for tilt in (None, {"up": (0.03, -0.04, 0.99875)}):
-            s.calibration.tilt = lambda _pic, t=tilt: t
+            s.calibration.tilt = lambda _pic, hand=False, t=tilt: t
             s.calibration.pose = lambda _seq, _lon, _lat: {"offset": 3.5}
             proj = s._view_projector()
             for b, e in ((0.0, 0.0), (125.0, -10.0), (295.0, 15.0)):

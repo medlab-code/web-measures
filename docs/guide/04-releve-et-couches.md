@@ -44,7 +44,7 @@ Repères visuels :
 
 Points, traits et étiquettes restent visibles sur toutes les photos (là où ils ont été
 cliqués, ou projetés au sol sur les autres photos). Dans la photo, la verticale d'une hauteur
-est en tirets verts ; sur la carte, les
+est une droite verte à curseurs ; sur la carte, les
 visées de triangulation sont en tirets rouges.
 
 **Effacer** (bouton ↶ en haut de la visionneuse, à droite des outils de mesure, ou **Ctrl+Z**, aussi dans la carte détachée) : annule le dernier geste

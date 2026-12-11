@@ -5,7 +5,7 @@ relie à sa visionneuse, à sa carte et à son panneau.
 
 - points de référence et relevé d'objets : visées cliquées dans les photos, triangulées
   (tools.Triangulator) ;
-- hauteur : sommet (et pied) cliqués dans la photo → mesure (measures.MeasureTool) calée sur
+- hauteur : sommet (curseur sur la droite verticale du point de référence ; pied et sommet cliqués sans point de référence) → mesure (measures.MeasureTool) calée sur
   le point de référence (Measure.anchor) ;
 - recalage d'un point (clic sur sa croix, nouvelle visée, flèches du clavier), consignes,
   repères de la visionneuse (photo affichée, projetés sur les autres photos), points à cadrer
@@ -41,7 +41,11 @@ GROUND_MODES = ("height",)  # mesures appuyées sur un point de référence
 MODES = GROUND_MODES + ("tri",)  # (le mode « tilt », calage de l'inclinaison à la main, a été retiré le 10/12/2026)
 REF_MODES = ("height",)  # mesures appuyées sur un point de référence triangulé
 NUDGE = 0.01  # pas (m) d'un point de hauteur déplacé à la molette
-VERTICAL_LENGTH = 12.0  # m : verticale tracée au-dessus du point de référence d'une hauteur
+VERTICAL_LENGTH = 12.0  # m : droite verticale du curseur de sommet, au-dessus du point de référence d'une hauteur
+CURSOR_STEP = 0.1  # m : pas des points de cette droite (height_cursor)
+FOOT_RANGE = 2.0  # m : débattement du pied sur sa verticale (set_foot_height), et longueur de la droite sous le pied
+TOP_MIN = 0.05  # m : plus petite hauteur posée par le curseur (set_top_height)
+CURSOR_TEXT = "Sommet : glissez le curseur le long de la droite verte (molette : réglage fin)."
 NUDGE_WORDS = {"left": "vers la gauche", "right": "vers la droite", "up": "en s'éloignant",
                "down": "en se rapprochant"}
 # Triangulation et mesures qui s'y appuient : acceptées hors RTK, mais signalées
@@ -442,10 +446,11 @@ class Session:
         self._calibration_changed({pic})
         self.notify()
 
-    def set_hand_tilt(self, east, north, up):
-        """Photo affichée redressée à la main sur la ligne bleue (#81, mode « appliqué au calage ») : (east, north, up) est la verticale
+    def set_hand_tilt(self, east, north, up, forced=False):
+        """Photo affichée redressée à la main sur la droite verte de la hauteur (#81, case « Forcer » décochée ou cochée) : (east, north, up) est la verticale
         vraie dans le repère de la photo (est = sin yaw, nord = cos yaw, comme les clics de la visionneuse), tournée ici d'après le cap
-        du centre de l'image pour le repère du calage. Valeurs None : redressement retiré (retour aux sources calculées).
+        du centre de l'image pour le repère du calage. Valeurs None : redressement retiré (retour aux sources calculées). forced : imposé à tous les calculs, devant
+        toutes les sources ; sinon réservé à la mesure de hauteur et à la triangulation (clics, visées : tilt(hand=True)), sans effet sur la vue du dessus ni la largeur.
         Clics, visées et mesures de la photo recalculés."""
         if not self.item or not self.item.get("id"):
             return self.status()
@@ -456,7 +461,8 @@ class Session:
             changed = before
         else:
             h = math.radians(self._heading())
-            self.calibration.set_hand_tilt(pic, (east * math.cos(h) + north * math.sin(h), -east * math.sin(h) + north * math.cos(h), up))
+            self.calibration.set_hand_tilt(pic, (east * math.cos(h) + north * math.sin(h), -east * math.sin(h) + north * math.cos(h), up),
+                                              forced=forced)
             changed = True
         if changed:
             self._calibration_changed({pic})
@@ -512,6 +518,9 @@ class Session:
             if self._locked():  # pas d'autre hauteur sans « Nouvelle mesure depuis A »
                 self.message = self._locked_text()
                 return self.status()
+        if self.mode == "height" and tool.selected is None and self._cursor_ready():
+            self.message = CURSOR_TEXT  # le sommet se pose par le curseur, plus par un clic
+            return self.status()
         return self._height_click(click)
 
     def take_refusal(self):
@@ -575,8 +584,8 @@ class Session:
         return self.status()
 
     def _locked_text(self):
-        return ("Hauteur mesurée depuis le point {0} : cliquez une de ses croix pour l'ajuster (nouveau clic sur "
-                "la photo de la mesure, ou molette : 1 cm sur la verticale ; Entrée pour terminer). Autre "
+        return ("Hauteur mesurée depuis le point {0} : glissez le curseur du sommet pour l'ajuster (molette : réglage "
+                "fin ; le curseur du pied se règle de même). Autre "
                 "hauteur depuis ce point : « Nouvelle mesure depuis {0} » ; autre point : « Nouveau point de "
                 "référence ».").format(self.ref_point["name"])
 
@@ -623,16 +632,16 @@ class Session:
         """Hauteur de caméra de la photo affichée (camera_of)."""
         return self.camera_of(self.item, self.quality, mount=mount)[0]
 
-    def _view_of(self, bearing, elev):
+    def _view_of(self, bearing, elev, hand=False):
         """Direction vraie (cap, élévation en degrés) vue dans la photo affichée, calage compris
-        (inclinaison, cap) : {yaw, pitch (radians, repère de la photo), abs_yaw, elev (degrés, bruts)}."""
+        (inclinaison, cap ; hand : avec la verticale redressée à la main, pour la hauteur et la triangulation) : {yaw, pitch (radians, repère de la photo), abs_yaw, elev (degrés, bruts)}."""
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         yaw, pitch = self.calibration.uncorrect(self.item.get("id"), self.item.get("collection"), bearing % 360, elev,
-                                                lon, lat)
+                                                lon, lat, hand=hand)
         return {"yaw": math.radians((yaw - self._heading() + 540) % 360 - 180), "pitch": math.radians(pitch),
                 "abs_yaw": yaw % 360, "elev": pitch}
 
-    def _view_projector(self):
+    def _view_projector(self, hand=False):
         """Projette (cap, élévation en degrés) -> (yaw, pitch en radians dans la photo),
         en ne résolvant qu'une fois la pose, l'inclinaison et le cap de la photo affichée."""
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
@@ -640,7 +649,7 @@ class Session:
         pose = self.calibration.pose(seq, lon, lat)
         offset = pose["offset"] if pose else 0.0
         heading = self._heading()
-        t = self.calibration.tilt(pic)
+        t = self.calibration.tilt(pic, hand=hand)
         if t:
             up = t["up"]
             kx, ky = up[1], -up[0]
@@ -668,7 +677,7 @@ class Session:
 
         return project_flat
 
-    def _project(self, plon, plat, height=None):
+    def _project(self, plon, plat, height=None, hand=False):
         """Repère dans la photo affichée d'un point de la carte, au sol supposé plat (hauteur de
         caméra height, sinon celle de la photo, voir _camera_height), calage de la photo compris :
         {yaw, pitch (radians, repère de la photo), abs_yaw, elev (degrés)}."""
@@ -677,7 +686,7 @@ class Session:
         bearing = math.degrees(math.atan2(x, y))
         height = self._camera_height() if height is None else height
         elev = -math.degrees(math.atan2(height, max(math.hypot(x, y), 0.5)))
-        return self._view_of(bearing, elev)
+        return self._view_of(bearing, elev, hand)
 
     def _free_mark_point(self, k):
         """Repère du point gardé n° k dans la photo affichée : là où il a été visé depuis elle,
@@ -709,7 +718,7 @@ class Session:
         if view is not None:
             point = {"yaw": view[0], "pitch": view[1]}
         else:
-            point = self._project(ref["lon"], ref["lat"])
+            point = self._project(ref["lon"], ref["lat"], hand=True)
         return {"points": [dict(point, pic=pic, sel=self.ref_sel)], "label": "", "beside": False}  # sélectionnée : ref_sel
 
     def _heights(self):
@@ -850,10 +859,10 @@ class Session:
         photo partent de là."""
         ref, pic = self.ref_point, self.item.get("id")
         mark = self._reference_mark()
-        yaw = mark["points"][0]["yaw"] if mark else self._project(ref["lon"], ref["lat"])["yaw"]
+        yaw = mark["points"][0]["yaw"] if mark else self._project(ref["lon"], ref["lat"], hand=True)["yaw"]
         old = self._ref_view(pic)
         ref.setdefault("feet", {})[pic] = [yaw, pitch]
-        dz = (math.tan(pitch) - math.tan(old[1] if old else self._project(ref["lon"], ref["lat"])["pitch"])) \
+        dz = (math.tan(pitch) - math.tan(old[1] if old else self._project(ref["lon"], ref["lat"], hand=True)["pitch"])) \
             * self._ref_distance()
         return dz
 
@@ -863,7 +872,7 @@ class Session:
         ref, pic = self.ref_point, self.item.get("id")
         view = self._ref_view(pic)
         if view is None:
-            p = self._project(ref["lon"], ref["lat"])
+            p = self._project(ref["lon"], ref["lat"], hand=True)
             view = [p["yaw"], p["pitch"]]
         d = self._ref_distance()
         ref.setdefault("feet", {})[pic] = [view[0], math.atan((d * math.tan(view[1]) + dz) / d)]
@@ -889,7 +898,7 @@ class Session:
             self.message = m.error
             return
         self.message = (m.status() + self._rtk_warning(ref["sequences"] + [c.get("sequence") for c in m.clicks])
-                        + " Pour l'ajuster, cliquez une de ses croix. Autre hauteur depuis ce point : « Nouvelle "
+                        + " Pour l'ajuster, glissez le curseur du sommet. Autre hauteur depuis ce point : « Nouvelle "
                           "mesure depuis {} ».".format(ref["name"]))
         self.measure_done = True
         self.tool.finish()  # mesure terminée : affichée avec les autres pendant les visées suivantes
@@ -968,8 +977,8 @@ class Session:
                               "ground_z": ground_z, "locked": True}  # verrouillé dès la validation
             self._ref_ground()  # sinon demandé maintenant
             self.message = ("Point de référence {} validé ({}) : c'est le pied. Cliquez maintenant le sommet "
-                            "de l'objet, depuis cette photo ou une autre de la triangulation (à choisir sur la "
-                            "carte).").format(name, measures.pm(r["uncertainty"], 1)) + warning
+                            "de l'objet (curseur le long de la droite verte), depuis cette photo ou une autre de la "
+                            "triangulation (à choisir sur la carte).").format(name, measures.pm(r["uncertainty"], 1)) + warning
             return self.status()
         self.message = "Point {} gardé ({}).".format(name, measures.pm(r["uncertainty"], 1)) + warning
         return self.status()
@@ -1018,7 +1027,7 @@ class Session:
         if mates:
             self.delete_result("mesure", id(mates[-1]))
             self.measure_done = False
-            self.message = "Sommet effacé : cliquez-le à nouveau."
+            self.message = "Sommet effacé : reposez-le avec le curseur."
             return self.status()
         k = next((k for k, (_, _, v) in enumerate(self.points) if v["nom"] == ref["name"]), None)
         if k is not None:
@@ -1116,7 +1125,8 @@ class Session:
             fresh = current is None or not current.clicks or len(current.clicks) >= current.needed()
             refused = (current.error + " ") if current is not None and current.error and not current.clicks else ""
             if fresh and self._reference_foot() is not None:  # clic refusé : sa raison, puis la consigne de l'étape
-                text = refused + ("Cliquez le sommet de l'objet : le pied est le point {} visé depuis cette photo.").format(
+                text = refused + ("Sommet : glissez le curseur le long de la droite verte (molette : réglage fin) ; le pied est "
+                                  "le point {} visé depuis cette photo.").format(
                     self.ref_point["name"])
             elif fresh:
                 text = refused + ("Cette photo n'a pas servi à viser le point : cliquez le pied puis le sommet, ou passez sur "
@@ -1165,9 +1175,10 @@ class Session:
 
     def _end_name(self, m):
         """Point d'arrivée d'une hauteur (sommet) : {"name", "provisional"}, ou None (hauteur sans
-        point de référence nommé)."""
+        point de référence nommé). Le nom reste provisoire (pastille grise) tant que la hauteur n'est pas validée
+        (« Valider la mesure », m.validated), puis devient définitif (pastille bordeaux, comme le nom du pied)."""
         if m.reference and m.reference.get("name"):
-            return {"name": self._provisional_name(m), "provisional": True}
+            return {"name": self._provisional_name(m), "provisional": not getattr(m, "validated", False)}
         return None
 
     def _provisional_name(self, m):
@@ -1337,12 +1348,6 @@ class Session:
             marks = marks + [m for m in [self._reference_mark()] if m]
         if self.item:  # noms des points triangulés (A, B…) à côté de leur croix
             marks = marks + self._name_marks(marks)
-        if self.active and self.mode == "height" and self.ref_point and self.item:  # de même
-            marks = [self._vertical_mark()] + marks
-        if self.active and self.item and self._aiming() and self.mode == "tri":
-            # Visées faites depuis les autres photos, tracées dans celle-ci : l'objet visé est sur
-            # leur trait (ligne épipolaire), ce qui fixe la profondeur de la visée suivante
-            marks = [self._epipolar_mark(s) for s in self.triangulator.sightings if s["pic"] != pic] + marks
         out = []
         for m in marks:
             points = [p for p in m["points"] if p.get("pic") == pic and p.get("yaw") is not None]
@@ -1350,8 +1355,7 @@ class Session:
                 out.append({"points": [[p["yaw"], p["pitch"], bool(p.get("sel"))] for p in points],
                             "label": m.get("label", ""), "beside": m.get("beside", False),
                             "sighting": m.get("sighting", False), "guide": m.get("guide", False),
-                            "vertical": m.get("vertical", False), "name": m.get("name", False),
-                            "epipolar": m.get("epipolar", False),
+                            "name": m.get("name", False),
                             "side": m.get("side", ""), "provisional": m.get("provisional", False),
                             "end": m.get("end"), "names": m.get("names", [])})
         return out
@@ -1378,54 +1382,152 @@ class Session:
                 pts += [list(p) for p in m.result["picks"]] + [[c["lon"], c["lat"]] for c in m.clicks]
         return pts
 
-    def _vertical_mark(self):
-        """Hauteur : verticale vraie passant par le point de référence, dans la photo affichée
-        (repère de la visionneuse, tracé vert) : depuis la croix du pied (là où il a été visé
-        depuis cette photo, sinon projeté au sol) jusqu'à VERTICAL_LENGTH m au-dessus. Tracée
-        dans le monde puis ramenée dans la photo par le calage (inclinaison, cap) : sur une photo
-        penchée et calée, elle suit les objets verticaux et non le bord de l'image."""
+    def _vertical_direction(self):
+        """Hauteur : fonction h (voir _vertical_line)."""
+        return self._vertical_line()[0]
+
+    def _vertical_line(self):
+        """Hauteur : (at, height_of). at : fonction h (m au-dessus du pied) -> (yaw, pitch) en radians dans le repère de la visionneuse, direction
+        du point de la verticale vraie qui passe par le point de référence, vu de la photo affichée. Le pied est la croix du
+        pied (là où il a été visé depuis cette photo, sinon projeté au sol). Verticale tracée dans le monde puis ramenée
+        dans la photo par le calage (inclinaison, cap) : sur une photo penchée et calée, elle suit les objets verticaux et
+        non le bord de l'image. height_of(yaw, elev) : hauteur (m) au-dessus du pied courant d'une direction BRUTE de cette photo
+        (cap absolu et élévation en degrés, comme un clic), lue sur la même géométrie (distance au point de référence, calage actuel)."""
         item, cal = self.item, self.calibration
         pic, sequence = item.get("id"), item.get("collection")
         lon, lat = (float(v) for v in item["geometry"]["coordinates"][:2])
         heading = self._heading()
         view = self._ref_view(pic)
         if view is None:
-            p = self._project(self.ref_point["lon"], self.ref_point["lat"])
+            p = self._project(self.ref_point["lon"], self.ref_point["lat"], hand=True)
             view = [p["yaw"], p["pitch"]]
         # Pied dans le monde : cap et élévation vrais ; la verticale garde ce cap
         bearing, elev = cal.correct(pic, sequence, (math.degrees(view[0]) + heading) % 360,
-                                    math.degrees(view[1]), lon, lat)
+                                    math.degrees(view[1]), lon, lat, hand=True)
         d = self._ref_distance()
         z0 = d * math.tan(math.radians(max(-89.0, min(89.0, elev))))
-        points = []
-        for k in range(25):
-            e = math.degrees(math.atan2(z0 + k * VERTICAL_LENGTH / 24, d))
-            yaw, pitch = cal.uncorrect(pic, sequence, bearing, e, lon, lat)
-            points.append({"pic": pic, "yaw": math.radians((yaw - heading + 540) % 360 - 180),
-                           "pitch": math.radians(pitch)})
-        return {"points": points, "guide": True, "vertical": True}
 
-    def _epipolar_mark(self, s):
-        """Visée s, faite depuis une autre photo, tracée dans la photo affichée : sa demi-droite
-        dans l'espace (cap et inclinaison corrigés du calage, caméras à la hauteur de celle de la
-        photo affichée au-dessus d'un sol plat), de 0,5 m jusqu'un peu au-delà du sol qu'elle
-        touche (80 m au plus). L'objet visé est sur ce trait."""
+        def at(h):
+            yaw, pitch = cal.uncorrect(pic, sequence, bearing, math.degrees(math.atan2(z0 + h, d)), lon, lat, hand=True)
+            return math.radians((yaw - heading + 540) % 360 - 180), math.radians(pitch)
+
+        def height_of(raw_yaw, raw_elev):
+            _, e = cal.correct(pic, sequence, raw_yaw, raw_elev, lon, lat, hand=True)
+            return d * math.tan(math.radians(max(-89.0, min(89.0, e)))) - z0
+        return at, height_of
+
+    def _editable_height(self):
+        """Hauteur dont le sommet se règle par le curseur sur la photo affichée : la dernière faite depuis le point de
+        référence, avec son sommet visé sur cette photo, tant qu'elle est « la hauteur en cours » (faite, pas encore suivie
+        de « Nouvelle mesure depuis A ») ; None sinon."""
+        ref = self.ref_point
+        if not self.measure_done or ref is None or not self.item:
+            return None
+        pic = self.item.get("id")
+        return next((m for m in reversed(self._heights())
+                     if (m.reference or {}).get("name") == ref["name"] and len(m.clicks) > 1 and m.clicks[1].get("pic") == pic),
+                    None)
+
+    def _cursor_ready(self):
+        """Hauteur : le curseur de sommet peut-il poser ou régler un sommet sur la photo affichée ?"""
+        if not (self.active and self.item and self.mode == "height" and self.ref_point) or self._aiming():
+            return False
+        if self._editable_height() is not None:
+            return True
+        return not self._locked() and self._reference_foot() is not None
+
+    def height_cursor(self):
+        """Hauteur : droite verticale du point de référence dans la photo affichée, avec ses curseurs, ou None (hors mesure de
+        hauteur, sans point de référence ou sans photo). {points : [{yaw, pitch}] (radians, repère de la visionneuse) de h = start
+        (-FOOT_RANGE, sous le pied) à VERTICAL_LENGTH m, par pas de CURSOR_STEP m (h = start + indice × pas ; le pied est à h = 0) ;
+        start : h (m) du premier point ; top : hauteur (m) du sommet de la hauteur réglable sur cette photo,
+        ou None ; others : hauteurs (m), au-dessus du pied COURANT, des autres sommets faits depuis ce point sur cette photo
+        (curseurs fixes ; après « Nouvelle mesure depuis A », la hauteur précédente y passe et un nouveau curseur apparaît) :
+        lues sur la direction où chaque sommet a été visé dans cette photo (et non sa valeur, comptée depuis son propre pied),
+        donc à leur place réelle dans l'image même si le pied a été recalé depuis ; up : {yaw, pitch} (radians, repère de la
+        visionneuse) point de fuite vers le haut de la droite, c'est-à-dire la verticale vraie vue de cette photo (au zénith si
+        la photo n'est pas penchée) ; distance : de la photo au point de
+        référence (m) ; editable : le sommet peut être posé ou déplacé (set_top_height) ; name : nom du point de référence}."""
+        if not (self.active and self.item and self.mode == "height" and self.ref_point):
+            return None
+        at, height_of = self._vertical_line()
+        below = round(FOOT_RANGE / CURSOR_STEP)
+        steps = round(VERTICAL_LENGTH / CURSOR_STEP)
+        points = [dict(zip(("yaw", "pitch"), at((k - below) * CURSOR_STEP))) for k in range(steps + below + 1)]
+        m = self._editable_height()
+        pic, name = self.item.get("id"), self.ref_point["name"]
+        # Point de fuite : l'inverse exact du calage appliqué au zénith (élévation 90°, sans la perte de précision d'un point
+        # très haut) ; le cap du zénith est indifférent, seul compte le résultat de la rotation
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
-        height = self._camera_height()
-        sx, sy = triangulation.local(s["lon"], s["lat"], lon, lat)
-        a, e = math.radians(s["heading"]), math.radians(s.get("elev") or 0.0)
-        reach = 80.0 if e >= -0.002 else min(80.0, height / -math.tan(e) * 1.2 + 1.0)
-        points = []
-        for k in range(41):  # 41 points : reprojetés par la visionneuse à chaque image
-            t = 0.5 * (reach / 0.5) ** (k / 40)  # pas plus serrés près de la caméra de la visée
-            x, y = sx + t * math.sin(a), sy + t * math.cos(a)
-            z = t * math.tan(e)  # hauteur par rapport aux caméras
-            d = math.hypot(x, y)
-            if d < 0.5:
-                continue
-            view = self._view_of(math.degrees(math.atan2(x, y)), math.degrees(math.atan2(z, d)))
-            points.append({"pic": self.item.get("id"), "yaw": view["yaw"], "pitch": view["pitch"]})
-        return {"points": points, "guide": True, "epipolar": True}
+        up_yaw, up_pitch = self.calibration.uncorrect(pic, self.item.get("collection"), 0.0, 90.0, lon, lat, hand=True)
+        up = {"yaw": math.radians((up_yaw - self._heading() + 540) % 360 - 180), "pitch": math.radians(up_pitch)}
+        others = [height_of(*o.clicks[1]["raw"]) for o in self._heights()
+                  if o is not m and o.result and (o.reference or {}).get("name") == name and len(o.clicks) > 1
+                  and o.clicks[1].get("pic") == pic]
+        return {"points": points, "top": m.result["value"] if m is not None else None, "others": others,
+                "start": -FOOT_RANGE, "up": up, "distance": self._ref_distance(), "editable": self._cursor_ready(), "name": name}
+
+    def set_top_height(self, h):
+        """Hauteur : sommet posé (ou déplacé) à h m au-dessus du pied (borné à TOP_MIN..VERTICAL_LENGTH) sur la photo affichée,
+        en glissant le curseur sur la droite verticale (height_cursor). Une hauteur déjà faite sur cette photo est visée à
+        nouveau (comme un clic sur sa croix de sommet) ; sinon nouvelle hauteur, le pied étant le point de référence."""
+        if not (self.active and self.item and self.mode == "height" and self.ref_point) or self._aiming():
+            return self.status()
+        self._check_tilt()
+        h = max(TOP_MIN, min(VERTICAL_LENGTH, float(h)))
+        yaw, pitch = self._vertical_direction()(h)
+        click = tools.photo_click(self.item, (math.degrees(yaw) + self._heading()) % 360, math.degrees(pitch),
+                                  self.calibration, self.quality, [yaw, pitch], self._axis(self.item))
+        if click is None:
+            self.message = "Position de la photo inconnue."
+            return self.status()
+        self.refusal = None
+        self.message = ""
+        self.ref_sel = False
+        m = self._editable_height()
+        if m is not None:
+            self.tool.selected = (m, 1)
+        else:
+            self.tool.cancel_selection()
+            if self._locked():
+                self.message = self._locked_text()
+                return self.status()
+            if self._reference_foot() is None:
+                self.message = ("Cette photo n'a pas servi à viser le point : passez sur une photo de la triangulation "
+                                "pour poser le sommet.")
+                return self.status()
+        return self._height_click(click)
+
+    def set_foot_height(self, dh):
+        """Hauteur : pied recalé de dh m (borné à ±FOOT_RANGE) le long de la verticale sur la photo affichée, en glissant le
+        curseur du pied (height_cursor). Avec une hauteur réglable, son pied est visé à nouveau à la nouvelle place : le
+        sommet garde sa place dans l'image, la hauteur change, et le pied devient celui du point de référence sur cette
+        photo ; sinon le pied du point de référence est déplacé (les hauteurs suivantes partent de lui, h = 0 y est)."""
+        if not (self.active and self.item and self.mode == "height" and self.ref_point) or self._aiming():
+            return self.status()
+        self._check_tilt()
+        dh = max(-FOOT_RANGE, min(FOOT_RANGE, float(dh)))
+        yaw, pitch = self._vertical_direction()(dh)  # avant tout changement du pied
+        text = "Pied recalé de {} cm {}, sur cette photo.".format(
+            measures._num(abs(dh) * 100, 0), "vers le haut sur sa verticale" if dh >= 0 else "vers le bas sur sa verticale")
+        self.refusal = None
+        self.ref_sel = False
+        m = self._editable_height()
+        if m is None:
+            self.tool.cancel_selection()
+            self._nudge_ref_foot(dh)
+            self.message = text
+            return self.status()
+        click = tools.photo_click(self.item, (math.degrees(yaw) + self._heading()) % 360, math.degrees(pitch),
+                                  self.calibration, self.quality, [yaw, pitch], self._axis(self.item))
+        if click is None:
+            self.message = "Position de la photo inconnue."
+            return self.status()
+        self.tool.selected = (m, 0)
+        self._height_click(click)
+        # Le résultat de la hauteur (ou son erreur) est le plus utile : il suit le rappel du recalage
+        self.message = self.message if m.error else text + " " + (m.status() if m.result else "")
+        return self.status()
 
     def handles(self):
         """Poignées déplaçables sur la carte : [[lon, lat]], repérées par leur rang pour

@@ -611,38 +611,17 @@ button.principal { font-weight: 600; }
   pointer-events: none; }
 body:not(.carte-en-grand) #avis-carte { display: none; }
 
-/* Trait vertical au centre de la vue (largeur, hauteur, mesure libre) : le cap tracé sur la mini-carte,
-   même bleu, plein et un peu transparent ; les clics passent au travers. Hauteur et relevé, une fois la photo là (.redressable, src/redresse.js,
-   #81) : zone de saisie de 10 px pour redresser la verticale de l'image en glissant (la ligne s'épaissit au survol, curseur à flèches en cercle) */
-#axe-vue {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 10px;
-  background: linear-gradient(rgba(0, 120, 255, 0.6), rgba(0, 120, 255, 0.6)) center / 2px 100% no-repeat;  /* #0078ff */
-  transform: translateX(-50%);
-  pointer-events: none;
-  z-index: 4;
-}
-#axe-vue.redressable {
-  pointer-events: auto;
-  touch-action: none;
-  cursor: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 44 44%22 width=%2244%22 height=%2244%22%3E%3Ccircle cx=%2222%22 cy=%2222%22 r=%2220%22 fill=%22rgba%2820%2C20%2C20%2C.72%29%22 stroke=%22%23fff%22 stroke-width=%221.5%22/%3E%3Cg fill=%22none%22 stroke=%22%23fff%22 stroke-width=%222.6%22 stroke-linecap=%22round%22%3E%3Cpath d=%22M10.5 18A12 12 0 0 1 31 12%22/%3E%3Cpath d=%22M33.5 26A12 12 0 0 1 13 32%22/%3E%3C/g%3E%3Cg fill=%22%23fff%22%3E%3Cpath d=%22M27.5 7.5 35 11 29.5 16.5z%22/%3E%3Cpath d=%22M16.5 36.5 9 33 14.5 27.5z%22/%3E%3C/g%3E%3C/svg%3E") 22 22, ew-resize;
-}
-#axe-vue.redressable:hover, #axe-vue.glisse {
-  background: linear-gradient(rgba(0, 140, 255, 0.95), rgba(0, 140, 255, 0.95)) center / 4px 100% no-repeat;
-  filter: drop-shadow(0 0 3px rgba(0, 120, 255, 0.8)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.7));
-}
+/* Redressement de l'image (#81, src/redresse.js, src/hauteur-curseur.js) : curseur à flèches en cercle sur le corps de la droite verte
+   de la hauteur (survol et glisser) */
+#vue .redresse-tourne, #vue .redresse-tourne * { cursor: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 44 44%22 width=%2244%22 height=%2244%22%3E%3Ccircle cx=%2222%22 cy=%2222%22 r=%2220%22 fill=%22rgba%2820%2C20%2C20%2C.72%29%22 stroke=%22%23fff%22 stroke-width=%221.5%22/%3E%3Cg fill=%22none%22 stroke=%22%23fff%22 stroke-width=%222.6%22 stroke-linecap=%22round%22%3E%3Cpath d=%22M10.5 18A12 12 0 0 1 31 12%22/%3E%3Cpath d=%22M33.5 26A12 12 0 0 1 13 32%22/%3E%3C/g%3E%3Cg fill=%22%23fff%22%3E%3Cpath d=%22M27.5 7.5 35 11 29.5 16.5z%22/%3E%3Cpath d=%22M16.5 36.5 9 33 14.5 27.5z%22/%3E%3C/g%3E%3C/svg%3E") 22 22, ew-resize !important; }
 .redresse-bulle { position: absolute; z-index: 6; pointer-events: none; white-space: nowrap; padding: 0.2rem 0.5rem; font-size: 13px;
   color: #fff; background: rgba(20, 20, 20, 0.82); border-radius: 4px; }
 .redresse-bulle[hidden] { display: none; }
-/* Fiche de la hauteur et du relevé : choix par boutons radio (« Redressement », src/redresse.js) */
+/* Fiche de la hauteur : choix par boutons radio (« Redressement », src/redresse.js) */
 .choix-fiche { margin: 0; padding: 0.15rem 0 0; border: 0; min-width: 0; }
 .choix-fiche legend { font-size: 12px; color: var(--discret); padding: 0; }
 .choix-fiche label { display: flex; align-items: center; gap: 0.45rem; padding: 0.22rem 0; font-size: 14px; }
 .choix-fiche input { accent-color: var(--panoramax, #ff6f00); margin: 0; }
-#axe-vue[hidden] { display: none; }
 /* Cadastre sur la carte : croix fine et transparente au centre de la vue (ligne de cap, parcelle visée en vert) */
 #croix-cadastre { position: absolute; top: 50%; left: 50%; width: 56px; height: 56px; transform: translate(-50%, -50%);
   pointer-events: none; z-index: 2; opacity: 0.2;
@@ -943,18 +922,20 @@ html.souris-immobile:fullscreen #reglage-image:not(:hover) { opacity: 0; }
 #vue .largeur-poignee, #vue .largeur-poignee * { cursor: ew-resize !important; }  /* poignée des bords : glisser ou molette (réglage fin) */
 #vue .largeur-droite, #vue .largeur-droite * { cursor: ns-resize !important; }  /* droite survolée : glisser = profondeur, clic droit glissé = rotation */
 #vue .largeur-glisse, #vue .largeur-glisse * { cursor: grabbing !important; }
-#vue .largeur-glisse { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }  /* glissé au doigt : ni sélection ni loupe ou menu d'appui long */
-/* Loupe de réglage fin d'une poignée des bords (src/largeur.js) : pastille ronde et légende dessous ; tailles données par largeur.js (--loupe-w, --loupe-px : LOUPE_PX) */
-#largeur-loupe { position: absolute; z-index: 7; width: var(--loupe-w); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-#largeur-loupe[hidden] { display: none; }
-#largeur-loupe.saute { transition: left 0.15s ease-out, top 0.15s ease-out; }  /* changement forcé de côté seulement ; le suivi du pointeur n'a pas de transition (retard) */
-#largeur-loupe .disque {
+#vue .hauteur-sommet, #vue .hauteur-sommet * { cursor: ns-resize !important; }  /* curseur du sommet de la hauteur survolé : glisser ou molette */
+#vue .hauteur-glisse, #vue .hauteur-glisse * { cursor: grabbing !important; }
+#vue .largeur-glisse, #vue .hauteur-glisse { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }  /* glissé au doigt : ni sélection ni loupe ou menu d'appui long */
+/* Loupe de réglage fin d'une poignée des bords (src/largeur.js) et du curseur du sommet de la hauteur (src/hauteur-curseur.js, #hauteur-loupe) : pastille ronde et légende dessous ; tailles données par largeur.js (--loupe-w, --loupe-px : LOUPE_PX) */
+:is(#largeur-loupe, #hauteur-loupe) { position: absolute; z-index: 7; width: var(--loupe-w); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+:is(#largeur-loupe, #hauteur-loupe)[hidden] { display: none; }
+:is(#largeur-loupe, #hauteur-loupe).saute { transition: left 0.15s ease-out, top 0.15s ease-out; }  /* changement forcé de côté seulement ; le suivi du pointeur n'a pas de transition (retard) */
+:is(#largeur-loupe, #hauteur-loupe) .disque {
   position: relative; width: var(--loupe-px); height: var(--loupe-px); border-radius: 50%; overflow: hidden; background: #222;
   box-shadow: 0 0 0 2px #fff, 0 3px 12px rgba(0, 0, 0, 0.55);  /* liseré hors de la pastille : les canvas gardent leur taille (pas de rééchantillonnage) */
 }
-#largeur-loupe canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-#largeur-loupe canvas.photo { filter: brightness(var(--luminosite)) contrast(var(--contraste)); }  /* comme la photo de la visionneuse */
-#largeur-loupe .legende {
+:is(#largeur-loupe, #hauteur-loupe) canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+:is(#largeur-loupe, #hauteur-loupe) canvas.photo { filter: brightness(var(--luminosite)) contrast(var(--contraste)); }  /* comme la photo de la visionneuse */
+:is(#largeur-loupe, #hauteur-loupe) .legende {
   padding: 1px 8px; border-radius: 10px; background: rgba(24, 25, 28, 0.85); color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap;
 }
 

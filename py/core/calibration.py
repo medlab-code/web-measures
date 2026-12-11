@@ -33,7 +33,7 @@ from .triangulation import local as _local
 from .triangulation import offset
 
 UNCALIBRATED = 2.0  # inclinaison d'une photo non calée (degrés) : 1 à 3° mesurés sur l'imajbox
-HAND_SIGMA = 0.3  # incertitude (degrés) de la verticale redressée à la main sur la ligne bleue : l'œil juge un poteau à quelques dixièmes
+HAND_SIGMA = 0.3  # incertitude (degrés) de la verticale redressée à la main sur la droite verte de la hauteur : l'œil juge un poteau à quelques dixièmes
 MAX_TILT = 10.0  # au-delà, l'inclinaison est sûrement fausse (verticales à seuil élargi : objets penchés)
 AIM_ERROR = 0.1  # précision d'un clic dans la photo zoomée (degrés)
 MAP_ERROR = 0.5  # précision de position du repère sur la carte (m)
@@ -400,7 +400,8 @@ class Calibration:
         self.auto = {}
         # Sources d'inclinaison de l'hôte (pic -> tilt_entry ou None), consultées par tilt dans son ordre unique : le réglage
         # de la vue du dessus pour la photo (en premier), les verticales à seuil élargi, le roulis par défaut de la campagne seul (en dernier)
-        self.hand_tilt = {}  # photo -> tilt_entry de la verticale redressée à la main sur la ligne bleue (set_hand_tilt, rang 0)
+        self.hand_forced = set()  # photos dont le redressement à la main est imposé aux calculs (rang 0, set_hand_tilt forced)
+        self.hand_tilt = {}  # photo -> tilt_entry de la verticale redressée à la main sur la droite verte de la hauteur (set_hand_tilt, rang 0)
         self.ground_tilt = None
         self.seam_tilt = None  # tangage lu sur les raccords de la vue du dessus (rang 3 bis)
         self.loose_tilt = None
@@ -477,16 +478,17 @@ class Calibration:
         return added
 
     # Inclinaison ---------------------------------------------------------
-    def tilt(self, pic, photo_only=False):
+    def tilt(self, pic, photo_only=False, hand=False):
         """Inclinaison de la photo (dict : up, tilt, toward, source, sigma en degrés…, voir tilt_entry), ou None : l'ordre de priorité UNIQUE des
         mesures dans la visionneuse. Dans l'ordre :
+        0. redressée à la main sur la droite verte de la hauteur pour cette photo (#81, `hand_tilt`, "redressée à la main (ligne
+           bleue)", incertitude HAND_SIGMA), devant toutes les sources, seulement si FORCÉE (case cochée, `set_hand_tilt(forced=True)` : tous les
+           calculs) ou si l'appelant le demande (`hand=True` : la mesure de hauteur et la triangulation de la Session, jamais la vue du
+           dessus ni la largeur) ;
         1. réglée dans la vue du dessus pour cette photo (hôte, `ground_tilt` : "vue du dessus", "vue du dessus (réglée à la
-           main)"), qui contient déjà le roulis par défaut de la campagne : un calage appliqué passe devant le redressement à la main,
-           qui reste alors visuel (11/12/2026) ;
-        0. redressée à la main sur la ligne bleue de la visionneuse pour cette photo (#81, `hand_tilt`, "redressée à la main (ligne
-           bleue)", incertitude HAND_SIGMA) : le choix explicite de l'utilisateur, devant toute source calculée, mais après la vue du dessus ;
-        (le rang 2, verticales tracées à la main, a été retiré le 10/12/2026 ; les rangs gardent leur numéro)
+           main)"), qui contient déjà le roulis par défaut de la campagne ;
         3. calculée d'après les verticales de la photo ("verticales") ;
+        (le rang 2, verticales tracées à la main, a été retiré le 10/12/2026 ; les rangs gardent leur numéro)
         3 bis. tangage lu sur les raccords entre photos par la vue du dessus (hôte, `seam_tilt`, "tangage lu sur les raccords") : lu sur la
            photo elle-même, relatif à la route (pente LiDAR HD ajoutée), roulis de la route et du profil ; avant le LiDAR HD et ce qui suit,
            jamais devant les verticales de la photo ;
@@ -500,12 +502,12 @@ class Calibration:
         7. rien : None (UNCALIBRATED).
         photo_only : seulement ce qui vient de la photo (rangs 3 à 4), sans les sources 1, 3 bis, 5 et 6 de l'hôte (la vue du dessus
         s'appuie sur ce qu'elle ne produit pas elle-même)."""
+        if not photo_only and pic in self.hand_tilt and (hand or pic in self.hand_forced):
+            return self.hand_tilt[pic]  # rang 0 : imposé à tous les calculs, ou demandé (hauteur)
         if not photo_only:
             ground = self.ground_tilt(pic) if self.ground_tilt else None
             if ground:
                 return ground
-            if pic in self.hand_tilt:
-                return self.hand_tilt[pic]
         auto = self.auto_tilt(pic)
         if not photo_only and self.seam_tilt and (auto is None or auto.get("source") != "verticales"):
             auto = self.seam_tilt(pic) or auto  # 3 bis : devant le LiDAR (rang 4), jamais devant les verticales de la photo
@@ -613,18 +615,21 @@ class Calibration:
             self._models = {}
             self._notify()
 
-    def set_hand_tilt(self, pic, up, sigma=HAND_SIGMA):
-        """Verticale vraie de la photo redressée à la main sur la ligne bleue (up : [est, nord, haut] vue de la caméra, comme tilt_entry),
-        ou retirée (up None : retour aux sources calculées). Rang 0 de tilt ; pas enregistrée avec le calage (réglage de la session)."""
+    def set_hand_tilt(self, pic, up, sigma=HAND_SIGMA, forced=False):
+        """Verticale vraie de la photo redressée à la main sur la droite verte de la hauteur (up : [est, nord, haut] vue de la caméra, comme tilt_entry),
+        ou retirée (up None : retour aux sources calculées). forced : imposée à tous les calculs, devant toutes les sources (rang 0 de tilt) ;
+        sinon elle ne sert qu'à la mesure de hauteur (tilt(hand=True)), pas à la vue du dessus ni à la largeur. Pas enregistrée avec le calage (réglage de la session)."""
         if up is None:
+            self.hand_forced.discard(pic)
             if self.hand_tilt.pop(pic, None) is None:
                 return
         else:
-            self.hand_tilt[pic] = tilt_entry(up, sigma, "redressée à la main (ligne bleue)")
+            self.hand_tilt[pic] = tilt_entry(up, sigma, "redressée à la main (droite verte)")
+            (self.hand_forced.add if forced else self.hand_forced.discard)(pic)
         self._notify()
 
-    def untilted(self, pic, yaw, elev):
-        t = self.tilt(pic)
+    def untilted(self, pic, yaw, elev, hand=False):
+        t = self.tilt(pic, hand=hand)
         return untilt(t["up"], yaw, elev) if t else (yaw % 360, elev)
 
     # Hauteur de caméra --------------------------------------------------------
@@ -748,20 +753,20 @@ class Calibration:
         return result
 
     # Application -----------------------------------------------------------
-    def correct(self, pic, sequence, yaw, elev, lon=None, lat=None):
+    def correct(self, pic, sequence, yaw, elev, lon=None, lat=None, hand=False):
         """Direction corrigée (inclinaison de la photo, puis cap de la séquence)."""
-        yaw, elev = self.untilted(pic, yaw, elev)
+        yaw, elev = self.untilted(pic, yaw, elev, hand)
         pose = self.pose(sequence, lon, lat)
         if pose:
             yaw = (yaw + pose["offset"]) % 360
         return yaw, elev
 
-    def uncorrect(self, pic, sequence, yaw, elev, lon=None, lat=None):
+    def uncorrect(self, pic, sequence, yaw, elev, lon=None, lat=None, hand=False):
         """Inverse de correct : direction vue dans la photo (brute) d'une direction vraie."""
         pose = self.pose(sequence, lon, lat)
         if pose:
             yaw = (yaw - pose["offset"]) % 360
-        t = self.tilt(pic)
+        t = self.tilt(pic, hand=hand)
         return untilt(t["up"], yaw, elev, inverse=True) if t else (yaw % 360, elev)
 
     def position(self, sequence, lon, lat):

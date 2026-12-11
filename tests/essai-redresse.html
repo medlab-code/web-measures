@@ -1,12 +1,13 @@
-<!doctype html><meta charset="utf-8"><title>Essai : redresser la verticale de l'image (ligne bleue)</title>
+<!doctype html><meta charset="utf-8"><title>Essai : redresser la verticale de l'image (droite verte)</title>
 <!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-<!-- Ticket #81, étape 5 : redresser l'image en glissant sur la ligne bleue (src/redresse.js). Photo 844afd34 (poteau sur un îlot, pied à
-     [yaw -0,3461, pitch -0,2173] dans le repère de la photo). Contrôles : poignée active en hauteur ; glisser de 250 px = +2,5° (sens des
+<!-- Ticket #81, étape 5 : redresser l'image en glissant sur la droite verte (src/redresse.js, API turnStart / turnMove / turnEnd pilotée ici sans triangulation ; le vrai glisser sur la droite est dans essai-rtk). Photo 844afd34 (poteau sur un îlot, pied à
+     [yaw -0,3461, pitch -0,2173] dans le repère de la photo). Contrôles : photo prête ; fiche cachée sans droite verte ; glisser de 250 px = +2,5° (sens des
      aiguilles d'une montre) ; une croix posée sur le pied y reste à l'écran (trois lectures indépendantes : sphère de PSV, traits, dataHelper) ;
-     un clic sur ce point de l'écran rend les mêmes yaw / pitch de la photo ; aucun clic de mesure pendant le glisser ; double clic : zéro ;
-     mode « calcul » : source « redressée à la main (ligne bleue) » dans le calage, retirée par « Rétablir l'image » ; retour sur la photo :
-     rotation reposée (affichage). Lancer : tools/essais.sh essai-redresse. -->
+     un clic sur ce point de l'écran rend les mêmes yaw / pitch de la photo ; reset (double clic) : zéro ;
+     case « Forcer le calage manuel vertical » (grisée image droite) : cochée, source « redressée à la main (droite verte) » dans le calage
+     (imposée) ; décochée, la main ne sert qu'à la mesure de hauteur (calage lu avec hand, inchangé sans) ; retirée par « Rétablir l'image » ; retour sur la
+     photo : rotation reposée, case décochée. Lancer : tools/essais.sh essai-redresse. -->
 <script>try { localStorage.clear(); indexedDB.deleteDatabase("web-measures"); } catch {}</script>
 <iframe id="f" src="../index.html" style="width:1400px;height:900px"></iframe>
 <script src="commun.js"></script>
@@ -24,16 +25,15 @@ const FOOT = { yaw: -0.3461, pitch: -0.2173 };
     w.mesures.openPhoto(feature);
     await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === PHOTO, 60000, "photo");
     await until(() => JSON.parse(app.state()).quality.includes("vérifiée"), 90000, "position vérifiée");
-    const psv = w.mesures.psv, helper = psv.dataHelper, axe = doc.querySelector("#axe-vue");
+    const psv = w.mesures.psv, helper = psv.dataHelper;
     const state = () => JSON.parse(app.state());
-    expect("poignée absente avant la mesure", !axe.classList.contains("redressable") && axe.hidden);
+    expect("fiche absente avant la mesure (pas de droite verte)", doc.querySelector("#redresse-fiche").hidden);
 
     doc.querySelector("#hauteur-visionneuse").click();
     await until(() => state().active, 30000, "hauteur active");
-    await expectSoon("ligne bleue : poignée active en hauteur", () => !axe.hidden && axe.classList.contains("redressable"));
-    expect("fiche : réglage Redressement montré, « Rétablir l'image » grisé", !doc.querySelector("#redresse-fiche").hidden && doc.querySelector("#redresse-retablir").disabled);
-    expect("par défaut : à l'affichage seulement", redresse.mode === "affichage" && doc.querySelector("input[name=redressement][value=affichage]").checked);
-    expect("zone de saisie d'environ 10 px", Math.abs(axe.getBoundingClientRect().width - 10) < 0.5, String(axe.getBoundingClientRect().width));
+    await expectSoon("photo prête au redressement", () => redresse.ready());
+    expect("fiche : « Rétablir l'image » grisé", doc.querySelector("#redresse-retablir").disabled);
+    expect("par défaut : case décochée et grisée (image droite)", redresse.mode === "calcul" && !doc.querySelector("#redresse-forcer").checked && doc.querySelector("#redresse-forcer").disabled);
 
     // Vue sur le pied du poteau, croix (ligne très courte) posée dessus dans le repère de la photo
     psv.rotate({ yaw: FOOT.yaw, pitch: FOOT.pitch + 0.15 });
@@ -55,23 +55,19 @@ const FOOT = { yaw: -0.3461, pitch: -0.2173 };
     expect("pied visible dans la vue", before.x > 0 && before.y > 0 && before.x < 1000);
 
     // Glisser de 250 px à droite : +2,5°
-    let clicks = 0;
-    psv.addEventListener("click", () => clicks++);
-    const statusBefore = app.status();
-    const pointer = (type, x, extra = {}) => axe.dispatchEvent(new w.PointerEvent(type, { pointerId: 7, pointerType: "mouse", isPrimary: true, button: 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: 300, bubbles: true, cancelable: true, ...extra }));
-    const boxA = axe.getBoundingClientRect(), x0 = boxA.left + boxA.width / 2;
-    pointer("pointerenter", x0, { buttons: 0 });
-    expect("survol : bulle « Glisser : redresser la verticale »", /Glisser : redresser/.test(doc.querySelector("#redresse-bulle")?.textContent || ""));
-    pointer("pointerdown", x0);
-    for (let k = 1; k <= 5; k++) pointer("pointermove", x0 + 50 * k);
+    const yaw = () => psv.getPosition().yaw;  // axe : horizontale au cap de la vue (repère de l'écran)
+    const X0 = 500;
+    const turn = (dx) => { redresse.turnStart({ x: X0, yaw: yaw() }); redresse.turnMove(X0 + dx); redresse.turnEnd(); };
+    redresse.turnStart({ x: X0, yaw: yaw() });
+    let text = "";
+    for (let k = 1; k <= 5; k++) text = redresse.turnMove(X0 + 50 * k);
     near("rotation de l'image : +2,5°", redresse.angle, 2.5, 0.001);
-    expect("bulle du glisser : ↻ +2,5° · sens des aiguilles d'une montre", /↻ \+2,5° · sens des aiguilles d'une montre/.test(doc.querySelector("#redresse-bulle").textContent), doc.querySelector("#redresse-bulle").textContent);
-    pointer("pointerup", x0 + 250);
-    axe.dispatchEvent(new w.MouseEvent("click", { clientX: x0 + 250, clientY: 300, bubbles: true, cancelable: true }));
+    expect("bulle du glisser : ↻ +2,5° · sens des aiguilles d'une montre", /↻ \+2,5° · sens des aiguilles d'une montre/.test(text), text);
+    redresse.turnEnd();
     await Essai.sleep(300);
-    expect("aucun clic de visionneuse ni de mesure pendant le glisser", clicks === 0 && app.status() === statusBefore && app.points.length === 0, `${clicks} ${app.status()}`);
-    expect("fiche : « Rotation de l'image : +2,5° (à l'affichage) »", /Rotation de l'image : \+2,5° \(à l'affichage\)/.test(doc.querySelector("#redresse-lecture").textContent), doc.querySelector("#redresse-lecture").textContent);
+    expect("lecture : « Rotation de l'image : +2,5° (mesure de hauteur seulement) »", /Rotation de l'image : \+2,5° \(mesure de hauteur seulement\)/.test(doc.querySelector("#redresse-lecture").textContent), doc.querySelector("#redresse-lecture").textContent);
     expect("« Rétablir l'image » dégrisé", !doc.querySelector("#redresse-retablir").disabled);
+    expect("case « Forcer… » dégrisée image tournée", !doc.querySelector("#redresse-forcer").disabled);
     const euler = psv.renderer.meshContainer.rotation, turnDeg = Math.hypot(euler.x, euler.y, euler.z) * 180 / Math.PI;
     near("la sphère de PSV a tourné de 2,5°", turnDeg, 2.5, 0.01);
 
@@ -97,43 +93,53 @@ const FOOT = { yaw: -0.3461, pitch: -0.2173 };
     expect("sens des aiguilles d'une montre : un point au-dessus du centre passe à droite", px(upTop).x > topBefore.x + 2, JSON.stringify([topBefore, px(upTop)]));
 
     // Double clic : retour à zéro
-    axe.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    redresse.reset();  // double clic sur la droite verte
     await expectSoon("double clic : rotation remise à zéro", () => redresse.angle === 0 && psv.renderer.meshContainer.rotation.x === 0 && psv.renderer.meshContainer.rotation.y === 0 && psv.renderer.meshContainer.rotation.z === 0);
     const t2 = texel(), after = px(FOOT), cross2 = projected(vectorOf());
     expect("à zéro : le pied est revenu où il était", Math.hypot(after.x - before.x, after.y - before.y) <= 1 && Math.hypot(cross2.x - before.x, cross2.y - before.y) <= 1 && Math.hypot(t2.x - before.x, t2.y - before.y) <= 1);
     expect("« Rétablir l'image » regrisé", doc.querySelector("#redresse-retablir").disabled);
+    expect("case « Forcer… » regrisée image droite", doc.querySelector("#redresse-forcer").disabled);
 
-    // Mode calcul : la rotation devient la verticale du calage
-    doc.querySelector("input[name=redressement][value=calcul]").click();
-    expect("mode calcul : gardé dans le stockage local", w.localStorage.getItem("web-measures/redressement") === "calcul" || [...Object.keys(w.localStorage)].some((k) => /redressement/.test(k) && w.localStorage.getItem(k) === "calcul"), JSON.stringify(Object.keys(w.localStorage)));
-    const sourceOf = () => JSON.parse(app.calibration.tilt(PHOTO) ? JSON.stringify(app.calibration.tilt(PHOTO).toJs({ dict_converter: Object.fromEntries })) : "null");
+    // Case décochée : la rotation est donnée au calage, pour la mesure de hauteur seulement (hand) ; sans hand, le calage reste celui d'avant
+    const read = (hand) => { const t = app.calibration.tilt(PHOTO, false, hand); return JSON.parse(t ? JSON.stringify(t.toJs({ dict_converter: Object.fromEntries })) : "null"); };
+    const sourceOf = () => read(false);
+    const handOf = () => read(true);
     const tiltBefore = sourceOf();
-    pointer("pointerdown", x0);
-    pointer("pointermove", x0 + 200);  // +2,0° autour de l'axe de la vue
-    pointer("pointerup", x0 + 200);
-    await expectSoon("calcul : source « redressée à la main (ligne bleue) » au calage", () => sourceOf()?.source === "redressée à la main (ligne bleue)", JSON.stringify(sourceOf()));
+    turn(200);  // +2,0° autour de l'axe de la vue
+    await expectSoon("décochée : la main sert à la hauteur seulement (calage d'avant : " + (tiltBefore ? "oui" : "non") + ")",
+      () => handOf()?.source === "redressée à la main (droite verte)" && JSON.stringify(sourceOf()) === JSON.stringify(tiltBefore), JSON.stringify([sourceOf(), handOf(), tiltBefore]));
+    // Case cochée : la verticale du calage passe devant toutes les sources
+    const forcer = doc.querySelector("#redresse-forcer");
+    forcer.click();
+    expect("cochée : mode force gardé dans le stockage local", [...Object.keys(w.localStorage)].some((k) => /redressement/.test(k) && w.localStorage.getItem(k) === "force"), JSON.stringify(Object.keys(w.localStorage)));
+    await expectSoon("force : source « redressée à la main (droite verte) » au calage", () => sourceOf()?.source === "redressée à la main (droite verte)", JSON.stringify(sourceOf()));
     const hand = sourceOf();
     near("calcul : la verticale du calage est penchée de 2,0°", hand.tilt, 2.0, 0.01);
     near("calcul : incertitude 0,3°", hand.sigma, 0.3, 1e-9);
-    expect("calcul : fiche « appliquée aux calculs »", /\+2,0° \(appliquée aux calculs, sauf photo calée dans la vue du dessus\)/.test(doc.querySelector("#redresse-lecture").textContent), doc.querySelector("#redresse-lecture").textContent);
+    expect("force : fiche « imposée à tous les calculs »", /\+2,0° \(imposée à tous les calculs\)/.test(doc.querySelector("#redresse-lecture").textContent), doc.querySelector("#redresse-lecture").textContent);
     // Le clic ramené par le calage ressemble à celui de l'écran : la direction vraie de Python est celle de l'écran
     const eulerCalc = psv.renderer.meshContainer.rotation;
     near("calcul : l'image affichée est redressée de la même rotation", Math.hypot(eulerCalc.x, eulerCalc.y, eulerCalc.z) * 180 / Math.PI, 2.0, 0.01);
+    // Décochée : la main ne sert qu'à la hauteur ; le calage lu sans hand reste celui d'avant
+    forcer.click();
+    await expectSoon("calcul : la main sert à la hauteur seulement (calage d'avant : " + (tiltBefore ? "oui" : "non") + ")",
+      () => handOf()?.source === "redressée à la main (droite verte)" && JSON.stringify(sourceOf()) === JSON.stringify(tiltBefore), JSON.stringify([sourceOf(), handOf(), tiltBefore]));
+    forcer.click();
+    await expectSoon("force : de nouveau imposée", () => sourceOf()?.source === "redressée à la main (droite verte)", JSON.stringify(sourceOf()));
     doc.querySelector("#redresse-retablir").click();
-    await expectSoon("« Rétablir l'image » : source du calage retirée, image remise", () => sourceOf()?.source !== "redressée à la main (ligne bleue)" && redresse.angle === 0, JSON.stringify(sourceOf()));
+    await expectSoon("« Rétablir l'image » : source du calage retirée, image remise", () => sourceOf()?.source !== "redressée à la main (droite verte)" && redresse.angle === 0, JSON.stringify(sourceOf()));
     expect("calage revenu à ce qu'il était", JSON.stringify(sourceOf()) === JSON.stringify(tiltBefore), JSON.stringify([sourceOf(), tiltBefore]));
 
-    // Retour sur la photo (après la triangulation) : la rotation de l'affichage est reposée, celle d'une photo jamais tournée reste à zéro
-    doc.querySelector("input[name=redressement][value=affichage]").click();
-    pointer("pointerdown", x0);
-    pointer("pointermove", x0 + 150);  // +1,5°
-    pointer("pointerup", x0 + 150);
-    near("affichage : image tournée de 1,5°", redresse.angle, 1.5, 0.01);
+    // Retour sur la photo (après la triangulation), case décochée : la rotation est reposée, celle d'une photo jamais tournée reste à zéro
+    turn(150);  // +1,5°
+    if (forcer.checked) forcer.click();  // la case reste cochée (mémorisée) image droite : dégrisée par la rotation
+    expect("case décochée, mode calcul", redresse.mode === "calcul" && !forcer.checked);
+    near("décochée : image tournée de 1,5°", redresse.angle, 1.5, 0.01);
     redresse.onPicture("00000000-0000-0000-0000-000000000000");  // autre photo (identifiant fictif)
     expect("autre photo : pas de rotation", redresse.angle === 0, String(redresse.angle));
     redresse.onPicture(PHOTO);
     near("retour sur la photo : rotation reposée", redresse.angle, 1.5, 0.01);
-    expect("affichage : le calage n'a pas changé", JSON.stringify(sourceOf()) === JSON.stringify(tiltBefore), JSON.stringify([sourceOf(), tiltBefore]));
+    expect("retour : la main sert à la hauteur seulement, calage lu sans hand inchangé", handOf()?.source === "redressée à la main (droite verte)" && JSON.stringify(sourceOf()) === JSON.stringify(tiltBefore), JSON.stringify([sourceOf(), handOf(), tiltBefore]));
   } catch (e) { fail("exception : " + e + "\n" + (e.stack || "")); }
   await fin();
 })();

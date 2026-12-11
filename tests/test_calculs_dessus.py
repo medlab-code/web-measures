@@ -26,7 +26,7 @@ class VueDessus(unittest.TestCase):
             auto: ClassVar[dict] = {}
             position = staticmethod(lambda *a: None)
             pose = staticmethod(lambda *a: {"offset": 1.5})
-            tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, 0.1, 0.99), "sigma": 0.2})
+            tilt = staticmethod(lambda pic, photo_only=False, hand=False: {"up": (0.0, 0.1, 0.99), "sigma": 0.2})
             camera = staticmethod(lambda seq: None)
             @classmethod
             def set_bridge_photo(cls, pic, on):
@@ -282,13 +282,13 @@ class VueDessus(unittest.TestCase):
             web_tilt.host.decode_band, web_tilt.autotilt.segments, web_tilt.autotilt.fit = saved
         self.assertEqual((res["reason"], res["loose"]["sigma"]), (web_tilt.FEW_EDGES, 0.42))
         a = self.app_on(360)
-        a.calibration.tilt = staticmethod(lambda pic, photo_only=False: None)
+        a.calibration.tilt = staticmethod(lambda pic, photo_only=False, hand=False: None)
         a.pose.birdeye_loose = {"p": res["loose"]}
         pose = json.loads(a.birdeye_pose())
         self.assertEqual((pose["up"], pose["sigma"]), ([0.0, -0.052, 0.9986], 0.42))
-        a.calibration.tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, -0.016, 0.9999), "sigma": 0.5})  # relais par le terrain
+        a.calibration.tilt = staticmethod(lambda pic, photo_only=False, hand=False: {"up": (0.0, -0.016, 0.9999), "sigma": 0.5})  # relais par le terrain
         self.assertEqual(json.loads(a.birdeye_pose())["sigma"], 0.42)
-        a.calibration.tilt = staticmethod(lambda pic, photo_only=False: {"up": (0.0, 0.0, 1.0), "sigma": 0.2})  # calage plus sûr : gardé
+        a.calibration.tilt = staticmethod(lambda pic, photo_only=False, hand=False: {"up": (0.0, 0.0, 1.0), "sigma": 0.2})  # calage plus sûr : gardé
         self.assertEqual(json.loads(a.birdeye_pose())["sigma"], 0.2)
 
     def test_voisine_sans_inclinaison(self):

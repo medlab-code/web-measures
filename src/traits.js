@@ -48,8 +48,9 @@ const Traits = (() => {
   const BLACK = [0, 0, 0, 0.7], WHITE = [1, 1, 1, 0.85];
   const MAX_IMAGES = 300;
   let psv = null, canvas = null, gl = null, flat = null, textured = null, lastRatio = 0, labelCtx = null;
-  let lines = [], crosses = [], labels = [], slide = null, rects = [];
-  let extra = { lines: [], crosses: [], ticks: [], labels: [] };  // seconde couche (setExtra), indépendante des mesures
+  let lines = [], crosses = [], labels = [], rects = [];
+  let extra = { lines: [], crosses: [], ticks: [], labels: [] };  // secondes couches (setExtra), réunies, indépendantes des mesures
+  const layers = new Map();  // nom de couche (« largeur » par défaut ; « hauteur ») -> { lines, crosses, ticks, labels } : chacun écrit sa couche sans effacer celle de l'autre
   const images = new Map();  // texte et style d'une étiquette -> { texture, w, h, pw, ph } (px)
   const enabledAttribs = new Set();
   const quadBuf = new Float32Array(24);
@@ -136,7 +137,7 @@ const Traits = (() => {
     if (!psv) return;
     for (const line of [...lines, ...extra.lines]) line.vectors = line.points.map(vector);
     for (const list of [crosses, labels, extra.crosses, extra.ticks, extra.labels]) for (const item of list) item.vector = vector(item.at);
-    if (slide) slide.vector = vector(slide.at);
+    for (const tick of extra.ticks) if (tick.across) tick.acrossVector = vector(tick.across);
     psv.needsUpdate();
   }
 
@@ -157,35 +158,30 @@ const Traits = (() => {
   }
 
   /**
-   * Seconde couche, que les mesures (set) n'écrasent pas : « Largeur dans la visionneuse » (src/largeur.js). Mêmes formes que set :
+   * Secondes couches, que les mesures (set) n'écrasent pas : « Largeur dans la visionneuse » (src/largeur.js, couche « largeur » par défaut) et
+   * le curseur de la hauteur (src/hauteur-curseur.js, couche « hauteur » : name en second argument ; sans effet sur l'autre couche). Mêmes formes que set :
    * lines [{points, color, width}], crosses [{at, color}], labels [{at, type, place, text, lift (px : étiquette
    * remontée ; flip : si elle sortirait de la vue, elle passe de l'autre côté du point (place inversée), à flipLift px (signé comme lift, par défaut -lift))}] ; ticks : petits traits verticaux d'écran, de longueur constante en px, centrés sur le point
-   * [{at, color, width (px), length (px), edge (couleur du liseré, facultatif : sans lui, pas de liseré), up (facultatif : seule la moitié haute, length / 2 au-dessus du point), dot (facultatif : rayon en px d'un point blanc posé sur le point, dessiné après tous les traits)}] ; une ligne peut avoir alpha (0 à 1) et
+   * [{at, color, width (px), length (px), edge (couleur du liseré, facultatif : sans lui, pas de liseré), up (facultatif : seule la moitié haute, length / 2 au-dessus du point), dot (facultatif : rayon en px d'un point blanc posé sur le point, dessiné après tous les traits), across (facultatif : [yaw, pitch] d'un second point ; le trait est alors horizontal à l'écran par rapport à la droite point -> across, c'est-à-dire perpendiculaire à elle, centré sur le point, quel que soit son sens à l'écran)}] ; une ligne peut avoir alpha (0 à 1) et
    * dash [trait, blanc] (tirets fixes). Dans les captures (largeur dans la visionneuse comprise). Sans argument : couche vidée. Prévient la page
    * (événement « annotations-changed » sur document) : le bouton « Avec annotations » se recalcule.
    */
-  function setExtra(layer = {}) {
+  function setExtra(layer = {}, name = "largeur") {
     if (!psv) return;
-    extra = {
+    layers.set(name, {
       lines: (layer.lines || []).map((line) => ({ ...line, extra: true, rgba: rgba(line.color, line.alpha ?? 1), vectors: line.points.map(vector) })),
       crosses: (layer.crosses || []).map((c) => ({ ...c, vector: vector(c.at) })),
-      ticks: (layer.ticks || []).map((c) => ({ ...c, vector: vector(c.at) })),
+      ticks: (layer.ticks || []).map((c) => ({ ...c, vector: vector(c.at), acrossVector: c.across ? vector(c.across) : null })),
       labels: (layer.labels || []).map((l) => ({ ...l, vector: vector(l.at) })),
-    };
+    });
+    extra = { lines: [], crosses: [], ticks: [], labels: [] };
+    for (const part of layers.values()) for (const key of Object.keys(extra)) extra[key].push(...part[key]);
     psv.needsUpdate();
     document.dispatchEvent(new Event("annotations-changed"));
   }
 
   /** Quelque chose dans la seconde couche (droite et étiquette de la largeur dans la visionneuse) : une capture annotée a de quoi montrer. */
   const hasExtra = () => Boolean(extra.lines.length || extra.crosses.length || extra.labels.length);
-
-  /** Réticule tenu sous le pointeur (largeur : sur la droite de mesure ; hauteur : trait jaune en travers de l'axe,
-   * angle en degrés à l'écran) : { at: [yaw, pitch], color, angle (ou null) }, ou null pour le retirer. */
-  function setSlide(value) {
-    if (!psv) return;
-    slide = value ? { ...value, vector: vector(value.at) } : null;
-    psv.needsUpdate();
-  }
 
   /** Segment (a, b) en px coupé au cadre élargi [lo, hi] (Liang-Barsky) : [t0, t1] gardés, ou null. */
   function clip(ax, ay, bx, by, lo, hiX, hiY) {
@@ -319,7 +315,7 @@ const Traits = (() => {
         r = { ...start, top: start.top + shift, bottom: start.bottom + shift };
       }
       if (shift > 0) {  // renvoi : trait blanc de la croix à l'étiquette écartée
-        const x = label.place === "cote" ? s[0] + 6 : s[0], y0 = label.place === "cote" ? s[1] : s[1] + 10;
+        const x = label.place === "cote" ? s[0] + (label.gap ?? 10) - 4 : s[0], y0 = label.place === "cote" ? s[1] : s[1] + 10;
         segment(out, x, y0, x, y0 + shift, 1.5, WHITE);
       }
       put(label, r, tex.texture);
@@ -327,9 +323,10 @@ const Traits = (() => {
     return quads;
   }
 
-  /** Rectangle {left, top, right, bottom} (px) de l'étiquette de taille w × h placée à (x, y) selon sa place. */
+  /** Rectangle {left, top, right, bottom} (px) de l'étiquette de taille w × h placée à (x, y) selon sa place ; label.gap (px, facultatif) :
+   * écart au point, à la place de l'écart par défaut (étiquette de la hauteur décollée des curseurs de la droite verte). */
   function box(label, x, y, w, h) {
-    const d = label.type === "mesure" ? (label.place === "cote" ? 9 : 7) : 10;
+    const d = label.gap ?? (label.type === "mesure" ? (label.place === "cote" ? 9 : 7) : 10);
     const [left, top] = {
       dessus: [x - w / 2, y - d - h], cote: [x + d, y - h / 2], dessous: [x - w / 2, y + d],
       left: [x - d - w, y - h / 2], right: [x + d, y - h / 2], above: [x - w / 2, y - d - h], below: [x - w / 2, y + d],
@@ -353,13 +350,13 @@ const Traits = (() => {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     rects = [];
-    const drawnLines = (capture ? lines.filter((l) => !l.couche) : lines).concat(extra.lines), reticle = capture ? null : slide;
+    const drawnLines = (capture ? lines.filter((l) => !l.couche) : lines).concat(extra.lines);
     const drawnCrosses = crosses.concat(extra.crosses), ticks = extra.ticks;
     // Visionneuse à la petite place (carte en grand) : étiquettes des mesures omises, mais celle de la largeur en cours (extra) reste visible (ticket #87 ; captures : toutes).
     const small = document.body.classList.contains("carte-en-grand");
     const drawnLabels = capture || !small ? labels.concat(extra.labels) : extra.labels;
     if (!width || !height || !canvas.width || !canvas.height
-      || !(drawnLines.length || drawnCrosses.length || ticks.length || drawnLabels.length || reticle)) return;
+      || !(drawnLines.length || drawnCrosses.length || ticks.length || drawnLabels.length)) return;
     const camera = psv.renderer.camera;
     const m = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements;
     const view = (v) => [m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
@@ -372,7 +369,7 @@ const Traits = (() => {
       const s = screen(c);
       return s[0] < -MARGIN * 5 || s[0] > width + MARGIN * 5 || s[1] < -MARGIN * 5 || s[1] > height + MARGIN * 5 ? null : s;
     };
-    const out = [], top = [];
+    const out = [];
 
     for (const line of drawnLines) {
       const half = line.width / 2, [on, off] = line.dash || [0, 0];
@@ -418,6 +415,16 @@ const Traits = (() => {
     for (const c of ticks) {  // poignées : trait vertical d'écran, avec un liseré si edge est donné
       const s = at(c.vector);
       if (!s) continue;
+      const t = c.acrossVector ? at(c.acrossVector) : null;
+      if (t) {  // across : trait perpendiculaire à la droite point -> across, à l'écran, centré sur le point
+        const dx = t[0] - s[0], dy = t[1] - s[1], n = Math.hypot(dx, dy);
+        if (n > 1e-6) {
+          const px = -dy / n * c.length / 2, py = dx / n * c.length / 2;
+          if (c.edge) segment(out, s[0] - px, s[1] - py, s[0] + px, s[1] + py, c.width + 3, rgba(c.edge));
+          segment(out, s[0] - px, s[1] - py, s[0] + px, s[1] + py, c.width, rgba(c.color));
+        }
+        continue;
+      }
       // up : seule la moitié haute (length / 2 au-dessus du point, le trait s'arrête au point) ; sinon centré sur le point
       const top = s[1] - c.length / 2, bottom = c.up ? s[1] - c.width / 2 : s[1] + c.length / 2;
       if (c.edge) segment(out, s[0], top, s[0], bottom, c.width + 3, rgba(c.edge));  // liseré seulement si demandé
@@ -430,24 +437,6 @@ const Traits = (() => {
     }
 
     const quads = placeLabels(at, out, drawnLabels, width / canvas.width, height / canvas.height);  // étiquettes : [étiquette, rectangle, texture]
-
-    // Réticule glissant, au-dessus de tout
-    if (reticle) {
-      const s = at(slide.vector);
-      if (s) {
-        const [x, y] = s;
-        if (slide.angle != null) {  // hauteur : trait jaune de 198 px en travers de l'axe
-          const a = slide.angle * Math.PI / 180, dx = Math.cos(a) * 99, dy = Math.sin(a) * 99;
-          segment(top, x - dx, y - dy, x + dx, y + dy, 4, [0, 0, 0, 0.5]);
-          segment(top, x - dx, y - dy, x + dx, y + dy, 2, rgba("#ffeb00"));
-        }
-        circle(top, x, y, 15, 2.5, rgba(slide.color));
-        const arm = rgba("#ff8a80");
-        segment(top, x, y - 14.5, x, y - 3.5, 1.5, arm); segment(top, x, y + 3.5, x, y + 14.5, 1.5, arm);
-        segment(top, x - 14.5, y, x - 3.5, y, 1.5, arm); segment(top, x + 3.5, y, x + 14.5, y, 1.5, arm);
-        circle(top, x, y, 0.5, 1, [1, 1, 1, 1]);
-      }
-    }
 
     if (out.length) {
       use(flat, new Float32Array(out), width, height);
@@ -473,10 +462,6 @@ const Traits = (() => {
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
     }
-    if (top.length) {
-      use(flat, new Float32Array(top), width, height);
-      gl.drawArrays(gl.TRIANGLES, 0, top.length / FLOATS);
-    }
     while (images.size > MAX_IMAGES) {  // textes d'anciennes photos (les moins récents, supprimés après le dessin)
       const [oldestKey, oldest] = images.entries().next().value;
       gl.deleteTexture(oldest.texture);
@@ -493,9 +478,9 @@ const Traits = (() => {
     return canvas;
   }
 
-  /** Repères demandés, à l'écran ou non (essais) : { crosses, labels (texte, nom du point compris), slide }. */
+  /** Repères demandés, à l'écran ou non (essais) : { crosses, labels (texte, nom du point compris) }. */
   // extra : seconde couche (setExtra), lue par les essais (redressement de l'image, largeur)
-  const items = () => ({ crosses, labels: labels.map((l) => ({ ...l, text: `${l.chip || ""}${l.text}` })), slide, extra: { lines: extra.lines, labels: extra.labels } });
+  const items = () => ({ crosses, labels: labels.map((l) => ({ ...l, text: `${l.chip || ""}${l.text}` })), extra: { lines: extra.lines, labels: extra.labels } });
 
   /** Étiquettes des mesures à l'écran (coordonnées de la fenêtre) : les étiquettes HTML de la couche les évitent. */
   function labelRects() {
@@ -504,7 +489,7 @@ const Traits = (() => {
     return rects.map((r) => ({ left: r.left + b.left, right: r.right + b.left, top: r.top + b.top, bottom: r.bottom + b.top }));
   }
 
-  return { attach, set, setExtra, hasExtra, setSlide, setFrame, snapshot, items, labelRects };
+  return { attach, set, setExtra, hasExtra, setFrame, snapshot, items, labelRects };
 })();
 
 export { Traits };

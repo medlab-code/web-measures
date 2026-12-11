@@ -21,6 +21,8 @@ import { Lieu } from "./lieu.js";
 import { Mesure } from "./mesure.js";
 import { Redresse } from "./redresse.js";
 import { Largeur } from "./largeur.js";
+import { HauteurCurseur } from "./hauteur-curseur.js";
+import { Loupe } from "./loupe.js";
 import { Nuage } from "./nuage.js";
 import { Objets } from "./objets.js";
 import { Parcours } from "./parcours.js";
@@ -86,8 +88,6 @@ import { pourUtilisateur } from "./erreurs.js";
     objectCurrent: null,  // n° de l'objet suivi
     addingObject: false,
     overlaySaving: Promise.resolve(true),
-    slideKind: null,  // réticule affiché : "hauteur" (trait jaune en travers), ou null
-    heightAxis: null,  // hauteur : [pied, sommet] de la 1re hauteur depuis A (App.height_axis), ou null
     crossAt: [],  // croix sélectionnables (drawViewerMarks) : [[cap, élévation]]
     aiming: false,
     pointReady: false,  // visées qui donnent un point (bouton « Valider le point triangulé »)
@@ -555,8 +555,10 @@ import { pourUtilisateur } from "./erreurs.js";
   // « Largeur dans la visionneuse » (expérimental) : droite au sol devant le véhicule, poignées à glisser : src/largeur.js
   const largeur = Largeur.init({ etat, map, get notice() { return notice; }, get refresh() { return refresh; }, get setStatus() { return setStatus; } });
 
-  // Image redressée en glissant sur la ligne bleue (#81) : src/redresse.js
+  // Image redressée en glissant sur la droite verte de la hauteur (#81) : src/redresse.js
   const redresse = Redresse.init({ etat, store });
+  // Mesure de hauteur : droite verte, curseurs du pied (fixe) et du sommet (glissé, molette, loupe) : src/hauteur-curseur.js
+  const hauteurCurseur = HauteurCurseur.init({ etat, redresse });
 
   /** Producteur de la photo (fiche STAC), ou "". */
   function photoProducer(feature) {
@@ -1011,8 +1013,6 @@ import { pourUtilisateur } from "./erreurs.js";
       showCalibrationExport();
     }
     drawViewerMarks(JSON.parse(etat.app.viewer_marks()));
-    etat.heightAxis = JSON.parse(etat.app.height_axis());
-    if (!etat.heightAxis && etat.slideKind === "hauteur") slideOnGuide(null);
     Carte.showMeasures(map, etat.app.map_geojson());
     Carte.showHandles(map, etat.app.handles(), (index, lon, lat) => refresh(etat.app.move_handle(index, lon, lat)));
     frame(etat.app.focus());
@@ -1059,7 +1059,7 @@ import { pourUtilisateur } from "./erreurs.js";
   Bus.on("refresh", (state) => refresh(state));
 
   const hub = createHub({
-    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, largeur, redresse,
+    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, largeur, redresse, hauteurCurseur,
     showOverViewer, askFiche, saveAs, download, exportName,
     photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
     showPlace, passesFilter, filterActive, currentFilter, remindZoom, lookAtHeading,
@@ -1086,7 +1086,7 @@ import { pourUtilisateur } from "./erreurs.js";
   const { restoreOverlay, importOverlay, fileStore } = hub.provide(Objets.init(hub));
 
   // Visionneuse (cap, champ, chargement des photos, flèches, clics) : src/visionneuse.js
-  const { slideOnGuide, viewFov } = hub.provide(Visionneuse.init(hub));
+  const { viewFov } = hub.provide(Visionneuse.init(hub));
 
   // Lecture de la séquence : src/parcours.js
   const { playing } = hub.provide(Parcours.init(hub.extend({
@@ -1400,7 +1400,7 @@ import { pourUtilisateur } from "./erreurs.js";
 
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
-    Attente, Bus, Calage, Calcul, Carte, Redresse, redresse, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Largeur, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+    Attente, Bus, Calage, Calcul, Carte, Redresse, redresse, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Largeur, Loupe, HauteurCurseur, hauteurCurseur, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
   // Interface initialisée (écouteurs posés) : la pastille « Démarrage » disparaît dès que la carte est chargée
   // Le style de départ de la carte est inclus dans le code (baseStyle) : « load » arrive même si des tuiles échouent.

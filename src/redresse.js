@@ -1,9 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Cédric COCHART
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Redresser la verticale de l'image en glissant sur la ligne bleue de la visionneuse (#81). Mesure de hauteur et relevé, là où
-// #axe-vue est montré (src/mesure.js, applyMeasureUi) : la ligne devient une poignée (zone de saisie de 10 px, curseur à flèches en
-// cercle, bulle) ; bouton gauche maintenu, glisser à droite tourne l'image dans le sens des aiguilles d'une montre, à gauche dans
-// l'autre sens (0,1° pour 10 px) ; double clic sur la ligne ou « Rétablir l'image » : retour à zéro.
+// Redresser la verticale de l'image en glissant sur la droite verte de la mesure de hauteur (#81). Seule la hauteur redresse : en
+// relevé, plus de redressement à la main. La poignée est la droite verte (src/hauteur-curseur.js) : c'est elle qui détecte le survol et
+// le glisser et appelle ici turnStart / turnMove / turnEnd (curseur à flèches en cercle, bulle) ; bouton gauche maintenu, glisser à
+// droite tourne l'image dans le sens des aiguilles d'une montre, à gauche dans l'autre sens (0,1° pour 10 px) ; double clic sur la
+// droite ou « Rétablir l'image » : retour à zéro. La droite reste fixe à l'écran pendant le glisser (c'est HauteurCurseur qui la fige) :
+// l'image tourne jusqu'à ce que l'objet s'aligne dessus ; au relâchement la verticale enregistrée est la direction de la droite TELLE QU'ELLE EST
+// FIGÉE À L'ÉCRAN (pas la verticale de l'écran : la photo peut avoir déjà un calage, la droite garde l'inclinaison où l'utilisateur l'a figée) et
+// l'image n'est plus recalée : rien ne bouge au relâchement.
 //
 // Mécanisme : option sphereCorrection de Photo Sphere Viewer (la sphère entière tourne autour du centre de la vue). Lu dans la
 // bibliothèque (@panoramax/web-viewer 5.3.1, PSV 5.15.1) :
@@ -17,19 +21,20 @@
 // - les clics (dispatchEvent de src/visionneuse.js appelle convertClick) ;
 // - les traits, croix et étiquettes (src/traits.js : setFrame).
 //
-// Deux modes (réglage « Redressement », gardé dans le stockage local) :
-// - « affichage » (par défaut) : seule l'image tourne, les calculs ne voient aucune différence (même yaw / pitch pour un même point de
-//   la photo) ;
-// - « calcul » : la même rotation devient la verticale vraie de la photo dans le calage Python (Calibration.set_hand_tilt, source
-//   « redressée à la main (ligne bleue) », rang 0 de Calibration.tilt) ; l'image affichée reste redressée. Une photo calée dans la vue
-//   du dessus garde ce calage pour les calculs (rang 1, devant) : la rotation n'y est que visuelle.
-// Dans les deux modes, la rotation est gardée par photo et reposée au retour sur la photo (après la triangulation, par exemple).
+// Un seul réglage, la case « Forcer le calage manuel vertical » (gardée dans le stockage local), deux états :
+// - décochée (par défaut, mode « calcul ») : la rotation devient la verticale vraie de la photo dans le calage Python
+//   (Calibration.set_hand_tilt, source « redressée à la main (droite verte) »), devant toutes les sources mais pour la seule mesure de
+//   hauteur (clics, visées, triangulation : Calibration.tilt(hand=True)) ; la vue du dessus et la largeur ne la voient pas ;
+// - cochée (mode « force ») : la même verticale passe devant toutes les sources pour tous les calculs (set_hand_tilt forced, rang 0).
+// Dans les deux états, la rotation est gardée par photo et reposée au retour sur la photo (après la triangulation, par exemple).
 //
-// Modèle : une rotation de l'image autour du centre de la vue, regardant à l'horizontale au cap ψ, est une rotation de la sphère
-// autour de l'axe horizontal de cap ψ, d'un angle ρ (positif : sens des aiguilles d'une montre vu de la caméra, le haut de l'image
+// Modèle : une rotation de l'image autour du point saisi de la droite (cap ψ de ce point, dans le repère de l'écran), regardant
+// à l'horizontale, est une rotation de la sphère autour de l'axe horizontal de cap ψ, d'un angle ρ (positif : sens des aiguilles d'une montre vu de la caméra, le haut de l'image
 // passe à droite). Plusieurs glissers se composent exactement (matrice 3 x 3 R, de la photo vers l'écran). Repère des calculs ici :
 // celui de PSV (x = -cos(pitch) sin(yaw), y = sin(pitch), z = cos(pitch) cos(yaw)) ; la verticale vraie vue de la photo est R^T (0, 1, 0),
-// donnée à Python en (est = sin yaw, nord = cos yaw, haut) = (-x, z, y).
+// donnée à Python en (est = sin yaw, nord = cos yaw, haut) = (-x, z, y). Avec la droite verte, la verticale enregistrée u n'est pas celle de
+// l'écran : la droite a au départ la direction u0 dans la photo, donc R0 u0 à l'écran (R0 : rotation au départ) ; après le glisser (R), la
+// verticale vraie voulue est cette direction d'écran, soit u = R^T R0 u0 dans la photo (R reste celle du glisser, jamais recalée).
 
 import { Bus } from "./bus.js";
 import { Traits } from "./traits.js";
@@ -72,14 +77,14 @@ function euler(m) {
 
 /** Plus petite rotation qui ramène la verticale `up` (vecteur de PSV) en haut (0, 1, 0) : celle du calage de Python (untilt). */
 function minimal(up) {
-  const axis = [up[2], 0, -up[0]];  // up x haut
+  const axis = [-up[2], 0, up[0]];  // up x haut
   const sin = Math.hypot(axis[0], axis[2]);
   if (sin < EPS) return IDENTITY;
   return rotation([axis[0] / sin, 0, axis[2] / sin], Math.atan2(sin, up[1]));
 }
 
 const Redresse = {
-  /** Branche le redressement ; host : etat (état partagé). Rend install (visionneuse prête), convertClick, onPicture, sync, reset,
+  /** Branche le redressement ; host : etat (état partagé). Rend install (visionneuse prête), convertClick, onPicture, setShown, ready, turnStart, turnMove, turnEnd, bubble, reset,
    * photo, monde, et angle, mode, matrix (lus par les essais). */
   init(host) {
     const $ = (selector) => document.querySelector(selector);
@@ -88,10 +93,10 @@ const Redresse = {
     let total = 0;  // degrés : somme des glissers (lecture de la fiche)
     let photoId = null;
     let installed = null;  // visionneuse équipée
-    let mode = store.get("redressement", "affichage") === "calcul" ? "calcul" : "affichage";
-    let drag = null, bubble = null;
-    const kept = new Map();  // photo -> { R, total } : rotations appliquées au calage (mode calcul)
-    const views = new Map();  // photo -> { R, total } : rotation de l'image, reposée au retour sur la photo (les deux modes)
+    let mode = store.get("redressement", "calcul") === "force" ? "force" : "calcul";  // « calcul » : mesure de hauteur seulement ; « force » : tous les calculs
+    let drag = null, bubbleBox = null, shown = false;  // shown : la droite verte est affichée (fiche visible)
+    const kept = new Map();  // photo -> { R, total, mode } : rotations données au calage
+    const views = new Map();  // photo -> { R, total } : rotation de l'image, reposée au retour sur la photo
 
     // Conversion -----------------------------------------------------------------------------------
 
@@ -118,35 +123,44 @@ const Redresse = {
       panel();
     }
 
+    const READINGS = { calcul: "mesure de hauteur seulement", force: "imposée à tous les calculs" };
+
     function panel() {
       const box = $("#redresse-fiche");
       if (!box) return;
-      box.hidden = $("#axe-vue").hidden;
-      for (const radio of box.querySelectorAll("input[name=redressement]")) radio.checked = radio.value === mode;
+      box.hidden = !shown;
       const turned = !isIdentity(R);
-      $("#redresse-lecture").textContent = `Rotation de l'image : ${turned ? signed(total) : text(0)}° (${mode === "calcul" ? "appliquée aux calculs, sauf photo calée dans la vue du dessus" : "à l'affichage"})`;
+      const force = $("#redresse-forcer");
+      force.checked = mode === "force";
+      force.disabled = !turned;  // image droite : rien à forcer (l'état coché reste mémorisé)
+      $("#redresse-lecture").textContent = `Rotation de l'image : ${turned ? signed(total) : text(0)}° (${READINGS[mode]})`;
       const back = $("#redresse-retablir");
       back.disabled = !turned;
-      back.title = turned ? "Remet l'image dans l'état de la photo, rotation à zéro (double clic sur la ligne bleue : de même)"
+      back.title = turned ? "Remet l'image dans l'état de la photo, rotation à zéro (double clic sur la droite verte : de même)"
         : "L'image n'est pas tournée : rien à rétablir";
     }
 
-    /** Mode calcul : la verticale de la photo redressée est donnée au calage de Python (ou retirée si l'image est droite). */
-    function commit() {
-      if (mode !== "calcul" || !etat.app || !etat.photo || etat.photo.id !== photoId) return;
+    /** La verticale de la photo redressée est donnée au calage de Python (ou retirée si l'image est droite). `vertical` : verticale vraie vue de
+     * la photo (vecteur de PSV, repère de la photo), celle de la droite verte figée ; R reste alors telle quelle. Sans elle (essai sans droite)
+     * ni verticale gardée pour la photo : la verticale de l'écran, et R devient exactement la rotation que Python applique (untilt). */
+    function commit(vertical) {
+      if (!etat.app || !etat.photo || etat.photo.id !== photoId) return;
       if (isIdentity(R)) {
         kept.delete(photoId);
         Bus.refresh(etat.app.set_hand_tilt(undefined, undefined, undefined));
         return;
       }
-      const up = apply(transpose(R), [0, 1, 0]);
-      R = minimal(up);  // exactement la rotation que Python applique (untilt) : l'affichage et le calcul ne se quittent plus
-      kept.set(photoId, { R, total });
-      Bus.refresh(etat.app.set_hand_tilt(-up[0], up[2], up[1]));
+      let up = vertical ?? kept.get(photoId)?.up;
+      if (!up) {
+        up = apply(transpose(R), [0, 1, 0]);
+        R = minimal(up);  // exactement la rotation que Python applique (untilt) : l'affichage et le calcul ne se quittent plus
+      }
+      kept.set(photoId, { R, total, mode, up });
+      Bus.refresh(etat.app.set_hand_tilt(-up[0], up[2], up[1], mode === "force"));
       show();
     }
 
-    /** Retour à zéro (double clic, bouton) ; en mode calcul, le redressement est aussi retiré du calage. */
+    /** Retour à zéro (double clic, bouton) ; le redressement est aussi retiré du calage. */
     function reset() {
       R = IDENTITY;
       total = 0;
@@ -155,114 +169,92 @@ const Redresse = {
     }
 
     /** Une photo est chargée (picture-loaded) : la bibliothèque remet la sphère à zéro. Autre photo : la rotation de la photo quittée est
-     * gardée, celle de la nouvelle reposée si elle a déjà été tournée (retour sur la photo de départ après la triangulation), dans les deux
-     * modes ; en mode calcul, une rotation tournée à l'affichage seul est donnée au calage. Même photo (rechargement en HD) : rotation
-     * reposée. Une photo calée dans la vue du dessus garde ce calage pour les calculs (Calibration.tilt) : la rotation n'y est que visuelle. */
+     * gardée, celle de la nouvelle reposée si elle a déjà été tournée (retour sur la photo de départ après la triangulation) ; une rotation
+     * tournée sur une autre photo, ou dans l'autre état de la case, est donnée au calage. Même photo (rechargement en HD) : rotation
+     * reposée. Case décochée, une photo qui a une autre inclinaison garde celle-là pour les calculs (Calibration.tilt) : la rotation n'y est
+     * que visuelle. */
     function onPicture(id) {
       if (id !== photoId) {
-        const shown = mode === "calcul" || !$("#axe-vue").hidden;  // hors hauteur et relevé, l'affichage seul n'est ni gardé ni reposé (sync)
-        if (photoId && shown) {
+        if (photoId) {
           if (isIdentity(R)) views.delete(photoId);
           else views.set(photoId, { R, total });
         }
         photoId = id ?? null;
-        ({ R = IDENTITY, total = 0 } = (shown && (views.get(photoId) || kept.get(photoId))) || {});
-        if (mode === "calcul" && !isIdentity(R) && !kept.has(photoId)) commit();
+        ({ R = IDENTITY, total = 0 } = views.get(photoId) || kept.get(photoId) || {});
+        if (!isIdentity(R) && kept.get(photoId)?.mode !== mode) commit();
       }
       show();
     }
 
-    /** Fiche et poignée selon l'état de la mesure (appelé par applyMeasureUi). */
-    function sync() {
-      const handle = $("#axe-vue");
-      handle.classList.toggle("redressable", Boolean(installed && etat.photo && !handle.hidden));
-      if (handle.hidden && mode === "affichage" && !isIdentity(R)) {  // hors hauteur et relevé : l'affichage seul est rendu
-        R = IDENTITY;
-        total = 0;
-        show();
-      } else {
-        panel();
-      }
+    /** La droite verte est affichée (ou plus) : la fiche suit (appelé par HauteurCurseur ; jamais en relevé). */
+    function setShown(on) {
+      if (shown === Boolean(on)) return;
+      shown = Boolean(on);
+      panel();
     }
 
-    // Glisser --------------------------------------------------------------------------------------
+    /** Visionneuse équipée et photo affichée : l'image peut tourner. */
+    const ready = () => Boolean(installed && etat.psv && etat.photo);
 
-    function bubbleAt(event, label) {
+    // Glisser (piloté par HauteurCurseur) -------------------------------------------------------------
+
+    /** Bulle près du pointeur (event : clientX, clientY) ; texte vide : bulle cachée. */
+    function bubble(event, label) {
       const view = $("#vue").getBoundingClientRect();
-      if (!bubble) {
-        bubble = Object.assign(document.createElement("div"), { id: "redresse-bulle", className: "redresse-bulle" });
-        $("#vue").append(bubble);
+      if (!bubbleBox) {
+        bubbleBox = Object.assign(document.createElement("div"), { id: "redresse-bulle", className: "redresse-bulle" });
+        $("#vue").append(bubbleBox);
       }
-      bubble.textContent = label;
-      bubble.hidden = !label;
-      bubble.style.left = `${event.clientX - view.left + 24}px`;
-      bubble.style.top = `${event.clientY - view.top - 14}px`;
+      bubbleBox.textContent = label;
+      bubbleBox.hidden = !label;
+      bubbleBox.style.left = `${event.clientX - view.left + 24}px`;
+      bubbleBox.style.top = `${event.clientY - view.top - 14}px`;
     }
 
     const turnText = () => (total === 0 ? "Glisser : redresser la verticale"
       : `${total > 0 ? "↻" : "↺"} ${signed(total)}° · ${total > 0 ? "sens des aiguilles d'une montre" : "sens inverse des aiguilles"}`);
 
-    function bind() {
-      const handle = $("#axe-vue");
-      handle.addEventListener("pointerenter", (event) => { if (handle.classList.contains("redressable") && !drag) bubbleAt(event, "Glisser : redresser la verticale"); });
-      handle.addEventListener("pointermove", (event) => {
-        if (!handle.classList.contains("redressable")) return;
-        if (drag) {
-          const angle = (event.clientX - drag.x) * DEG_PER_PX;  // degrés, positif : vers la droite
-          total = drag.total + angle;
-          R = mul(rotation(drag.axis, angle * Math.PI / 180), drag.R);
-          show();
-          bubbleAt(event, turnText());
-        } else {
-          bubbleAt(event, "Glisser : redresser la verticale");
-        }
-      });
-      handle.addEventListener("pointerleave", () => { if (!drag) bubbleAt({ clientX: 0, clientY: 0 }, ""); });
-      handle.addEventListener("pointerdown", (event) => {
-        if (event.button !== 0 || !handle.classList.contains("redressable") || !etat.psv) return;
-        event.preventDefault();
-        event.stopPropagation();  // rien n'arrive à la visionneuse : ni clic de mesure, ni visée
-        try { handle.setPointerCapture(event.pointerId); } catch { /* pointeur inconnu (événement simulé) : le glisser se suit sans capture */ }
-        const yaw = etat.psv.getPosition().yaw;  // axe : horizontale au cap de la vue
-        drag = { x: event.clientX, R, total, axis: toVector({ yaw, pitch: 0 }) };
-        handle.classList.add("glisse");
-      });
-      const end = (event) => {
-        if (!drag) return;
-        drag = null;
-        handle.classList.remove("glisse");
-        try { handle.releasePointerCapture(event.pointerId); } catch { /* idem */ }
-        bubbleAt(event, "");
-        commit();
-      };
-      handle.addEventListener("pointerup", end);
-      handle.addEventListener("pointercancel", end);
-      handle.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); });  // jamais un clic de mesure
-      handle.addEventListener("contextmenu", (event) => { if (handle.classList.contains("redressable")) event.preventDefault(); });
-      handle.addEventListener("dblclick", (event) => {
-        if (!handle.classList.contains("redressable")) return;
-        event.preventDefault();
-        reset();
-      });
-      // La molette zoome même au-dessus de la ligne : elle est rendue à la visionneuse
-      handle.addEventListener("wheel", (event) => {
-        if (!etat.psv) return;
-        event.preventDefault();
-        etat.psv.container.dispatchEvent(new WheelEvent("wheel", event));
-      }, { passive: false });
-      $("#redresse-retablir").addEventListener("click", reset);
-      for (const radio of document.querySelectorAll("#redresse-fiche input[name=redressement]")) {
-        radio.addEventListener("change", () => {
-          mode = radio.value === "calcul" ? "calcul" : "affichage";
-          store.set("redressement", mode);
-          if (mode === "calcul") {
-            commit();
-          } else if (etat.app && photoId && kept.delete(photoId)) {  // le calage redevient celui des calculs, l'image reste tournée
-            Bus.refresh(etat.app.set_hand_tilt(undefined, undefined, undefined));
-          }
-          panel();
-        });
+    /** Début du glisser : x (px, clientX du pointeur) ; yaw (radians, repère de l'ÉCRAN) : cap de l'axe horizontal de la rotation ; up (facultatif,
+     * {yaw, pitch} dans le repère de la PHOTO) : direction de la droite verte au départ (son point de fuite vers le haut), enregistrée à la fin. */
+    /** Début d'un glisser. yaw : cap de l'axe horizontal de rotation (repère de l'écran) ; pivot ({yaw, pitch}, repère de l'écran,
+     * facultatif) : axe passant par ce point, qui reste immobile à l'écran (le pied de la droite verte : la droite figée et celle que
+     * Python retrace au relâchement coïncident, sans saut ni décalage) ; up : verticale de la droite au départ (repère de la photo). */
+    function turnStart({ x, yaw, pivot, up }) {
+      drag = { x, R, total, axis: toVector(pivot ?? { yaw, pitch: 0 }), u0: up ? toVector(up) : null };
+    }
+
+    /** Le pointeur est en x : rotation composée, image et traits remis à jour ; rend le texte de la bulle. */
+    function turnMove(x) {
+      if (!drag) return turnText();
+      const angle = (x - drag.x) * DEG_PER_PX;  // degrés, positif : vers la droite
+      total = drag.total + angle;
+      R = mul(rotation(drag.axis, angle * Math.PI / 180), drag.R);
+      show();
+      return turnText();
+    }
+
+    /** Fin du glisser : la verticale est donnée au calage de Python. */
+    function turnEnd() {
+      if (!drag) return;
+      const { R: R0, u0 } = drag, moved = R0 !== R;
+      drag = null;
+      if (!moved) return;
+      if (!u0) {
+        kept.delete(photoId);  // sans droite : verticale de l'écran, pas une verticale gardée d'un glisser précédent
+        return commit();
       }
+      const u = apply(transpose(R), apply(R0, u0)), length = Math.hypot(...u);
+      commit(u.map((v) => v / length));  // un simple appui sans glisser ne change rien
+    }
+
+    function bind() {
+      $("#redresse-retablir").addEventListener("click", reset);
+      $("#redresse-forcer").addEventListener("change", (event) => {
+        mode = event.target.checked ? "force" : "calcul";
+        store.set("redressement", mode);
+        commit();
+        panel();
+      });
     }
 
     /** Visionneuse prête : conversion de ses appels, une fois. */
@@ -276,13 +268,12 @@ const Redresse = {
         const sph = fromScreen(point);
         return sph && photo(sph);
       };
-      sync();
     }
 
     bind();
     panel();
     return {
-      install, convertClick, onPicture, sync, reset, photo, monde,
+      install, convertClick, onPicture, setShown, ready, turnStart, turnMove, turnEnd, bubble, reset, photo, monde,
       get angle() { return total; },
       get mode() { return mode; },
       get matrix() { return R; },
