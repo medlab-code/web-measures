@@ -698,12 +698,33 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 #fiche-action button:not([hidden]) { display: block; width: 100%; padding: 0.32rem 0.6rem; font-size: 14px; }
 #garder { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
 #garder:hover { filter: brightness(0.92); }
+/* « Valider le point triangulé » : même clignotement en écho que les photos à viser (#guide-photos), en orange (--panoramax #ff6f00) */
+#garder:not([hidden]) { animation: echo-garder 1.6s ease-out infinite; }
+@keyframes echo-garder {
+  0% { box-shadow: 0 0 0 0 rgba(255, 111, 0, 0.75); filter: brightness(1.15); }
+  50% { filter: brightness(0.85); }
+  80%, 100% { box-shadow: 0 0 0 12px rgba(255, 111, 0, 0); filter: brightness(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #garder:not([hidden]) { animation: none; box-shadow: 0 0 8px 3px rgba(255, 111, 0, 0.55); }
+}
 #suite-mesure { display: flex; flex-direction: column; gap: 0.5rem; }
 #suite-mesure:not(:has(> :not([hidden]))) { display: none; }
 #suite-mesure button:not([hidden]) { white-space: normal; }
 #guide-photos { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; }
 #guide-photos::before { content: "Photo à viser ensuite :"; flex: 1 0 100%; color: var(--discret); font-size: 15px; }
 #fiche-action #guide-photos button:not([hidden]) { flex: 1 1 auto; width: auto; }
+/* Photos à viser ensuite (triangulation) : bouton bleu des visées (#00bce6, comme le réticule et les croix des visées) qui clignote avec
+   une onde en écho, comme le halo des boutons au-dessus de la visionneuse pendant une mesure : à ne pas manquer */
+#guide-photos button { border-color: #00bce6; animation: echo-visee 1.6s ease-out infinite; }
+@keyframes echo-visee {
+  0% { box-shadow: 0 0 0 0 rgba(0, 188, 230, 0.75); background-color: rgba(0, 188, 230, 0.28); }
+  50% { background-color: rgba(0, 188, 230, 0.08); }
+  80%, 100% { box-shadow: 0 0 0 12px rgba(0, 188, 230, 0); background-color: rgba(0, 188, 230, 0.28); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #guide-photos button { animation: none; box-shadow: 0 0 8px 3px rgba(0, 188, 230, 0.55); }
+}
 /* Largeur dans la visionneuse (src/largeur.js) : la valeur en grand, le détail dessous */
 #largeur-lecture, #hauteur-lecture { display: flex; flex-direction: column; gap: 0.25rem; }
 #largeur-lecture small, #hauteur-lecture small { color: var(--discret); font-size: 12px; font-weight: 400; }

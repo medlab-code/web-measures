@@ -8,7 +8,7 @@
 2. Des boutons sous la consigne proposent les photos à viser ensuite : en hauteur, la
    précédente et la suivante de la référence, puis celle de l'autre côté pour une 3e visée. Ils sont nommés par rapport à la photo affichée
    (« photo précédente », « 2 photos en arrière »…), avec une flèche selon leur direction dans
-   la vue (◀ ▶ ▲ ▼).
+   la vue (◀ ▶ ▲ ▼) ; ils clignotent en bleu (couleur des visées), avec une onde en écho, pour ne pas être manqués.
 3. La vue de chaque nouvelle photo est
    tournée vers le point visé.
 4. Après « Valider le point triangulé », la page revient sur la photo de référence et cadre la
@@ -25,7 +25,7 @@ après.
   fonctions (hauteur, profil en travers, largeur, relevé, calage) est active à la fois : en lancer une arrête les autres ; un bouton de
   mode pressé pendant une mesure dans un autre mode change de mode sans sortir de la mesure)
   1. Viser le **pied** de l'objet depuis au moins deux photos (un clic par photo, lecteur
-     de séquence ou carte pour changer de photo), puis « Valider le point triangulé » : c'est le point de référence,
+     de séquence ou carte pour changer de photo), puis « Valider le point triangulé » (bouton orange qui clignote en écho dès que les visées donnent un point) : c'est le point de référence,
      et le pied de la hauteur.
   2. Poser le **sommet** en glissant son curseur, depuis une photo qui a servi à la visée : le pied est la
      visée faite depuis elle, à la profondeur du point triangulé : le point triangulé peut être
