@@ -47,6 +47,56 @@ class Intersect(unittest.TestCase):
             ground.intersect(ground.flat_profile(), 2.0, elev_to(-2.0, ground.MAX_DISTANCE + 10))
 
 
+class Foot(unittest.TestCase):
+    H = 1.9
+
+    def aim(self, dist):
+        return elev_to(-self.H, dist)
+
+    def foot(self, dist, profile=None, **kw):
+        args = {"sigma_elev": 0.0, "sigma_height": 0.0, "sigma_ground": 0.0}
+        args.update(kw)
+        return ground.foot(profile, self.H, self.aim(dist), **args)
+
+    def test_flat(self):
+        r = self.foot(10.0)
+        self.assertAlmostEqual(r["distance"], 10.0, places=6)
+        self.assertFalse(r["far"])
+
+    def test_slope(self):
+        profile = [(0.5 * i, 0.05 * 0.5 * i) for i in range(61)]
+        r = self.foot(10.0, profile)
+        self.assertAlmostEqual(r["distance"], 1.9 / (0.19 + 0.05), places=4)
+        self.assertGreater(abs(r["distance"] - self.foot(10.0)["distance"]), 2.0)
+
+    def test_uncertainty(self):
+        e10 = self.foot(10.0, sigma_elev=0.3)["parts"]["elev"]
+        e5 = self.foot(5.0, sigma_elev=0.3)["parts"]["elev"]
+        expected = 10.0 ** 2 / self.H * math.radians(0.3)
+        self.assertAlmostEqual(e10 / expected, 1.0, delta=0.1)
+        self.assertTrue(3.5 < e10 / e5 < 4.5)
+
+    def test_far(self):
+        self.assertFalse(self.foot(11.0)["far"])
+        self.assertTrue(self.foot(13.0)["far"])
+
+    def test_above_horizon(self):
+        with self.assertRaises(GroundError):
+            ground.foot(None, self.H, 2.0, 0.3, 0.05)
+
+    def test_failed_variant(self):
+        profile = [(0.5 * i, 0.0) for i in range(22)]  # jusqu'à 10,5 m
+        r = self.foot(10.0, profile, sigma_elev=1.0)
+        self.assertIsNone(r["sigma"])
+        self.assertIsNone(r["parts"]["elev"])
+        self.assertAlmostEqual(r["distance"], 10.0, places=6)
+
+    def test_ground_z(self):
+        r = self.foot(10.0, [(0.0, 200.0), (60.0, 200.0)], ground_z=200.0)
+        self.assertAlmostEqual(r["distance"], 10.0, places=6)
+        self.assertAlmostEqual(r["z"], 200.0, places=6)
+
+
 class MeasureHeight(unittest.TestCase):
     def click(self, elev, yaw=45.0, pic="p1"):
         return {"lon": LON0, "lat": LAT0, "yaw": yaw, "elev": elev, "pic": pic}
