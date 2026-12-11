@@ -1719,3 +1719,16 @@ dialog.avertissement form button:focus-visible { outline: 2px solid #ffd600; out
 dialog.profil .profil-bloque { margin: 0.4rem 0 0.2rem; }
 dialog.profil .profil-bloque p { margin: 0 0 0.6rem; font-weight: 500; }
 dialog.profil.bloque :is(.graphique, .legende, .nuage-etat, form:not(.fermer-coin), label.reglette, details.options-profil) { display: none; }
+
+/* Pied d'une hauteur sur une seule photo RTK (src/cercle.js, #81) : choix du pied, voile au-delà du cercle, poignée et losange de visée */
+.pied-choix { margin: 0; padding: 0.15rem 0 0; border: 0; min-width: 0; }
+.pied-choix legend { font-size: 12px; color: var(--discret); padding: 0; }
+.pied-choix label { display: flex; align-items: center; gap: 0.45rem; padding: 0.22rem 0; font-size: 14px; }
+.pied-choix label.grise { color: var(--discret); }
+.pied-choix input { accent-color: var(--panoramax, #ff6f00); margin: 0; }
+#cercle-lecture { margin: 0.3rem 0; }
+#cercle-lecture .discret { color: var(--discret); font-size: 12px; }
+#cercle-consigne.alerte { color: #e53935; font-weight: 600; }
+.cercle-voile { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cercle-poignee { position: absolute; z-index: 6; width: 52px; height: 52px; margin: -26px 0 0 -26px; pointer-events: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }
+.cercle-losange { position: absolute; z-index: 6; width: 16px; height: 16px; margin: -8px 0 0 -8px; pointer-events: none; }

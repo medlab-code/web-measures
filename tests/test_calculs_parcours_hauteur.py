@@ -9,7 +9,7 @@ from unittest import mock
 
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
 import web_app
-from aide_calculs import Parcours
+from aide_calculs import App, Parcours
 from core import precision, triangulation
 
 
@@ -462,6 +462,30 @@ class PiedSurCercle(Parcours):
         self.assertIs(a.ref_point, ref)
         self.assertEqual(len(a.points), 1)
         self.assertFalse(a.circle_state()["ok"])  # nouveau cercle : « Nouveau point de référence » d'abord
+
+    def test_pied_deplacable_sur_la_carte(self):
+        """Le pied posé sur le cercle est une poignée de la carte comme celui d'une hauteur ordinaire (move_handle)."""
+        a = self.photo_rtk()
+        pied, sommet = self.angles()
+        a.circle_height(self.RAYON, math.radians(30), sommet, pied)
+        poignees = json.loads(a.handles())
+        self.assertEqual(len(poignees), 1)  # hauteur : seul le pied se recale, le sommet en découle
+        avant = a.tool.measures()[-1].result["value"]
+        a.move_handle(0, poignees[0][0] + 0.00001, poignees[0][1])  # pied déplacé d'environ 0,8 m
+        apres = a.tool.measures()[-1]
+        self.assertNotEqual(apres.result["value"], avant, a.status())
+
+    def test_trace_du_cercle(self):
+        """Tracé du cercle (App.circle_line) : sol plat, élévation -atan(H / r) à tous les caps ; au-delà de 12 m « far » ; erreur sans photo."""
+        a = self.photo_rtk()
+        cercle = json.loads(a.circle_line(9.0))
+        self.assertEqual((cercle["r"], cercle["max"], cercle["far"], len(cercle["points"])), (9.0, 12.0, False, 180))
+        for cap, yaw, pitch in cercle["points"]:
+            self.assertAlmostEqual(pitch, -math.atan(self.CAMERA / 9.0), delta=1e-5)
+        self.assertEqual([p[0] for p in cercle["points"]][:3], [0, 2, 4])
+        self.assertTrue(json.loads(a.circle_line(12.5))["far"])
+        self.assertFalse(json.loads(a.circle_line(12.0))["far"])
+        self.assertIn("error", json.loads(App(lambda *args: None).circle_line()))
 
     def test_refus_trop_loin(self):
         """À 13 m : refus au message clair, rien de posé."""

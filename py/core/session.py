@@ -968,7 +968,7 @@ class Session:
     # Pied posé sur un cercle au sol (hauteur sur une seule photo, #81) ------------------------
     def circle_state(self):
         """Le pied peut-il se poser sur un cercle au sol ? {"ok", "reason" (texte du grisé, "" si ok),
-        "max" (rayon maximal, m)}. Il faut : la hauteur, une mesure active, une photo affichée à position
+        "max" (rayon maximal, m), "pose" (pied déjà posé sur un cercle : {"r", "photo"}, sinon None)}. Il faut : la hauteur, une mesure active, une photo affichée à position
         RTK vérifiée (la profondeur vient de la hauteur de caméra et du relief LiDAR, pas de la
         triangulation), hors pont (relief LiDAR écarté), et aucun point de référence déjà posé
         (« Nouveau point de référence » d'abord : sinon le cercle remplacerait un point qui porte
@@ -984,7 +984,10 @@ class Session:
             reason = "Un point de référence est déjà posé : « Nouveau point de référence » pour en poser un autre."
         else:
             reason = ""
-        return {"ok": not reason, "reason": reason, "max": top}
+        ref = self.ref_point
+        posed = ({"r": ref["circle"], "photo": next(iter(ref["feet"]), None)}
+                 if ref and ref.get("circle") is not None else None)  # pied déjà posé sur un cercle : rayon et photo
+        return {"ok": not reason, "reason": reason, "max": top, "pose": posed}
 
     def circle_height(self, radius, top_yaw, top_pitch, foot_pitch):
         """Hauteur sur une seule photo : le pied est le point du cercle au sol (rayon radius, m, horizontal, centré

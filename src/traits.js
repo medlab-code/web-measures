@@ -481,7 +481,8 @@ const Traits = (() => {
   }
 
   /** Repères demandés, à l'écran ou non (essais) : { crosses, labels (texte, nom du point compris), slide }. */
-  const items = () => ({ crosses, labels: labels.map((l) => ({ ...l, text: `${l.chip || ""}${l.text}` })), slide });
+  // extra : seconde couche (setExtra), lue par les essais (cercle du pied, largeur)
+  const items = () => ({ crosses, labels: labels.map((l) => ({ ...l, text: `${l.chip || ""}${l.text}` })), slide, extra: { lines: extra.lines, labels: extra.labels } });
 
   /** Étiquettes des mesures à l'écran (coordonnées de la fenêtre) : les étiquettes HTML de la couche les évitent. */
   function labelRects() {

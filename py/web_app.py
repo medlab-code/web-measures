@@ -1209,6 +1209,10 @@ class App(session.Session):
         """Façade vers Largeur.nose_line (appelée par src/largeur.js)."""
         return self.largeur.nose_line(distance, rotation, relief)
 
+    def circle_line(self, radius=8.0, relief=True):
+        """Façade vers Largeur.circle_line (appelée par src/mesure.js : cercle du pied sur une seule photo, #81)."""
+        return self.largeur.circle_line(radius, relief)
+
     def nose_widths(self):
         """Nombre de largeurs de la visionneuse gardées (src/largeur.js : « Valider la mesure » redevient actif si elle est retirée)."""
         return sum(1 for v in self.map_lengths if v.get("origine") == "visionneuse")

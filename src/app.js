@@ -19,6 +19,7 @@ import { Fiche } from "./fiche.js";
 import { FichePdf } from "./fiche-pdf.js";
 import { Lieu } from "./lieu.js";
 import { Mesure } from "./mesure.js";
+import { Cercle } from "./cercle.js";
 import { Largeur } from "./largeur.js";
 import { Nuage } from "./nuage.js";
 import { Objets } from "./objets.js";
@@ -554,6 +555,9 @@ import { pourUtilisateur } from "./erreurs.js";
   // « Largeur dans la visionneuse » (expérimental) : droite au sol devant le véhicule, poignées à glisser : src/largeur.js
   const largeur = Largeur.init({ etat, map, get notice() { return notice; }, get refresh() { return refresh; }, get setStatus() { return setStatus; } });
 
+  // Pied d'une hauteur posé sur une seule photo RTK (cercle au sol, #81) : src/cercle.js
+  const cercle = Cercle.init({ etat, get applyMeasureUi() { return applyMeasureUi; } });
+
   /** Producteur de la photo (fiche STAC), ou "". */
   function photoProducer(feature) {
     const p = feature.properties || {};
@@ -987,6 +991,7 @@ import { pourUtilisateur } from "./erreurs.js";
     etat.pointSelected = state.point_sel;
     const keptBefore = Boolean(etat.height?.validee);
     etat.height = state.height;  // hauteur terminée à valider (fiche d'action, src/mesure.js)
+    etat.circle = state.circle;  // pied sur un cercle au sol : possible ou non (raison), rayon maximal, pied déjà posé
     const recomputeChanged = JSON.stringify(etat.recomputeRef) !== JSON.stringify(state.recompute_ref || null);
     etat.recomputeRef = state.recompute_ref || null;
     if (keptBefore !== Boolean(state.height?.validee) || etat.aiming !== state.aiming || etat.newMeasure !== state.new_measure || recomputeChanged) {
@@ -1006,6 +1011,7 @@ import { pourUtilisateur } from "./erreurs.js";
       store.set("calage", etat.app.calibration_json());
       showCalibrationExport();
     }
+    cercle.refresh();  // choix du pied, cercle et voile (src/cercle.js)
     drawViewerMarks(JSON.parse(etat.app.viewer_marks()));
     etat.heightAxis = JSON.parse(etat.app.height_axis());
     if (!etat.heightAxis && etat.slideKind === "hauteur") slideOnGuide(null);
@@ -1055,7 +1061,7 @@ import { pourUtilisateur } from "./erreurs.js";
   Bus.on("refresh", (state) => refresh(state));
 
   const hub = createHub({
-    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, largeur,
+    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, largeur, cercle,
     showOverViewer, askFiche, saveAs, download, exportName,
     photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
     showPlace, passesFilter, filterActive, currentFilter, remindZoom, lookAtHeading,
@@ -1396,7 +1402,7 @@ import { pourUtilisateur } from "./erreurs.js";
 
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
-    Attente, Bus, Calage, Calcul, Carte, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Largeur, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+    Attente, Bus, Calage, Calcul, Carte, Cercle, cercle, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Largeur, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
   // Interface initialisée (écouteurs posés) : la pastille « Démarrage » disparaît dès que la carte est chargée
   // Le style de départ de la carte est inclus dans le code (baseStyle) : « load » arrive même si des tuiles échouent.

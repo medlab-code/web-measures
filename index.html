@@ -240,6 +240,14 @@ enregistrée en PNG et copiée dans le presse-papiers">
             <div class="corps-fiche">
               <p id="mode-mesure" class="consigne" hidden>Navigation désactivée dans la visionneuse pendant une mesure</p>
               <div id="largeur-emplacement"></div>
+              <!-- Hauteur, tant qu'aucun pied n'est posé : triangulé (deux photos) ou posé sur un cercle au sol de cette photo RTK (src/cercle.js, #81) -->
+              <fieldset id="pied-choix" class="pied-choix" hidden>
+                <legend>Pied</legend>
+                <label><input type="radio" name="pied-choix" value="tri" checked> triangulé (deux photos)</label>
+                <label><input type="radio" name="pied-choix" value="rtk" id="pied-rtk"> sur cette photo (RTK)</label>
+              </fieldset>
+              <div id="cercle-lecture" hidden><strong class="valeur-forte"></strong> <span class="discret"></span></div>
+              <p id="cercle-consigne" class="consigne" hidden></p>
               <!-- Hauteur terminée : valeur en grand, en attente jusqu'à « Valider la mesure » (App.validate_height) -->
               <div id="hauteur-lecture" hidden>
                 <div class="valeur-ligne">
