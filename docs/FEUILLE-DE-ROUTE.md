@@ -145,3 +145,7 @@ Regrouper sur toute la journée les mesures d'échelle de tous les raccords (le 
 ## 5. Carte détachée (#102)
 
 **Fait** (d775b72, b806789) ; ticket fermé.
+
+## 6. Cœur de calcul en Rust compilé en WebAssembly
+
+À faire (11/12/2026), sur la branche `coeur-rust` : feuille de route détaillée dans `docs/COEUR-RUST.md`.
