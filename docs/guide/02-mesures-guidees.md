@@ -55,6 +55,22 @@ après.
   première hauteur depuis ce point, le sommet des suivantes est pris sur le prolongement de sa
   ligne (pied–sommet), au plus près du clic : le réticule y glisse, avec un trait jaune en
   travers (un clic sur une croix la sélectionne toujours).
+  **Pied sur cette photo (RTK)** (ticket #81, sans triangulation) : quand une seule photo montre l'objet, ou qu'il n'y a pas de
+  seconde photo à viser, la fiche de la hauteur propose, tant qu'aucun pied n'est posé, le choix **« Pied : triangulé (deux
+  photos) / sur cette photo (RTK) »**. Le second est grisé et la raison affichée si la photo n'a pas de position RTK vérifiée, si elle est
+  sur un pont (relief LiDAR écarté) ou si un point de référence est déjà posé (« Nouveau point de référence » d'abord).
+  1. Choisir « sur cette photo (RTK) » : un **cercle vert** apparaît sur le sol, centré sur la caméra (8 m au départ), tracé sur le
+     relief LiDAR HD, avec son rayon près du centre de la vue (« ◯ 9,2 m »). La photo est **voilée** (50 %) au-delà du cercle.
+  2. Régler le rayon pour que le cercle passe **au pied de l'objet** : molette sur la visionneuse (0,1 m par cran ; Maj : 0,01 m ;
+     Ctrl : zoom habituel) ou flèches ↑ ↓ (Maj : 0,01 m). Le cercle devient **rouge au-delà de 12 m** : la profondeur n'y est plus assez sûre.
+  3. Viser le **sommet** au-dessus du cercle : la verticale verte en tirets et un losange vert montrent le point du cercle au même cap (le
+     pied), le voile s'éclaircit (25 %). Le clic donne le pied (point de référence, sans visées) et la hauteur d'un coup ; le cercle
+     reste, atténué. Un clic sous le cercle est refusé.
+  Les **hauteurs suivantes** se font depuis le même pied : cliquer un autre sommet donne une nouvelle hauteur, sans « Nouvelle mesure
+  depuis A » ; seul « Nouveau point de référence » change le pied. Le pied peut être **recalé à la main sur la carte** comme celui d'une
+  hauteur triangulée (poignée du pied ; la hauteur est recalculée). Refus, avec leur raison dans la bulle : photo sans RTK vérifié, photo
+  sur un pont, pied à plus de 12 m (triangulez-le alors depuis deux photos), pied au-dessus de l'horizon. Précision : voir
+  [Précision](07-precision.md). Les exports ont une colonne `methode_pied` (« triangulé », « photo RTK », « recalé sur la carte »).
   **Visées suivantes** : à moins de 12 pixels du trait vert de la visée déjà faite, le
   réticule s'y cale, pour retomber au même endroit d'un bord ou d'un montant, qui n'a pas de repère le long de son
   tracé ; la touche Maj le libère. De préférence, viser un repère net (fin de tiret, joint, regard).

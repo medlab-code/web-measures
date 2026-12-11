@@ -29,7 +29,7 @@ const Releve = {
     const RELEVE_TYPES = { texte: "Texte", nombre: "Nombre", date: "Date", oui_non: "Oui / non", liste: "Liste de valeurs" };
     // Colonnes déjà remplies par l'application : un champ ne peut pas porter leur nom
     const RELEVE_RESERVES = ["id", "nb_visees", "angle", "incert_m", "ecart_m", "dist_max_m", "gps_m", "z_ngf",
-      "photos", "date_mesure", "commentaire", "voie", "pr", "commune", "lon", "lat"];
+      "photos", "date_mesure", "commentaire", "voie", "pr", "commune", "lon", "lat", "methode_pied"];
     let releveSaved = null;
 
     function releveFields() {

@@ -14,6 +14,17 @@ hauteur devient démesurée et 1° d'erreur de visée change tout ; et une mesur
 imprécise (±85,39 m pour 83,05 m) : visez depuis une photo plus proche ou mieux placée. »). Une incertitude non calculable ne
 provoque pas ce second refus. Le seuil est à 1,5 et non à 1 : à 5 m sans calage, l'incertitude d'une hauteur normale atteint déjà environ 0,8 fois sa valeur. Les très petites hauteurs (quelques centimètres) sont refusées : elles sont sous le bruit de la mesure.
 
+**Hauteur, pied posé sur le cercle (une seule photo RTK, #81)** : la distance du pied vient de l'élévation visée, de la hauteur de
+caméra et du relief LiDAR HD, sans seconde photo. Elle est donc moins sûre qu'une triangulation bien croisée, d'autant plus que le pied est loin.
+L'incertitude affichée est la somme quadratique de : la **profondeur** (≈ d²/H·σ_e : d distance du pied, H hauteur de caméra, σ_e
+précision de la visée, calage de l'inclinaison compris), qui regroupe trois parts (élévation, hauteur de caméra, sol LiDAR HD de ±0,08 m
+au pied), de l'erreur de **cap** (rayon × précision du cap) et du **GPS** de la photo. Essai sur 17 sites de passages piétons (photos
+RTK voisines, la position du passage lue sur deux photos différentes) : écart médian de 0,36 m entre 5 et 10 m (90e centile 0,69 m,
+8 mesures) et de 0,20 m entre 10 et 12 m (90e centile 2,59 m, 9 mesures), biais médian de −0,2 m (vers la caméra). C'est un essai, pas une
+garantie : il montre l'ordre de grandeur, pas une limite. Le pire écart (−2,59 m) était près d'un pont, où le relief LiDAR est écarté : d'où
+le refus sur un pont. La limite de **12 m** (`ground.FOOT_MAX_DISTANCE`) vient de là : au-delà, la profondeur croît comme d² et dépasse vite
+la valeur utile ; il faut alors trianguler le pied ou le recaler sur la carte.
+
 **Inclinaison « fragile »** : le panneau de calage (voyant « A ») et le message disent « fragile » quand l'inclinaison
 calculée par les verticales de la photo repose sur de mauvaises bases, même si elle est acceptée : arêtes toutes du même côté
 (plus grand secteur sans verticale au-delà de 150°), moins de 8 arêtes distinctes, ou incertitude au-delà de 0,15° sur le

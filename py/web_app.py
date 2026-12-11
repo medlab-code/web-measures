@@ -1474,11 +1474,15 @@ class App(session.Session):
                 "confiance_inclinaison": (getattr(m, "confiance", None) or {}).get("etat"),
                 "ecart_tangage": num((getattr(m, "confiance", None) or {}).get("ecart_tangage"), 2),
                 "ecart_roulis": num((getattr(m, "confiance", None) or {}).get("ecart_roulis"), 2),
-                "profil": (self.pose._profile(item) or {}).get("id") if item else None,  # profil de campagne de la photo (web_profils), en dernier
+                "profil": (self.pose._profile(item) or {}).get("id") if item else None,  # profil de campagne de la photo (web_profils)
+                "methode_pied": self._foot_method(m),  # colonnes ajoutées en dernier : rien ne se décale chez les lecteurs existants
             }))
+        feet = {(m.reference or {}).get("name") for m in self._heights()} | {(self.ref_point or {}).get("name")}
         for lon, lat, values in self.points:
             if "releve" not in values:  # objets relevés : export à part, gardés à part dans le navigateur
-                out.append(([(lon, lat)], dict({"type": "point triangulé"}, **values)))
+                # point de référence d'une hauteur : comment son pied a été posé (« triangulé » ou « photo RTK »)
+                how = {"methode_pied": values.get("methode_pied", "triangulé")} if values["nom"] in feet else {}
+                out.append(([(lon, lat)], dict({"type": "point triangulé"}, **{**how, **values})))
         for v in self.map_lengths:
             if not v.get("date_mesure"):
                 v["date_mesure"] = datetime.now().isoformat(timespec="seconds")
@@ -1499,6 +1503,16 @@ class App(session.Session):
                 attrs["inclinaison_source"] = v.get("inclinaison_source")
             out.append(([tuple(p) for p in v["ends"]], attrs))
         return out
+
+    def _foot_method(self, m):
+        """Comment le pied de la hauteur m a été posé (colonne « methode_pied » des exports) : « recalé sur la
+        carte » (déplacé à la main, quelle qu'ait été la méthode d'origine : Measure.relocate lui retire son point
+        de référence), sinon celle de son point de référence, « triangulé » (deux photos) ou « photo RTK » (cercle
+        au sol d'une seule photo, Session.circle_height)."""
+        if m.reference is None:
+            return "recalé sur la carte"
+        values = next((v for _, _, v in self.points if v["nom"] == m.reference.get("name")), {})
+        return values.get("methode_pied", "triangulé")
 
     def export_geojson(self, releve=False):
         features = [{"type": "Feature", "properties": attrs,

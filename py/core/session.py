@@ -996,7 +996,8 @@ class Session:
         référence (sans visées, pied à radius de la caméra, incertitude de ground.foot, du cap et du GPS), puis
         le sommet (top_yaw, top_pitch) par le chemin habituel (_height_click). Angles en radians dans le repère
         de la photo, comme aim et select_point. Refuse (message, rien de posé) si circle_state refuse, si le
-        rayon dépasse ground.FOOT_MAX_DISTANCE ou est trop petit, ou si le pied est au-dessus de l'horizon."""
+        rayon dépasse ground.FOOT_MAX_DISTANCE ou est trop petit, ou si le pied est au-dessus de l'horizon.
+        Méthode : docs/calculs/02-point-hauteur-releve-pont.md, § 3.1."""
         self.refusal = None
         state = self.circle_state()
         if not state["ok"]:

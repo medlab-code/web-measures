@@ -46,6 +46,8 @@ class ParcoursHauteur(Parcours):
         features = json.loads(a.export_geojson(), parse_constant=interdit)["features"]
         hauteur = next(f["properties"] for f in features if f["properties"]["type"] == "hauteur")
         self.assertIsNone(hauteur["incert_m"])
+        self.assertEqual(hauteur["methode_pied"], "triangulé")
+        self.assertEqual([f["properties"]["methode_pied"] for f in features if f["properties"]["type"] == "point triangulé"], ["triangulé"])
         self.assertNotIn("±", hauteur["etiquette"])
         lignes = [ligne.split(";") for ligne in a.export_csv().splitlines()]
         colonne = lignes[0].index("incert_m")
@@ -474,6 +476,24 @@ class PiedSurCercle(Parcours):
         a.move_handle(0, poignees[0][0] + 0.00001, poignees[0][1])  # pied déplacé d'environ 0,8 m
         apres = a.tool.measures()[-1]
         self.assertNotEqual(apres.result["value"], avant, a.status())
+
+    def test_methode_pied_dans_les_exports(self):
+        """Colonne « methode_pied » des exports : « photo RTK » pour la hauteur et son point, « recalé sur la carte » une fois le
+        pied déplacé à la main ; une hauteur triangulée (autre classe) porte « triangulé »."""
+        a = self.photo_rtk()
+        pied, sommet = self.angles()
+        a.circle_height(self.RAYON, math.radians(30), sommet, pied)
+        a.validate_height()
+
+        def methodes():
+            features = json.loads(a.export_geojson())["features"]
+            return {f["properties"]["type"]: f["properties"]["methode_pied"] for f in features}
+        self.assertEqual(methodes(), {"hauteur": "photo RTK", "point triangulé": "photo RTK"})
+        lignes = [ligne.split(";") for ligne in a.export_csv().splitlines()]
+        self.assertEqual([ligne[lignes[0].index("methode_pied")] for ligne in lignes[1:]], ["photo RTK", "photo RTK"])
+        poignees = json.loads(a.handles())
+        a.move_handle(0, poignees[0][0] + 0.00001, poignees[0][1])
+        self.assertEqual(methodes(), {"hauteur": "recalé sur la carte", "point triangulé": "photo RTK"})
 
     def test_trace_du_cercle(self):
         """Tracé du cercle (App.circle_line) : sol plat, élévation -atan(H / r) à tous les caps ; au-delà de 12 m « far » ; erreur sans photo."""

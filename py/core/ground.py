@@ -90,7 +90,8 @@ def foot(profile, camera_height, elevation, sigma_elev, sigma_height, ground_z=N
     même montant : le sol LiDAR sous la caméra est compté dans sigma_height). Le total est
     la somme quadratique. L'erreur de profondeur croît à peu près comme d²/H·σ_e (d distance,
     H hauteur de caméra, σ_e en radians). Une variante qui ne touche plus le sol rend la part
-    concernée et sigma à None (« non calculable »), jamais inf.
+    concernée et sigma à None (« non calculable »), jamais inf. Méthode et essai de viabilité :
+    docs/calculs/02-point-hauteur-releve-pont.md, § 3.1.
     """
     prof = anchored(profile or flat_profile(), ground_z)
     s, z = intersect(prof, camera_height, elevation)

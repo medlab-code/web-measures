@@ -68,6 +68,41 @@ et les exports laissent le champ vide (`null` en GeoJSON, case vide en CSV). La 
 « calée sur le point triangulé A (incertitude non calculable) » et la hauteur elle-même est « non calculable » ; les exports
 (`incert_m`) restent vides.
 
+### 3.1 Pied posé sur un cercle au sol (une seule photo RTK, #81)
+
+Sans point triangulé, le pied est posé sur une seule photo (`Session.circle_state`, `Session.circle_height`). Conditions : position
+RTK vérifiée de la photo, hors pont (relief LiDAR écarté), aucun point de référence déjà posé.
+
+**Géométrie.** Le cercle est au sol, centré sur la caméra, de rayon horizontal `r` réglé par l'utilisateur jusqu'au pied de
+l'objet. Le sommet est visé au cap `ψ` ; le pied est le point du cercle **au même cap** (même verticale que le sommet), à la distance `r`
+(`triangulation.offset`). Son élévation `e_pied` est lue sur le relief LiDAR HD (tracé du cercle : `Largeur.circle_line`, `App.circle_line`),
+et la hauteur vient de la formule habituelle `d · (tan e_sommet − tan e_pied)` avec `d = r`. Le point de référence est posé sans
+visées (`methode_pied: "photo RTK"`, `ref["circle"] = r`) ; il n'est jamais verrouillé : chaque sommet cliqué ensuite donne une nouvelle
+hauteur depuis lui, « Nouveau point de référence » le change.
+
+**`ground.foot`** (`py/core/ground.py`) donne la profondeur du pied d'après l'élévation visée : le profil du relief (`anchored`, plat à
+défaut) est coupé par la visée (`intersect`) à la hauteur de caméra `H`. Incertitude par variation, demi-écart maximal des deux sens
+(`half_range`) : l'élévation ± `σ_e` (`√(AIM_ERROR² + σ_inclinaison²)`), la hauteur de caméra ± `σ_H` (profil de campagne) et le sol au pied ± `LIDAR_ERROR`
+(0,08 m, modélisé comme un décalage de `H`). La profondeur totale `σ_s` est la somme quadratique des trois ; l'erreur croît à peu près
+comme `d²/H · σ_e`. Une variante qui ne touche plus le sol rend `None` (« non calculable »), jamais `inf`.
+
+**Incertitude du pied** : `σ = √(σ_s² + (r·σ_cap)² + σ_GPS²)`, avec `σ_cap = √(AIM_ERROR² + σ_inclinaison² + erreur de cap de la séquence)` en radians et
+`σ_GPS` la précision de la photo (`triangulation.GPS_ACCURACY` à défaut). Elle devient l'incertitude du point de référence, puis entre dans
+celle de la hauteur comme celle d'un point triangulé (pied déplacé d'un bloc avec le sommet). Un `σ_s` non calculable refuse le pied (« triangulez-le depuis deux photos »).
+
+**Limite et refus.** `FOOT_MAX_DISTANCE = 12 m` : au-delà, refus (« Pied à plus de 12 m… »), comme pour une photo sans RTK vérifié, sur un pont, un rayon
+inférieur à `CIRCLE_MIN_RADIUS` (0,5 m) ou un pied au-dessus de l'horizon. Le pied peut ensuite être recalé à la main sur la carte
+(`Measure.relocate`) : la hauteur est recalculée et l'export dit « recalé sur la carte ».
+
+**Essai de viabilité** (`tests/essai-profondeur.html`, 17 sites de passages piétons, photos RTK voisines ; position du passage lue depuis deux
+photos) : écart médian 0,36 m (90e centile 0,69 m) entre 5 et 10 m sur 8 mesures, 0,20 m (90e centile 2,59 m) entre 10 et 12 m sur 9 mesures ;
+biais médian −0,2 m (vers la caméra). Le pire écart (−2,59 m) était près d'un pont, d'où le refus sur un pont. Essai, pas garantie.
+Une tentative au début du projet n'avait pas permis de caler assez la profondeur ; celle-ci s'appuie sur des photos RTK seulement, la
+hauteur de caméra du profil de campagne et le relief LiDAR HD.
+
+**Export** : colonne `methode_pied` des hauteurs et de leur point de référence : « triangulé », « photo RTK », ou « recalé sur la carte »
+(hauteur dont le pied a été déplacé à la main, quelle que soit la méthode d'origine ; `App._foot_method`).
+
 ## 4. Largeur perpendiculaire à la chaussée (retirée)
 
 Mode retiré le 21/11/2026 (droite de mesure perpendiculaire à l'axe de la route, bord opposé cliqué ou

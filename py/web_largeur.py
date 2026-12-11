@@ -404,7 +404,8 @@ class Largeur:
         degrés 0 à 358 tous les CIRCLE_STEP°, yaw, pitch]] (radians, repère de la photo affichée ; un point dont le sol est à dz
         au-dessus du sol sous la caméra est vu à l'élévation -atan2(H - dz, r), comme la droite de nose_line), hauteur,
         hauteur_source, sol, sol_sigma, sol_en_lecture (MNT pas encore arrivé : sol plat en attendant, cercle refait à son arrivée)}.
-        {"error": …} sans photo 360°. Sans `relief` (molette) : aucune lecture lancée."""
+        {"error": …} sans photo 360°. Sans `relief` (molette) : aucune lecture lancée.
+        Méthode : docs/calculs/02-point-hauteur-releve-pont.md, § 3.1."""
         item = self.app.item
         if not item:
             return json.dumps({"error": "Aucune photo affichée."})
