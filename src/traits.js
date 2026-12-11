@@ -48,7 +48,7 @@ const Traits = (() => {
   const BLACK = [0, 0, 0, 0.7], WHITE = [1, 1, 1, 0.85];
   const MAX_IMAGES = 300;
   let psv = null, canvas = null, gl = null, flat = null, textured = null, lastRatio = 0, labelCtx = null;
-  let lines = [], crosses = [], labels = [], rects = [];
+  let lines = [], crosses = [], ticks = [], labels = [], rects = [];  // ticks : curseurs des hauteurs faites (src/mesure.js)
   let extra = { lines: [], crosses: [], ticks: [], labels: [] };  // secondes couches (setExtra), réunies, indépendantes des mesures
   const layers = new Map();  // nom de couche (« largeur » par défaut ; « hauteur ») -> { lines, crosses, ticks, labels } : chacun écrit sa couche sans effacer celle de l'autre
   const images = new Map();  // texte et style d'une étiquette -> { texture, w, h, pw, ph } (px)
@@ -136,8 +136,8 @@ const Traits = (() => {
     frame = convert;
     if (!psv) return;
     for (const line of [...lines, ...extra.lines]) line.vectors = line.points.map(vector);
-    for (const list of [crosses, labels, extra.crosses, extra.ticks, extra.labels]) for (const item of list) item.vector = vector(item.at);
-    for (const tick of extra.ticks) if (tick.across) tick.acrossVector = vector(tick.across);
+    for (const list of [crosses, ticks, labels, extra.crosses, extra.ticks, extra.labels]) for (const item of list) item.vector = vector(item.at);
+    for (const tick of [...ticks, ...extra.ticks]) if (tick.across) tick.acrossVector = vector(tick.across);
     psv.needsUpdate();
   }
 
@@ -147,12 +147,14 @@ const Traits = (() => {
    * [yaw, pitch], color, ring (cercle de la croix choisie, couleur ou null), visee}] ; marks.labels :
    * étiquettes [{at, type ("mesure", "fin" : au point d'arrivée, ouverte par le nom du point, ou "nom"), place
    * ("dessus", "cote", "dessous", "left", "right", "above", "below"), text, chip (nom du point, étiquette « fin »),
-   * provisional}]. Redessinés à l'image suivante.
+   * provisional}] ; marks.ticks : curseurs, comme ceux de setExtra (hauteurs faites, dans le style de la droite à curseurs).
+   * Redessinés à l'image suivante.
    */
   function set(list, marks = {}) {
     if (!psv) return;
     lines = list.map((line) => ({ ...line, rgba: rgba(line.color), vectors: line.points.map(vector) }));
     crosses = (marks.crosses || []).map((c) => ({ ...c, vector: vector(c.at) }));
+    ticks = (marks.ticks || []).map((c) => ({ ...c, vector: vector(c.at), acrossVector: c.across ? vector(c.across) : null }));
     labels = (marks.labels || []).map((l) => ({ ...l, vector: vector(l.at) }));
     psv.needsUpdate();
   }
@@ -351,12 +353,12 @@ const Traits = (() => {
     gl.clear(gl.COLOR_BUFFER_BIT);
     rects = [];
     const drawnLines = (capture ? lines.filter((l) => !l.couche) : lines).concat(extra.lines);
-    const drawnCrosses = crosses.concat(extra.crosses), ticks = extra.ticks;
+    const drawnCrosses = crosses.concat(extra.crosses), drawnTicks = ticks.concat(extra.ticks);
     // Visionneuse à la petite place (carte en grand) : étiquettes des mesures omises, mais celle de la largeur en cours (extra) reste visible (ticket #87 ; captures : toutes).
     const small = document.body.classList.contains("carte-en-grand");
     const drawnLabels = capture || !small ? labels.concat(extra.labels) : extra.labels;
     if (!width || !height || !canvas.width || !canvas.height
-      || !(drawnLines.length || drawnCrosses.length || ticks.length || drawnLabels.length)) return;
+      || !(drawnLines.length || drawnCrosses.length || drawnTicks.length || drawnLabels.length)) return;
     const camera = psv.renderer.camera;
     const m = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements;
     const view = (v) => [m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
@@ -412,7 +414,7 @@ const Traits = (() => {
       if (c.ring) circle(out, x, y, 10, 2, rgba(c.ring));
     }
 
-    for (const c of ticks) {  // poignées : trait vertical d'écran, avec un liseré si edge est donné
+    for (const c of drawnTicks) {  // poignées : trait vertical d'écran, avec un liseré si edge est donné
       const s = at(c.vector);
       if (!s) continue;
       const t = c.acrossVector ? at(c.acrossVector) : null;
@@ -431,7 +433,7 @@ const Traits = (() => {
       segment(out, s[0], top, s[0], bottom, c.width, rgba(c.color));
     }
     // points de visée (dot : rayon en px, carré de 2 r de côté, couleur dotColor), dessinés après tous les traits pour rester visibles dessus
-    for (const c of ticks) {
+    for (const c of drawnTicks) {
       const s = c.dot && at(c.vector);
       if (s) segment(out, s[0], s[1] - 1e-3, s[0], s[1] + 1e-3, 2 * c.dot, rgba(c.dotColor || "#ffffff"));
     }

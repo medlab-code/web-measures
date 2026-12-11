@@ -41,6 +41,8 @@ après.
      l'image, la hauteur change, et le pied corrigé devient celui du point de référence sur cette photo : les hauteurs suivantes en partent.
      Sans hauteur faite, le sommet se pose ensuite à partir du pied recalé. Le pied et le sommet les plus proches du pointeur sont saisis en
      premier. Ni croix jaunes ni trait rouge ne sont tracés pour cette hauteur (les croix bleues des visées de la triangulation restent).
+     Une hauteur faite garde ce style partout (droite verte du pied au sommet, curseurs rouges fixes), y compris après « Nouveau point de
+     référence » ou une fois la mesure arrêtée.
      Un simple clic ne pose plus le sommet. Pendant les visées, la hauteur est verrouillée (pas de curseur du sommet). Un sommet refusé
      (derrière le plan de mesure…) affiche sa raison et la consigne de l'étape dans la bulle de la visionneuse (7 s).
 

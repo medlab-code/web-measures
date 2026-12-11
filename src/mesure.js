@@ -10,6 +10,7 @@ import { Bus } from "./bus.js";
 import { Couche } from "./couche.js";
 import { Dessus } from "./dessus.js";
 import { Traits } from "./traits.js";
+import { HauteurCurseur } from "./hauteur-curseur.js";
 import { ErreurClaire } from "./erreurs.js";
 
 const Mesure = {
@@ -348,8 +349,11 @@ const Mesure = {
       // traits, croix et étiquettes des mesures : dessinés en WebGL (Traits), sous les repères HTML de la couche
       const lines = [], crosses = [], labels = [];
       // Hauteur à curseurs (src/hauteur-curseur.js, relue avant ce tracé au même rafraîchissement) : la droite verte et ses curseurs
-      // rouges remplacent le trait rouge et les croix jaunes des mesures ; les croix bleues des visées et les étiquettes restent
+      // rouges remplacent le trait rouge et les croix jaunes des mesures ; les croix bleues des visées et les étiquettes restent.
+      // Hauteurs faites : toujours dans ce style (droite verte, curseurs rouges fixes), dessinées ici sauf celles de la droite à
+      // curseurs (mark.cursor) ; avant, elles reprenaient le trait rouge et les croix jaunes dès qu'on choisissait un autre point de référence
       const cursorLine = Boolean(host.hauteurCurseur?.geometry);
+      const ticks = [];
       const LABEL_GAP_CURSOR = 40;  // px : étiquette de la hauteur décollée de la droite verte, au-delà de la moitié d'un curseur (14 px) et de son liseré
       marks.forEach((mark) => {
         const points = mark.points.map(([yaw, pitch]) => ({ yaw, pitch }));
@@ -365,22 +369,31 @@ const Mesure = {
             gap: cursorLine ? LABEL_GAP_CURSOR : undefined });  // pied A : décollé pour laisser la place au réglage de son curseur
           return;
         }
-        if (points.length >= 2 && !cursorLine) {  // mesure : rouge
-          lines.push({ points: mark.points, color: "#e53935", width: 4, dash: null });
-        }
-        // croix jaunes, bleues pour les visées ; la choisie dans un cercle
-        const color = mark.sighting ? "#00bce6" : "#ffeb00";
-        if (!cursorLine || mark.sighting) {
-          mark.points.forEach(([yaw, pitch, sel]) => {
-            crosses.push({ at: [yaw, pitch], color, ring: sel ? "#ffeb00" : null, visee: !!mark.sighting });
-          });
+        if (mark.height) {  // hauteur faite : style de la droite à curseurs ; seul le point choisi garde sa croix cerclée
+          if (!mark.cursor && points.length >= 2) {
+            const fixed = HauteurCurseur.fixed(mark.points[0].slice(0, 2), mark.points[mark.points.length - 1].slice(0, 2));
+            lines.push(fixed.line);
+            ticks.push(...fixed.ticks);
+          }
+          if (!mark.cursor) for (const [yaw, pitch, sel] of mark.points) if (sel) crosses.push({ at: [yaw, pitch], color: "#ffeb00", ring: "#ffeb00" });
+        } else {
+          if (points.length >= 2 && !cursorLine) {  // mesure : rouge
+            lines.push({ points: mark.points, color: "#e53935", width: 4, dash: null });
+          }
+          // croix jaunes, bleues pour les visées ; la choisie dans un cercle
+          const color = mark.sighting ? "#00bce6" : "#ffeb00";
+          if (!cursorLine || mark.sighting) {
+            mark.points.forEach(([yaw, pitch, sel]) => {
+              crosses.push({ at: [yaw, pitch], color, ring: sel ? "#ffeb00" : null, visee: !!mark.sighting });
+            });
+          }
         }
         if (mark.label && mark.end && points.length >= 2) {
           // Hauteur, largeur : étiquette au point d'arrivée (à droite du sommet, sous le bord), ouverte par son nom
           // (pastille bordeaux, grise s'il est provisoire) ; écartée vers le bas d'une autre, avec un trait de renvoi
           labels.push({ at: mark.points[mark.points.length - 1], type: "fin", place: mark.beside ? "cote" : "dessous",
             text: withoutUncertainty(measureLabel(mark, names)), chip: mark.end.name, provisional: mark.end.provisional,
-            gap: cursorLine ? LABEL_GAP_CURSOR : undefined });
+            gap: cursorLine || mark.height ? LABEL_GAP_CURSOR : undefined });  // décollée de la droite verte et de ses curseurs
         } else if (mark.label) {  // au milieu du trait, un peu au-dessus (à côté pour une hauteur)
           const mid = middle(points);
           labels.push({ at: [mid.yaw, mid.pitch], type: "mesure", place: mark.beside ? "cote" : "dessus",
@@ -418,7 +431,7 @@ const Mesure = {
       showParcelMark();
       updateAnnotationsButton();
       Traits.attach(etat.psv);
-      Traits.set(lines, { crosses, labels });
+      Traits.set(lines, { crosses, ticks, labels });
       markers.renderMarkers?.();
       requestAnimationFrame(() => requestAnimationFrame(declutterLabels));  // une fois placées
     }

@@ -1331,11 +1331,13 @@ class Session:
         if self.item:
             # Hauteurs : étiquette au point d'arrivée (sommet), avec son nom
             # (« end », provisoire ou non) et les noms des deux bouts (« names »)
+            # height : dessinée en droite verte et curseurs rouges (style de la mesure) ; cursor : déjà par la droite à curseurs
+            cursor = self._cursor_heights()
             for m in self._heights():
                 end = self._end_name(m)
                 marks.append({"points": [dict(p, pic=pic, sel=self.tool.selected == (m, k))
                                          for k, p in enumerate(self._height_points(m))],
-                              "label": m.label(), "beside": True, "end": end,
+                              "label": m.label(), "beside": True, "end": end, "height": True, "cursor": any(m is c for c in cursor),
                               "names": [n for n in [(m.reference or {}).get("name"), end and end["name"]] if n]})
         if self.item:  # relevé d'objets : points gardés, depuis toutes les photos
             marks += self._free_marks()
@@ -1357,7 +1359,8 @@ class Session:
                             "sighting": m.get("sighting", False), "guide": m.get("guide", False),
                             "name": m.get("name", False),
                             "side": m.get("side", ""), "provisional": m.get("provisional", False),
-                            "end": m.get("end"), "names": m.get("names", [])})
+                            "end": m.get("end"), "names": m.get("names", []),
+                            "height": m.get("height", False), "cursor": m.get("cursor", False)})
         return out
 
     def focus(self):
@@ -1455,17 +1458,30 @@ class Session:
         steps = round(VERTICAL_LENGTH / CURSOR_STEP)
         points = [dict(zip(("yaw", "pitch"), at((k - below) * CURSOR_STEP))) for k in range(steps + below + 1)]
         m = self._editable_height()
-        pic, name = self.item.get("id"), self.ref_point["name"]
+        pic = self.item.get("id")
         # Point de fuite : l'inverse exact du calage appliqué au zénith (élévation 90°, sans la perte de précision d'un point
         # très haut) ; le cap du zénith est indifférent, seul compte le résultat de la rotation
         lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
         up_yaw, up_pitch = self.calibration.uncorrect(pic, self.item.get("collection"), 0.0, 90.0, lon, lat, hand=True)
         up = {"yaw": math.radians((up_yaw - self._heading() + 540) % 360 - 180), "pitch": math.radians(up_pitch)}
-        others = [height_of(*o.clicks[1]["raw"]) for o in self._heights()
-                  if o is not m and o.result and (o.reference or {}).get("name") == name and len(o.clicks) > 1
-                  and o.clicks[1].get("pic") == pic]
+        others = [height_of(*o.clicks[1]["raw"]) for o in self._cursor_heights() if o is not m]
         return {"points": points, "top": m.result["value"] if m is not None else None, "others": others,
-                "start": -FOOT_RANGE, "up": up, "distance": self._ref_distance(), "editable": self._cursor_ready(), "name": name}
+                "start": -FOOT_RANGE, "up": up, "distance": self._ref_distance(), "editable": self._cursor_ready(),
+                "name": self.ref_point["name"]}
+
+    def _cursor_heights(self):
+        """Hauteurs dessinées par la droite à curseurs de la photo affichée (height_cursor, src/hauteur-curseur.js) : la
+        réglable (_editable_height) puis les autres faites depuis le point de référence avec leur sommet visé sur cette
+        photo ; liste vide hors de cette droite. Les autres hauteurs gardent le même style, dessinées par la page
+        (viewer_marks : height, cursor)."""
+        if not (self.active and self.item and self.mode == "height" and self.ref_point):
+            return []
+        m = self._editable_height()
+        pic, name = self.item.get("id"), self.ref_point["name"]
+        return ([m] if m is not None else []) + [
+            o for o in self._heights()
+            if o is not m and o.result and (o.reference or {}).get("name") == name and len(o.clicks) > 1
+            and o.clicks[1].get("pic") == pic]
 
     def set_top_height(self, h):
         """Hauteur : sommet posé (ou déplacé) à h m au-dessus du pied (borné à TOP_MIN..VERTICAL_LENGTH) sur la photo affichée,

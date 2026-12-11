@@ -46,6 +46,13 @@ const LOUPE_TOLERANCE = 10;  // px de plus que la portée de saisie avant que la
 const HauteurCurseur = {
   GREEN, RED, CURSOR_PX, GRAB_PX, GRAB_PX_TOUCH, DEFAULT_TOP, MIN_TOP, MAX_TOP, FOOT_GAP, WHEEL_DELAY, WHEEL_PX,
 
+  /** Hauteur faite hors de la droite à curseurs (autre point de référence, choix d'un nouveau, mesure finie) : même style, droite
+   * verte du pied au sommet et curseurs rouges fixes à ses bouts ([yaw, pitch], radians, repère de la photo). Tracée par src/mesure.js. */
+  fixed(foot, top) {
+    const tick = (at, across) => ({ at, across, color: RED, length: CURSOR_PX, width: CURSOR_WIDTH, dot: DOT_PX });
+    return { line: { points: [foot, top], color: GREEN, width: LINE_WIDTH, dash: null }, ticks: [tick(foot, top), tick(top, foot)] };
+  },
+
   /** Branche les curseurs ; host : { etat, redresse } (redresse : src/redresse.js). Rend { read, geometry, top, loupe } (lus par les essais : géométrie relue, hauteur affichée, loupe). */
   init(host) {
     const { etat, redresse } = host;

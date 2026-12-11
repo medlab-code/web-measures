@@ -231,6 +231,18 @@ class ParcoursHauteur(Parcours):
         self.assertTrue(a.tool.measures()[0].validated)
         self.assertEqual(sum(r["kind"] == "mesure" for r in json.loads(a.results())), 1)
 
+    def test_hauteur_faite_garde_le_style_des_curseurs(self):
+        """Hauteur faite : marquée « height » dans viewer_marks ; « cursor » tant que la droite à curseurs la dessine, plus après
+        le choix d'un nouveau point de référence : la page la dessine alors elle-même, dans le même style (droite verte,
+        curseurs rouges), et non plus en trait rouge et croix jaunes."""
+        a = self.height_p2()
+        heights = lambda: [(m["height"], m["cursor"]) for m in json.loads(a.viewer_marks()) if m["height"]]
+        self.assertEqual(heights(), [(True, True)])
+        a.validate_height()  # non validée, elle serait abandonnée (test_hauteur_sans_validation_abandonnee)
+        a.new_reference()
+        self.assertIsNone(a.ref_point)
+        self.assertEqual(heights(), [(True, False)])
+
     def test_hauteur_effacer_retire_la_hauteur_en_attente(self):
         a = self.height_p2()
         a.undo()
