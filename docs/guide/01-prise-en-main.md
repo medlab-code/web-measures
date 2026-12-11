@@ -42,7 +42,7 @@ sursol, bâtiments, arbres, haies, talus ; jusqu'au zoom 18, là où le LiDAR HD
 **orthophoto avec noms** (« Orthophoto + », le fond par défaut ; le fond choisi est gardé dans le navigateur) : noms des lieux et des rues, voies, avec les numéros de route dans
 des cartouches dessinés comme ceux de l'IISR (rouge pour les autoroutes et nationales, jaune
 pour les départementales, cyan pour les métropolitaines, vert pour les européennes), limites
-des communes (tirets noirs). Les limites des départements (bleu) et des métropoles (vert) sont sur tous les fonds. Les
+des communes (tirets noirs). Toute la route départementale de la photo (dans son département) est soulignée d'une lueur jaune, ses cartouches agrandis ; cette mise en valeur, faite pour voir la route en entier, s'efface quand on zoome plus près (vers le zoom 15), pour ne pas masquer les détails. Les limites des départements (bleu) et des métropoles (vert) sont sur tous les fonds. Les
 autoroutes et nationales paraissent dès le zoom 7, les départementales dès le zoom 10, les
 autres voies dès le zoom 15. Les points de repère sont dessinés en bornes (tête à la couleur
 du réseau, numéro du PR ; désaturées quand elles ne sont pas sur la route de la photo), à côté de la voie, sur tous les fonds, ou sur aucun selon « Bornes des PR sur la carte »

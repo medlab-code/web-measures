@@ -25,7 +25,7 @@ const Reglages = {
 
     // Choix du fond de carte : dans le panneau du « i » (attributions), au-dessus du texte des attributions ; visible quand il est ouvert
     const fonds = [
-      ["noms", "Orthophoto +", "Orthophoto, noms des lieux et des rues, voies et numéros de route, limites des communes"],
+      ["noms", "Orthophoto +", "Orthophoto, noms des lieux et des rues, voies et numéros de route, limites des communes, toute la route départementale de la photo (dans son département) en surbrillance"],
       ["plan", "Plan IGN", ""], ["ortho", "Orthophoto", ""],
       ["express", "Ortho-express", "Orthophoto de l'année de la photo choisie"],
       ["mnt", "LiDAR MNT", "Ombrage du modèle numérique de terrain (sol nu) du LiDAR HD de l'IGN, là où il est publié"],

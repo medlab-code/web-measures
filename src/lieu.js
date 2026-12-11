@@ -423,7 +423,35 @@ const Lieu = (() => {
     return { text, complete: !failed, parts };
   }
 
-  return { describe, inTown, numeroRoute, features, milestone, project, segmentLength, repereDe, repereText };
+  /** Département et numéro de la route d'un identifiant de section de PR (« 21-D974-U-23 », « 2A-D81-G-4 », « 974-D1-U-2 ») :
+   * département avant le premier « - », numéro entre le premier et l'avant-dernier « - » (les deux derniers morceaux
+   * sont le côté U/G/D et le numéro de section). null si l'identifiant n'a pas cette forme. */
+  function routeOfSection(section) {
+    const m = /^([0-9][0-9AB][0-9]?)-([A-Z]\d+[A-Z]*)-[^-]+-[^-]+$/i.exec(String(section || "").trim());
+    return m ? { dept: m[1].toUpperCase(), numero: m[2].toUpperCase() } : null;
+  }
+
+  const roadLines = new Map();  // « département numéro » -> promesse de la FeatureCollection du linéaire de la route
+
+  /** Linéaire entier de la route de la section de PR `section` (parts.section de describe), dans son département :
+   * promesse d'une FeatureCollection de lignes en [lon, lat] (couche section_de_points_de_repere, une requête), lue
+   * une fois par route (un échec n'est pas gardé). null si `section` n'a pas la forme attendue (pas de PR). */
+  function roadLine(section) {
+    const route = routeOfSection(section);
+    if (!route) return null;
+    const key = `${route.dept} ${route.numero}`;
+    if (!roadLines.has(key)) {
+      const quote = (v) => v.replace(/'/g, "''");
+      const promise = features("section_de_points_de_repere", {
+        filter: `numero_de_route='${quote(route.numero)}' AND code_insee_du_departement='${quote(route.dept)}'`, count: 5000,
+      }).then((list) => ({ type: "FeatureCollection", features: list.filter((f) => f.geometry) }));
+      promise.catch(() => roadLines.delete(key));
+      lruSet(roadLines, key, promise, 20);
+    }
+    return roadLines.get(key);
+  }
+
+  return { describe, inTown, numeroRoute, features, milestone, project, segmentLength, repereDe, repereText, roadLine, routeOfSection };
 })();
 
 export { Lieu };

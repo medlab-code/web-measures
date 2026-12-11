@@ -74,7 +74,20 @@ const CARTOUCHES = {
   C: { fond: "#ffffff", texte: "#000000", listel: "#000000" }, R: { fond: "#ffffff", texte: "#000000", listel: "#000000" },
   E: { fond: "#2e9f45", texte: "#ffffff" }, F: { fond: "#2e9f45", texte: "#ffffff" },
 };
-const ROADS_LAYERS = ["voies-lisere", "voies", "numerotees-lisere", "numerotees", "numerotees-cartouches", "voies-cartouches"];
+// Route de la photo en surbrillance (lueur, trait, cartouches agrandis) : vue d'ensemble de la route, pleine jusqu'au
+// zoom ROUTE_PHOTO_ZOOM, effacée en fondu jusqu'au zoom suivant ; au-delà, elle masquerait les détails. Choix de l'auteur
+// (11/12/2026) : disparition « 15 crans de molette plus tôt » que le zoom 18 d'abord essayé (≈ 0,15 à 0,18 niveau par cran)
+const ROUTE_PHOTO_ZOOM = 14.5;
+/** Valeur v jusqu'au zoom ROUTE_PHOTO_ZOOM, puis `off` un zoom plus loin (fondu linéaire). */
+const routePhotoFade = (v, off = 0) => ["interpolate", ["linear"], ["zoom"], ROUTE_PHOTO_ZOOM, v, ROUTE_PHOTO_ZOOM + 1, off];
+// Texte des cartouches de chaque couche (« européens|numéros »), image "cartouche:<texte>" (voir cartoucheImage) ;
+// "cartouche-halo:<texte>" : même cartouche cerné de la lueur de la route de la photo (carte.js, emphasizeNumber)
+const CARTOUCHE_TEXT = {
+  "numerotees-cartouches": ["concat", "|", ["get", "texte"]],
+  "voies-cartouches": ["concat", ["coalesce", ["get", "cpx_numero_route_europeenne"], ""], "|", ["coalesce", ["get", "cpx_numero"], ""]],
+};
+const ROADS_LAYERS = ["voies-lisere", "voies", "numerotees-lisere", "numerotees", "route-photo-lueur", "route-photo",
+  "numerotees-cartouches", "voies-cartouches"];
 // Couleur du trait : celle du cartouche (premier numéro) ; gris sans numéro
 const roadColor = (field) => ["match", ["slice", ["coalesce", ["get", field], ""], 0, 1],
   ["A", "N"], "#e2001a", "D", "#ffd400", "M", "#00a3e0", ["C", "R"], "#ffffff", "#bdbdbd"];
@@ -194,6 +207,7 @@ function baseStyle({ tilesUrl, expressYear, background, vectorPlan }) {
       // (parcelles dès le zoom 15 ; bâtiments, bornes et points d'étiquette dès le zoom 17), nettes à tout zoom
       cadastre: { type: "vector", tiles: [`${GEOPF}/tms/1.0.0/PCI/{z}/{x}/{y}.pbf`], minzoom: 5, maxzoom: 19,
         attribution: ATTRIBUTION_IGN },
+      "route-photo": { type: "geojson", data: EMPTY },  // linéaire de la route de la photo (carte.js, setRoadLine)
       contour: { type: "geojson", data: EMPTY },  // commune choisie dans la recherche (recherche.js)
       voies: { type: "vector", tiles: [ROADS_TILES], minzoom: ROADS_MINZOOM, maxzoom: 19, attribution: ATTRIBUTION_IGN },
       // tuiles jusqu'au zoom 13 seulement, agrandies au-delà : à partir du zoom 14, le Plan IGN
@@ -260,6 +274,16 @@ function baseStyle({ tilesUrl, expressYear, background, vectorPlan }) {
         paint: casing ? { "line-color": "#333333", "line-opacity": 0.5, "line-width": roadWidth(1.5) }
           : { "line-color": roadColor("texte"), "line-opacity": 0.8, "line-width": roadWidth(0) },
       })),
+      // Linéaire de la route départementale de la photo, dans son département : lueur jaune clair (pulsée
+      // à l'apparition, voir pulseRoadLine) sous un trait jaune plus épais que la voie ; sous le filaire Panoramax, qui reste visible
+      {
+        id: "route-photo-lueur", type: "line", source: "route-photo", layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#fff6a0", "line-width": roadWidth(14), "line-blur": 6, "line-opacity": routePhotoFade(0.7) },
+      },
+      {
+        id: "route-photo", type: "line", source: "route-photo", layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#ffe600", "line-width": roadWidth(3), "line-opacity": routePhotoFade(1) },
+      },
       // Limites administratives : contours des polygones, sous le filaire et les mesures
       // (liseré blanc dessous : lisibles sur l'orthophoto)
       ...ADMIN_LEVELS.flatMap((level) => [
@@ -304,7 +328,7 @@ function baseStyle({ tilesUrl, expressYear, background, vectorPlan }) {
         maxzoom: ROADS_MINZOOM,
         layout: {
           "symbol-placement": "line", "symbol-spacing": 400, "icon-rotation-alignment": "viewport",
-          "icon-padding": 60, "icon-image": ["concat", "cartouche:|", ["get", "texte"]],
+          "icon-padding": 60, "icon-image": ["concat", "cartouche:", CARTOUCHE_TEXT["numerotees-cartouches"]],
         },
       },
       // Cartouches des numéros de route (images dessinées à la demande, voir cartoucheImage),
@@ -319,8 +343,7 @@ function baseStyle({ tilesUrl, expressYear, background, vectorPlan }) {
         layout: {
           "symbol-placement": "line", "symbol-spacing": 400, "icon-rotation-alignment": "viewport",
           "icon-padding": 60,
-          "icon-image": ["concat", "cartouche:", ["coalesce", ["get", "cpx_numero_route_europeenne"], ""], "|",
-            ["coalesce", ["get", "cpx_numero"], ""]],
+          "icon-image": ["concat", "cartouche:", CARTOUCHE_TEXT["voies-cartouches"]],
         },
       },
       // Contour de la commune choisie dans la recherche de lieux : liseré blanc, tirets
@@ -459,7 +482,7 @@ function parcelImage(spec) {
 /** Cartouches d'une route, "européens|numéros" (numéros séparés par « / ») : les européens à
  * gauche des autres, comme sur les panneaux. Lettre, numéro (espacés s'il a au plus deux
  * chiffres, comme dans l'IISR : « D 28 », « N106 ») et suffixe en minuscule italique. */
-function cartoucheImage(spec) {
+function cartoucheImage(spec, halo = false) {
   const [european, numbers] = spec.split("|");
   const parts = [european, numbers].flatMap((list) => list.split("/").map((n) => n.replace(/\s+/g, "")).filter(Boolean))
     .filter((n, i, all) => all.indexOf(n) === i)  // BD TOPO : numéro parfois en double (« D905/D905 »)
@@ -477,12 +500,24 @@ function cartoucheImage(spec) {
   });
   const width = Math.max(1, pieces.reduce((sum, p) => sum + p.width, 0) + gap * (pieces.length - 1));
   const canvas = ctx.canvas;
-  canvas.width = Math.ceil(width) + 2;
-  canvas.height = height + 2;
+  const margin = halo ? 7 * scale : 0;  // place de la lueur autour du cartouche
+  canvas.width = Math.ceil(width) + 2 + 2 * margin;
+  canvas.height = height + 2 + 2 * margin;
+  ctx.translate(margin, margin);
   let x = 1;
   for (const p of pieces) {
     const style = CARTOUCHES[p.letter] || CARTOUCHES.C;
     ctx.beginPath();
+    if (halo) {  // lueur jaune clair de la route de la photo (#fff6a0) : cartouche élargi et flouté, dessous
+      const g = 3 * scale;
+      ctx.save();
+      Object.assign(ctx, { filter: `blur(${2 * scale}px)`, fillStyle: "#fff6a0", globalAlpha: 0.95 });
+      ctx.beginPath();
+      ctx.roundRect(x - g, 1 - g, p.width + 2 * g, height + 2 * g, 6 * scale);
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+    }
     ctx.roundRect(x, 1, p.width, height, 3 * scale);
     ctx.fillStyle = style.fond;
     ctx.fill();
@@ -536,6 +571,7 @@ function edgeTickImage() {
 }
 
 export {
+  CARTOUCHE_TEXT, ROUTE_PHOTO_ZOOM, routePhotoFade,
   ADMIN_LEVELS, ADMIN_NEAR_ZOOM, ATTRIBUTION_IGN, ATTRIBUTION_OFM, ATTRIBUTION_PANORAMAX,
   BACKGROUNDS, CADASTRE_BATIMENTS_ZOOM, CADASTRE_BORNES_ZOOM, CADASTRE_MINZOOM, CADASTRE_SECTIONS_ZOOM,
   CARTOUCHES, CURSEUR, EMPTY, EXPRESS_LAYERS, EXPRESS_YEARS, GEOPF, GLYPHS, JAUNE,

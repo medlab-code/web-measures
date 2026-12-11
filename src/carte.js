@@ -10,9 +10,10 @@ import {
   NETWORK_LAYERS, PARCEL_GROUND, PARCEL_TINT, PARCEL_TINT_ON_PLAN,
   PLAN_PARCELS, PR_LABEL_ZOOM, PR_MINZOOM, ROADS_LAYERS, VECTOR_BASES,
   adminDataset, backgroundName, baseStyle, cartoucheImage, crossImage, edgeTickImage,
-  imageLayerShown, parcelImage, scaledSize, wmts,
+  imageLayerShown, parcelImage, routePhotoFade, scaledSize, wmts, CARTOUCHE_TEXT, ROUTE_PHOTO_ZOOM,
 } from "./carte-styles.js";
 import { Couche } from "./couche.js";
+import { Lieu } from "./lieu.js";
 import { lruSet } from "./lru.js";
 import { PanoramaxApi, metresBetween } from "./panoramax-api.js";
 
@@ -79,6 +80,9 @@ const Carte = (() => {
       if (e.id.startsWith("cartouche:") && !map.hasImage(e.id)) {
         map.addImage(e.id, cartoucheImage(e.id.slice("cartouche:".length)), { pixelRatio: 2 });
       }
+      if (e.id.startsWith("cartouche-halo:") && !map.hasImage(e.id)) {
+        map.addImage(e.id, cartoucheImage(e.id.slice("cartouche-halo:".length), true), { pixelRatio: 2 });
+      }
       if (e.id.startsWith("parcelle:") && !map.hasImage(e.id))
         map.addImage(e.id, parcelImage(e.id.slice("parcelle:".length)), { pixelRatio: 2 });
     });
@@ -134,6 +138,7 @@ const Carte = (() => {
     setAdminVisible(map, namesShown);
     for (const id of namesIds) map.setLayoutProperty(id, "visibility", namesShown ? "visible" : "none");
     loadMilestones(map);
+    refreshRoadLine(map);
   }
 
   let vectorShown = null;  // fond vectoriel affiché (clé de VECTOR_BASES), ou null
@@ -708,6 +713,87 @@ const Carte = (() => {
   // au-dessus des autres, désaturées ; sans section (pas de photo, hors route, pas de PR) aucune n'est désaturée.
   // La carte détachée est la même carte déplacée : même état.
   let activeSection = "";
+
+  // Linéaire de la route départementale de la photo (Lieu.roadLine, tiré de parts.section) : en surbrillance seulement
+  // sur « Orthophoto + » (c'est là que les voies s'affichent) ; hors de ce fond, rien n'est demandé, et la demande
+  // gardée est refaite au retour sur ce fond. La carte détachée est la même carte déplacée : même état.
+  const PULSES = 3, PULSE_PERIOD = 2400;  // ms : cycles de pulsation de la lueur à l'apparition d'une nouvelle route
+  const GLOW_LOW = 0.35, GLOW_HIGH = 0.9, GLOW_REST = 0.7;  // opacités de la lueur
+  let roadAsked = "";  // identifiant de section de PR de la dernière photo (« » : aucune route)
+  let roadShownKey = "";  // « département numéro » de la route affichée
+  let roadRequest = 0;  // n° de la dernière demande : une réponse plus ancienne est ignorée
+  let pulseFrame = 0;
+
+  function stopPulse(map) {
+    cancelAnimationFrame(pulseFrame);
+    pulseFrame = 0;
+    if (map.getLayer("route-photo-lueur")) map.setPaintProperty("route-photo-lueur", "line-opacity", routePhotoFade(GLOW_REST));
+  }
+
+  /** La lueur oscille PULSES fois entre GLOW_LOW et GLOW_HIGH, puis reste à GLOW_REST (pas de pulsation si l'utilisateur
+   * demande moins d'animations). */
+  function pulseRoadLine(map) {
+    stopPulse(map);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = (now - t0) / PULSE_PERIOD;
+      if (t >= PULSES) return stopPulse(map);
+      const wave = (1 - Math.cos(t * 2 * Math.PI)) / 2;  // 0 → 1 → 0 sur un cycle
+      map.setPaintProperty("route-photo-lueur", "line-opacity", routePhotoFade(GLOW_LOW + (GLOW_HIGH - GLOW_LOW) * wave));
+      pulseFrame = requestAnimationFrame(step);
+    };
+    pulseFrame = requestAnimationFrame(step);
+  }
+
+  function showRoadLine(map, key, geojson) {
+    roadShownKey = key;
+    whenLoaded(map, () => {
+      map.getSource("route-photo")?.setData(geojson || EMPTY);
+      emphasizeNumber(map, geojson ? key.split(" ")[1] : "");
+    });
+    if (geojson) whenLoaded(map, () => pulseRoadLine(map)); else stopPulse(map);
+  }
+
+  const NUMBER_ZOOM = 1.6;  // cartouches du numéro de la route de la photo agrandis d'autant (images dessinées au double)
+  /** Cartouches du numéro `numero` (« D103T » ; "" : aucun) agrandis et placés avant les autres (symbol-sort-key : le
+   * plus petit d'abord, gardé en cas de chevauchement). Numéro cherché entre « / » : « D10 » ne prend pas « D103T »,
+   * « D113/D905 » prend « D113 ». Le même numéro d'un département voisin, à l'écran près d'une limite, l'est aussi. */
+  function emphasizeNumber(map, numero) {
+    for (const [id, field] of [["numerotees-cartouches", "texte"], ["voies-cartouches", "cpx_numero"]]) {
+      if (!map.getLayer(id)) continue;
+      const hit = numero
+        ? ["in", `/${numero}/`, ["concat", "/", ["upcase", ["coalesce", ["get", field], ""]], "/"]] : false;
+      map.setLayoutProperty(id, "icon-size", routePhotoFade(["case", hit, NUMBER_ZOOM, 1], 1));  // taille normale au-delà
+      map.setLayoutProperty(id, "symbol-sort-key", ["case", hit, 0, 1]);
+      // Halo (image cartouche-halo:) jusqu'au milieu du fondu de la lueur : une image ne s'efface pas en fondu
+      const text = CARTOUCHE_TEXT[id];
+      map.setLayoutProperty(id, "icon-image", ["step", ["zoom"],
+        ["case", hit, ["concat", "cartouche-halo:", text], ["concat", "cartouche:", text]],
+        ROUTE_PHOTO_ZOOM + 0.5, ["concat", "cartouche:", text]]);
+    }
+  }
+
+  async function refreshRoadLine(map) {
+    const request = ++roadRequest;
+    const route = Lieu.routeOfSection(roadAsked);
+    if (!namesShown || !route) return showRoadLine(map, "", null);
+    const key = `${route.dept} ${route.numero}`;
+    if (key === roadShownKey) return;  // déjà affichée : ni requête ni pulsation
+    try {
+      const geojson = await Lieu.roadLine(roadAsked);
+      if (request === roadRequest) showRoadLine(map, key, geojson);
+    } catch (error) {
+      console.warn("Linéaire de la route de la photo :", error);
+      if (request === roadRequest) showRoadLine(map, "", null);
+    }
+  }
+
+  /** Route de la photo, d'après `section` (parts.section de Lieu.describe ; "" : aucune route à mettre en valeur). */
+  function setRoadLine(map, section) {
+    roadAsked = section || "";
+    return refreshRoadLine(map);
+  }
 
   /** Section de PR active ("" : aucune), appliquée aux bornes affichées et à celles chargées ensuite. */
   function setActiveSection(section) {
@@ -1400,7 +1486,7 @@ const Carte = (() => {
   return {
     PANORAMAX_API: PanoramaxApi.META_API, GEOPF, OFM_STYLE: VECTOR_BASES.ofm.style,
     createMap, setBackground, setNetworkVisible, showAdmin, setExpressYear, instances: PanoramaxApi.instances, setInstance, setFilter, resolveSequence: PanoramaxApi.resolveSequence, setSequence,
-    showMeasures, showPrevious, showLargeur, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setCadastre,
+    showMeasures, showPrevious, showLargeur, showTravers, showBords, showAccotements, showOverlay, showHandles, showView, showMilestones, setMilestones, setActiveSection, setRoadLine, setCadastre,
     onAim: (fn) => { aimListener = fn; }, aimedParcel: aimedParcelNow, apiUrl: PanoramaxApi.apiUrl,
     capture, nearestPhoto, photosNear, photoById: PanoramaxApi.photoById, randomPhoto, metresBetween,
   };

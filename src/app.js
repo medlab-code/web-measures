@@ -599,6 +599,7 @@ import { pourUtilisateur } from "./erreurs.js";
     const { text, complete, parts } = await Lieu.describe(lon, lat, feature);
     if (etat.photo !== feature) return;
     Carte.setActiveSection(parts?.section || "");  // bornes de PR de cette section en couleur, les autres désaturées
+    Carte.setRoadLine(map, parts?.section || "");  // route de la photo en lueur jaune (fond « Orthophoto + »)
     if (text || complete) {
       $("#lieu").innerHTML = placeMarkup(text, parts);
       $("#lieu").title = text;  // texte entier en infobulle (coupé par « … » sur téléphone en portrait)

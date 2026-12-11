@@ -14,6 +14,7 @@ import {
 } from "../src/carte-styles.js";
 import { Couche } from "../src/couche.js";
 import { ErreurClaire, echec, pourUtilisateur } from "../src/erreurs.js";
+import { Lieu } from "../src/lieu.js";
 import { lruGet, lruSet } from "../src/lru.js";
 import { metresBetween } from "../src/panoramax-api.js";
 import { cassure } from "../src/profil-long.js";
@@ -771,4 +772,13 @@ test("couche.js : validation des couleurs custom (anti-XSS)", () => {
   assert.equal(legRamp[0].couleur, "#ffffb2");
   assert.equal(legRamp[1].couleur, "#bd0026");
   assert.ok(ramp.every((f) => /^#[0-9a-f]{6}$/i.test(f.properties._couleur)));
+});
+
+test("lieu : département et numéro de la route d'une section de PR", () => {
+  assert.deepEqual(Lieu.routeOfSection("21-D974-U-23"), { dept: "21", numero: "D974" });
+  assert.deepEqual(Lieu.routeOfSection("2A-D81-G-4"), { dept: "2A", numero: "D81" });
+  assert.deepEqual(Lieu.routeOfSection("21-D103T-G-3"), { dept: "21", numero: "D103T" });
+  assert.equal(Lieu.routeOfSection(""), null);
+  assert.equal(Lieu.routeOfSection("D974"), null);
+  assert.equal(Lieu.routeOfSection("21-D974-U"), null);
 });
