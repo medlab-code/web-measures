@@ -74,7 +74,7 @@ talus) s'étale vers l'extérieur : seule sa base est juste.
    nettement la jonction aux extrémités, que le fondu de l'étape 5 rend floue. Avec la case, la vue est coupée net à **un seul
    rectangle centré sur la caméra de la photo principale**, quelle que soit la photo (principale ou voisine) qui fournit le pixel : le
    long de l'axe de la route (`roadAxis`), de −D à +D, D = `width_depth` + `MARGE_ZONE` (0,5 m), où `width_depth` est la butée
-   lointaine de la droite de « Largeur dans la visionneuse » (`d_max` de `Largeur._nose_range` : nez du véhicule selon la monture, plus
+   lointaine de la droite de « Largeur dans la visionneuse » (`d_max` de `Largeur._nose_range` : nez à 4,5 m pour tous les véhicules, plus
    l'écart à la photo suivante et 1 m de recouvrement, `NOSE_FAR_DEFAULT` sans photo suivante connue ; portée par la pose,
    `_birdeye_of` : une seule source) ; en travers, à `width_reach` (`NOSE_REACH`, 12 m, aussi portée par la pose) + `MARGE_ZONE`, et
    non plus à ±8 m (la bande de `BEST` est écartée avec la case, comme avec « Image complète »). **Sans fondu** dans le rectangle :

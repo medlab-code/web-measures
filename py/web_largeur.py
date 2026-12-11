@@ -12,12 +12,11 @@ from core import autotilt, metadata, precision, triangulation
 
 NOSE_STEP = 0.05  # m : pas des points de la droite
 NOSE_REACH = 12.0  # m : de part et d'autre du droit de la caméra
-NOSE_DISTANCE = {1.90: 4.4, 2.04: 4.8}  # m : capot du CD21 par monture (Clio 5, Captur ; visible à 4,1 m et 4,5 m, src/dessus.js OUTLINES) plus 0,3 m
-NOSE_MOUNT_TOLERANCE = 0.05  # m : monture prise pour la plus proche de NOSE_DISTANCE à moins de cet écart (anciennes hauteurs 1,93 et 2,07 m comprises)
-NOSE_DISTANCE_DEFAULT = 4.5  # m : autres véhicules
+NOSE_DISTANCE = 4.5  # m : butée proche de la droite (nez), la même pour tous les véhicules (capots visibles jusqu'à 4,1 m et 4,5 m, src/dessus.js OUTLINES)
 NOSE_START = 5.0  # m : distance de la droite à son affichage (sans distance choisie), ramenée dans les butées si besoin
 NOSE_OVERLAP = 1.0  # m : recouvrement au-delà de la photo suivante, butée lointaine de la droite glissée en profondeur
 NOSE_FAR_DEFAULT = 6.0  # m : butée lointaine au-delà du nez quand la photo suivante n'est pas connue (écart de 5 m et recouvrement de 1 m)
+NOSE_FAR_MIN = 11.0  # m : butée lointaine jamais plus près que cette distance de la caméra
 NOSE_GROUND_STEP = 0.5  # m : pas des points où le relief est lu (pas du MNT LiDAR HD), interpolé linéairement entre eux
 NOSE_GROUND_MAX = 50  # lectures du relief gardées (une par photo et par droite)
 NOSE_ROTATION_MAX = 45.0  # degrés : rotation à la main de la droite, de part et d'autre de la perpendiculaire au trajet
@@ -258,15 +257,14 @@ class Largeur:
         gap = math.hypot(*triangulation.local(there[0], there[1], here[0], here[1]))
         return gap if 1.0 <= gap <= 20.0 else None
 
-    def _nose_range(self, mount, item=None):
-        """(distance minimale, distance maximale) de la droite devant la caméra, en m : près, la distance du nez (capot) ; au loin,
+    def _nose_range(self, item=None):
+        """(distance minimale, distance maximale) de la droite devant la caméra, en m : près, NOSE_DISTANCE (4,5 m, tous véhicules) ; au loin,
         la distance du nez plus l'écart réel jusqu'à la photo suivante plus NOSE_OVERLAP de recouvrement (nez + NOSE_FAR_DEFAULT
-        sans photo suivante connue). `item` : photo (par défaut l'affichée). La butée lointaine est aussi celle de l'option « Limiter à
+        sans photo suivante connue), jamais à moins de NOSE_FAR_MIN (11 m) de la caméra. `item` : photo (par défaut l'affichée). La butée lointaine est aussi celle de l'option « Limiter à
         la zone mesurable » de la vue du dessus (pose["width_depth"], voir web_pose._birdeye_of) : une seule source."""
-        known = min(NOSE_DISTANCE, key=lambda h: abs(h - mount)) if mount is not None else None
-        near = NOSE_DISTANCE[known] if known is not None and abs(known - mount) <= NOSE_MOUNT_TOLERANCE else NOSE_DISTANCE_DEFAULT
+        near = NOSE_DISTANCE
         gap = self._nose_gap(item)
-        return near, near + (NOSE_FAR_DEFAULT if gap is None else gap + NOSE_OVERLAP)
+        return near, max(NOSE_FAR_MIN, near + (NOSE_FAR_DEFAULT if gap is None else gap + NOSE_OVERLAP))
 
     def _nose_confidence(self, item):
         """Confiance de l'inclinaison de la photo (Calibration.confidence) pour l'encart de la droite : {etat, ecart_tangage,
@@ -297,8 +295,7 @@ class Largeur:
         if not autotilt.is_360(item):
             return json.dumps({"error": "Photo non 360° : la droite au sol n'est tracée que sur les photos 360°."})
         height, source, sigma = self._nose_height(item)
-        mount = self.app.pose._fleet_mount(item)
-        d_min, d_max = self._nose_range(mount)
+        d_min, d_max = self._nose_range()
         d = min(max(float(distance or NOSE_START), d_min), d_max)
         roll = round(self.app.pose._roll_default(item, item.get("id")), 2)  # roulis par défaut du véhicule (positif : à droite)
         tilt_source, tilt_sigma = self._nose_tilt()

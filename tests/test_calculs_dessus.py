@@ -172,16 +172,21 @@ class VueDessus(unittest.TestCase):
 
     def test_butee_zone_mesurable(self):
         """Option « Limiter à la zone mesurable » : la pose donne la butée lointaine de la droite de largeur (une seule source, Largeur._nose_range) :
-        nez du véhicule selon la monture plus NOSE_FAR_DEFAULT sans photo suivante connue ; voisines comprises."""
+        nez (NOSE_DISTANCE, 4,5 m pour tous les véhicules) plus NOSE_FAR_DEFAULT sans photo suivante connue, au moins NOSE_FAR_MIN (11 m) ; voisines comprises."""
         a = self.app_on(360)
         pose = json.loads(a.birdeye_pose())
-        self.assertEqual(pose["width_depth"], round(web_largeur.NOSE_DISTANCE_DEFAULT + web_largeur.NOSE_FAR_DEFAULT, 2))
-        self.assertEqual(pose["width_depth"], round(a.largeur._nose_range(a.pose._fleet_mount(a.item))[1], 2))
+        self.assertEqual(pose["width_depth"], 11.0)  # nez 4,5 m + 6 m = 10,5 m : relevé à 11 m
+        self.assertEqual(web_largeur.NOSE_DISTANCE, 4.5)
+        self.assertEqual(pose["width_depth"], round(a.largeur._nose_range()[1], 2))
         self.assertEqual([n["width_depth"] for n in pose["neighbours"]], [pose["width_depth"]])
         self.assertEqual(pose["width_reach"], web_largeur.NOSE_REACH)  # portée latérale de la droite, même source
         a.item["providers"] = [{"id": Pose.FLEET_PRODUCER, "roles": ["producer"]}]
-        a.item.setdefault("properties", {})["datetime"] = "2025-07-07T05:56:32Z"  # monture de 2,04 m : nez à 4,8 m
-        self.assertEqual(json.loads(a.birdeye_pose())["width_depth"], round(4.8 + web_largeur.NOSE_FAR_DEFAULT, 2))
+        a.item.setdefault("properties", {})["datetime"] = "2025-07-07T05:56:32Z"  # Captur bleu : nez à 4,5 m, comme tous les véhicules
+        self.assertEqual(json.loads(a.birdeye_pose())["width_depth"], 11.0)  # nez 4,5 m + 6 m = 10,5 m : relevé à 11 m
+        a.largeur._nose_gap = lambda item=None: 8.0  # suivante à 8 m : butée au-delà de 11 m gardée (4,5 + 8 + 1)
+        self.assertEqual(json.loads(a.birdeye_pose())["width_depth"], 13.5)
+        a.item["properties"]["datetime"] = "2025-07-14T08:00:00Z"  # Captur bicolore : nez à 4,5 m aussi (4,5 + 8 + 1)
+        self.assertEqual(json.loads(a.birdeye_pose())["width_depth"], 13.5)
 
     def test_hors_360(self):
         self.assertEqual(self.app_on(90).birdeye_pose(), "null")

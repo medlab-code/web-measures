@@ -368,7 +368,7 @@ class Pose:
                 "roll_defect": self._roll_defect(item), "roll_share": self.ROLL_SHARE,
                 "pitch_default": self._pitch_default(item)[0], "pitch_default_sigma": self._pitch_default(item)[1], "mount": self._fleet_mount(item),
                 "width_reach": web_largeur.NOSE_REACH,  # m : portée latérale de la droite de largeur (même source)
-                "width_depth": round(self.app.largeur._nose_range(self._fleet_mount(item), item)[1], 2),  # m : butée lointaine de la droite de largeur (zone mesurable, option « Limiter à la zone mesurable »)
+                "width_depth": round(self.app.largeur._nose_range(item)[1], 2),  # m : butée lointaine de la droite de largeur (zone mesurable, option « Limiter à la zone mesurable »)
                 "mounts": sorted({p["height"] for p in web_profils.producer_profiles(self.FLEET_PRODUCER)}),  # hauteurs possibles du CD21 (hors campagne connue)
                 "mount_sigma": (self._mount_height(item) or (None, web_profils.fleet_height_sigma(self.FLEET_PRODUCER)))[1], "profile": self._profile_info(item)}
 

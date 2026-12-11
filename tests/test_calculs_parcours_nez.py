@@ -202,13 +202,13 @@ class ParcoursNez(Parcours):
 
     def test_droite_nez_profondeur(self):
         """Droite glissée en profondeur : distance bornée par le nez (près) et par le nez + écart à la photo suivante + 1 m (loin),
-        nez + 6 m sans suivante connue ; le centre de la droite est à la distance demandée, perpendiculaire à l'axe ; les
+        nez + 6 m sans suivante connue, jamais moins de 11 m ; le centre de la droite est à la distance demandée, perpendiculaire à l'axe ; les
         décalages latéraux restent des mètres (la table des points ne change pas de décalages)."""
         self.show("p1")
         line = json.loads(self.app.nose_line(9.0))
-        self.assertEqual((line["d_min"], line["d_max"], line["d"]), (4.5, 10.5, 9.0))  # sans suivante : nez + 6 m
+        self.assertEqual((line["d_min"], line["d_max"], line["d"]), (4.5, 11.0, 9.0))  # sans suivante : nez + 6 m = 10,5 m, relevé à 11 m
         self.assertEqual(json.loads(self.app.nose_line(2.0))["d"], 4.5)  # plus près que le nez : butée
-        self.assertEqual(json.loads(self.app.nose_line(99.0))["d"], 10.5)
+        self.assertEqual(json.loads(self.app.nose_line(99.0))["d"], 11.0)
         self.assertEqual(json.loads(self.app.nose_line())["d"], 5.0)  # défaut : 5 m
         for x, yaw, pitch in line["points"][::60]:
             self.assertAlmostEqual(yaw, math.atan2(x, 9.0), delta=1e-5)

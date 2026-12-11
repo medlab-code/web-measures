@@ -12,13 +12,13 @@ Droite au sol tracée dans la photo (`App.nose_line`, `py/web_largeur.py`), que 
   ou à plus de 20 m. Dans un giratoire de 20 m de rayon, la
   route a tourné de 13° entre la photo et la droite : sans cela elle serait oblique d'autant par rapport au rayon de l'anneau. Un
   écart de plus de 3° est rendu dans `virage` (degrés, pas encore affiché). Points de -12 à +12 m tous les 0,05 m, positifs à droite. En ligne droite (θ = θ0), un point de décalage `x` est au cap `atan2(x, d)` de l'axe et à
-  l'élévation `-atan2(H − dz, hypot(x, d))` à sol plat (`dz` = 0 ; relief : voir **Sol**) (sinon, avec δ = θ − θ0 : à `x·cos δ` à droite et `d − x·sin δ` devant la caméra) ; `d` : 5 m par défaut ; les butées près sont 4,4 m (Renault Clio 5 blanche 1,93 m), 4,8 m (2,07 m), 4,5 m sinon, soit le capot de
-  `src/dessus.js` (OUTLINES) plus 0,3 m. Direction rendue dans le repère de la photo par `Session._view_of` : calage compris
+  l'élévation `-atan2(H − dz, hypot(x, d))` à sol plat (`dz` = 0 ; relief : voir **Sol**) (sinon, avec δ = θ − θ0 : à `x·cos δ` à droite et `d − x·sin δ` devant la caméra) ; `d` : 5 m par défaut ; la butée près est 4,5 m pour tous les véhicules (`NOSE_DISTANCE`), au-delà des capots de
+  `src/dessus.js` (OUTLINES : visibles jusqu'à 4,1 m pour la Clio 5, 4,5 m pour les Captur). Direction rendue dans le repère de la photo par `Session._view_of` : calage compris
   (cap de la séquence, inclinaison calée ou lue).
 - **Distance de la droite (glissement en profondeur)** : `nose_line(distance, …)` reçoit la distance `d` du centre de la droite devant la
   caméra (0 ou `None` : 5 m, `NOSE_START`, ramenés dans les butées). Butées (`Largeur._nose_range`) : `d_min` = distance du nez (ci-dessus) ; `d_max` = `d_min` + écart réel entre
   la photo et la suivante de la séquence (distance des positions, `_nose_gap`, 1 à 20 m, comme pour l'axe) + 1 m de recouvrement
-  (`NOSE_OVERLAP`), soit `d_min` + 6 m (`NOSE_FAR_DEFAULT`) si la suivante n'est pas connue ; `d` est ramenée à [`d_min`, `d_max`] et rendue
+  (`NOSE_OVERLAP`), soit `d_min` + 6 m (`NOSE_FAR_DEFAULT`) si la suivante n'est pas connue, et jamais moins de 11 m (`NOSE_FAR_MIN`) ; `d` est ramenée à [`d_min`, `d_max`] et rendue
   avec elles (`d`, `d_min`, `d_max`). Tout le reste (axe à `d`, virage, relief lu à `d`, élévations, extrémités sur la carte) se calcule comme ci-dessus
   à cette distance ; la droite reste perpendiculaire à l'axe (la rotation est un autre réglage). Côté `src/largeur.js`, les décalages
   latéraux des poignées restent en mètres quand `d` change (la largeur est la même différence, recalculée avec les `σ` de la distance),
