@@ -15,7 +15,7 @@ imprécise (±85,39 m pour 83,05 m) : visez depuis une photo plus proche ou mieu
 provoque pas ce second refus. Le seuil est à 1,5 et non à 1 : à 5 m sans calage, l'incertitude d'une hauteur normale atteint déjà environ 0,8 fois sa valeur. Les très petites hauteurs (quelques centimètres) sont refusées : elles sont sous le bruit de la mesure.
 
 **Inclinaison redressée à la main** (ligne bleue de la visionneuse, mode « appliqué au calage des calculs ») : source de rang 0, devant les verticales
-calculées, le LiDAR et la vue du dessus, d'incertitude ±0,3° (jugée à l'œil sur un poteau ou un angle de mur, qui ne sont pas toujours droits). Elle
+calculées et le LiDAR, mais pas devant un calage fait dans la vue du dessus (la rotation n'est alors que visuelle), d'incertitude ±0,3° (jugée à l'œil sur un poteau ou un angle de mur, qui ne sont pas toujours droits). Elle
 vaut ce que vaut la verticale choisie : à vérifier sur une seconde verticale de la photo avant de lui faire confiance. En mode « à l'affichage
 seulement » (par défaut), la rotation ne touche aucun calcul et n'ajoute aucune incertitude.
 

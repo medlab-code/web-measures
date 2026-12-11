@@ -65,7 +65,9 @@ pour les mesures (hauteur, relevé, visées) comme pour la largeur dans la visio
 
 0. **redressée à la main sur la ligne bleue** (ticket #81 ; `Calibration.hand_tilt`, `set_hand_tilt`, `Session.set_hand_tilt`, source « redressée à la
    main (ligne bleue) », famille « image », incertitude `HAND_SIGMA` = 0,3°, choisie à l'œil : un poteau jugé droit à quelques dixièmes de degré près).
-   Réglage de la session, pas enregistré avec le calage ; devant toutes les sources, absent de `photo_only`. Origine : en mode « appliqué au calage des
+   Réglage de la session, pas enregistré avec le calage ; devant les sources calculées, absent de `photo_only`. Seul le rang 1 passe devant
+   (11/12/2026) : une photo calée dans la vue du dessus garde ce calage, le redressement n'y est que visuel. La rotation de chaque photo (les deux
+   modes) est gardée par `src/redresse.js` et reposée au retour sur la photo. Origine : en mode « appliqué au calage des
    calculs », le glisser sur la ligne bleue (`src/redresse.js`) tourne la sphère de la photo d'un angle ρ autour de l'axe horizontal de cap ψ (celui
    de la vue), composition exacte des glissers par matrice ; la verticale vraie vue de la photo est `R^T · haut`, donnée à Python dans le repère de la photo
    (est = sin yaw, nord = cos yaw, haut) puis tournée du cap du centre de l'image. Une verticale qui penche de +ρ vers l'avant de la caméra (cap de la

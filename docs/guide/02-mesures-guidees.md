@@ -53,11 +53,13 @@ après.
   redressent le roulis et le tangage). Un double clic sur la ligne, ou « Rétablir l'image » dans la fiche, remet l'image telle que la photo. Le
   réglage « Redressement » de la fiche (gardé dans le navigateur) choisit ce que fait la rotation : **à l'affichage seulement** (par défaut), l'image,
   les traits, les croix et les étiquettes tournent ensemble et les calculs ne changent pas (un poteau n'est pas toujours droit : c'est
-  pour que la droite de mesure paraisse juste à l'œil ; la rotation est oubliée au changement de photo) ; **appliqué au calage des calculs**,
-  la rotation devient l'inclinaison de la photo (source « redressée à la main (ligne bleue) », incertitude ±0,3°, devant toutes les autres
-  sources), les mesures et les visées de la photo sont recalculées, et la rotation reste attachée à la photo pendant la session. La fiche
-  affiche « Rotation de l'image : +2,5° (à l'affichage) » ou « (appliquée aux calculs) ». La ligne sert aussi pendant la **triangulation** :
-  chaque photo d'où l'on vise le pied se redresse de même, et en mode « appliqué au calage », ses visées suivent son inclinaison.
+  pour que la droite de mesure paraisse juste à l'œil) ; **appliqué au calage des calculs**, la rotation devient l'inclinaison de la photo
+  (source « redressée à la main (ligne bleue) », incertitude ±0,3°, devant les sources calculées), et les mesures et les visées de la photo
+  sont recalculées. Exception : une photo calée dans la vue du dessus garde ce calage pour les calculs, et la rotation n'y est que visuelle.
+  Dans les deux modes, la rotation reste attachée à la photo pendant la session : en revenant sur la photo de départ après la triangulation,
+  l'image est redressée comme vous l'aviez laissée. La fiche affiche « Rotation de l'image : +2,5° (à l'affichage) » ou « (appliquée aux
+  calculs, sauf photo calée dans la vue du dessus) ». La ligne sert aussi pendant la **triangulation** : chaque photo d'où l'on vise le pied
+  se redresse de même, et en mode « appliqué au calage », ses visées suivent son inclinaison.
 
   Une fois la hauteur faite, les clics ne servent plus qu'à l'ajuster (clic sur une de ses
   croix, puis nouveau clic sur la photo de la mesure ou molette : 1 cm par cran sur la verticale).

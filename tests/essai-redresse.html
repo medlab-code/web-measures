@@ -5,7 +5,8 @@
      [yaw -0,3461, pitch -0,2173] dans le repère de la photo). Contrôles : poignée active en hauteur ; glisser de 250 px = +2,5° (sens des
      aiguilles d'une montre) ; une croix posée sur le pied y reste à l'écran (trois lectures indépendantes : sphère de PSV, traits, dataHelper) ;
      un clic sur ce point de l'écran rend les mêmes yaw / pitch de la photo ; aucun clic de mesure pendant le glisser ; double clic : zéro ;
-     mode « calcul » : source « redressée à la main (ligne bleue) » dans le calage, retirée par « Rétablir l'image ». Lancer : tools/essais.sh essai-redresse. -->
+     mode « calcul » : source « redressée à la main (ligne bleue) » dans le calage, retirée par « Rétablir l'image » ; retour sur la photo :
+     rotation reposée (affichage). Lancer : tools/essais.sh essai-redresse. -->
 <script>try { localStorage.clear(); indexedDB.deleteDatabase("web-measures"); } catch {}</script>
 <iframe id="f" src="../index.html" style="width:1400px;height:900px"></iframe>
 <script src="commun.js"></script>
@@ -114,13 +115,25 @@ const FOOT = { yaw: -0.3461, pitch: -0.2173 };
     const hand = sourceOf();
     near("calcul : la verticale du calage est penchée de 2,0°", hand.tilt, 2.0, 0.01);
     near("calcul : incertitude 0,3°", hand.sigma, 0.3, 1e-9);
-    expect("calcul : fiche « appliquée aux calculs »", /\+2,0° \(appliquée aux calculs\)/.test(doc.querySelector("#redresse-lecture").textContent), doc.querySelector("#redresse-lecture").textContent);
+    expect("calcul : fiche « appliquée aux calculs »", /\+2,0° \(appliquée aux calculs, sauf photo calée dans la vue du dessus\)/.test(doc.querySelector("#redresse-lecture").textContent), doc.querySelector("#redresse-lecture").textContent);
     // Le clic ramené par le calage ressemble à celui de l'écran : la direction vraie de Python est celle de l'écran
     const eulerCalc = psv.renderer.meshContainer.rotation;
     near("calcul : l'image affichée est redressée de la même rotation", Math.hypot(eulerCalc.x, eulerCalc.y, eulerCalc.z) * 180 / Math.PI, 2.0, 0.01);
     doc.querySelector("#redresse-retablir").click();
     await expectSoon("« Rétablir l'image » : source du calage retirée, image remise", () => sourceOf()?.source !== "redressée à la main (ligne bleue)" && redresse.angle === 0, JSON.stringify(sourceOf()));
     expect("calage revenu à ce qu'il était", JSON.stringify(sourceOf()) === JSON.stringify(tiltBefore), JSON.stringify([sourceOf(), tiltBefore]));
+
+    // Retour sur la photo (après la triangulation) : la rotation de l'affichage est reposée, celle d'une photo jamais tournée reste à zéro
+    doc.querySelector("input[name=redressement][value=affichage]").click();
+    pointer("pointerdown", x0);
+    pointer("pointermove", x0 + 150);  // +1,5°
+    pointer("pointerup", x0 + 150);
+    near("affichage : image tournée de 1,5°", redresse.angle, 1.5, 0.01);
+    redresse.onPicture("00000000-0000-0000-0000-000000000000");  // autre photo (identifiant fictif)
+    expect("autre photo : pas de rotation", redresse.angle === 0, String(redresse.angle));
+    redresse.onPicture(PHOTO);
+    near("retour sur la photo : rotation reposée", redresse.angle, 1.5, 0.01);
+    expect("affichage : le calage n'a pas changé", JSON.stringify(sourceOf()) === JSON.stringify(tiltBefore), JSON.stringify([sourceOf(), tiltBefore]));
   } catch (e) { fail("exception : " + e + "\n" + (e.stack || "")); }
   await fin();
 })();

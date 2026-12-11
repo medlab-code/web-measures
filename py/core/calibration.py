@@ -480,10 +480,11 @@ class Calibration:
     def tilt(self, pic, photo_only=False):
         """Inclinaison de la photo (dict : up, tilt, toward, source, sigma en degrés…, voir tilt_entry), ou None : l'ordre de priorité UNIQUE des
         mesures dans la visionneuse. Dans l'ordre :
-        0. redressée à la main sur la ligne bleue de la visionneuse pour cette photo (#81, `hand_tilt`, "redressée à la main (ligne
-           bleue)", incertitude HAND_SIGMA) : le choix explicite de l'utilisateur, devant toute source calculée ;
         1. réglée dans la vue du dessus pour cette photo (hôte, `ground_tilt` : "vue du dessus", "vue du dessus (réglée à la
-           main)"), qui contient déjà le roulis par défaut de la campagne ;
+           main)"), qui contient déjà le roulis par défaut de la campagne : un calage appliqué passe devant le redressement à la main,
+           qui reste alors visuel (11/12/2026) ;
+        0. redressée à la main sur la ligne bleue de la visionneuse pour cette photo (#81, `hand_tilt`, "redressée à la main (ligne
+           bleue)", incertitude HAND_SIGMA) : le choix explicite de l'utilisateur, devant toute source calculée, mais après la vue du dessus ;
         (le rang 2, verticales tracées à la main, a été retiré le 10/12/2026 ; les rangs gardent leur numéro)
         3. calculée d'après les verticales de la photo ("verticales") ;
         3 bis. tangage lu sur les raccords entre photos par la vue du dessus (hôte, `seam_tilt`, "tangage lu sur les raccords") : lu sur la
@@ -499,12 +500,12 @@ class Calibration:
         7. rien : None (UNCALIBRATED).
         photo_only : seulement ce qui vient de la photo (rangs 3 à 4), sans les sources 1, 3 bis, 5 et 6 de l'hôte (la vue du dessus
         s'appuie sur ce qu'elle ne produit pas elle-même)."""
-        if not photo_only and pic in self.hand_tilt:
-            return self.hand_tilt[pic]
         if not photo_only:
             ground = self.ground_tilt(pic) if self.ground_tilt else None
             if ground:
                 return ground
+            if pic in self.hand_tilt:
+                return self.hand_tilt[pic]
         auto = self.auto_tilt(pic)
         if not photo_only and self.seam_tilt and (auto is None or auto.get("source") != "verticales"):
             auto = self.seam_tilt(pic) or auto  # 3 bis : devant le LiDAR (rang 4), jamais devant les verticales de la photo

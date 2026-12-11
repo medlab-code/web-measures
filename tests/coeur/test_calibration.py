@@ -138,19 +138,23 @@ class TiltOrder(unittest.TestCase):
         self.assertEqual(calibration.tilt_family("route (LiDAR HD) + profil"), "constante")
 
     def test_hand_rank(self):
-        """Rang 0 (#81, verticale redressée à la main sur la ligne bleue) : devant toutes les sources, absent de photo_only, retirable."""
+        """Rang 0 (#81, verticale redressée à la main sur la ligne bleue) : devant les sources calculées, absent de photo_only, retirable ;
+        une photo calée dans la vue du dessus garde ce calage, le redressement à la main n'y est que visuel (11/12/2026)."""
         cal = self.cal
         cal.set_hand_tilt("p", tilted_up(2.0, 0.0))
+        self.assertEqual(self.source(), "vue du dessus")
+        cal.ground_tilt = None  # photo sans calage de la vue du dessus
         t = cal.tilt("p")
         self.assertEqual((t["source"], t["sigma"]), ("redressée à la main (ligne bleue)", calibration.HAND_SIGMA))
         self.assertEqual(self.source(photo_only=True), "verticales")
         self.assertEqual(calibration.tilt_family(t["source"]), "image")
         cal.set_hand_tilt("p", None)
-        self.assertEqual(self.source(), "vue du dessus")
+        self.assertEqual(self.source(), "verticales")
 
     def test_hand_signs(self):
         """Verticale redressée penchée vers l'avant : tangage ; vers la droite : roulis (mêmes conventions que tilt_components)."""
         cal = self.cal
+        cal.ground_tilt = None  # la vue du dessus passerait devant
         cal.set_hand_tilt("p", tilted_up(2.0, 40.0))  # vers l'avant du cap 40
         pitch, roll = calibration.tilt_components(cal.tilt("p")["up"], 40.0)
         self.assertAlmostEqual(pitch, 2.0, places=6)

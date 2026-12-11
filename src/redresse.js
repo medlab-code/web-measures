@@ -19,9 +19,11 @@
 //
 // Deux modes (réglage « Redressement », gardé dans le stockage local) :
 // - « affichage » (par défaut) : seule l'image tourne, les calculs ne voient aucune différence (même yaw / pitch pour un même point de
-//   la photo) ; la rotation est oubliée au changement de photo ;
+//   la photo) ;
 // - « calcul » : la même rotation devient la verticale vraie de la photo dans le calage Python (Calibration.set_hand_tilt, source
-//   « redressée à la main (ligne bleue) », rang 0 de Calibration.tilt), gardée par photo ; l'image affichée reste redressée.
+//   « redressée à la main (ligne bleue) », rang 0 de Calibration.tilt) ; l'image affichée reste redressée. Une photo calée dans la vue
+//   du dessus garde ce calage pour les calculs (rang 1, devant) : la rotation n'y est que visuelle.
+// Dans les deux modes, la rotation est gardée par photo et reposée au retour sur la photo (après la triangulation, par exemple).
 //
 // Modèle : une rotation de l'image autour du centre de la vue, regardant à l'horizontale au cap ψ, est une rotation de la sphère
 // autour de l'axe horizontal de cap ψ, d'un angle ρ (positif : sens des aiguilles d'une montre vu de la caméra, le haut de l'image
@@ -89,6 +91,7 @@ const Redresse = {
     let mode = store.get("redressement", "affichage") === "calcul" ? "calcul" : "affichage";
     let drag = null, bubble = null;
     const kept = new Map();  // photo -> { R, total } : rotations appliquées au calage (mode calcul)
+    const views = new Map();  // photo -> { R, total } : rotation de l'image, reposée au retour sur la photo (les deux modes)
 
     // Conversion -----------------------------------------------------------------------------------
 
@@ -121,7 +124,7 @@ const Redresse = {
       box.hidden = $("#axe-vue").hidden;
       for (const radio of box.querySelectorAll("input[name=redressement]")) radio.checked = radio.value === mode;
       const turned = !isIdentity(R);
-      $("#redresse-lecture").textContent = `Rotation de l'image : ${turned ? signed(total) : text(0)}° (${mode === "calcul" ? "appliquée aux calculs" : "à l'affichage"})`;
+      $("#redresse-lecture").textContent = `Rotation de l'image : ${turned ? signed(total) : text(0)}° (${mode === "calcul" ? "appliquée aux calculs, sauf photo calée dans la vue du dessus" : "à l'affichage"})`;
       const back = $("#redresse-retablir");
       back.disabled = !turned;
       back.title = turned ? "Remet l'image dans l'état de la photo, rotation à zéro (double clic sur la ligne bleue : de même)"
@@ -151,12 +154,20 @@ const Redresse = {
       commit();
     }
 
-    /** Une photo est chargée (picture-loaded) : la bibliothèque remet la sphère à zéro. Autre photo : rotation oubliée, sauf celle déjà
-     * appliquée à son calage (mode calcul) ; même photo (rechargement en HD) : rotation reposée. */
+    /** Une photo est chargée (picture-loaded) : la bibliothèque remet la sphère à zéro. Autre photo : la rotation de la photo quittée est
+     * gardée, celle de la nouvelle reposée si elle a déjà été tournée (retour sur la photo de départ après la triangulation), dans les deux
+     * modes ; en mode calcul, une rotation tournée à l'affichage seul est donnée au calage. Même photo (rechargement en HD) : rotation
+     * reposée. Une photo calée dans la vue du dessus garde ce calage pour les calculs (Calibration.tilt) : la rotation n'y est que visuelle. */
     function onPicture(id) {
       if (id !== photoId) {
+        const shown = mode === "calcul" || !$("#axe-vue").hidden;  // hors hauteur et relevé, l'affichage seul n'est ni gardé ni reposé (sync)
+        if (photoId && shown) {
+          if (isIdentity(R)) views.delete(photoId);
+          else views.set(photoId, { R, total });
+        }
         photoId = id ?? null;
-        ({ R = IDENTITY, total = 0 } = (mode === "calcul" && kept.get(photoId)) || {});
+        ({ R = IDENTITY, total = 0 } = (shown && (views.get(photoId) || kept.get(photoId))) || {});
+        if (mode === "calcul" && !isIdentity(R) && !kept.has(photoId)) commit();
       }
       show();
     }
