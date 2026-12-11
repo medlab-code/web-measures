@@ -28,8 +28,9 @@ Auteur : Cédric COCHART.
   (« », espace avant `:`, `;`, `?`).
 - En-tête SPDX dans chaque fichier (`GPL-2.0-or-later`, © Cédric COCHART).
 - Identifiants de photos : toujours l'UUID entier, jamais 8 caractères (même dans une liste de pistes).
-- Site statique : HTML, CSS, JavaScript, sans compilation, servi par un serveur web (Cloudflare, ou
-  `tools/serveur-essai.py` en local), jamais en `file://` (#62). Modules ES, point d'entrée `src/app.js` (seule balise
+- Site statique : HTML, CSS, JavaScript, sans compilation, sauf le cœur Rust (`rust/`, voir `docs/COEUR-RUST.md`)
+  compilé en local par `tools/wasm.sh` dans `src/wasm/`, gardé dans le dépôt ; servi par un serveur web (Cloudflare,
+  ou `tools/serveur-essai.py` en local), jamais en `file://` (#62). Modules ES, point d'entrée `src/app.js` (seule balise
   `<script type="module">` d'`index.html`), pas d'objet global. `window.modules` (posé par `src/app.js`) donne les
   objets (`Carte`, `Dessus`…) aux pages d'essai et à la console ; une page qui attend la page testée attend aussi
   `w.modules`. Une page d'essai qui charge des `src/*.js` les importe dans un `<script type="module">`.
@@ -90,7 +91,8 @@ Auteur : Cédric COCHART.
 
 Du plus rapide au plus long ; s'arrêter au premier niveau qui suffit.
 
-- Syntaxe : `node --input-type=module --check < fichier` (`src/`), `ruff check` (Python), `shellcheck` (`tools/`).
+- Syntaxe : `node --input-type=module --check < fichier` (`src/`), `ruff check` (Python), `shellcheck` (`tools/`),
+  `cargo fmt --check` (`rust/`) ; `tools/essais.sh rust` quand `rust/` change (format, clippy, tests, `.wasm` à jour).
 - `biome lint` à la racine : erreurs JavaScript, CSS et HTML (règles « correctness » et « suspicious »).
   Une bibliothèque de CDN s'ajoute à `javascript.globals` de `biome.json`, les globaux des essais à l'override `tests/**`.
 - Calculs Python : `tools/essais.sh py-rapide [module…]` (cœur et modules visés, bilan seul) pendant la mise au

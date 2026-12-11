@@ -18,3 +18,9 @@ pre-commit:
     lychee:
       glob: "*.md"
       run: lychee --offline --no-progress {staged_files}
+    rustfmt:
+      glob: "rust/**/*.rs"
+      run: sh -c '. "$HOME/.cargo/env" 2> /dev/null; cargo fmt --manifest-path rust/Cargo.toml --check'
+    wasm:
+      glob: "{rust/**,src/wasm/**}"
+      run: tools/wasm.sh --verifier

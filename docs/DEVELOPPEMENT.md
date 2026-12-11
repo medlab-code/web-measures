@@ -27,6 +27,20 @@ Complément d'`AGENTS.md`, à lire au besoin seulement (consignes chargées à c
   `:` du dépôt). Les lignes coupées du Markdown sont lues comme des phrases : beaucoup de faux accords ; seulement
   pour relire un texte suspect.
 
+## Cœur Rust
+
+Sources dans `rust/` (voir `docs/COEUR-RUST.md`) ; le `.wasm` compilé est gardé dans `src/wasm/`.
+
+- Installation : `rustup` sans modification du PATH (chaque commande commence par `. ~/.cargo/env`), composants
+  `rustfmt` et `clippy` et cible `wasm32-unknown-unknown` (fixés par `rust/rust-toolchain.toml`),
+  `cargo install --locked wasm-bindgen-cli --version 0.2.130` (même version que la bibliothèque),
+  `sudo dnf install binaryen` (`wasm-opt`).
+- `tools/wasm.sh` : compile, lie (`wasm-bindgen --target web`), optimise (`wasm-opt -O3`), écrit l'empreinte des sources
+  dans `src/wasm/sources.sha256`. `tools/wasm.sh --verifier` : refuse (code 1) si `src/wasm/` ne correspond plus aux
+  sources (aussi lancé par lefthook).
+- `tools/essais.sh rust` : `cargo fmt --check`, `clippy`, `cargo test`, `--verifier` ; bilan seul.
+- `rust/target/` (hors dépôt) peut grossir : `cargo clean` dans `rust/`.
+
 ## Caches
 
 - Caches des outils de calage (`tools/ajustement_fenetre.py`, `tools/calage-campagne.py`) :

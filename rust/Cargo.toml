@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Cédric COCHART
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Espace de travail du cœur de calcul en Rust (voir docs/COEUR-RUST.md).
+[workspace]
+resolver = "3"
+members = ["mesures-core", "mesures-wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+authors = ["Cédric COCHART"]
+publish = false
+
+# La vitesse de calcul est le but, pas la taille du .wasm.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

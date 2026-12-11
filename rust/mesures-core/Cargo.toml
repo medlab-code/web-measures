@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Cédric COCHART
+# SPDX-License-Identifier: GPL-2.0-or-later
+[package]
+name = "mesures-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true

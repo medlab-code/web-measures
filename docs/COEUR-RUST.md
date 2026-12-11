@@ -65,7 +65,7 @@ carte, la visionneuse et les temps réseau (photos, tuiles, services).
 
 ## Étapes
 
-### 0. Outillage — à faire (≈ 1 jour)
+### 0. Outillage — fait (11/12/2026)
 
 - Installer Rust par `rustup` dans `~/.cargo` (≈ 1,5 Go ; vérifier `df` avant), la cible `wasm32-unknown-unknown`,
   `wasm-bindgen-cli` (même version que la bibliothèque) et `wasm-opt` (paquet Fedora `binaryen`).
@@ -73,7 +73,7 @@ carte, la visionneuse et les temps réseau (photos, tuiles, services).
   - `mesures-core` : le cœur en Rust pur, sans dépendance au navigateur (testable par `cargo test`, réutilisable en
     natif) ;
   - `mesures-wasm` : les fonctions exportées vers JavaScript (`wasm-bindgen`).
-- `tools/wasm.sh` : compilation, `wasm-opt -Oz`, copie dans `src/wasm/`. Intégration à `tools/essais.sh`
+- `tools/wasm.sh` : compilation, `wasm-opt -O3` (vitesse avant taille), copie dans `src/wasm/`. Intégration à `tools/essais.sh`
   (`rust` : `cargo test` et `cargo clippy`, bilan seul) et à lefthook (`cargo fmt --check`, `clippy`).
 - `LICENCES-TIERCES.md` : licences des crates utilisées (MIT ou Apache, compatibles avec la GPL).
 - Documentation : `docs/DEVELOPPEMENT.md` (outils), règles adaptées dans `AGENTS.md`.
@@ -146,4 +146,4 @@ donnent déjà la mesure du gain sur les calculs les plus lourds.
 - **Branche longue** : `dev` continue d'avancer ; fusionner `dev` dans `coeur-rust` à chaque étape, et fusionner
   `coeur-rust` dans `dev` dès qu'une étape est complète et vérifiée (étapes 2, 3, 4…), plutôt qu'en une fois à la
   fin.
-- **Taille du `.wasm`** : à surveiller à chaque étape (`wasm-opt -Oz`, pas de crate lourde sans besoin).
+- **Taille du `.wasm`** : à surveiller à chaque étape (`wasm-opt -O3`, pas de crate lourde sans besoin).

@@ -3,6 +3,7 @@
   "files": {
     "includes": [
       "src/**",
+      "!src/wasm",
       "tests/**",
       "index.html"
     ]
