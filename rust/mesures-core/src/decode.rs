@@ -81,6 +81,35 @@ pub fn decode_band(data: &[u8], width: usize, elev_min: f64, elev_max: f64) -> O
     Some((bande, row0, h, w))
 }
 
+/// Photo RVB 8 bits, réduite dès le décodage à `width` colonnes au plus (mise à l'échelle de la DCT, comme `_open` de
+/// `py/web_worker.py` avec `Image.draft`, sans redimensionnement ensuite) : (pixels RVB ligne par ligne, largeur,
+/// hauteur). `None` si le JPEG est illisible. Un JPEG en niveaux de gris est étendu en RVB.
+pub fn decode_rgb(data: &[u8], width: usize) -> Option<(Vec<u8>, usize, usize)> {
+    let mut decoder = Decoder::new(data);
+    decoder.read_info().ok()?;
+    let info = decoder.info()?;
+    let (src_w, src_h) = (usize::from(info.width), usize::from(info.height));
+    let want_w = width.min(src_w);
+    let want_h = (want_w as f64 * src_h as f64 / src_w as f64).round() as usize;
+    let (w, h) = decoder
+        .scale(
+            u16::try_from(want_w).ok()?,
+            u16::try_from(want_h.max(1)).ok()?,
+        )
+        .ok()
+        .map(|(w, h)| (usize::from(w), usize::from(h)))?;
+    let pixels = decoder.decode().ok()?;
+    let n = w * h;
+    let rgb = match info.pixel_format {
+        PixelFormat::RGB24 if pixels.len() >= 3 * n => pixels[..3 * n].to_vec(),
+        PixelFormat::L8 if pixels.len() >= n => {
+            pixels[..n].iter().flat_map(|&g| [g, g, g]).collect()
+        }
+        _ => return None,
+    };
+    Some((rgb, w, h))
+}
+
 /// Coefficients d'un filtre triangulaire (bilinéaire de Pillow, avec élargissement à la réduction) :
 /// pour chaque pixel de sortie, (premier pixel d'entrée, poids normalisés).
 fn coefficients(n_in: usize, n_out: usize) -> Vec<(usize, Vec<f32>)> {

@@ -66,3 +66,25 @@ pub fn estimate_band(
 ) -> String {
     mesures_core::autotilt::estimate_band(band, row0, height, width, azimuth).to_json()
 }
+
+/// Capture HD de la vue (voir `mesures_core::capture`) : pixels RGBA 1920 × 1080 prêts pour `ImageData` (`undefined`
+/// si la photo est illisible). `up` : verticale vraie (3 nombres) ou absente ; `photo_hfov` : champ de la photo
+/// classique ou absent.
+#[allow(clippy::too_many_arguments)]
+#[wasm_bindgen]
+pub fn capture(
+    data: &[u8],
+    azimuth: f64,
+    is360: bool,
+    heading: f64,
+    pitch: f64,
+    vfov: f64,
+    photo_hfov: Option<f64>,
+    up: Option<Vec<f64>>,
+) -> Option<Vec<u8>> {
+    let up = match up {
+        Some(v) => Some(<[f64; 3]>::try_from(v).ok()?),
+        None => None,
+    };
+    mesures_core::capture::capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up)
+}

@@ -59,6 +59,47 @@ export class Bande {
 if (Symbol.dispose) Bande.prototype[Symbol.dispose] = Bande.prototype.free;
 
 /**
+ * Capture HD de la vue (voir `mesures_core::capture`) : pixels RGBA 1920 × 1080 prêts pour `ImageData` (`undefined`
+ * si la photo est illisible). `up` : verticale vraie (3 nombres) ou absente ; `photo_hfov` : champ de la photo
+ * classique ou absent.
+ * @param {Uint8Array | number[]} data
+ * @param {number} azimuth
+ * @param {boolean} is360
+ * @param {number} heading
+ * @param {number} pitch
+ * @param {number} vfov
+ * @param {number | null} [photo_hfov]
+ * @param {Float64Array | number[] | null} [up]
+ * @returns {Uint8Array | undefined}
+ */
+export function capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up) {
+    const val3 = +azimuth;
+    const val4 = +is360;
+    const val5 = +heading;
+    const val6 = +pitch;
+    const val7 = +vfov;
+    const val8 = +(isLikeNone(photo_hfov) ? 0 : photo_hfov);
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = isLikeNone(up) ? 0 : passArrayF64ToWasm0(up, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.capture(ptr0, len0, val3, val4, val5, val6, val7, !isLikeNone(photo_hfov), val8, ptr1, len1);
+    let v9;
+    if (ret[0] !== 0) {
+        v9 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v9;
+}
+
+/**
  * Décode un JPEG en bande de gris (`undefined` si illisible ou non équirectangulaire).
  * @param {Uint8Array | number[]} data
  * @param {number} width
@@ -150,12 +191,25 @@ function getArrayF32FromWasm0(ptr, len) {
     return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 
+function getArrayU8FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
+}
+
 let cachedFloat32ArrayMemory0 = null;
 function getFloat32ArrayMemory0() {
     if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
         cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
     }
     return cachedFloat32ArrayMemory0;
+}
+
+let cachedFloat64ArrayMemory0 = null;
+function getFloat64ArrayMemory0() {
+    if (cachedFloat64ArrayMemory0 === null || cachedFloat64ArrayMemory0.byteLength === 0) {
+        cachedFloat64ArrayMemory0 = new Float64Array(wasm.memory.buffer);
+    }
+    return cachedFloat64ArrayMemory0;
 }
 
 function getStringFromWasm0(ptr, len) {
@@ -171,6 +225,10 @@ function getUint8ArrayMemory0() {
     return cachedUint8ArrayMemory0;
 }
 
+function isLikeNone(x) {
+    return x === undefined || x === null;
+}
+
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
@@ -181,6 +239,13 @@ function passArray8ToWasm0(arg, malloc) {
 function passArrayF32ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 4, 4) >>> 0;
     getFloat32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayF64ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 8, 8) >>> 0;
+    getFloat64ArrayMemory0().set(arg, ptr / 8);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }
@@ -207,6 +272,7 @@ function __wbg_finalize_init(instance, module) {
     wasm = instance.exports;
     wasmModule = module;
     cachedFloat32ArrayMemory0 = null;
+    cachedFloat64ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

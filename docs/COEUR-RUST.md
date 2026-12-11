@@ -211,8 +211,14 @@ Sous-étapes (11/12/2026) :
   la logique de `py/web_tilt.py`, dans `mesures-core`. Équivalence à bande égale : scènes synthétiques de
   `tests/coeur/test_autotilt.py` portées, plus des bandes réelles tirées par Python (gardées hors du dépôt, dans
   `~/.cache/web-measures/cas-rust/`) ; tolérance écrite sur le haut (`up`), l'incertitude et le nombre de segments.
-- **2c. Capture en Rust** — à faire. `render_view` et `_bilinear` de `py/core/capture.py` ; JPEG encodé par le
-  navigateur (`OffscreenCanvas.convertToBlob`).
+- **2c. Capture en Rust** — fait (11/12/2026), pas encore branché : `rust/mesures-core/src/capture.rs` (`render_view`,
+  `_bilinear`, `_tilted_rays`, `_view_rays` de `py/core/capture.py`, en float32 comme numpy) et `decode_rgb` de
+  `decode.rs` ; sortie RGBA 1920 × 1080 pour `ImageData`, JPEG encodé par le navigateur
+  (`OffscreenCanvas.convertToBlob`). Cas de `tools/cas-capture.py` (11 vues de 2 photos HD : caps, tangages, champs de
+  12 à 110°, `up` de 1 à 3°, couture ±180°, zénith ; 5 vues d'une photo classique synthétique) rejoués par
+  `rust/mesures-core/tests/capture_reference.rs` : à source égale, identique à Python bit à bit (égalité exigée) ; de
+  bout en bout, écart moyen 0,6 à 1,6 niveau (décodeur, voir 2a ; borne 2,5). Natif : 0,31 s (décodage 0,20, rendu 0,11)
+  contre 0,44 s en Python (Pillow 0,14, numpy 0,26).
 - **2d. Worker sans Pyodide** — à faire. Pool de Workers Rust pour l'inclinaison (photo et voisines en parallèle) et la
   capture ; `web_host.run_task` et la capture branchés dessus ; Pyodide, numpy et Pillow retirés du Worker.
 - **2e. Mesure et vérification** — à faire. `mesure-dessus` (normale et bridée), puis vérification par l'auteur.
