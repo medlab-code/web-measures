@@ -55,7 +55,8 @@ après.
      qui retire la dernière hauteur depuis le point de référence). Les points triangulés (« Valider le point triangulé ») ne sont pas concernés.
 
   **Redresser la verticale de l'image** (hauteur seulement) : la droite verte de la mesure est une poignée. Elle reste fixe à l'écran pendant le
-  glisser et c'est l'image qui tourne : saisissez le corps de la droite (hors des curseurs rouges), bouton gauche maintenu, et glissez
+  glisser et c'est l'image qui tourne : saisissez le corps de la droite au-dessus du plus haut sommet (entre le pied et les sommets, le
+  redressement est désactivé, pour ne pas tourner l'image en réglant une hauteur), bouton gauche maintenu, et glissez
   jusqu'à ce que le poteau ou l'angle de mur s'aligne sur elle. Au survol, le curseur devient
   deux flèches en cercle et une bulle dit « Glisser : redresser la verticale » ; vers la droite, l'image tourne dans le sens des aiguilles d'une
   montre, vers la gauche dans l'autre sens (0,1° pour 10 px ; la bulle donne la rotation, « ↻ +2,5° · sens des aiguilles d'une montre ») ; relâchez

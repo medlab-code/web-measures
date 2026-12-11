@@ -37,8 +37,8 @@ const WHEEL_DELAY = 300;  // ms : délai sans nouveau cran de molette avant l'en
 const WHEEL_NOTCH = 40;  // deltaY au-delà duquel un événement de molette vaut un cran entier ; en deçà : pavé tactile, fractions
 const WHEEL_PX = 1;  // px de la photo affichée par cran de molette
 const LABEL_LIFT = 0;  // px : étiquette de la hauteur à côté du curseur du sommet (place « cote »), sans décollement
-const LABEL_GAP = 24;  // px : étiquette décollée de la droite, au-delà de la moitié d'un curseur (14 px) et de son liseré (comme src/mesure.js)
-const LOUPE_TICK_PX = 28;  // px : longueur à l'écran du curseur agrandi de la loupe (quel que soit le zoom)
+const LABEL_GAP = 40;  // px : étiquette décollée de la droite, au-delà de la moitié d'un curseur (14 px) et de son liseré (comme src/mesure.js)
+const LOUPE_TICK_PX = 56;  // px : longueur (deux fois celle du curseur de la visionneuse) à l'écran du curseur agrandi de la loupe (quel que soit le zoom)
 const LOUPE_GAP_PX = 9;  // px (dans la loupe) : rayon du vide autour du point visé
 const LOUPE_DOT_PX = 1.5;  // px (dans la loupe) : rayon du point blanc de visée
 const LOUPE_TOLERANCE = 10;  // px de plus que la portée de saisie avant que la loupe gardée après un geste se ferme
@@ -168,11 +168,16 @@ const HauteurCurseur = {
       return best;
     }
 
-    /** Corps de la droite à portée de saisie de (x, y) (hors curseurs, prioritaires) : le point visé, sinon null. */
+    /** Corps de la droite à portée de saisie de (x, y) (hors curseurs, prioritaires) : le point visé, sinon null. Pas entre le pied et le plus
+     * haut des sommets (curseurs de mesure) : le redressement s'y désactive, pour ne pas tourner l'image en réglant une hauteur ; il se
+     * fait au-dessus. */
     function pickLine(x, y) {
       if (!ready() || !redresse.ready() || pick(x, y)) return null;
       const near = nearLine(x, y);
-      return near && near.d <= grabPx() ? near : null;
+      if (!near || near.d > grabPx()) return null;
+      const tops = [topHeight(), ...others()].filter((v) => v !== null && v !== undefined);
+      const h = tops.length ? heightAt(x, y, -Infinity, Infinity) : null;
+      return h !== null && h >= footHeight() && h <= Math.max(...tops) ? null : near;
     }
 
     /** Texte du curseur en direct : hauteur résultante (sommet − pied) si un sommet est réglable, sinon décalage du pied. */

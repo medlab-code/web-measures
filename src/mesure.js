@@ -350,7 +350,7 @@ const Mesure = {
       // Hauteur à curseurs (src/hauteur-curseur.js, relue avant ce tracé au même rafraîchissement) : la droite verte et ses curseurs
       // rouges remplacent le trait rouge et les croix jaunes des mesures ; les croix bleues des visées et les étiquettes restent
       const cursorLine = Boolean(host.hauteurCurseur?.geometry);
-      const LABEL_GAP_CURSOR = 24;  // px : étiquette de la hauteur décollée de la droite verte, au-delà de la moitié d'un curseur (14 px) et de son liseré
+      const LABEL_GAP_CURSOR = 40;  // px : étiquette de la hauteur décollée de la droite verte, au-delà de la moitié d'un curseur (14 px) et de son liseré
       marks.forEach((mark) => {
         const points = mark.points.map(([yaw, pitch]) => ({ yaw, pitch }));
         if (mark.guide) {  // sans croix : droite de mesure (largeur, tirets bleus) ; la verticale de la hauteur est tracée par src/hauteur-curseur.js
@@ -361,7 +361,8 @@ const Mesure = {
         }
         if (mark.name) {  // nom d'un point triangulé : étiquette seule, du côté opposé à la mesure ;
           // grise pour le bord cliqué d'une largeur, pas encore triangulé (nom provisoire)
-          labels.push({ at: mark.points[0], type: "nom", place: mark.side || "below", text: mark.label, provisional: mark.provisional });
+          labels.push({ at: mark.points[0], type: "nom", place: mark.side || "below", text: mark.label, provisional: mark.provisional,
+            gap: cursorLine ? LABEL_GAP_CURSOR : undefined });  // pied A : décollé pour laisser la place au réglage de son curseur
           return;
         }
         if (points.length >= 2 && !cursorLine) {  // mesure : rouge

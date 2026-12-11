@@ -185,7 +185,12 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
       const K1 = 20, K2 = 100;
       const handTilt = () => { const t = app.calibration.tilt(pic, false, true); return t ? t.toJs({ dict_converter: Object.fromEntries }) : null; };
       const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-      const mid = screenH(hc().top / 2);  // entre les deux curseurs rouges
+      // Entre les curseurs de mesure (pied et sommet), le redressement est désactivé : on saisit la droite 1 m au-dessus du sommet
+      const between = screenH(hc().top / 2);
+      ptr("pointermove", between, { buttons: 0 });
+      expect("survol de la droite entre les curseurs : pas de redressement", !psv.container.classList.contains("redresse-tourne"));
+      const above = () => screenH(hc().top + 1);
+      const mid = above();
       expect("corps de la droite hors portée des curseurs", gap(mid, screenH(hc().top)) > 14 && gap(mid, screenH(0)) > 14, JSON.stringify([mid, screenH(0), screenH(hc().top)]));
       ptr("pointermove", mid, { buttons: 0 });
       expect("survol du corps de la droite : curseur à flèches en cercle et bulle", psv.container.classList.contains("redresse-tourne")
@@ -218,13 +223,15 @@ const IDS = ["cd8cf3a0-6567-40f0-8805-94172a5dfc3c", "1108ca14-6669-49e8-a26a-95
         expect(`${label} : la droite retracée passe par le pied (≤ 1 px)`, off <= 1, `${off.toFixed(2)} px`);
         expect(`${label} : la rotation de l'image est inchangée au relâchement`, same(redresse.matrix, turned) && redresse.angle === angle);
       };
+      const footPitch = hc().geometry.points[K1].pitch;  // direction du pied (axe de la rotation, image encore droite)
       await dragOnce(mid, 300, "1er glisser");
       near("l'image tourne : +3,0° (glisser de 300 px vers la droite)", redresse.angle, 3, 0.001);
-      near("verticale de la photo penchée de 3,0° (source : droite verte)", handTilt().tilt, 3, 0.05);
+      // rotation de 3° autour de la direction du pied, sous l'horizon : la verticale penche de 3° × cos(élévation du pied)
+      near("verticale de la photo penchée de 3,0° × cos(élévation du pied) (source : droite verte)", handTilt().tilt, 3 * Math.cos(footPitch), 0.05);
       // 2e glisser : la photo a déjà un calage (3°), la droite n'est plus la verticale de l'écran
-      await dragOnce(screenH(hc().top / 2), -120, "2e glisser (photo déjà calée)");
+      await dragOnce(above(), -120, "2e glisser (photo déjà calée)");
       near("l'image a tourné de 3,0 − 1,2 = 1,8° au total", redresse.angle, 1.8, 0.001);
-      const there = screenH(hc().top / 2);
+      const there = above();
       psv.container.dispatchEvent(new w.MouseEvent("dblclick", { clientX: psv.container.getBoundingClientRect().left + there.x,
         clientY: psv.container.getBoundingClientRect().top + there.y, bubbles: true, cancelable: true }));
       await until(() => redresse.angle === 0 && handTilt()?.source !== "redressée à la main (droite verte)", 30000, "double clic : image remise à zéro");
