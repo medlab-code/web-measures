@@ -144,14 +144,23 @@ main { flex: 1; display: flex; min-height: 0; }
 }
 .maplibregl-map.mesure-carte-liseree::after { z-index: 1; }
 /* Bouton qui a lancé la mesure en cours (hauteur, relevé, calage, largeur ↔, longueur ou surface sur la carte) : halo jaune
-   qui respire, même rythme que le halo bleu de « Garder » ; posé et retiré avec son état enfoncé (aria-pressed) */
-button.mesure-en-cours { animation: halo-mesure 1.6s ease-in-out infinite; }
+   qui respire, même rythme que le halo bleu de « Garder » ; posé et retiré avec son état enfoncé (aria-pressed).
+   Halo, ondes et clignotements : ombre fixe sur un pseudo-élément dont seules l'opacité et l'échelle varient, que la carte graphique
+   anime seule ; animer box-shadow, filter ou background-color faisait repeindre ces boutons à chaque image pendant toute la mesure. */
+button.mesure-en-cours { position: relative; }
+button.mesure-en-cours::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 10px 5px rgba(255, 235, 0, 0.6); animation: halo-mesure 1.6s ease-in-out infinite; }
 @keyframes halo-mesure {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 235, 0, 0.6); }
-  50% { box-shadow: 0 0 10px 5px rgba(255, 235, 0, 0.6); }
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  button.mesure-en-cours { animation: none; box-shadow: 0 0 8px 3px rgba(255, 235, 0, 0.55); }
+  button.mesure-en-cours::before { animation: none; opacity: 1; box-shadow: 0 0 8px 3px rgba(255, 235, 0, 0.55); }
+}
+/* Onde en écho (#garder, #guide-photos) : anneau qui s'élargit en s'effaçant */
+@keyframes echo-onde {
+  0% { opacity: 0.75; transform: scale(1); }
+  80%, 100% { opacity: 0; transform: scale(1.06, 1.4); }
 }
 /* Message qui accompagne le liseré de la visionneuse (hors carte, où la navigation reste active) : en haut au centre, sans prendre
    les clics ; sans fond, comme la mention « Version expérimentale » (.filigrane : gras, contour noir net autour des lettres), mais plus gros et en vert */
@@ -690,7 +699,7 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 #etapes li.courante { background: var(--panoramax); color: #fff; }
 #etat-mesure { margin: 0; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--encart); color: var(--attente); font-size: 12px; font-weight: 500; white-space: nowrap; }
 #etat-mesure:not([hidden]) { display: inline-flex; align-items: center; gap: 0.35rem; }
-#etat-mesure::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.2s ease-in-out infinite; }
+#etat-mesure::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 4px 1px currentColor; animation: pulse 1.2s ease-in-out infinite; }
 #etat-mesure.visee { color: var(--visee); }
 #fiche-action .corps-fiche { padding: 0.45rem 0.35rem 0.2rem; }
 #fiche-action .corps-fiche > * + * { margin-top: 0.6rem; }
@@ -699,14 +708,19 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 #garder { border-color: var(--panoramax); background: var(--panoramax); color: #fff; font-weight: 600; }
 #garder:hover { filter: brightness(0.92); }
 /* « Valider le point triangulé » : même clignotement en écho que les photos à viser (#guide-photos), en orange (--panoramax #ff6f00) */
-#garder:not([hidden]) { animation: echo-garder 1.6s ease-out infinite; }
-@keyframes echo-garder {
-  0% { box-shadow: 0 0 0 0 rgba(255, 111, 0, 0.75); filter: brightness(1.15); }
-  50% { filter: brightness(0.85); }
-  80%, 100% { box-shadow: 0 0 0 12px rgba(255, 111, 0, 0); filter: brightness(1.15); }
+#garder { position: relative; isolation: isolate; }
+#garder:not([hidden])::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 6px rgba(255, 111, 0, 1); animation: echo-onde 1.6s ease-out infinite; }
+/* clignotement du bouton lui-même : voile sombre sous le texte, plus opaque à mi-temps */
+#garder:not([hidden])::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: #000; animation: echo-voile 1.6s ease-out infinite; }
+@keyframes echo-voile {
+  0%, 80%, 100% { opacity: 0; }
+  50% { opacity: 0.25; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #garder:not([hidden]) { animation: none; box-shadow: 0 0 8px 3px rgba(255, 111, 0, 0.55); }
+  #garder:not([hidden])::before { display: none; }
+  #garder:not([hidden])::after { animation: none; opacity: 1; box-shadow: 0 0 8px 3px rgba(255, 111, 0, 0.55); }
 }
 #suite-mesure { display: flex; flex-direction: column; gap: 0.5rem; }
 #suite-mesure:not(:has(> :not([hidden]))) { display: none; }
@@ -716,14 +730,19 @@ body:not(.carte-en-grand) #avis-carte { display: none; }
 #fiche-action #guide-photos button:not([hidden]) { flex: 1 1 auto; width: auto; }
 /* Photos à viser ensuite (triangulation) : bouton bleu des visées (#00bce6, comme le réticule et les croix des visées) qui clignote avec
    une onde en écho, comme le halo des boutons au-dessus de la visionneuse pendant une mesure : à ne pas manquer */
-#guide-photos button { border-color: #00bce6; animation: echo-visee 1.6s ease-out infinite; }
-@keyframes echo-visee {
-  0% { box-shadow: 0 0 0 0 rgba(0, 188, 230, 0.75); background-color: rgba(0, 188, 230, 0.28); }
-  50% { background-color: rgba(0, 188, 230, 0.08); }
-  80%, 100% { box-shadow: 0 0 0 12px rgba(0, 188, 230, 0); background-color: rgba(0, 188, 230, 0.28); }
+#guide-photos button { position: relative; isolation: isolate; border-color: #00bce6; }
+#guide-photos button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 6px rgba(0, 188, 230, 1); animation: echo-onde 1.6s ease-out infinite; }
+/* fond bleu qui pâlit à mi-temps (opacité 1 : 0,28 de bleu ; 0,3 : environ 0,08) */
+#guide-photos button::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: rgba(0, 188, 230, 0.28); animation: echo-fond 1.6s ease-out infinite; }
+@keyframes echo-fond {
+  0%, 80%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #guide-photos button { animation: none; box-shadow: 0 0 8px 3px rgba(0, 188, 230, 0.55); }
+  #guide-photos button::before { animation: none; }
+  #guide-photos button::after { animation: none; opacity: 1; box-shadow: 0 0 8px 3px rgba(0, 188, 230, 0.55); }
 }
 /* Largeur dans la visionneuse (src/largeur.js) : la valeur en grand, le détail dessous */
 #largeur-lecture, #hauteur-lecture { display: flex; flex-direction: column; gap: 0.25rem; }
@@ -821,12 +840,13 @@ body.carte-detachee #informations .bird .corps { font-size: 14px; }
   font-size: 15px; font-weight: 500; text-shadow: var(--detoure-vue); white-space: nowrap; overflow: hidden; pointer-events: auto; }
 #consigne-vue > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #consigne-vue[hidden] { display: none; }
-#consigne-vue::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #ffeb00; animation: pulse 1.2s ease-in-out infinite; }
+#consigne-vue::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #ffeb00; box-shadow: 0 0 4px 1px currentColor; animation: pulse 1.2s ease-in-out infinite; }
 #consigne-vue b { font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: #ffeb00; }
 #consigne-vue::after { flex: none; content: "· détails dans Informations"; color: #c8ccd0; font-size: 12px; font-weight: 400; }
+/* lueur fixe (box-shadow sur l'élément, réduite avec lui par transform) : seules l'opacité et l'échelle varient, sans repeindre */
 @keyframes pulse {
-  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 currentColor; }
-  50% { opacity: 0.45; transform: scale(0.7); box-shadow: 0 0 6px 2px currentColor; }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.7); }
 }
 @media (prefers-reduced-motion: reduce) {
   #etat-mesure::before, #consigne-vue::before { animation-duration: 3s; }

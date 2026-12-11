@@ -374,6 +374,7 @@ const Carte = (() => {
    * entités gardées par jeu de données (petite échelle ou précis) et par identifiant. */
   const adminCache = new Map();  // "jeu:couche" -> { boxes: [[o, s, e, n]], features: Map }
   const ADMIN_BOXES_MAX = 64, ADMIN_FEATURES_MAX = 4000;
+  const adminShown = new Map();  // niveau -> "jeu:version du cache" envoyé en dernier à sa source
   let adminNames = false, adminTimer = null;  // adminNames : fond « orthophoto avec noms » (limites des communes)
 
   function showAdmin(map) {
@@ -399,9 +400,13 @@ const Carte = (() => {
     for (const level of ADMIN_LEVELS) {
       if (zoom < level.minzoom || !adminOn(level)) continue;
       const dataset = adminDataset(level, zoom);
-      adminFetch(`${dataset}:${level.layer}`, view, level.properties || "cleabs,nom_officiel,geometrie", (features) => {
+      adminFetch(`${dataset}:${level.layer}`, view, level.properties || "cleabs,nom_officiel,geometrie", (features, version) => {
         // jeu de données encore celui du zoom courant
-        if (adminDataset(level, map.getZoom()) === dataset) {
+        // Rien de nouveau (même jeu, aucune réponse arrivée depuis : simple déplacement dans une zone déjà chargée) : pas de setData,
+        // que MapLibre ferait relire et redécouper en tuiles (jusqu'à ADMIN_FEATURES_MAX contours)
+        const shown = `${dataset}:${version}`;
+        if (adminDataset(level, map.getZoom()) === dataset && adminShown.get(level.id) !== shown) {
+          adminShown.set(level.id, shown);
           map.getSource("admin-" + level.id)?.setData({ type: "FeatureCollection", features });
         }
       });
@@ -411,9 +416,9 @@ const Carte = (() => {
   /** Entités de la couche WFS `key` autour de la zone vue `view` : passées à `show` tout de
    * suite (celles déjà connues) puis à l'arrivée de la réponse, si la zone n'était pas chargée. */
   function adminFetch(key, view, properties, show) {
-    if (!adminCache.has(key)) adminCache.set(key, { boxes: [], features: new Map() });
+    if (!adminCache.has(key)) adminCache.set(key, { boxes: [], features: new Map(), version: 0 });  // version : +1 à chaque réponse
     const entry = adminCache.get(key);
-    const all = () => show([...entry.features.values()]);
+    const all = () => show([...entry.features.values()], entry.version);
     const inside = (box) => box[0] <= view[0] && box[1] <= view[1] && box[2] >= view[2] && box[3] >= view[3];
     if (!entry.boxes.some(inside)) {
       // Zone vue élargie de moitié de chaque côté : petits déplacements sans nouvelle requête
@@ -435,6 +440,7 @@ const Carte = (() => {
           for (const f of data.features || []) {
             lruSet(entry.features, f.properties?.cleabs ?? f.id, f, ADMIN_FEATURES_MAX);
           }
+          entry.version++;
           all();
         })
         .catch((error) => {
@@ -1120,13 +1126,17 @@ const Carte = (() => {
   const sublabels = [];
   let sublabelsBound = false;
 
+  // Largeur du texte lue une fois (dès qu'elle est connue, non nulle) puis gardée : la lire à chaque « move » forçait un calcul de
+  // mise en page de toute la page à chaque image du déplacement de la carte (la rotation ne change pas offsetWidth)
   function placeSublabels(map) {
-    const items = sublabels.map(({ marker, text, a, b }) => {
+    const items = sublabels.map((item) => {
+      const { marker, text, a, b } = item;
       const pa = map.project(a), pb = map.project(b);
       let angle = Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180 / Math.PI;
       if (angle > 90) angle -= 180;
       if (angle < -90) angle += 180;
-      return { marker, text, angle, length: Math.hypot(pb.x - pa.x, pb.y - pa.y), width: text.offsetWidth };
+      item.width ||= text.offsetWidth;
+      return { marker, text, angle, length: Math.hypot(pb.x - pa.x, pb.y - pa.y), width: item.width };
     });
     for (const { marker, text, angle, length, width } of items) {
       marker.setRotation(angle);

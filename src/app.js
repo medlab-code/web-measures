@@ -729,7 +729,7 @@ import { pourUtilisateur } from "./erreurs.js";
   }
 
   // Le calcul se charge en arrière-plan, sans pastille ni blocage : la carte reste libre, les outils de mesure sont grisés (infobulle « Démarrage ») jusqu'à ce qu'il soit prêt
-  Calcul.startCalcul(() => refresh(), etat.apiUrl).then((created) => {
+  Calcul.startCalcul(() => scheduleRefresh(), etat.apiUrl).then((created) => {
     etat.app = created;
     // Relevé gardé : relu avant tout rafraîchissement, qui écrirait par-dessus un relevé vide
     try { etat.app.load_releve(store.get("releve") || ""); } catch (error) { console.warn("Relevé gardé illisible :", error); }
@@ -922,7 +922,19 @@ import { pourUtilisateur } from "./erreurs.js";
 
   let lastChuteKey = null;
 
+  // Notifications du calcul (lectures asynchrones qui aboutissent : tuiles LiDAR, BD TOPO, relief, inclinaison, bords…) : souvent
+  // en rafale, et chaque rafraîchissement fait une quinzaine d'appels Python sur le fil principal. Un seul par image suffit ; un
+  // rafraîchissement direct (action de l'utilisateur, texte d'état) part tout de suite et rend inutile celui qui attendait.
+  // Onglet caché : requestAnimationFrame ne tourne plus ; le dernier est fait à la fermeture (calage et résultats gardés à jour).
+  let refreshFrame = 0;
+  function scheduleRefresh() {
+    if (!refreshFrame) refreshFrame = requestAnimationFrame(() => refresh());
+  }
+  window.addEventListener("pagehide", () => { if (refreshFrame) refresh(); });
+
   function refresh(text) {
+    cancelAnimationFrame(refreshFrame);
+    refreshFrame = 0;
     if (!etat.app) return;
     writeStatus(text ?? etat.app.status());
     largeur.changed();  // droite de la largeur dans la visionneuse, si l'inclinaison ou la hauteur de caméra ont changé
