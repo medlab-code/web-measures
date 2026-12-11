@@ -1,0 +1,205 @@
+<!doctype html><meta charset="utf-8"><title>Mesure de la vue du dessus (cœur Rust)</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Étape 1 de docs/COEUR-RUST.md, suite : ce que coûtent, dans l'usage réel de la vue du dessus, les calculs qu'un portage en
+     Rust pourrait accélérer. Des chiffres, pas de contrôle de vitesse. Lancer : tools/essais.sh mesure-dessus (bilan :
+     « contrôles »). Une photo routière avec ses voisines, vue du dessus ouverte, « Véhicule masqué » coché, dans l'application
+     complète (iframe), 3 ouvertures à froid (réglages appris vidés ; cache de photos et de tuiles de Chrome chaud à partir de
+     la 2e). Aucun fichier de production modifié : l'iframe reçoit, avant tout calcul, des enveloppes de mesure sur
+       - Worker : chaque message envoyé et reçu est daté (pool de calcul de la vue du dessus, Worker Python) ; le Worker de la vue
+         du dessus est lancé par un module-enveloppe qui charge le vrai src/worker-dessus.js et ajoute la durée de calcul à chaque réponse ;
+       - WebGL : durée de readPixels et de finish sur le fil de la page ;
+       - étiquette #dessus-etat : date de chaque changement de texte (phases) ; tâches longues (> 50 ms) du fil de la page.
+     Puis, sur la page ouverte, appels directs de nose_line et add_nose_width (Python de la page).
+     Pour le profil par fonction (CDP Profiler, fil de la page et Workers) : tools/profil-mesure.py, qui lance cette page. -->
+<script>try { localStorage.clear(); indexedDB.deleteDatabase("web-measures"); } catch {}</script>
+<pre id="log"></pre>
+<table id="tableau" border="1" cellpadding="4"></table>
+<iframe id="f" src="about:blank" style="width:1400px;height:900px;border:0"></iframe>
+<script src="commun.js"></script>
+<script src="marquages.js"></script>
+<script>
+const { log, sleep, until, expect, fail, fin } = Essai;
+const PHOTO = "cd8cf3a0-6567-40f0-8805-94172a5dfc3c";  // photo routière (celle de tests/mesure-coeur.html)
+const REPETITIONS = 3;
+const PROFIL = /profil/.test(location.hash);  // #profil : repères console pour tools/profil-mesure.py
+const lignes = [];
+const ms = (x) => (x < 10 ? x.toFixed(2).replace(".", ",") + " ms" : x >= 1000 ? (x / 1000).toFixed(2).replace(".", ",") + " s" : x.toFixed(0) + " ms");
+const median = (a) => { const s = [...a].filter((x) => Number.isFinite(x)).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
+const rapporter = (nom, valeur, detail = "") => { lignes.push([nom, valeur, detail]); log(`MESURE ${nom} : ${valeur}${detail ? " (" + detail + ")" : ""}`); };
+const afficher = () => { document.getElementById("tableau").innerHTML = lignes.map((l) => "<tr>" + l.map((c) => `<td>${c}</td>`).join("") + "</tr>").join(""); };
+const union = (iv) => { let total = 0, fin2 = -Infinity; for (const [a, b] of [...iv].sort((x, y) => x[0] - y[0])) { if (b > fin2) { total += b - Math.max(a, fin2); fin2 = b; } } return total; };
+
+/** Enveloppes de mesure posées dans l'iframe (avant l'ouverture de la photo). */
+function instrumenter(w, rec) {
+  const T = () => w.performance.now();
+  // Module-enveloppe du Worker de la vue du dessus : le vrai worker, plus la durée de chaque opération
+  const vrai = new URL("../src/worker-dessus.js", location.href).href;
+  const enveloppe = URL.createObjectURL(new Blob([`
+    import ${JSON.stringify(vrai)};
+    const publier = self.postMessage.bind(self); let t0 = 0, op = "";
+    const gerer = self.onmessage;
+    self.postMessage = (d, t) => publier({ ...d, _ms: performance.now() - t0, _op: op, _t0: t0 }, t);
+    self.onmessage = (e) => { op = e.data.op; t0 = performance.now(); gerer(e); };
+  `], { type: "text/javascript" }));
+  const Natif = w.Worker;
+  let numero = 0;
+  w.Worker = class extends Natif {
+    constructor(url, options) {
+      const u = String(url), dessus = /worker-dessus\.js/.test(u), calcul = /worker-calcul\.js/.test(u);
+      super(dessus ? enveloppe : url, options);
+      const fils = ++numero, genre = dessus ? "dessus" : calcul ? "calcul" : "autre";
+      this._genre = genre; this._fils = fils; this._envoyes = new Map();
+      rec.workers.push({ genre, fils, cree: T() });
+      this.addEventListener("message", (e) => {
+        const d = e.data, envoi = this._envoyes.get(d?.id);
+        if (!envoi) return;
+        this._envoyes.delete(d.id);
+        rec.messages.push({ genre, fils, ...envoi, recu: T(), calcul: d._ms ?? null, erreur: d.error ? String(d.error).slice(0, 80) : null });
+      });
+    }
+    postMessage(message, transfert) {
+      const op = message?.op || (message?.type === "call" ? `${message.module}.${message.name}` : message?.type) || "?";
+      if (message?.id != null) this._envoyes.set(message.id, { op, envoye: T() });
+      return super.postMessage(message, transfert);
+    }
+  };
+  // WebGL : temps passé dans readPixels et finish sur le fil de la page
+  for (const nom of ["WebGL2RenderingContext", "WebGLRenderingContext"]) {
+    const proto = w[nom]?.prototype;
+    if (!proto) continue;
+    for (const f of ["readPixels", "finish"]) {
+      const o = proto[f];
+      proto[f] = function (...a) { const d = T(); const r = o.apply(this, a); rec.gl.push({ f, t: d, ms: T() - d }); return r; };
+    }
+  }
+  // Étiquette : phases
+  const etat = w.document.querySelector("#dessus-etat");
+  const noter = () => rec.etats.push({ t: T(), texte: etat.textContent.replace(/\s+/g, " ").trim() });
+  new w.MutationObserver(noter).observe(etat, { childList: true, characterData: true, subtree: true });
+  new w.PerformanceObserver((l) => rec.longues.push(...l.getEntries().map((e) => ({ t: e.startTime, ms: e.duration })))).observe({ type: "longtask", buffered: false });
+}
+
+/** Une ouverture de la vue du dessus (voisines, véhicule masqué) ; renvoie les enregistrements. */
+async function ouvrir(frame, id, { vider, numero }) {
+  const rec = { workers: [], messages: [], gl: [], etats: [], longues: [], t0: 0 };
+  const store = frame.contentWindow.localStorage;
+  if (vider) {  // comme une première ouverture : réglages appris, tangages, hauteurs, contours, base de l'application
+    store?.clear();
+    try { indexedDB.deleteDatabase("web-measures"); } catch { /* base absente */ }
+  }
+  store?.setItem("web-measures/photo", id);
+  store?.setItem("web-measures/defauts", "1");
+  await new Promise((resolve) => { frame.onload = resolve; frame.src = `../index.html?mesure=${Date.now()}`; });
+  const w = frame.contentWindow, doc = w.document, $ = (s) => doc.querySelector(s);
+  instrumenter(w, rec);
+  const debut = Date.now();
+  while (Date.now() - debut < 90000 && $("#dessus").disabled) {
+    [...doc.querySelectorAll("dialog[open] button.oui, dialog[open] button.non")].forEach((b) => b.click());
+    await sleep(100);
+  }
+  if ($("#dessus").disabled) throw new Error("photo non prête");
+  await sleep(1500);  // le reste de l'ouverture de la photo (inclinaison de la photo, ponts) se calme
+  rec.entrees = w.performance.getEntriesByType("resource").length;
+  if (PROFIL) console.log("PROFIL-DEBUT " + numero);
+  rec.t0 = w.performance.now();
+  $("#dessus").click();
+  $("#dessus-voisines").click();
+  // Fin : plus aucun changement de l'étiquette ni message de Worker pendant 4 s, étiquette sans calcul en cours
+  const calme = () => {
+    const dernier = Math.max(rec.t0, ...rec.etats.map((e) => e.t), ...rec.messages.map((m) => m.recu));
+    return !Marquages.busy(w) && w.performance.now() - dernier > 4000;
+  };
+  await until(calme, 150000, "vue du dessus calme");
+  if (PROFIL) console.log("PROFIL-FIN " + numero);
+  rec.fin = Math.max(...rec.etats.map((e) => e.t));
+  rec.w = w;
+  return rec;
+}
+
+function analyser(rec, n) {
+  const dessus = rec.messages.filter((m) => m.genre === "dessus"), calc = rec.messages.filter((m) => m.genre === "calcul");
+  const apres = (m) => m.envoye >= rec.t0 - 1;
+  const parOp = {};
+  for (const m of dessus.filter(apres)) (parOp[m.op] ??= []).push(m);
+  const gl = rec.gl.filter((g) => g.t >= rec.t0), glMs = gl.reduce((s, g) => s + g.ms, 0);
+  const longues = rec.longues.filter((l) => l.t >= rec.t0);
+  log(`--- ouverture ${n} : états`);
+  for (const e of rec.etats.filter((x) => x.t >= rec.t0 - 5)) log(`  +${((e.t - rec.t0) / 1000).toFixed(2)} s : ${e.texte.slice(0, 150)}`);
+  log(`--- ouverture ${n} : messages Worker (op, envoyé, reçu, durée de calcul dans le Worker)`);
+  for (const m of [...dessus, ...calc].filter(apres)) log(`  ${m.genre}#${m.fils} ${m.op} : +${((m.envoye - rec.t0) / 1000).toFixed(2)} s -> +${((m.recu - rec.t0) / 1000).toFixed(2)} s, calcul ${m.calcul == null ? "-" : ms(m.calcul)}${m.erreur ? " ERREUR " + m.erreur : ""}`);
+  return { dessus, calc: calc.filter(apres), parOp, gl, glMs, longues };
+}
+
+(async () => {
+  try {
+    log(`machine : ${navigator.hardwareConcurrency} fils logiques, ${navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]}`);
+    const frame = document.getElementById("f");
+    const res = [];
+    // REPETITIONS ouvertures à froid (rien d'appris), puis une ouverture « chaude » (réglages appris de la précédente)
+    for (let n = 1; n <= REPETITIONS + 1; n++) {
+      const rec = await ouvrir(frame, PHOTO, { vider: n <= REPETITIONS, numero: n });
+      const a = analyser(rec, n);
+      res.push({ rec, a });
+      await sleep(500);
+    }
+    // ---- Synthèse par ouverture
+    const col = (f) => res.slice(0, REPETITIONS).map(f);  // ouvertures à froid
+    { const { rec, a } = res.at(-1); rapporter("ouverture chaude (réglages appris par la précédente)", ms(rec.fin - rec.t0), `Worker cumulé ${ms(Object.values(a.parOp).flat().reduce((s, m) => s + (m.calcul ?? 0), 0))}, ${a.calc.length} appel(s) Python`); }
+    const detail = (xs, f = ms) => `médiane de ${xs.length} : ${xs.map(f).join(" ; ")}`;
+    const total = col(({ rec }) => rec.fin - rec.t0);
+    rapporter("vue du dessus avec véhicule masqué, à froid : ouverture jusqu'à l'image finale", ms(median(total)), detail(total));
+    const premiere = col(({ rec }) => (rec.etats.find((e) => e.t > rec.t0 && /caméra à/.test(e.texte))?.t ?? NaN) - rec.t0);
+    rapporter("  dont : jusqu'à la première image affichée", ms(median(premiere)), detail(premiere));
+    // Opérations du pool
+    const ops = new Set(res.flatMap(({ a }) => Object.keys(a.parOp)));
+    for (const op of ops) {
+      const nb = col(({ a }) => (a.parOp[op] || []).length);
+      const cumule = col(({ a }) => (a.parOp[op] || []).reduce((s, m) => s + (m.calcul ?? 0), 0));
+      const mur = col(({ a }) => { const l = a.parOp[op] || []; return l.length ? Math.max(...l.map((m) => m.recu)) - Math.min(...l.map((m) => m.envoye)) : NaN; });
+      const unitaire = col(({ a }) => median((a.parOp[op] || []).map((m) => m.calcul ?? NaN)));
+      rapporter(`Worker de la vue du dessus, ${op}`, `${median(nb)} appel(s), calcul cumulé ${ms(median(cumule))}, par appel ${ms(median(unitaire))}, mur ${ms(median(mur))}`, `${detail(cumule)} (cumulé)`);
+    }
+    const fils = col(({ a }) => new Set(a.dessus.map((m) => m.fils)).size);
+    const total_w = col(({ a }) => Object.values(a.parOp).flat().reduce((s, m) => s + (m.calcul ?? 0), 0));
+    const mur_w = col(({ a }) => { const l = Object.values(a.parOp).flat(); return l.length ? Math.max(...l.map((m) => m.recu)) - Math.min(...l.map((m) => m.envoye)) : NaN; });
+    rapporter("Worker de la vue du dessus : au total", `${median(fils)} Worker(s) utilisés (${navigator.hardwareConcurrency} fils logiques, pool de 4 au plus), calcul cumulé ${ms(median(total_w))}, mur ${ms(median(mur_w))}`, `${detail(total_w)} (cumulé)`);
+    const glMs = col(({ a }) => a.glMs), glN = col(({ a }) => a.gl.length);
+    rapporter("WebGL sur le fil de la page : readPixels + finish", `${ms(median(glMs))} en ${median(glN)} appels`, detail(glMs));
+    const longTot = col(({ a }) => a.longues.reduce((s, l) => s + l.ms, 0)), longMax = col(({ a }) => Math.max(0, ...a.longues.map((l) => l.ms)));
+    rapporter("fil de la page : tâches longues (> 50 ms)", `${median(col(({ a }) => a.longues.length))} tâches, somme ${ms(median(longTot))}, plus longue ${ms(median(longMax))}`, detail(longTot));
+    const ctot = col(({ a }) => a.calc.reduce((s, m) => s + m.recu - m.envoye, 0));
+    const cparOp = {};
+    for (const { a } of res) for (const m of a.calc) (cparOp[m.op] ??= []).push(m.recu - m.envoye);
+    rapporter("Worker Python pendant l'ouverture (inclinaison des voisines…)", `${median(col(({ a }) => a.calc.length))} appel(s), aller-retour cumulé ${ms(median(ctot))}`, Object.entries(cparOp).map(([k, v]) => `${k} ×${v.length} : ${v.map(ms).join(", ")}`).join(" ; "));
+    // Réseau : union des intervalles de requêtes dans la fenêtre
+    const reseau = col(({ rec }) => union(rec.w.performance.getEntriesByType("resource").filter((e) => e.startTime + e.duration >= rec.t0 && e.startTime <= rec.fin).map((e) => [Math.max(e.startTime, rec.t0), Math.min(e.startTime + e.duration, rec.fin)])));
+    rapporter("réseau pendant l'ouverture (union des requêtes, avec cache de Chrome)", ms(median(reseau)), detail(reseau));
+
+    // ---- Mesure en largeur (Python de la page) sur la dernière ouverture
+    const w = res.at(-1).rec.w, app = w.mesures.app;
+    const lot = (f, n) => { const d = performance.now(); for (let i = 0; i < n; i++) f(i); return (performance.now() - d) / n; };
+    try {
+      const un = app.nose_line(5, 0, true);
+      log(`nose_line(5) : ${String(un).length} caractères, ${String(un).slice(0, 120)}`);
+      const tNose = []; for (let r = 0; r < 5; r++) tNose.push(lot((i) => app.nose_line(4.5 + (i % 20) * 0.25, (i % 7) * 5, true), 20));
+      rapporter("mesure en largeur : nose_line (Python), distance et rotation changeantes", ms(median(tNose)), `médiane de 5 lots de 20 appels : ${tNose.map(ms).join(" ; ")} par appel ; ${(1000 / median(tNose)).toFixed(0)} appels/s au plus ; réponse ${(String(un).length / 1e3).toFixed(1)} Ko`);
+      const tFixe = []; for (let r = 0; r < 5; r++) tFixe.push(lot(() => app.nose_line(5, 0, true), 20));
+      rapporter("mesure en largeur : nose_line (Python), mêmes paramètres", ms(median(tFixe)), `${tFixe.map(ms).join(" ; ")} par appel`);
+      const tSans = []; for (let r = 0; r < 5; r++) tSans.push(lot((i) => app.nose_line(4.5 + (i % 20) * 0.25, 0, false), 20));
+      rapporter("mesure en largeur : nose_line sans relief", ms(median(tSans)), `${tSans.map(ms).join(" ; ")} par appel`);
+      const l = JSON.parse(un);
+      if (!l.error) {
+        const pts = l.points || [];
+        log(`nose_line : ${pts.length} points, d ${l.d}, portée ${l.reach}, source ${l.inclinaison_source || "?"}`);
+        const tAdd = []; let nb = 0;
+        for (let r = 0; r < 3; r++) { const d = performance.now(); try { app.set_nose_tool(true); app.add_nose_width(-3, 0, 2, 0, 5.0, 0.05, PHOTO, ""); nb++; } catch (e) { log("add_nose_width : " + e); break; } tAdd.push(performance.now() - d); }
+        if (nb) rapporter("mesure en largeur : validation d'une largeur (add_nose_width)", ms(median(tAdd)), tAdd.map(ms).join(" ; "));
+      } else log("nose_line : " + l.error);
+    } catch (e) { log("mesure en largeur indisponible : " + (e.stack || e)); }
+    expect("mesures faites", lignes.length > 8);
+  } catch (e) { fail("exception : " + (e.stack || e)); }
+  afficher();
+  await fin();
+})();
+</script>

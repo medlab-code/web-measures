@@ -1,0 +1,130 @@
+<!doctype html><meta charset="utf-8"><title>Essai de la capture HD dans le Worker de calcul (cœur Rust)</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Essaie, dans un navigateur, le chemin « capture » de src/worker-calcul.js (cœur Rust en WebAssembly) : JPEG 1920 × 1080
+     décodé par createImageBitmap, écart à la sortie Python de bout en bout (tools/cas-capture.py), photo illisible,
+     puis un « call » web_tilt.estimate comparé au résultat Python (tools/cas-decodage.py). Les cas sont gardés hors du
+     dépôt dans ~/.cache/web-measures/cas-rust/ et servis sous /cas-rust/ par tools/serveur-essai.py.
+     Lancer : tools/essais.sh essai-capture  (bilan « contrôles »). Page hors des groupes rapide|complet… -->
+<pre id="log"></pre>
+<script src="commun.js"></script>
+<script>
+const { log, expect, fin } = Essai;
+const CAS = ["a-droit", "a-up-3-couture", "b-up-2-tangage-bas"];
+const TOLERANCE = 3;  // niveaux par canal (JPEG 0,92 + décodeur, docs/COEUR-RUST.md 2a/2c)
+const COMMANDE = "tools/cas-decodage.py puis tools/cas-capture.py";
+const f = (x, n = 2) => (x == null ? "—" : x.toFixed(n).replace(".", ","));
+
+const w = new Worker("../src/worker-calcul.js", { type: "module" });
+const attentes = new Map();
+let suivant = 1;
+let erreurWorker = null;
+w.onmessage = ({ data }) => {
+  if (data.id === 0) { erreurWorker = data.error; return; }
+  attentes.get(data.id)?.(data);
+  attentes.delete(data.id);
+};
+w.onerror = (e) => { erreurWorker = `Worker : ${e.message}`; };
+
+// Une demande au Worker ; attend la réponse (condition : réponse reçue ou Worker en erreur)
+async function demander(msg, transfert = []) {
+  const id = suivant++;
+  let rep = null;
+  attentes.set(id, (d) => { rep = d; });
+  w.postMessage({ id, ...msg }, transfert);
+  await Essai.until(() => rep || erreurWorker, 180000, `réponse du Worker (${msg.type})`);
+  if (!rep) throw new Error(erreurWorker);
+  if (rep.error) throw new Error(rep.error);
+  return rep.result;
+}
+
+async function json(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} : ${r.status}`);
+  return r.json();
+}
+
+async function octets(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} : ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+async function decoder(jpeg) {
+  const bmp = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
+  const { width, height } = bmp;
+  const c = new OffscreenCanvas(width, height);
+  const ctx = c.getContext("2d");
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  return { width, height, rgba: ctx.getImageData(0, 0, width, height).data };
+}
+
+const famille = (r) => (r.reason ? `échec : ${r.reason}` : r.fragile ? `fragile : ${r.fragile_reason}` : "ok");
+
+(async () => {
+  try {
+    await log(`machine : ${navigator.hardwareConcurrency} fils logiques, ${navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]}`);
+    // Cas du cache : message clair s'ils manquent
+    let metas;
+    try {
+      metas = await Promise.all(CAS.map((c) => json(`/cas-rust/capture/${c}.json`)));
+    } catch (e) {
+      await log(`ERREUR cas de référence absents du cache (${e.message}) ; les produire par : ${COMMANDE}`);
+      return;
+    }
+    for (let i = 0; i < CAS.length; i++) {
+      const m = metas[i];
+      const uuid = m.jpeg.split("/").pop().replace(/\.jpg$/, "");
+      const [hd, ref] = await Promise.all([octets(`/cas-rust/hd/${uuid}.jpg`), octets(`/cas-rust/capture/${CAS[i]}.bout.rgb`)]);
+      const t0 = performance.now();
+      const jpeg = await demander({ type: "capture", args: [hd, m.azimuth, m.is360, m.heading, m.pitch, m.vfov, m.photo_hfov, m.up] });
+      const temps = performance.now() - t0;
+      expect(`${CAS[i]} : JPEG non vide`, jpeg instanceof Uint8Array && jpeg.length > 1000, `${jpeg?.length} octets`);
+      const img = await decoder(jpeg);
+      expect(`${CAS[i]} : 1920 × 1080`, img.width === 1920 && img.height === 1080, `${img.width} × ${img.height}`);
+      let max = 0, somme = 0;
+      for (let p = 0, n = img.width * img.height; p < n; p++) {
+        for (let k = 0; k < 3; k++) {
+          const e = Math.abs(img.rgba[p * 4 + k] - ref[p * 3 + k]);
+          if (e > max) max = e;
+          somme += e;
+        }
+      }
+      const moy = somme / (img.width * img.height * 3);
+      await log(`MESURE ${CAS[i]} (${uuid}) : ${f(temps, 0)} ms, ${jpeg.length} octets ; écart à Python max ${max}, moyen ${f(moy, 3)} niveau`);
+      expect(`${CAS[i]} : écart moyen ≤ ${TOLERANCE} niveaux`, moy <= TOLERANCE, f(moy, 3));
+    }
+
+    // Octets illisibles : vide, puis le Worker répond encore
+    const alea = new Uint8Array(100);
+    for (let i = 0; i < alea.length; i++) alea[i] = (i * 37 + 11) & 255;
+    const vide = await demander({ type: "capture", args: [alea, 0, true, 0, 0, 60, null, null] });
+    expect("octets illisibles : Uint8Array vide", vide instanceof Uint8Array && vide.length === 0, `${vide?.length}`);
+    const m0 = metas[0];
+    const hd0 = await octets(`/cas-rust/hd/${m0.jpeg.split("/").pop()}`);
+    const apres = await demander({ type: "capture", args: [hd0, m0.azimuth, m0.is360, m0.heading, m0.pitch, m0.vfov, m0.photo_hfov, m0.up] });
+    expect("le Worker répond encore après une photo illisible", apres.length > 1000, `${apres.length} octets`);
+
+    // call web_tilt.estimate : famille du résultat Python
+    const uuid = "cd8cf3a0-6567-40f0-8805-94172a5dfc3c";
+    let dec;
+    try {
+      dec = await json(`/cas-rust/decodage/${uuid}.json`);
+    } catch (e) {
+      await log(`ERREUR cas de décodage absents du cache (${e.message}) ; les produire par : ${COMMANDE}`);
+      return;
+    }
+    const hd = await octets(`/cas-rust/hd/${uuid}.jpg`);
+    const t1 = performance.now();
+    const texte = await demander({ type: "call", module: "web_tilt", name: "estimate", args: [hd, dec.azimuth] });
+    const est = JSON.parse(texte);
+    await log(`MESURE web_tilt.estimate ${uuid} : ${f(performance.now() - t1, 0)} ms ; ${famille(est)} (Python : ${famille(dec.resultat)})`);
+    expect("web_tilt.estimate : même famille que Python", famille(est) === famille(dec.resultat), famille(est));
+    w.terminate();
+    await fin();
+  } catch (e) {
+    await log(`ERREUR ${e.message}`);
+  }
+})();
+</script>

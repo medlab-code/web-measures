@@ -455,7 +455,7 @@ Le recalage d'une mesure sur la carte (section 5) et le calage des photos sont c
 | LiDAR comparé aux verticales, en validation croisée (18 photos) | 0,4° en long, 0,5° en travers ; décalage de fixation +0,2° et −0,2° |
 | Photos de campagne (10 sur 28) | estimées par le LiDAR, ±0,5° |
 
-**Limites.** Calcul seulement pour les photos 360° (équirectangulaires) ; numpy est nécessaire ; sans numpy, seule l'estimation LiDAR reste possible, et seulement si la séquence a déjà été validée. Une photo sans verticales sur une séquence non validée reste non calée : la liste « Position » le signale.
+**Limites.** Calcul seulement pour les photos 360° (équirectangulaires) ; le calcul est fait en Rust/WebAssembly dans un Web Worker (décodage JPEG compris, écart de décodage avec Pillow ≤ 0,15° sur la verticale) ; sans Web Worker, seule l'estimation LiDAR reste possible, et seulement si la séquence a déjà été validée. Une photo sans verticales sur une séquence non validée reste non calée : la liste « Position » le signale.
 
 ### 6.2 Hauteur de caméra (longueur connue), par séquence
 

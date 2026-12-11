@@ -37,7 +37,7 @@ pourront être reprises modifiables. Les réglages personnels (thème, fond de c
 
 Les calculs (cœur Python) sont exécutés dans le navigateur par Pyodide (environ 10 Mo au
 premier chargement, puis en cache) ; les calculs lourds (inclinaison automatique, capture
-Full HD) tournent dans un second Pyodide en arrière-plan. La page vérifie aussi l'accès aux
+Full HD) tournent en arrière-plan, dans le cœur Rust compilé en WebAssembly. La page vérifie aussi l'accès aux
 services depuis le poste (bouton « Services » en bas du panneau).
 
 La page n'est servie que par un serveur web (Cloudflare, ou `tools/serveur-essai.py` en local), jamais

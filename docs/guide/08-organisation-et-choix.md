@@ -26,7 +26,7 @@
 | `src/traits.js` | surcouche des mesures dans la visionneuse, en WebGL : traits, croix, étiquettes des mesures et noms des points (la couche importée reste en repères HTML) |
 | `src/attente.js`, `src/attente.css` | animation d'attente au centre d'une zone (visionneuse ou carte) : pastille avec l'icône de l'action, ondes, message et étape, coche ou croix à la fin |
 | `src/calcul.js` | chargement de Pyodide (page) et des fichiers Python (`fetch`, liste `PY_FILES`) |
-| `src/worker-calcul.js` | Web Worker du Pyodide d'arrière-plan (module) |
+| `src/worker-calcul.js` | Web Worker de calcul (module), cœur Rust en WebAssembly (`src/wasm/`) |
 | `src/services.js` | vérification de l'accès aux services |
 | `src/recherche.js` | recherche de lieux sur la carte (commune, lieu-dit, voie, adresse) |
 | `src/requeteur.js` | requêteur route + PR (+ distance) : routes du département affiché, côté droit par défaut |
@@ -37,7 +37,7 @@
 | `py/web_pose.py` | pose de la caméra : inclinaison automatique (raison d'un échec), inclinaison par le terrain, hauteur du véhicule et défaut de roulis, pose de la vue du dessus ; base de `App` |
 | `py/web_profils.py` | profils de campagne datés (`CAMPAIGN_PROFILES` : producteur, période, hauteur, roulis, méthode, provenance) et `profile_of` |
 | `py/web_host.py` | accès réseau du cœur par le `fetch` du navigateur |
-| `py/web_worker.py` | calculs lourds dans le Pyodide d'arrière-plan |
+| `py/web_worker.py` | référence Python des calculs lourds (plus exécutée en ligne ; sert aux outils `tools/cas-*.py`) |
 | `py/geoid.py` | altitude NGF (grille RAF20 de l'IGN) |
 | `py/core/` | cœur de calcul : triangulation, calage, précision, mesures |
 | `tests/coeur/` | tests du cœur de calcul : scènes synthétiques à réponse connue (lancés avec les tests des calculs) |

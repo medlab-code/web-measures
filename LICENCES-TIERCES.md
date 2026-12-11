@@ -37,6 +37,19 @@ Licences mentionnées (textes de référence) : [MIT](https://opensource.org/lic
 [MPL-2.0](https://www.mozilla.org/MPL/2.0/), [HPND / MIT-CMU](https://github.com/python-pillow/Pillow/blob/main/LICENSE),
 [SIL OFL 1.1](https://openfontlicense.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr).
 
+## Cœur de calcul Rust (compilé dans `src/wasm/`)
+
+Crates compilées dans le `.wasm` (relevé du 11/12/2026, `cargo tree -p mesures-wasm --target wasm32-unknown-unknown -e normal`) ;
+le JavaScript de liaison est produit par `wasm-bindgen`. Les crates de compilation seulement (`wasm-bindgen-macro`,
+`wasm-bindgen-macro-support`, `syn`, `quote`, `proc-macro2`, `unicode-ident`, `bumpalo`) ne sont pas dans le `.wasm`.
+
+| Crate | Version | Licence | Titulaire | Usage |
+| --- | --- | --- | --- | --- |
+| [wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen) | 0.2.130 | MIT OR Apache-2.0 | contributeurs wasm-bindgen | liaison Rust et JavaScript |
+| [wasm-bindgen-shared](https://github.com/wasm-bindgen/wasm-bindgen) | 0.2.130 | MIT OR Apache-2.0 | contributeurs wasm-bindgen | types communs de la liaison |
+| [cfg-if](https://github.com/rust-lang/cfg-if) | 1.0.5 | MIT OR Apache-2.0 | contributeurs cfg-if | compilation conditionnelle |
+| [jpeg-decoder](https://github.com/image-rs/jpeg-decoder) | 0.3.2 | MIT OR Apache-2.0 | The image-rs Developers | décodage JPEG à l'échelle réduite (inclinaison automatique) |
+
 ## Données et services
 
 | Source | Données | Licence |

@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Cédric COCHART
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# WebAssembly avec SIMD (128 bits, Chrome 91 et suivants) : inclinaison 2,2 fois plus rapide (0,53 s au lieu de
+# 1,17 s par photo HD, 11/12/2026). Résultats à 1e-4° près de la compilation sans SIMD (voir docs/COEUR-RUST.md, 2d).
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

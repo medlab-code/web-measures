@@ -15,6 +15,13 @@
 #                                 # bilan seul, plus les traces des tests en échec ; journal : py.log
 #   tools/essais.sh py-rapide [module…]   # tests/coeur plus les modules donnés (test_calage_campagne, test_echelle_passages…) ;
 #                                 # sans argument : coeur, test_calculs_* (tests/test_calculs_*.py), test_etats, test_js, test_calage_campagne (environ 15 s)
+#   tools/essais.sh rust          # cœur Rust (rust/) : cargo fmt --check, clippy, cargo test, tools/wasm.sh --verifier ;
+#                                 # bilan seul, journal : rust.log
+#   tools/essais.sh essai-decodage  # étape 2a du cœur Rust (docs/COEUR-RUST.md) : décodage de 6 photos HD, createImageBitmap contre
+#                                 # wasm ; hors des groupes ci-dessus (cas à produire d'abord par tools/cas-decodage.py, servis
+#                                 # sous /cas-rust/ par tools/serveur-essai.py) ; bridé et mémoire : tools/essai-decodage-pilote.py
+#   tools/essais.sh essai-capture   # étape 2c du cœur Rust : capture HD du Worker de calcul (JPEG 1920 × 1080, écart à Python,
+#                                 # photo illisible, web_tilt.estimate) ; hors des groupes, mêmes cas que essai-decodage
 #   tools/essais.sh essai-ponts essai-dessus-reference#rapide   # pages choisies (#… : passé à la page)
 #
 # Verrou global (flock sur ${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock, commun à tous les dossiers et worktrees) :
@@ -112,6 +119,29 @@ case "${1:-}" in
     exit
     ;;
 esac
+# Cœur Rust (sans Chrome) : bilan par étape à l'écran, sortie complète dans le journal.
+if [ "${1:-}" = rust ]; then
+  if ! command -v cargo > /dev/null 2>&1 && [ -f "$HOME/.cargo/env" ]; then
+    # shellcheck disable=SC1091
+    . "$HOME/.cargo/env"
+  fi
+  debut=$(date +%s)
+  : > "$journaux/rust.log"
+  statut=OK
+  for etape in "cargo fmt --check" "cargo clippy --all-targets -- -D warnings" "cargo test" "../tools/wasm.sh --verifier"; do
+    echo "=== $etape" >> "$journaux/rust.log"
+    # shellcheck disable=SC2086  # une commande et ses arguments, séparés par des espaces
+    if (cd rust && $etape) >> "$journaux/rust.log" 2>&1; then
+      echo "$etape : OK"
+    else
+      echo "$etape : ÉCHEC"
+      statut=ÉCHEC
+    fi
+  done
+  echo "rust ; $(( $(date +%s) - debut )) s ; $statut (journal : $journaux/rust.log)"
+  [ "$statut" = OK ]
+  exit
+fi
 # Page inconnue refusée d'emblée : sinon Chrome ouvre une page 404 qui n'envoie rien et l'essai attend $DELAI s
 # (« releve » au lieu d'« essai-releve », 10/12/2026).
 for page in $pages; do

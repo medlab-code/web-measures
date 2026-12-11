@@ -8,9 +8,9 @@
 // leur adresse porte ?v=<commit> (balise version-fichiers d'index.html) : jamais d'anciens fichiers
 // mêlés aux nouveaux dans le cache.
 //
-// Deux Pyodide : celui de la page (mesures, rapide) et un second en arrière-plan (Web Worker)
-// pour les calculs lourds sur les photos HD (inclinaison automatique, capture HD), avec numpy
-// et Pillow : la page reste fluide pendant ces calculs.
+// Calculs lourds sur les photos HD (inclinaison automatique, capture HD) : un petit groupe de Web Workers
+// (src/worker-calcul.js) qui appellent le cœur Rust compilé en WebAssembly (src/wasm/), sans Pyodide, numpy
+// ni Pillow ; la page reste fluide pendant ces calculs. Pyodide ne sert plus qu'à la page (mesures, rapide).
 
 const Calcul = (() => {
   const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/";
@@ -99,67 +99,116 @@ const Calcul = (() => {
     pyodide.runPython(`import sys\nsys.path.insert(0, "${PY_ROOT}")`);
   }
 
-  // Arrière-plan : Web Worker de type module (src/worker-calcul.js), qui reçoit de la page les sources
-  // Python déjà téléchargées ---------------------------------------------------------------------
+  // Arrière-plan : petit groupe de Web Workers de type module (src/worker-calcul.js), qui appellent le cœur Rust
+  // compilé en WebAssembly (src/wasm/) : plus de second Pyodide ----------------------------------------------
 
-  let worker = null;
+  const MAX_WORKERS = Math.min(4, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2)));  // 2 sur un i3
+  // Un Worker inactif est arrêté : la mémoire d'un module WebAssembly ne se rend jamais (pointe d'environ 250 Mo par
+  // décodage HD). Il est recréé à la demande suivante.
+  const IDLE_MS = 30000;
+
+  let workersOk = typeof Worker === "function";  // faux : Web Worker interdit ou chargement du Worker impossible
+  const pool = [];  // { worker, current : n° de la demande en cours ou null, answered, timer }
   const waiting = new Map();  // n° de requête -> { resolve, reject }
   let nextId = 1;
-  // File d'attente : une seule demande à la fois chez le worker, qui les traite de toute façon l'une après l'autre. Celles qui
-  // attendent encore ici peuvent être retirées (cancel de la promesse rendue par request) : l'inclinaison d'une photo qu'on
-  // vient de quitter n'occupe plus le processeur plusieurs secondes pour rien (py/core/autotilt.py, _abandon_others).
+  // File d'attente commune (FIFO) : une demande à la fois par Worker. Celles qui attendent encore ici peuvent être
+  // retirées (cancel de la promesse rendue par request) : l'inclinaison d'une photo qu'on vient de quitter n'occupe
+  // plus le processeur plusieurs secondes pour rien (py/core/autotilt.py, _abandon_others).
   const queue = [];  // { message, transfer, id }
-  let busy = false;
 
-  function pump() {
-    if (busy || !worker || !queue.length) return;
-    const { message, transfer, id } = queue.shift();
-    try {
-      worker.postMessage({ ...message, id }, transfer);
-      busy = true;
-    } catch (error) {
-      const request = waiting.get(id);
-      waiting.delete(id);
-      request?.reject(error);
-      pump();
-    }
+  function rejectAll(error) {
+    for (const request of waiting.values()) request.reject(error);
+    waiting.clear();
+    queue.length = 0;
   }
 
-  function startWorker(sources, profilesJson) {
-    worker = new Worker(new URL(`src/worker-calcul.js${versionSuffix()}`, document.baseURI), { type: "module" });
-    // Chargement raté ou Worker arrêté (mémoire…) : calculs d'arrière-plan indisponibles, et
-    // les demandes en cours échouent au lieu d'attendre indéfiniment
+  /** Arrête le Worker et le retire du groupe ; sa demande en cours échoue (error), les autres attendent un autre Worker. */
+  function drop(slot, error) {
+    clearTimeout(slot.timer);
+    slot.worker.terminate();
+    const at = pool.indexOf(slot);
+    if (at >= 0) pool.splice(at, 1);
+    if (slot.current !== null) {
+      const request = waiting.get(slot.current);
+      waiting.delete(slot.current);
+      request?.reject(new Error(String(error)));
+    }
+    slot.current = null;
+  }
+
+  function spawn() {
+    const worker = new Worker(new URL(`src/worker-calcul.js${versionSuffix()}`, document.baseURI), { type: "module" });
+    const slot = { worker, current: null, answered: false, timer: 0 };
+    // Chargement raté ou Worker arrêté (mémoire…) : sa demande en cours échoue au lieu d'attendre indéfiniment, et il est
+    // remplacé à la demande suivante ; s'il n'a jamais répondu, c'est le chargement qui est en cause : plus de Workers
     const fail = (error) => {
-      console.error("Pyodide d'arrière-plan :", error);
-      for (const request of waiting.values()) request.reject(new Error(String(error)));
-      waiting.clear();
-      queue.length = 0;
-      busy = false;
-      worker?.terminate();
-      worker = null;
+      console.error("Worker de calcul :", error);
+      drop(slot, error);
+      if (!slot.answered) {
+        workersOk = false;
+        rejectAll(new Error(String(error)));
+        for (const other of pool.splice(0)) other.worker.terminate();
+        document.dispatchEvent(new Event("calcul-worker"));
+      }
+      pump();
     };
     worker.onerror = (event) => fail(event.message || "arrêt du calcul d'arrière-plan");
     worker.onmessage = (event) => {
-      const { id, result, error } = event.data;
+      const { id, result, error, fatal } = event.data;
       if (id === 0) {
         fail(error);
         return;
       }
+      slot.answered = true;
       const request = waiting.get(id);
       waiting.delete(id);
-      busy = false;
+      slot.current = null;
+      if (fatal) drop(slot, error);
+      else slot.timer = setTimeout(() => drop(slot, "inactif"), IDLE_MS);
       pump();
       if (!request) return;
       if (error) request.reject(new Error(error));
       else request.resolve(result);
     };
-    worker.postMessage({ type: "init", pyodide: PYODIDE, root: PY_ROOT, sources, profiles: profilesJson, profilesFile: PROFILES_FILE });
+    slot.timer = setTimeout(() => drop(slot, "inactif"), IDLE_MS);
+    pool.push(slot);
+    return slot;
   }
 
-  /** Demande mise en file pour le worker : promesse du résultat, dont cancel() la retire de la file si elle n'est pas encore
-   * partie (elle ne se règle alors jamais) ; partie, elle va à son terme. */
+  function pump() {
+    while (workersOk && queue.length) {
+      let slot = pool.find((s) => s.current === null);
+      if (!slot) {
+        if (pool.length >= MAX_WORKERS) return;
+        try {
+          slot = spawn();
+        } catch (error) {  // Web Worker interdit : pas d'inclinaison automatique ni de capture HD
+          console.error(error);
+          workersOk = false;
+          rejectAll(error);
+          document.dispatchEvent(new Event("calcul-worker"));
+          return;
+        }
+      }
+      const { message, transfer, id } = queue.shift();
+      clearTimeout(slot.timer);
+      slot.current = id;
+      try {
+        slot.worker.postMessage({ ...message, id }, transfer);
+      } catch (error) {
+        slot.current = null;
+        slot.timer = setTimeout(() => drop(slot, "inactif"), IDLE_MS);
+        const request = waiting.get(id);
+        waiting.delete(id);
+        request?.reject(error);
+      }
+    }
+  }
+
+  /** Demande mise en file pour les Workers : promesse du résultat, dont cancel() la retire de la file si elle n'est pas
+   * encore partie (elle ne se règle alors jamais) ; partie, elle va à son terme. */
   function request(message, transfer = []) {
-    if (!worker) return Promise.reject(new Error("calculs d'arrière-plan indisponibles"));
+    if (!workersOk) return Promise.reject(new Error("calculs d'arrière-plan indisponibles"));
     const id = nextId++;
     const promise = new Promise((resolve, reject) => {
       waiting.set(id, { resolve, reject });
@@ -173,6 +222,16 @@ const Calcul = (() => {
     };
     pump();
     return promise;
+  }
+
+  // Un Worker démarré dès le chargement du module (le wasm se charge pendant celui de Pyodide, dont il ne dépend plus)
+  if (workersOk) {
+    try {
+      spawn();
+    } catch (error) {
+      console.error(error);
+      workersOk = false;
+    }
   }
 
   /** Tampons binaires transférables sans copie vers le Worker (vues entières seules : jamais une vue partielle). */
@@ -204,7 +263,7 @@ const Calcul = (() => {
     return answer;
   }
 
-  /** Capture HD (voir web_worker.capture) : JPEG en Uint8Array (vide si la photo est illisible). */
+  /** Capture HD (voir py/web_worker.capture, référence Python) : JPEG en Uint8Array (vide si la photo est illisible). */
   function capture(params, bytes) {
     const p = params;
     return request({
@@ -221,23 +280,15 @@ const Calcul = (() => {
   async function startCalcul(notify, apiUrl) {
     const pyodide = await loadPyodide({ indexURL: PYODIDE });
     const [sources, profilesJson] = await Promise.all([sourcesPromise, profilesPromise]);
-    // Arrière-plan lancé seulement maintenant : son Pyodide (et numpy, Pillow) ne dispute plus au premier le
-    // processeur et le réseau ; il existe avant l'application (runRemote), ses demandes attendent qu'il soit prêt
-    try {
-      startWorker(sources, profilesJson);
-    } catch (error) {  // Web Worker interdit : pas d'inclinaison automatique ni de capture HD
-      console.error(error);
-      worker = null;
-    }
     document.dispatchEvent(new Event("calcul-worker"));  // « Image seule » : le bouton se recalcule (photo ouverte avant)
     install(pyodide, sources, profilesJson);
     const geoidData = await geoidPromise;
     await pyodide.pyimport("web_host").load_geoid(GEOID_FILE + versionSuffix(), geoidData ? new Uint8Array(geoidData) : null);
     const webApp = pyodide.pyimport("web_app");
-    return webApp.App(notify, worker ? runRemote : null, apiUrl);
+    return webApp.App(notify, workersOk ? runRemote : null, apiUrl);
   }
 
-  return { startCalcul, capture, hasWorker: () => worker !== null };
+  return { startCalcul, capture, hasWorker: () => workersOk };
 })();
 
 export { Calcul };
