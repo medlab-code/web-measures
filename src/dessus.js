@@ -15,8 +15,8 @@ import { Services } from "./services.js";
 import { echec } from "./erreurs.js";
 import {
   JOIN_REACH, LINE_REACH, MAX_HEIGHT, MIN_HEIGHT, MIN_NCC,
-  REACH, SIZE, boxBlur,
-  linesPitch, median, orthoShift, parallax,
+  REACH, SIZE,
+  linesPitch, median, orthoShift,
   roadHeading,
 } from "./dessus-cv.js";
 import {
@@ -299,62 +299,56 @@ const Dessus = (() => {
   // Hauteur de la caméra, lue sur le décalage entre photos voisines ------------------------
   // Avec une hauteur fausse dans un rapport k, le sol projeté depuis deux caméras distantes de b se décale de b(1 - k) : le
 
-  let rasterRgba = null, rasterGray = null, grainFine = null, grainWide = null;
-  /** Grain du sol vu par une photo seule, dans le repère de frame : détail fin (lignes du sud au nord) et pixels valides. */
-  function readGrain(layer, terrain, frame, height) {
-    const g = context(), n = SIZE * SIZE;
-    rasterRgba ??= new Uint8Array(4 * n);
-    rasterGray ??= new Float32Array(n);
-    grainFine ??= new Float32Array(n);
-    grainWide ??= new Float32Array(n);
+  let rasterRgba = null;
+  /** Vue d'une photo seule dans le repère de frame, à la hauteur donnée : pixels RGBA (tableau neuf, transférable). */
+  function readGrainRgba(layer, terrain, frame, height) {
+    const g = context(), rgba = new Uint8Array(4 * SIZE * SIZE);
     render([{ pano: layer.pano, pose: { ...layer.pose, height } }], terrain, frame);
-    g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rasterRgba);
-    const rgba = rasterRgba, gray = rasterGray, valid = new Uint8Array(n);
-    for (let k = 0; k < n; k++) {
-      gray[k] = rgba[4 * k] + rgba[4 * k + 1] + rgba[4 * k + 2];
-      valid[k] = rgba[4 * k + 3] > 50 ? 1 : 0;
-    }
-    boxBlur(gray, 1, SIZE, grainFine);
-    boxBlur(gray, 8, SIZE, grainWide);
-    const grain = new Float32Array(n);
-    for (let k = 0; k < n; k++) grain[k] = grainFine[k] - grainWide[k];
-    return { grain, valid };
+    g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rgba);
+    return rgba;
   }
-
 
   /** Hauteurs de caméra (m) lues entre la photo principale et ses voisines, ou null. Chaque mesure est refaite à la hauteur
    * trouvée (partir de trop loin dégrade la corrélation) et gardée si elle se stabilise. Il faut le terrain et l'inclinaison
-   * de chaque photo. */
-  function estimateHeight(main, others, terrain) {
+   * de chaque photo. Asynchrone : le rendu et la lecture des pixels restent sur la page, le grain et la corrélation
+   * (parallaxPass) tournent dans le pool de Workers, une voisine par Worker. */
+  async function estimateHeight(main, others, terrain) {
     if (!terrain || !main.pose.up || main.pose.groundTilt) return null;
-    const M = 2 * REACH / SIZE, values = [];
+    const M = 2 * REACH / SIZE;
     let mainAtStart = null;
+    const jobs = [];
     for (const other of others) {
       if (!other.pose.up || other.pose.groundTilt) continue;
       const [dE, dN] = toLocal(other.pose.lon, other.pose.lat, main.pose), base = Math.hypot(dE, dN);
       if (base < 2 || base > 12) continue;
-      const u = [dE / base, dN / base], keep = [];
+      const u = [dE / base, dN / base], list = [];
       for (let j = 0; j < SIZE; j += 4) {
         for (let i = 0; i < SIZE; i += 4) {
           const e = (i + 0.5) * M - REACH, n = (j + 0.5) * M - REACH, al = e * u[0] + n * u[1] - base / 2;
           const ac = Math.abs(e * u[1] - n * u[0]);
-          if (ac < 7 && Math.abs(al) < 9 && !hidden(e, n, main.pose) && !hidden(e - dE, n - dN, other.pose)) keep.push(j * SIZE + i);
+          if (ac < 7 && Math.abs(al) < 9 && !hidden(e, n, main.pose) && !hidden(e - dE, n - dN, other.pose)) list.push(j * SIZE + i);
         }
       }
+      const keep = Int32Array.from(list), slot = jobs.length % CV_WORKERS;
       let height = main.pose.height, last = null, settled = false;
-      for (let pass = 0; pass < 3; pass++) {
-        const a = pass === 0 ? (mainAtStart ??= readGrain(main, terrain, main.pose, height)) : readGrain(main, terrain, main.pose, height);
-        const b = readGrain(other, terrain, main.pose, height);
-        const seen = keep.filter((k) => a.valid[k]);
-        last = parallax(a, b, seen, u);
-        if (!last) break;
-        const k = 1 - (last.east * u[0] + last.north * u[1]) / base, next = height / k;
-        settled = Math.abs(next - height) < 0.02;
-        height = next;
-        if (settled || height < MIN_HEIGHT || height > MAX_HEIGHT) break;
-      }
-      if (settled && last.ncc >= MIN_NCC && height >= MIN_HEIGHT && height <= MAX_HEIGHT) values.push(height);
+      // rendus sur la page (contexte WebGL partagé, un à la fois), corrélation dans le Worker ; chaque voisine garde ses passes
+      const run = async () => {
+        for (let pass = 0; pass < 3; pass++) {
+          const rgbaA = pass === 0 ? (mainAtStart ??= readGrainRgba(main, terrain, main.pose, height)).slice()
+            : readGrainRgba(main, terrain, main.pose, height);
+          const rgbaB = readGrainRgba(other, terrain, main.pose, height);
+          last = await runCv("parallaxPass", { rgbaA, rgbaB, keep, u }, [rgbaA.buffer, rgbaB.buffer], slot);
+          if (!last) break;
+          const k = 1 - (last.east * u[0] + last.north * u[1]) / base, next = height / k;
+          settled = Math.abs(next - height) < 0.02;
+          height = next;
+          if (settled || height < MIN_HEIGHT || height > MAX_HEIGHT) break;
+        }
+        return settled && last.ncc >= MIN_NCC && height >= MIN_HEIGHT && height <= MAX_HEIGHT ? height : null;
+      };
+      jobs.push(run());
     }
+    const values = (await Promise.all(jobs)).filter((h) => h !== null);
     return values.length ? values : null;
   }
 
@@ -1654,8 +1648,12 @@ const Dessus = (() => {
     if (shown !== mine) return;
     const [main, ...others] = readyLayers(), flat = (l) => ({ ...l, pose: { ...l.pose, groundTilt: false } });
     // CD21 : sans verticales, la hauteur lue avec l'inclinaison de la route suffit à choisir la monture
-    const found = estimateHeight(main, others, mine.terrain)
-      || (main.pose.fleet && main.pose.up ? estimateHeight(flat(main), others.map(flat), mine.terrain) : null);
+    let found = null;
+    try {
+      found = await estimateHeight(main, others, mine.terrain)
+        || (main.pose.fleet && main.pose.up ? await estimateHeight(flat(main), others.map(flat), mine.terrain) : null);
+    } catch (error) { console.error("Hauteur de caméra :", error); }  // échec du Worker : pas de hauteur
+    if (shown !== mine) return;
     if (found?.length) {
       const all = readParallax(), kept = all[mine.sequence] || {};
       kept[main.pose.pic] = found.map((h) => Math.round(h * 1000) / 1000);

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Web Worker des calculs CV de la vue du dessus (src/dessus-cv.js) : recalage des raccords entre photos voisines,
-// déformation sur les lignes, tangage sur les lignes et calage sur l'orthophoto, en arrière-plan pour
+// déformation sur les lignes, tangage sur les lignes, calage sur l'orthophoto et passe de parallaxe de la hauteur de
+// caméra (grain de deux vues, décalage par corrélation), en arrière-plan pour
 // garder l'interface fluide. Worker module ES appelé par src/dessus.js.
 
 import {
   alignJoin, allocSums, bendField, highPass, lineField, linesPitch,
-  orthoShift, prepareRasterSums, roadHeading,
+  grainOf, orthoShift, parallax, prepareRasterSums, roadHeading,
 } from "./dessus-cv.js";
 import { hidden } from "./dessus-terrain.js";
 
@@ -72,6 +73,12 @@ self.onmessage = (event) => {
         const theta = roadHeading(view, msg.heading);
         const found = msg.far != null ? linesPitch(view, theta, msg.height, msg.far) : linesPitch(view, theta, msg.height);
         self.postMessage({ id: msg.id, result: found });
+        break;
+      }
+      case "parallaxPass": {
+        const a = grainOf(msg.rgbaA), b = grainOf(msg.rgbaB);
+        const seen = msg.keep.filter((k) => a.valid[k]);
+        self.postMessage({ id: msg.id, result: parallax(a, b, seen, msg.u) });
         break;
       }
       default:

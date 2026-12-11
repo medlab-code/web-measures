@@ -1046,11 +1046,29 @@ function lineField(main, other, a, b, ax, isHidden) {
   return field;
 }
 
+let grainFine = new Float32Array(0), grainWide = new Float32Array(0), grainGray = new Float32Array(0);
+/** Grain du sol d'une vue RGBA (SIZE x SIZE, lignes du sud au nord) : détail fin (gris R + V + B, flou de 1 moins flou de 8)
+ * et pixels valides (alpha > 50). Tampons de travail réutilisés ; grain et valid sont neufs. */
+function grainOf(rgba) {
+  const n = SIZE * SIZE;
+  if (grainGray.length < n) { grainGray = new Float32Array(n); grainFine = new Float32Array(n); grainWide = new Float32Array(n); }
+  const gray = grainGray, valid = new Uint8Array(n);
+  for (let k = 0; k < n; k++) {
+    gray[k] = rgba[4 * k] + rgba[4 * k + 1] + rgba[4 * k + 2];
+    valid[k] = rgba[4 * k + 3] > 50 ? 1 : 0;
+  }
+  boxBlur(gray, 1, SIZE, grainFine);
+  boxBlur(gray, 8, SIZE, grainWide);
+  const grain = new Float32Array(n);
+  for (let k = 0; k < n; k++) grain[k] = grainFine[k] - grainWide[k];
+  return { grain, valid };
+}
+
 export {
   ALONG, BEND, CAR_GAP, GRID, JOIN_REACH, LINE_FAR, LINE_REACH,
   MAX_HEIGHT, MIN_HEIGHT, MIN_NCC, REACH, ROAD, SIDE, SIZE,
   alignJoin, allocSums, bendField, boxBlur, fft, fft2, fftPlan,
-  highPass, highPassRow, leastSquares, lineEdges, lineField, linePeaks,
+  grainOf, highPass, highPassRow, leastSquares, lineEdges, lineField, linePeaks,
   linesPitch, median, orthoShift, parallax, percentile, prepareRasterSums,
   roadFrame, roadFrames, roadHeading, smooth, blockShifts,
 };

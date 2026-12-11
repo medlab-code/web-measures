@@ -160,7 +160,7 @@ function centre(pixels, line, around) {
   const pano1 = Dessus.panoTexture(await Dessus.loadPano({ image: URL.createObjectURL(await panorama(p1, 2048)), cols: 1, rows: 1 }, 8192));
   for (const start of [1.85, 2.05, 2.3]) {
     const main = { pano: pano0, pose: { ...p0, height: start } }, other = { pano: pano1, pose: { ...p1, height: start } };
-    const found = Dessus.estimateHeight(main, [other], terrain);
+    const found = await Dessus.estimateHeight(main, [other], terrain);
     await expect(`hauteur retrouvée en partant de ${start} m`, found && Math.abs(found[0] - 2.05) < 0.03, found ? found[0].toFixed(3) : "aucune");
   }
   // Fondu des raccords : la teinte (rouge moins bleu) doit rester celle de l'image non fondue (couleurs faussées sous
@@ -232,8 +232,8 @@ function centre(pixels, line, around) {
       Dessus.sourceOf(at(8, 0), trio, zone) !== null && Dessus.sourceOf(at(9, 0), trio, zone) === null && Dessus.sourceOf(at(-9, 0), trio, zone) === null
       && Dessus.sourceOf(at(0, 8), trio, zone) === null && Dessus.sourceOf(at(0, 7), trio, zone) !== null && Dessus.sourceOf(at(9, 0), trio, null) !== null);
   }
-  await expect("sans terrain : pas de mesure", Dessus.estimateHeight({ pano: pano0, pose: p0 }, [{ pano: pano1, pose: p1 }], null) === null);
-  await expect("sans inclinaison : pas de mesure", Dessus.estimateHeight({ pano: pano0, pose: { ...p0, up: null } }, [{ pano: pano1, pose: p1 }], terrain) === null);
+  await expect("sans terrain : pas de mesure", await Dessus.estimateHeight({ pano: pano0, pose: p0 }, [{ pano: pano1, pose: p1 }], null) === null);
+  await expect("sans inclinaison : pas de mesure", await Dessus.estimateHeight({ pano: pano0, pose: { ...p0, up: null } }, [{ pano: pano1, pose: p1 }], terrain) === null);
   // Tangage lu sur les lignes en long (linesPitch) : route au cap 0, traits en long à -3, 0,8 et 2,5 m ; vue dessinée avec un
   // tangage faussé de δ (verticale penchée vers l'avant, comme groundUp) : la correction trouvée doit valoir -δ
   const north = { ...pose, heading: 0, offset: 0 }, panoN = Dessus.panoTexture(await Dessus.loadPano({ image: URL.createObjectURL(await panorama(north, 4096)), cols: 1, rows: 1 }, 8192));
