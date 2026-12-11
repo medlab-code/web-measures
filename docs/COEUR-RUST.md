@@ -190,11 +190,14 @@ Le Worker de calcul (`src/worker-calcul.js`) ne fait que deux choses : l'inclina
 
 Point d'arrêt : vérification par l'auteur sur des photos réelles et sur un portable i3, puis fusion dans `dev`.
 
-### 3. Hors portage : hauteur de caméra par parallaxe dans un Worker — à faire (≈ 2 h, sur `dev`)
+### 3. Hors portage : hauteur de caméra par parallaxe dans un Worker — fait (4a57805, sur `dev`)
 
 `estimateHeight` (`src/dessus.js`, JavaScript) tourne sur le fil de la page : 0,67 s, 1,4 s bridée, en une tâche
 longue qui fige l'interface. Le déplacer dans le pool de `src/worker-dessus.js`, comme les raccords. Sans Rust,
 indépendant de la branche.
+
+Résultat (11/12/2026) : plus longue tâche du fil de la page 733 → 290 ms, total des tâches longues 1,58 → 1,03 s ;
+ouverture à froid inchangée (≈ 7,2 s), dominée par l'inclinaison (étape 2).
 
 ### 4. Raccords en Rust SIMD — écarté (11/12/2026)
 
