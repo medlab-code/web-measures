@@ -17,6 +17,9 @@
 #                                 # sans argument : coeur, test_calculs_* (tests/test_calculs_*.py), test_etats, test_js, test_calage_campagne (environ 15 s)
 #   tools/essais.sh rust          # cœur Rust (rust/) : cargo fmt --check, clippy, cargo test, tools/wasm.sh --verifier ;
 #                                 # bilan seul, journal : rust.log
+#   tools/essais.sh essai-decodage  # étape 2a du cœur Rust (docs/COEUR-RUST.md) : décodage de 6 photos HD, createImageBitmap contre
+#                                 # wasm ; hors des groupes ci-dessus (cas à produire d'abord par tools/cas-decodage.py, servis
+#                                 # sous /cas-rust/ par tools/serveur-essai.py) ; bridé et mémoire : tools/essai-decodage-pilote.py
 #   tools/essais.sh essai-ponts essai-dessus-reference#rapide   # pages choisies (#… : passé à la page)
 #
 # Verrou global (flock sur ${XDG_RUNTIME_DIR:-/tmp}/web-measures-essais.lock, commun à tous les dossiers et worktrees) :

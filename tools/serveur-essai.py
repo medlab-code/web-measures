@@ -42,7 +42,21 @@ def _load_security_headers():
 _SECURITY_HEADERS = []
 
 
+# Cas du cœur Rust gardés hors du dépôt (tools/cas-decodage.py, tools/cas-autotilt.py) : servis sous /cas-rust/ depuis
+# ${XDG_CACHE_HOME:-~/.cache}/web-measures/cas-rust/, sans copie ni lien dans le dépôt.
+CAS_RUST = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "web-measures", "cas-rust")
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        chemin = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
+        if chemin.startswith("/cas-rust/"):
+            relatif = os.path.normpath(chemin[len("/cas-rust/"):])
+            if relatif.startswith("..") or os.path.isabs(relatif):
+                return os.devnull
+            return os.path.join(CAS_RUST, relatif)
+        return super().translate_path(path)
+
     def do_POST(self):
         if self.path.startswith("/capture/"):  # image d'une page d'essai, gardée dans tests/captures/ (hors dépôt)
             name = os.path.basename(self.path[len("/capture/"):])

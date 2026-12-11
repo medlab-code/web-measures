@@ -1,0 +1,66 @@
+<!doctype html><meta charset="utf-8"><title>Essai de décodage de la photo HD (étape 2a du cœur Rust)</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Étape 2a de docs/COEUR-RUST.md : décoder la photo HD (12 288 × 6 144) en bande de gris dans un Worker module,
+     par createImageBitmap (A, resizeQuality pixelated, low, medium, high) ou par le wasm (B, jpeg-decoder). Pour chaque
+     photo : temps (meilleur de 3), écart à la bande de Pillow, inclinaison du wasm (estimate_band) comparée au résultat
+     de Python. Les cas (JPEG HD, bandes de Pillow, résultats) viennent de tools/cas-decodage.py, gardés hors du dépôt
+     dans ~/.cache/web-measures/cas-rust/ et servis par tools/serveur-essai.py sous /cas-rust/.
+     Lancer : tools/essais.sh essai-decodage  (bilan « contrôles »). Page choisie hors des groupes rapide|complet…
+     (réseau local, cache de cas à produire d'abord). Un seul essai de méthode : tools/essais.sh essai-decodage#B ou
+     #A-high (jetons : A-pixelated, A-low, A-medium, A-high, B, vide = rien décodé, mémoire de base de Chrome ; « bride » : simple étiquette du
+     journal, le ralentissement est posé par le pilote de mesure, voir tools/essai-decodage-pilote.py). -->
+<pre id="log"></pre>
+<script src="commun.js"></script>
+<script>
+const { log, expect, fin } = Essai;
+const PHOTOS = [
+  "001fc277-7454-4e25-b7d2-65a473aec908",
+  "02dce482-e979-46ab-afd0-7eb83fed13b1",
+  "04a53c1f-da9c-4184-8dc8-986d7ec91b0a",
+  "075dd22d-6e24-4340-829f-d9ecf3c2983b",
+  "0895fb43-764a-42f5-b0b8-afba1e802da9",
+  "cd8cf3a0-6567-40f0-8805-94172a5dfc3c",
+];
+const TOUS = ["A-pixelated", "A-low", "A-medium", "A-high", "B"];
+const jetons = location.hash.slice(1).split(",").filter(Boolean);
+const choisies = TOUS.filter((m) => jetons.includes(m));
+const methodes = jetons.includes("vide") ? [] : choisies.length ? choisies : TOUS;
+const etiquette = jetons.includes("bride") ? "bridé" : "normal";
+const f = (x, n = 2) => (x == null ? "—" : x.toFixed(n).replace(".", ","));
+
+function travailler(message) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker("essai-decodage-worker.js", { type: "module" });
+    w.onmessage = ({ data }) => {
+      w.terminate();
+      data.erreur ? reject(new Error(data.erreur)) : resolve(data.lignes);
+    };
+    w.onerror = (e) => { w.terminate(); reject(new Error(`Worker : ${e.message}`)); };
+    w.postMessage(message, [message.octets]);
+  });
+}
+
+(async () => {
+  try {
+    await log(`machine : ${navigator.hardwareConcurrency} fils logiques, ${navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]} ; ${etiquette} ; méthodes : ${methodes.join(" ") || "aucune (mémoire de base)"}`);
+    for (const uuid of methodes.length ? PHOTOS : []) {
+      const [octets, meta, brut] = await Promise.all([
+        fetch(`/cas-rust/hd/${uuid}.jpg`).then((r) => r.arrayBuffer()),
+        fetch(`/cas-rust/decodage/${uuid}.json`).then((r) => r.json()),
+        fetch(`/cas-rust/decodage/${uuid}.f32`).then((r) => r.arrayBuffer()),
+      ]);
+      const pillow = new Float32Array(brut);
+      const lignes = await travailler({ uuid, octets, pillow, meta, methodes });
+      for (const l of lignes) {
+        await log(`MESURE ${etiquette} ${uuid} ${l.methode} : ${f(l.temps, 0)} ms (essais ${l.tousTemps.map((t) => t.toFixed(0)).join("/")}) ; écart max ${f(l.max, 0)}, moy ${f(l.moy, 3)}, ${f(l.pct, 2)} % de pixels ; ` +
+          `inclinaison ${l.famille} (Python : ${l.familleRef}) ${f(l.ecartAngle, 3)}° ; sigma ${f(l.sigma, 3)} (${f(l.sigmaRef, 3)}) ; count ${l.count} (${l.countRef})`);
+        expect(`${uuid} ${l.methode} : bande de la taille de celle de Pillow`, l.tailles);
+      }
+    }
+    await fin();
+  } catch (e) {
+    await log(`ERREUR ${e.message}`);
+  }
+})();
+</script>

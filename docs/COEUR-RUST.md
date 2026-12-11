@@ -179,8 +179,8 @@ Le Worker de calcul (`src/worker-calcul.js`) ne fait que deux choses : l'inclina
   Worker Python, tournent en parallèle dans un petit pool de Workers Rust (2 sur un i3, 4 au plus), un Worker coûtant
   quelques dizaines de ms à démarrer au lieu de 1,5 s.
 - **Équivalence** : cas de référence générés par le Python actuel sur des photos réelles (photo routière de la mesure, et
-  quelques photos de la campagne dont l'inclinaison est connue), rejoués par `cargo test` ; tolérance écrite (par exemple
-  0,01° sur le tangage et le roulis). `tests/coeur/test_autotilt.py` et `test_capture.py` restent la référence.
+  quelques photos de la campagne dont l'inclinaison est connue), rejoués par `cargo test` ; tolérance écrite (0,01°
+  prévu ; 0,15° retenu, voir 2a). `tests/coeur/test_autotilt.py` et `test_capture.py` restent la référence.
 - **Interface** : `web_host.run_task` et la capture gardent leurs signatures côté Python de la page ; seul le Worker
   change. `PY_FILES` du Worker retiré, `py/core/autotilt.py` et `capture.py` gardés tant que la page en a besoin
   (à vérifier : sinon retirés).
@@ -192,12 +192,17 @@ Point d'arrêt : vérification par l'auteur sur des photos réelles et sur un po
 
 Sous-étapes (11/12/2026) :
 
-- **2a. Décodage des photos** — à faire. Pillow décode en gris à la moitié de la taille (mise à l'échelle du JPEG, sans
-  passer par la pleine taille : 12 288 px de large en HD), puis réduit en bilinéaire. Deux candidats, comparés sur des
-  photos HD réelles dans un Worker de Chrome : `createImageBitmap` avec `resizeWidth` (décodeur natif) ou décodage en
-  Rust avec mise à l'échelle du JPEG (crate `jpeg-decoder`). Critères : temps, mémoire de pointe (un i3 a souvent 8 Go),
-  écart de la bande obtenue avec celle de Pillow et effet sur l'inclinaison trouvée (même calcul Python sur chaque bande).
-  L'équivalence au bit près n'est pas possible ici (décodeurs différents) : tolérance à fixer sur l'inclinaison.
+- **2a. Décodage des photos** — fait (11/12/2026) : décodage en Rust retenu par l'auteur
+  (`rust/mesures-core/src/decode.rs`, crate `jpeg-decoder`, réduction 1/2 dès le décodage, luminance BT.601 recalculée
+  depuis le RVB). Mesures sur 6 photos HD réelles (JPEG baseline 4:2:0, cas de `tools/cas-decodage.py`, page
+  `tests/essai-decodage.html`, Chrome sur 16 fils, Worker) : Rust en WebAssembly 330 à 390 ms et +233 Mo de pointe ;
+  `createImageBitmap` avec `resizeWidth` 440 à 700 ms selon `resizeQuality` et +520 à +600 Mo (`pixelated` à écarter :
+  jusqu'à 0,49° et une photo qui change de famille). Aucun décodeur ne reproduit Pillow au pixel près (IDCT réduite
+  différente) ; ces écarts sont du bruit entre décodages également valables. Tolérance retenue : même famille de
+  résultat et haut (`up`) à 0,15° au plus de Python (mesuré : 0,02 à 0,11°, sous l'incertitude des photos, 0,12 à
+  0,37°), vérifiée par `rust/mesures-core/tests/decode_reference.rs`. Temps bridés non obtenus : Chrome refuse de
+  ralentir un Worker (`setCPUThrottlingRate`), à mesurer sur un i3 réel (2e). Piste : décoder la seule luminance (pas de
+  chrominance), ce que `jpeg-decoder` ne sait pas faire en 4:2:0.
 - **2b. Inclinaison en Rust** — fait (11/12/2026), pas encore branché : `rust/mesures-core/src/autotilt.rs`. Cas écrits
   par `tools/cas-autotilt.py` (9 scènes synthétiques, 9 photos du cache de `controle-verticales`, la photo routière),
   rejoués par `cargo test --release -p mesures-core --test autotilt_reference` : 19 cas identiques à Python à 1e-9 près

@@ -48,6 +48,7 @@ le JavaScript de liaison est produit par `wasm-bindgen`. Les crates de compilati
 | [wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen) | 0.2.130 | MIT OR Apache-2.0 | contributeurs wasm-bindgen | liaison Rust et JavaScript |
 | [wasm-bindgen-shared](https://github.com/wasm-bindgen/wasm-bindgen) | 0.2.130 | MIT OR Apache-2.0 | contributeurs wasm-bindgen | types communs de la liaison |
 | [cfg-if](https://github.com/rust-lang/cfg-if) | 1.0.5 | MIT OR Apache-2.0 | contributeurs cfg-if | compilation conditionnelle |
+| [jpeg-decoder](https://github.com/image-rs/jpeg-decoder) | 0.3.2 | MIT OR Apache-2.0 | The image-rs Developers | décodage JPEG à l'échelle réduite (inclinaison automatique) |
 
 ## Données et services
 
