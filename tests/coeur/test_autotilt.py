@@ -465,6 +465,26 @@ class Checker(unittest.TestCase):
             checker.check(ITEM, cal)  # retour sur la photo : analysée à nouveau
             self.assertTrue(checker.pending("pic"))
 
+    def test_left_photo_compute_abandoned(self):
+        """Photo quittée pendant le calcul des verticales en arrière-plan : calcul abandonné (abort : retiré de la
+        file du worker s'il n'y est pas encore parti), rien d'enregistré."""
+        cal, checker, images, computing, aborted = calibration.Calibration(), autotilt.TiltChecker(), [], [], []
+
+        class Task:
+            def abort(self):
+                aborted.append(1)
+
+        checker.run = lambda function, args, cb: computing.append(cb) or Task()
+        with mock.patch.object(autotilt.host, "fetch_json", lambda url, cb, **kw: None), \
+                mock.patch.object(autotilt.host, "fetch", lambda url, cb, **kw: images.append(cb)), \
+                mock.patch.object(autotilt, "HAS_NUMPY", True):
+            checker.check(ITEM, cal)
+            images[0](b"jpeg", None)  # photo HD arrivée : calcul lancé
+            self.assertEqual(len(computing), 1)
+            checker.check(dict(ITEM, id="autre"), cal)  # on passe à une autre photo
+            self.assertEqual(aborted, [1])
+            self.assertNotIn("pic", cal.auto)
+
     def test_requests_shared(self):
         cal, checker, pending, done = calibration.Calibration(), autotilt.TiltChecker(), [], []
         checker.run = lambda function, args, cb: cb(None)

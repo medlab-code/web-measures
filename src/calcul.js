@@ -105,6 +105,25 @@ const Calcul = (() => {
   let worker = null;
   const waiting = new Map();  // n° de requête -> { resolve, reject }
   let nextId = 1;
+  // File d'attente : une seule demande à la fois chez le worker, qui les traite de toute façon l'une après l'autre. Celles qui
+  // attendent encore ici peuvent être retirées (cancel de la promesse rendue par request) : l'inclinaison d'une photo qu'on
+  // vient de quitter n'occupe plus le processeur plusieurs secondes pour rien (py/core/autotilt.py, _abandon_others).
+  const queue = [];  // { message, transfer, id }
+  let busy = false;
+
+  function pump() {
+    if (busy || !worker || !queue.length) return;
+    const { message, transfer, id } = queue.shift();
+    try {
+      worker.postMessage({ ...message, id }, transfer);
+      busy = true;
+    } catch (error) {
+      const request = waiting.get(id);
+      waiting.delete(id);
+      request?.reject(error);
+      pump();
+    }
+  }
 
   function startWorker(sources, profilesJson) {
     worker = new Worker(new URL(`src/worker-calcul.js${versionSuffix()}`, document.baseURI), { type: "module" });
@@ -114,6 +133,8 @@ const Calcul = (() => {
       console.error("Pyodide d'arrière-plan :", error);
       for (const request of waiting.values()) request.reject(new Error(String(error)));
       waiting.clear();
+      queue.length = 0;
+      busy = false;
       worker?.terminate();
       worker = null;
     };
@@ -126,6 +147,8 @@ const Calcul = (() => {
       }
       const request = waiting.get(id);
       waiting.delete(id);
+      busy = false;
+      pump();
       if (!request) return;
       if (error) request.reject(new Error(error));
       else request.resolve(result);
@@ -133,18 +156,23 @@ const Calcul = (() => {
     worker.postMessage({ type: "init", pyodide: PYODIDE, root: PY_ROOT, sources, profiles: profilesJson, profilesFile: PROFILES_FILE });
   }
 
+  /** Demande mise en file pour le worker : promesse du résultat, dont cancel() la retire de la file si elle n'est pas encore
+   * partie (elle ne se règle alors jamais) ; partie, elle va à son terme. */
   function request(message, transfer = []) {
     if (!worker) return Promise.reject(new Error("calculs d'arrière-plan indisponibles"));
-    return new Promise((resolve, reject) => {
-      const id = nextId++;
+    const id = nextId++;
+    const promise = new Promise((resolve, reject) => {
       waiting.set(id, { resolve, reject });
-      try {
-        worker.postMessage({ ...message, id }, transfer);
-      } catch (error) {
-        waiting.delete(id);
-        reject(error);
-      }
+      queue.push({ message, transfer, id });
     });
+    promise.cancel = () => {
+      const at = queue.findIndex((item) => item.id === id);
+      if (at < 0) return;
+      queue.splice(at, 1);
+      waiting.delete(id);
+    };
+    pump();
+    return promise;
   }
 
   /** Tampons binaires transférables sans copie vers le Worker (vues entières seules : jamais une vue partielle). */
@@ -167,10 +195,13 @@ const Calcul = (() => {
   /** Fonction d'un module du cœur, en arrière-plan (voir web_host.run_task) : texte JSON. */
   function runRemote(module, name, args) {
     const plain = Array.from(args, (a) => (a && a.toJs ? a.toJs() : a));
-    return request({ type: "call", module, name, args: plain }, transferables(plain)).catch((error) => {
+    const sent = request({ type: "call", module, name, args: plain }, transferables(plain));
+    const answer = sent.catch((error) => {
       console.error(error);
       return "";
     });
+    answer.cancel = sent.cancel ?? (() => {});  // web_host._run : tâche abandonnée (refusée d'emblée sans worker : rien à retirer)
+    return answer;
   }
 
   /** Capture HD (voir web_worker.capture) : JPEG en Uint8Array (vide si la photo est illisible). */

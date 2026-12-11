@@ -353,8 +353,9 @@ const Releve = {
     // shortcut: deux onglets ouverts à la fois écrivent au même endroit ; à revoir si l'on
     // travaille en plusieurs onglets.
     let savedKey = "";
-    function saveResults() {  // à chaque rafraîchissement : écrit seulement ce qui a changé
+    function saveResults() {  // écrit seulement ce qui a changé
       clearTimeout(etat.saveTimer);
+      etat.saveTimer = null;
       if (!etat.app) return;
       if (!etat.app.has_results()) {
         if (savedKey === "") return;
@@ -513,8 +514,15 @@ const Releve = {
         : `Calage importé pour ${added} photo${added > 1 ? "s" : ""} ou séquence${added > 1 ? "s" : ""}.`) + (retire ? ` ${retire}` : ""));
     }
 
+    // Rafraîchissements (src/app.js) : au plus un enregistrement par seconde, export_geojson recalculant tout le GeoJSON des
+    // résultats (confiance, caméra de chaque mesure) pour la seule comparaison ; le dernier en attente part à la fermeture
+    function saveResultsSoon() {
+      etat.saveTimer ??= setTimeout(saveResults, 1000);
+    }
+    window.addEventListener("pagehide", () => { if (etat.saveTimer) saveResults(); });
+
     return {
-      showFolderExport, saveResults, saveReleve, editReleve, fieldsError, overlayFields, importModels, importCalibration,
+      showFolderExport, saveResults, saveResultsSoon, saveReleve, editReleve, fieldsError, overlayFields, importModels, importCalibration,
       importFolder, DOSSIER_FORMAT, MODELES_FORMAT,
     };
   },

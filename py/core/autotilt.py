@@ -312,7 +312,7 @@ class TiltChecker:
 
     def __init__(self):
         self._pending = {}  # photo -> rappels en attente
-        self._replies = {}  # photo -> téléchargement de la photo HD en cours
+        self._replies = {}  # photo -> téléchargement de la photo HD, puis calcul des verticales, en cours (abort())
         self.current = None  # dernière photo demandée
         self.run = None  # calcul en arrière-plan : host.run_task, ou celui-ci (tests)
         self.roads = None  # roads.RoadAxisProvider : les points du LiDAR sous l'emprise d'un pont voisin sont écartés (roads.deck_mask)
@@ -404,9 +404,12 @@ class TiltChecker:
             if error or not data:
                 analysed(None)
             else:
-                (self.run or host.run_task)(estimate, (bytes(data), float(heading)), analysed)
+                task = (self.run or host.run_task)(estimate, (bytes(data), float(heading)), analysed)
+                if task is not None and pic in self._pending:  # calcul en arrière-plan en cours : abandonné avec la photo
+                    self._replies[pic] = task
 
         def analysed(res):
+            self._replies.pop(pic, None)
             state["verticals"] = ({"up": list(res["up"]), "count": res["count"], "sigma": res["sigma"],
                                    **{k: res.get(k) for k in QUALITY}}
                                   if res else None)
@@ -420,8 +423,8 @@ class TiltChecker:
             analysed(None)
 
     def _abandon_others(self, keep):
-        """Abandonne l'analyse des photos autres que `keep` : téléchargements interrompus,
-        rappels oubliés, rien d'enregistré."""
+        """Abandonne l'analyse des photos autres que `keep` : téléchargements et calculs encore en file
+        d'attente interrompus, rappels oubliés, rien d'enregistré."""
         for pic in [p for p in self._pending if p != keep]:
             self._pending.pop(pic, None)
             reply = self._replies.pop(pic, None)

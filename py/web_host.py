@@ -80,7 +80,12 @@ def ngf_altitude(lon, lat, ellipsoidal):
 async def _run(function, args, done):
     try:
         args = [to_js(a) if isinstance(a, (bytes, bytearray)) else a for a in args]
-        text = await _remote(function.__module__, function.__name__, to_js(args))
+        sent = _remote(function.__module__, function.__name__, to_js(args))
+        try:
+            text = await sent
+        except asyncio.CancelledError:  # abandonnée (Reply.abort) : retirée de la file du worker si elle n'y est pas encore partie
+            sent.cancel()
+            raise
         result = json.loads(text) if text else None
     except Exception:  # noqa: BLE001 — tâche worker échouée : repli sur None
         traceback.print_exc()
@@ -90,11 +95,11 @@ async def _run(function, args, done):
 
 def run_task(function, args, done):
     """function(*args) dans le Pyodide d'arrière-plan (fonction d'un module du cœur, arguments
-    et résultat simples : nombres, textes, octets, listes, dicts), puis done(résultat ou None)."""
+    et résultat simples : nombres, textes, octets, listes, dicts), puis done(résultat ou None).
+    Rend un Reply : abort() l'abandonne sans appeler done."""
     if _remote is None:
-        _local_run(function, args, done)
-    else:
-        asyncio.ensure_future(_run(function, args, done))
+        return _local_run(function, args, done)
+    return Reply(asyncio.ensure_future(_run(function, args, done)))
 
 
 async def load_geoid(url=geoid.URL, data=None):

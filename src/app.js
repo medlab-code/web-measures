@@ -1030,7 +1030,7 @@ import { pourUtilisateur } from "./erreurs.js";
     frame(etat.app.focus());
     const resultsList = JSON.parse(etat.app.results());
     showResults(resultsList);
-    saveResults();
+    saveResultsSoon();
     const results = etat.app.has_results();
     $("#csv").disabled = !results;
     $("#geojson").disabled = !results;
@@ -1306,7 +1306,7 @@ import { pourUtilisateur } from "./erreurs.js";
   });
 
   // Relevé d'objets, dossier de travail, modèles de champs, import des calages : src/releve.js
-  const { showFolderExport, saveResults, saveReleve } = hub.provide(Releve.init(hub));
+  const { showFolderExport, saveResults, saveResultsSoon, saveReleve } = hub.provide(Releve.init(hub));
 
   // Enregistrement des fichiers ---------------------------------------------------------------
 

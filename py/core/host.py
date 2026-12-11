@@ -10,7 +10,8 @@
 - decode_band(octets, largeur, élévation min, élévation max) : photo équirectangulaire
   décodée en niveaux de gris, réduite à `largeur` et rognée à la bande d'élévations
   (tableau numpy, première ligne, hauteur et largeur de l'image entière), ou None ;
-- run_task(fonction, arguments, done) : calcul en arrière-plan, puis done(résultat ou None) ;
+- run_task(fonction, arguments, done) : calcul en arrière-plan, puis done(résultat ou None) ; peut rendre un objet
+  dont abort() l'abandonne sans appeler done (ici, sur place : rien, le calcul est déjà fait) ;
 - api_url : API Panoramax de l'instance choisie.
 
 Rempli par py/web_host.py : réseau du navigateur, décodage par canvas, calcul dans le worker.
