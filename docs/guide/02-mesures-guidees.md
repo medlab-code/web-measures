@@ -45,6 +45,19 @@ après.
      qu'on arrête la mesure ; « Effacer » retire une hauteur en attente. Une hauteur validée se retire par la corbeille de la liste (ou « Effacer »,
      qui retire la dernière hauteur depuis le point de référence). Les points triangulés (« Valider le point triangulé ») ne sont pas concernés.
 
+  **Redresser la verticale de l'image** (hauteur et relevé) : la ligne bleue au centre de la visionneuse est une poignée. Amenez-la sur une
+  verticale de la photo (poteau, angle de mur), puis glissez dessus, bouton gauche maintenu : au survol, elle s'épaissit, le curseur devient
+  deux flèches en cercle et une bulle dit « Glisser : redresser la verticale » ; vers la droite, l'image tourne dans le sens des aiguilles d'une
+  montre, vers la gauche dans l'autre sens (0,1° pour 10 px ; la bulle donne la rotation, « ↻ +2,5° · sens des aiguilles d'une montre ») ; relâchez
+  quand la verticale suit la ligne. Le glisser ne pose jamais de point ni de visée. Plusieurs glissers se composent (à des caps différents, ils
+  redressent le roulis et le tangage). Un double clic sur la ligne, ou « Rétablir l'image » dans la fiche, remet l'image telle que la photo. Le
+  réglage « Redressement » de la fiche (gardé dans le navigateur) choisit ce que fait la rotation : **à l'affichage seulement** (par défaut), l'image,
+  les traits, les croix, les étiquettes et le cercle tournent ensemble et les calculs ne changent pas (un poteau n'est pas toujours droit : c'est
+  pour que la droite de mesure paraisse juste à l'œil ; la rotation est oubliée au changement de photo) ; **appliqué au calage des calculs**,
+  la rotation devient l'inclinaison de la photo (source « redressée à la main (ligne bleue) », incertitude ±0,3°, devant toutes les autres
+  sources), les mesures de la photo sont recalculées, et la rotation reste attachée à la photo pendant la session. La fiche affiche « Rotation de
+  l'image : +2,5° (à l'affichage) » ou « (appliquée aux calculs) ».
+
   Une fois la hauteur faite, les clics ne servent plus qu'à l'ajuster (clic sur une de ses
   croix, puis nouveau clic sur la photo de la mesure ou molette : 1 cm par cran sur la verticale).
   Le point de référence se recale de même dès qu'il est validé, sur sa verticale (seule

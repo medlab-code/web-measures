@@ -232,6 +232,7 @@ const Mesure = {
       // Largeur, hauteur, relevé : trait vertical au centre de la vue, le cap tracé sur la
       // carte ; la vue tournée vers le point à viser (take_aim_frame), il le désigne (ticket #26)
       $("#axe-vue").hidden = !etat.measuring || !["height", "releve"].includes(mode) || viewer.hidden;
+      host.redresse?.sync();  // poignée de redressement de l'image (src/redresse.js) et sa fiche
       $("#croix-cadastre").hidden = !$("#cadastre").checked || !$("#cadastre-visionneuse").checked || viewer.hidden;
       // Même état en toutes lettres, sous le rappel du mode (comme les voyants)
       // Carte d'étape (en bas, en mesure) : nom de la mesure et ses étapes, la courante en couleur

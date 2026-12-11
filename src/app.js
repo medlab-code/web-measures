@@ -20,6 +20,7 @@ import { FichePdf } from "./fiche-pdf.js";
 import { Lieu } from "./lieu.js";
 import { Mesure } from "./mesure.js";
 import { Cercle } from "./cercle.js";
+import { Redresse } from "./redresse.js";
 import { Largeur } from "./largeur.js";
 import { Nuage } from "./nuage.js";
 import { Objets } from "./objets.js";
@@ -557,6 +558,8 @@ import { pourUtilisateur } from "./erreurs.js";
 
   // Pied d'une hauteur posé sur une seule photo RTK (cercle au sol, #81) : src/cercle.js
   const cercle = Cercle.init({ etat, get applyMeasureUi() { return applyMeasureUi; } });
+  // Image redressée en glissant sur la ligne bleue (#81) : src/redresse.js
+  const redresse = Redresse.init({ etat, store });
 
   /** Producteur de la photo (fiche STAC), ou "". */
   function photoProducer(feature) {
@@ -1061,7 +1064,7 @@ import { pourUtilisateur } from "./erreurs.js";
   Bus.on("refresh", (state) => refresh(state));
 
   const hub = createHub({
-    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, largeur, cercle,
+    etat, map, viewer, store, mapBox, grip, setFolded, setColumnFolded, syncSwap, largeur, cercle, redresse,
     showOverViewer, askFiche, saveAs, download, exportName,
     photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
     showPlace, passesFilter, filterActive, currentFilter, remindZoom, lookAtHeading,
@@ -1402,7 +1405,7 @@ import { pourUtilisateur } from "./erreurs.js";
 
   // Pour les pages d'essai et la console : seul point d'accès aux objets de la page (modules ES, plus de globaux)
   window.modules = {
-    Attente, Bus, Calage, Calcul, Carte, Cercle, cercle, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Largeur, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
+    Attente, Bus, Calage, Calcul, Carte, Cercle, cercle, Redresse, redresse, Choix, Couche, Dessus, Disposition, Favoris, Fiche, FichePdf, Lieu, Mesure, Largeur, Nuage, Objets, Parcours, Profil, Recherche, Reglages, Releve, Requeteur, Resultats, Services, Traits, Vignette, Visionneuse };
 
   // Interface initialisée (écouteurs posés) : la pastille « Démarrage » disparaît dès que la carte est chargée
   // Le style de départ de la carte est inclus dans le code (baseStyle) : « load » arrive même si des tuiles échouent.

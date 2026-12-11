@@ -25,6 +25,11 @@ garantie : il montre l'ordre de grandeur, pas une limite. Le pire écart (−2,5
 le refus sur un pont. La limite de **12 m** (`ground.FOOT_MAX_DISTANCE`) vient de là : au-delà, la profondeur croît comme d² et dépasse vite
 la valeur utile ; il faut alors trianguler le pied ou le recaler sur la carte.
 
+**Inclinaison redressée à la main** (ligne bleue de la visionneuse, mode « appliqué au calage des calculs ») : source de rang 0, devant les verticales
+calculées, le LiDAR et la vue du dessus, d'incertitude ±0,3° (jugée à l'œil sur un poteau ou un angle de mur, qui ne sont pas toujours droits). Elle
+vaut ce que vaut la verticale choisie : à vérifier sur une seconde verticale de la photo avant de lui faire confiance. En mode « à l'affichage
+seulement » (par défaut), la rotation ne touche aucun calcul et n'ajoute aucune incertitude.
+
 **Inclinaison « fragile »** : le panneau de calage (voyant « A ») et le message disent « fragile » quand l'inclinaison
 calculée par les verticales de la photo repose sur de mauvaises bases, même si elle est acceptée : arêtes toutes du même côté
 (plus grand secteur sans verticale au-delà de 150°), moins de 8 arêtes distinctes, ou incertitude au-delà de 0,15° sur le

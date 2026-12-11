@@ -125,7 +125,20 @@ const Traits = (() => {
     return true;
   }
 
-  const vector = ([yaw, pitch]) => psv.dataHelper.sphericalCoordsToVector3({ yaw, pitch });
+  // Image redressée à l'affichage (src/redresse.js) : les points sont toujours donnés dans le repère de la photo ; frame les
+  // ramène dans celui de l'écran (null : aucune rotation), et reframe refait les vecteurs déjà calculés quand la rotation change.
+  let frame = null;
+  const vector = ([yaw, pitch]) => psv.dataHelper.sphericalCoordsToVector3(frame ? frame({ yaw, pitch }) : { yaw, pitch });
+
+  /** Fonction photo -> écran de la rotation de l'image (voir src/redresse.js), ou null ; les traits déjà posés sont redessinés avec. */
+  function setFrame(convert) {
+    frame = convert;
+    if (!psv) return;
+    for (const line of [...lines, ...extra.lines]) line.vectors = line.points.map(vector);
+    for (const list of [crosses, labels, extra.crosses, extra.ticks, extra.labels]) for (const item of list) item.vector = vector(item.at);
+    if (slide) slide.vector = vector(slide.at);
+    psv.needsUpdate();
+  }
 
   /**
    * Surcouche à dessiner. list : traits [{points: [[yaw, pitch]] (radians, repère de la photo), color: "#rrggbb",
@@ -491,7 +504,7 @@ const Traits = (() => {
     return rects.map((r) => ({ left: r.left + b.left, right: r.right + b.left, top: r.top + b.top, bottom: r.bottom + b.top }));
   }
 
-  return { attach, set, setExtra, hasExtra, setSlide, snapshot, items, labelRects };
+  return { attach, set, setExtra, hasExtra, setSlide, setFrame, snapshot, items, labelRects };
 })();
 
 export { Traits };

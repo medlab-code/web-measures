@@ -966,12 +966,13 @@ const Largeur = {
       rend.scene.traverse((o) => { if (Array.isArray(o.material) && o.geometry?.groups?.length) mesh = o; });
       if (!mesh || !rend.raycaster) return true;
       return points.every((p) => {
-        const dir = etat.psv.dataHelper.viewerCoordsToSphericalCoords(p);
-        const vector = etat.psv.dataHelper.sphericalCoordsToVector3(dir).normalize();
-        rend.raycaster.set(vector.clone().set(0, 0, 0), vector);
-        const hit = rend.raycaster.intersectObject(mesh, false)[0];
+        const hit = etat.psv.dataHelper.viewerCoordsToVector3(p);  // point du monde (repère de l'écran, image redressée comprise : src/redresse.js)
         if (!hit) return true;
-        const group = mesh.geometry.groups.find((g) => hit.faceIndex * 3 >= g.start && hit.faceIndex * 3 < g.start + g.count);
+        const vector = hit.clone().normalize();
+        rend.raycaster.set(vector.clone().set(0, 0, 0), vector);
+        const found = rend.raycaster.intersectObject(mesh, false)[0];
+        if (!found) return true;
+        const group = mesh.geometry.groups.find((g) => found.faceIndex * 3 >= g.start && found.faceIndex * 3 < g.start + g.count);
         return group ? Boolean(mesh.material[group.materialIndex]?.map) : true;
       });
     }

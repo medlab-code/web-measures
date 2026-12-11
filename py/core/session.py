@@ -450,6 +450,27 @@ class Session:
         self._calibration_changed({pic})
         self.notify()
 
+    def set_hand_tilt(self, east, north, up):
+        """Photo affichée redressée à la main sur la ligne bleue (#81, mode « appliqué au calage ») : (east, north, up) est la verticale
+        vraie dans le repère de la photo (est = sin yaw, nord = cos yaw, comme les clics de la visionneuse), tournée ici d'après le cap
+        du centre de l'image pour le repère du calage. Valeurs None : redressement retiré (retour aux sources calculées).
+        Clics, visées et mesures de la photo recalculés."""
+        if not self.item or not self.item.get("id"):
+            return self.status()
+        pic = self.item["id"]
+        if east is None or north is None or up is None:
+            before = pic in self.calibration.hand_tilt
+            self.calibration.set_hand_tilt(pic, None)
+            changed = before
+        else:
+            h = math.radians(self._heading())
+            self.calibration.set_hand_tilt(pic, (east * math.cos(h) + north * math.sin(h), -east * math.sin(h) + north * math.cos(h), up))
+            changed = True
+        if changed:
+            self._calibration_changed({pic})
+            self.notify()
+        return self.status()
+
     def _heading(self):
         """Cap du centre de l'image (degrés) : EXIF précis, sinon view:azimuth."""
         precise = metadata.precise_heading(self.item)

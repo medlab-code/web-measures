@@ -56,6 +56,23 @@ def linked(*specs):
     return items
 
 
+class HandTilt(Base):
+    """Photo redressée à la main sur la ligne bleue (#81) : verticale donnée dans le repère de la photo, tournée du cap du centre."""
+
+    def test_set_and_clear(self):
+        item = photo("p1", 0.0)
+        item["properties"]["view:azimuth"] = 90
+        self.s.set_picture(item)
+        a = math.radians(2.0)
+        self.s.set_hand_tilt(math.sin(a), 0.0, math.cos(a))  # penchée de 2° vers la droite de l'image (cap relatif +90°)
+        t = self.s.calibration.tilt("p1")
+        self.assertEqual(t["source"], "redressée à la main (ligne bleue)")
+        self.assertAlmostEqual(t["up"][0], 0.0, places=9)  # cap du centre 90° : la droite de l'image est le sud
+        self.assertAlmostEqual(t["up"][1], -math.sin(a), places=9)
+        self.s.set_hand_tilt(None, None, None)
+        self.assertNotEqual((self.s.calibration.tilt("p1") or {}).get("source"), "redressée à la main (ligne bleue)")
+
+
 class TiltOnClick(Base):
     """Inclinaison automatique lancée au premier clic sur la photo, pas à son arrivée (le calcul
     ferait saccader la vue pendant qu'on cherche l'objet)."""

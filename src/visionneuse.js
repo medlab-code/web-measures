@@ -15,7 +15,7 @@ const Visionneuse = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, map, viewer, largeur, cercle, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
+      etat, map, viewer, largeur, cercle, redresse, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
       passesFilter, setPhoto,
     } = host;
 
@@ -143,8 +143,10 @@ const Visionneuse = {
         }
         // Pendant une mesure, le clic ne va pas à la visionneuse (elle irait à la photo voisine
         // dans la direction cliquée, ou suivrait une flèche) : il devient un point de mesure.
+        redresse.install(etat.psv);  // image redressée : repère de la photo pour tout ce qui suit (src/redresse.js)
         const dispatch = etat.psv.dispatchEvent;
         etat.psv.dispatchEvent = function (event) {
+          if (event?.type === "click" || event?.type === "dblclick") redresse.convertClick(event.data);  // clic de l'écran -> repère de la photo
           // Hors mesure, clic sur un objet de la couche : à recaler ; puis clic : sa nouvelle place
           if (event?.type === "click" && !etat.measuring && etat.overlay && etat.photo) {
             const id = event.data?.target?.closest?.("[data-objet]")?.dataset.objet;
@@ -206,6 +208,7 @@ const Visionneuse = {
         etat.psv.addEventListener("picture-loaded", async (event) => {
           host.applyMeasureUi();  // flèches de la nouvelle photo
           const id = event.detail?.picId;
+          redresse.onPicture(id);  // la bibliothèque a remis la sphère à zéro : rotation reposée ou oubliée
           if (!id || id === etat.photo?.id) {
             Bus.refresh();
             return;

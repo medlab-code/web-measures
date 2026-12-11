@@ -33,6 +33,7 @@ from .triangulation import local as _local
 from .triangulation import offset
 
 UNCALIBRATED = 2.0  # inclinaison d'une photo non calée (degrés) : 1 à 3° mesurés sur l'imajbox
+HAND_SIGMA = 0.3  # incertitude (degrés) de la verticale redressée à la main sur la ligne bleue : l'œil juge un poteau à quelques dixièmes
 MAX_TILT = 10.0  # au-delà, l'inclinaison est sûrement fausse (verticales à seuil élargi : objets penchés)
 AIM_ERROR = 0.1  # précision d'un clic dans la photo zoomée (degrés)
 MAP_ERROR = 0.5  # précision de position du repère sur la carte (m)
@@ -399,6 +400,7 @@ class Calibration:
         self.auto = {}
         # Sources d'inclinaison de l'hôte (pic -> tilt_entry ou None), consultées par tilt dans son ordre unique : le réglage
         # de la vue du dessus pour la photo (en premier), les verticales à seuil élargi, le roulis par défaut de la campagne seul (en dernier)
+        self.hand_tilt = {}  # photo -> tilt_entry de la verticale redressée à la main sur la ligne bleue (set_hand_tilt, rang 0)
         self.ground_tilt = None
         self.seam_tilt = None  # tangage lu sur les raccords de la vue du dessus (rang 3 bis)
         self.loose_tilt = None
@@ -478,6 +480,8 @@ class Calibration:
     def tilt(self, pic, photo_only=False):
         """Inclinaison de la photo (dict : up, tilt, toward, source, sigma en degrés…, voir tilt_entry), ou None : l'ordre de priorité UNIQUE des
         mesures dans la visionneuse. Dans l'ordre :
+        0. redressée à la main sur la ligne bleue de la visionneuse pour cette photo (#81, `hand_tilt`, "redressée à la main (ligne
+           bleue)", incertitude HAND_SIGMA) : le choix explicite de l'utilisateur, devant toute source calculée ;
         1. réglée dans la vue du dessus pour cette photo (hôte, `ground_tilt` : "vue du dessus", "vue du dessus (réglée à la
            main)"), qui contient déjà le roulis par défaut de la campagne ;
         (le rang 2, verticales tracées à la main, a été retiré le 10/12/2026 ; les rangs gardent leur numéro)
@@ -495,6 +499,8 @@ class Calibration:
         7. rien : None (UNCALIBRATED).
         photo_only : seulement ce qui vient de la photo (rangs 3 à 4), sans les sources 1, 3 bis, 5 et 6 de l'hôte (la vue du dessus
         s'appuie sur ce qu'elle ne produit pas elle-même)."""
+        if not photo_only and pic in self.hand_tilt:
+            return self.hand_tilt[pic]
         if not photo_only:
             ground = self.ground_tilt(pic) if self.ground_tilt else None
             if ground:
@@ -605,6 +611,16 @@ class Calibration:
                 self.bridge_pics.discard(pic)
             self._models = {}
             self._notify()
+
+    def set_hand_tilt(self, pic, up, sigma=HAND_SIGMA):
+        """Verticale vraie de la photo redressée à la main sur la ligne bleue (up : [est, nord, haut] vue de la caméra, comme tilt_entry),
+        ou retirée (up None : retour aux sources calculées). Rang 0 de tilt ; pas enregistrée avec le calage (réglage de la session)."""
+        if up is None:
+            if self.hand_tilt.pop(pic, None) is None:
+                return
+        else:
+            self.hand_tilt[pic] = tilt_entry(up, sigma, "redressée à la main (ligne bleue)")
+        self._notify()
 
     def untilted(self, pic, yaw, elev):
         t = self.tilt(pic)
