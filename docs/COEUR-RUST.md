@@ -165,7 +165,7 @@ Constats :
   profils par fonction (CDP) ralentissent peu mais comptent le temps natif de Chrome dans « (program) » ; réseau (cache
   chaud) non représentatif d'un premier passage.
 
-### 2. Inclinaison et capture en Rust, Worker sans Pyodide — à faire (≈ 1 à 2 jours, plus les vérifications de l'auteur)
+### 2. Inclinaison et capture en Rust, Worker sans Pyodide — fait, à vérifier par l'auteur (≈ 1 à 2 jours, plus les vérifications de l'auteur)
 
 Le Worker de calcul (`src/worker-calcul.js`) ne fait que deux choses : l'inclinaison automatique
 (`web_tilt.estimate`, appelée par `web_host.run_task` depuis `py/web_pose.py`) et la capture (`capture` de
@@ -230,7 +230,13 @@ Sous-étapes (11/12/2026) :
   d'une fonction : premier appel de 1,4 à 0,67 s. Pyodide faisait 1,3 s (2 s au premier appel), les photos l'une après
   l'autre. Page `tests/essai-capture.html` : capture 1920 × 1080 à 1,7 à 2,7 niveaux en moyenne de Python, photo
   illisible, inclinaison par le Worker.
-- **2e. Mesure et vérification** — à faire. `mesure-dessus` (normale et bridée), puis vérification par l'auteur.
+- **2e. Mesure et vérification** — mesure faite (11/12/2026), vérification par l'auteur à faire. `tools/essais.sh
+  mesure-dessus` (médiane de 3 ouvertures à froid) : image finale 3,69 s (6,6 s avant), inclinaison d'une photo dans le
+  Worker 0,66 à 0,92 s aller-retour (2,2 puis 1,4 et 1,4 s l'une après l'autre avant), tâches longues du fil de la page
+  1,35 s (3,3 s avant) ; ouverture chaude 3,77 s. Bridée (`tools/profil-mesure.py --bride`, mêmes réserves que plus haut
+  : Workers non ralentis) : 5,25 s (10 à 11,2 s avant), inclinaison 0,84 à 0,88 s. La page de mesure ne voit pas le
+  premier Worker de calcul, créé avant qu'elle n'instrumente la page : son décompte d'appels d'inclinaison est
+  incomplet.
 
 ### 3. Hors portage : hauteur de caméra par parallaxe dans un Worker — fait (4a57805, sur `dev`)
 
