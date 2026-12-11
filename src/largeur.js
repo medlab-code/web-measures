@@ -62,7 +62,8 @@ const Largeur = {
     const MIN_OFFSET = 0.2;  // m : bord minimal d'un profil en travers repris comme position de départ d'une poignée
     const MIN_GAP = 0.1;  // m : écart minimal entre les deux poignées (l'une ne dépasse pas l'autre pendant le glissement)
     const WAIT_MAX = 12000;  // ms : attente au plus de la position définitive de la droite (deux lectures du MNT de 5 s au plus), puis meilleure droite disponible
-    const FALLBACK = 3;  // m : bords de départ sans profil en travers
+    const FALLBACK_WIDTH = 5;  // m : largeur de départ sans profil en travers, dont les 2/3 à gauche de la caméra (côté de la chaussée)
+    const FALLBACK = { gauche: FALLBACK_WIDTH * 2 / 3, droit: FALLBACK_WIDTH / 3 };  // m : écart de chaque bord de départ à la caméra
     const INCLINATION = 0.5, ROLL = 0.5;  // degrés : incertitude de l'inclinaison de la photo et du roulis restant (docs/CALCULS.md)
     const ROTATION_MAX = 45;  // degrés : rotation de la droite autour du droit de la caméra, de part et d'autre de la perpendiculaire au trajet (comme NOSE_ROTATION_MAX en Python)
     const ROTATION_RATE = 0.1;  // degrés par px de glissement horizontal (Alt tenu pendant le glissement : 10 fois moins), précision de 0,1°
@@ -78,7 +79,7 @@ const Largeur = {
 
     let active = false, raw = null, line = null;  // raw : dernière réponse de nose_line (texte), line : son contenu
     let photoId = null;
-    let handles = { gauche: -FALLBACK, droit: FALLBACK }, moved = { gauche: false, droit: false };
+    let handles = { gauche: -FALLBACK.gauche, droit: FALLBACK.droit }, moved = { gauche: false, droit: false };
     let depth = null;  // m : distance de la droite devant la caméra (null : 5 m par défaut, NOSE_START en Python, dans les butées)
     let rotation = 0, keep = false;  // rotation (degrés, positif = sens trigonométrique vu du dessus), keep : droite gardée affichée pendant la relecture du relief
     let frame = null;  // image d'animation en attente (recalcul de la droite pendant la rotation)
@@ -229,13 +230,14 @@ const Largeur = {
       return true;
     }
 
-    /** Bords de départ : ceux du profil en travers de cette photo s'il y en a un (bord par côté, x < 0 à gauche), sinon ±3 m. */
+    /** Bords de départ : ceux du profil en travers de cette photo s'il y en a un (bord par côté, x < 0 à gauche), sinon 5 m de large, dont
+     * 3,33 m à gauche et 1,67 m à droite (FALLBACK). */
     function initialEdges() {
       const found = { gauche: null, droit: null };
       for (const p of etat.edgeProfile?.profile?.profils || []) {
         if (p.le_long === 0 && p.bord > MIN_OFFSET && p.bord <= 12) found[p.cote] = p.bord;
       }
-      return { gauche: -(found.gauche ?? FALLBACK), droit: found.droit ?? FALLBACK };
+      return { gauche: -(found.gauche ?? FALLBACK.gauche), droit: found.droit ?? FALLBACK.droit };
     }
 
     /** Photo changée : droite recalculée ; les poignées déjà déplacées à la main restent où elles sont. */
