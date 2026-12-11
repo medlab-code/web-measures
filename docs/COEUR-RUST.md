@@ -6,6 +6,9 @@
 Date : 11/12/2026. Branche `coeur-rust` (partie de `dev` à 3ee8bec). Statut de chaque étape : fait, en cours ou à
 faire. Rien n'est codé à cette date.
 
+**Arrêtée le 11/12/2026** (décision de l'auteur) après les étapes 0 à 3, fusionnées dans `dev` (5cce9a8) ; reprise
+seulement pour une application de bureau en Qt, iced ou egui (étapes 5 et 6).
+
 ## Objet
 
 Remplacer les calculs Python exécutés par Pyodide (`py/core/`, `py/web_*.py`, ≈ 11 300 lignes) par un cœur écrit en
@@ -252,7 +255,7 @@ ouverture à froid inchangée (≈ 7,2 s), dominée par l'inclinaison (étape 2)
 `alignJoin` (FFT surtout) est déjà en parallèle : 0,34 s de mur, 0,55 s bridée ; un portage SIMD n'y gagnerait que 0,1
 à 0,2 s. À rouvrir seulement si les voisines se multiplient (plus de deux) ou si un vrai i3 montre un mur bien plus long.
 
-### 5. Reste de l'application et retrait de Pyodide de la page — en attente
+### 5. Reste de l'application et retrait de Pyodide de la page — arrêtée (11/12/2026)
 
 Mesures, calage, session, chutes, ponts, largeur (`py/core/measures.py`, `calibration.py`, `session.py`,
 `py/web_*.py`…) : de moins d'1 ms à 0,15 s par calcul, rien de perceptible à gagner ; seul le démarrage de la page
@@ -260,9 +263,10 @@ Mesures, calage, session, chutes, ponts, largeur (`py/core/measures.py`, `calibr
 ce démarrage devient gênant. Les étapes détaillées de la première version (pilote géométrie et triangulation, mesures et
 calage, session et application, retrait de Pyodide) restent la base de ce travail le cas échéant.
 
-### 6. Suite possible — à décider
+### 6. Application de bureau — arrêtée (11/12/2026)
 
-- Cœur natif pour une application de bureau (Tauri, ou Qt par cxx-qt).
+- Cœur natif pour une application de bureau en Qt (par cxx-qt), iced ou egui ; seule raison de reprendre cette
+  feuille de route (décision de l'auteur, 11/12/2026), avec l'étape 5 comme préalable (cœur entièrement en Rust).
 
 ## Durée
 

@@ -11,7 +11,9 @@ Date : 08/12/2026, mise à jour le 11/12/2026. Statut de chaque point : fait, en
   produit des fiches par journée, mais leur résultat est inférieur au calcul par les raccords, qui reste la méthode de
   référence de la vue du dessus (point E tranché : la page ne passe pas à la fiche). Texte détaillé, constats et
   résultats : [analyses/CALAGE-HISTORIQUE.md](analyses/CALAGE-HISTORIQUE.md).
-- Cœur Rust : étapes 0 à 3 fusionnées dans `dev` (5cce9a8).
+- Cœur Rust : étapes 0 à 3 fusionnées dans `dev` (5cce9a8) ; arrêté là, repris seulement pour une application de
+  bureau (Qt, iced ou egui).
+- Feuille de route arrêtée le 11/12/2026 : plus rien en cours.
 
 ## 1. Outil de calage par campagne (#77)
 
@@ -38,6 +40,7 @@ raccords gardé comme référence. Historique : [analyses/CALAGE-HISTORIQUE.md](
 
 ## 6. Cœur de calcul en Rust compilé en WebAssembly
 
-**En cours** : étapes 0 à 3 faites et fusionnées dans `dev` (5cce9a8 : inclinaison, décodage et capture en Rust,
-Workers sans Pyodide), étape 2 à vérifier par l'auteur ; étape 4 (raccords en SIMD) écartée ; étape 5 (retrait de
-Pyodide de la page) en attente ; étape 6 (suite, application de bureau) à décider. Détail : `docs/COEUR-RUST.md`.
+**Arrêté** (11/12/2026, décision de l'auteur) : étapes 0 à 3 faites et fusionnées dans `dev` (5cce9a8 : inclinaison,
+décodage et capture en Rust, Workers sans Pyodide) ; étape 4 (raccords en SIMD) écartée. Étapes 5 (retrait de
+Pyodide de la page) et 6 (application de bureau) reprises seulement pour une application de bureau en Qt, iced ou
+egui. Détail : `docs/COEUR-RUST.md`.
