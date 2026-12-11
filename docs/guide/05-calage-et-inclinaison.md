@@ -75,7 +75,7 @@ pas utilisé (talus et murs pris pour la route).
   sa position et sa taille sont retenues d'une ouverture à l'autre ; sous Chrome, la première ouverture demande l'autorisation
   « gestion des fenêtres » pour la placer sur l'autre écran s'il y en a un (sinon, ou sous Firefox, elle s'ouvre où le navigateur la met) ;
   si le navigateur bloque les fenêtres, la barre d'état le dit ; fermer la fenêtre, ou
-  « Remettre la carte ici » dans la colonne, la remet en place ; fermer ou recharger la page ferme la fenêtre ; pas de carte détachée en mode mobile (bouton masqué, carte ramenée dans la page si l'on y passe) ;
+  « Remettre la carte ici » dans la colonne, la remet en place ; fermer ou recharger la page ferme la fenêtre ; pas de carte détachée en mode mobile (portrait ou paysage de téléphone) (bouton masqué, carte ramenée dans la page si l'on y passe) ;
 - **filtre des photos** (date, type, précision GPS, producteur) et choix de l'**instance**
   Panoramax : les photos écartées ne s'ouvrent pas, ni par la carte ni par les flèches ;
 - captures, deux boutons en forme d'appareil photo en haut à droite de la visionneuse, à gauche du plein écran (« Image seule » : appareil photo ;

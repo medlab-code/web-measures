@@ -6,6 +6,12 @@
 
 import { Bus } from "./bus.js";
 
+// Mode mobile (tickets #53 et #101), mêmes conditions que les blocs correspondants de style.css : téléphone en portrait (moitiés haut et bas)
+// ou en paysage (moitiés gauche et droite). La bascule des vues (resultats.js) et la carte détachée (choix.js) s'y rapportent aussi.
+const REQUETE_PORTRAIT = "(orientation: portrait) and (max-width: 900px)";
+const REQUETE_PAYSAGE = "(orientation: landscape) and (max-height: 500px)";
+const REQUETE_MOBILE = `${REQUETE_PORTRAIT}, ${REQUETE_PAYSAGE}`;
+
 const Disposition = {
   /** Met la page en place (tailles mémorisées) et branche poignées et boutons ; host : fonctions de la
    * page (map, store, setStatus, setSwapped, wantSwap). Rend ce dont la page se sert ailleurs. */
@@ -55,7 +61,8 @@ const Disposition = {
       applique();
     }
 
-    const portrait = window.matchMedia("(orientation: portrait) and (max-width: 900px)");
+    const mobile = window.matchMedia(REQUETE_MOBILE);  // portrait ou paysage de téléphone
+    const rotations = [window.matchMedia(REQUETE_PORTRAIT), window.matchMedia(REQUETE_PAYSAGE)];  // un changement de l'un ou de l'autre = rotation
     // Filigrane de version toujours sous les pastilles de capture, aligné à droite (CSS : #haut-droite-vue en colonne, troisième colonne de la
     // grille .haut-vue) : il ne chevauche ni la barre d'outils ni les pastilles. Ici, seulement la barre, qui se resserre quand elle toucherait cette colonne. Le calcul n'utilise que
     // des largeurs mesurées (pas la position courante) : pas d'oscillation.
@@ -70,9 +77,9 @@ const Disposition = {
         // sur une seconde ligne, sous les outils, dans la même étiquette
         barre.classList.remove("serree", "deux-lignes");
         // place à gauche des pastilles (la version, qui passe à la ligne, ne compte pas) : calculée depuis le bord de la vue, car la position réelle de la colonne
-        // se décale si la barre déborde (pas d'oscillation). En portrait, #haut-droite-vue passe dessous : toute la largeur est disponible.
+        // se décale si la barre déborde (pas d'oscillation). En mode mobile, #haut-droite-vue passe dessous : toute la largeur est disponible.
         const bordDroit = $("#vue").getBoundingClientRect().right - parseFloat(getComputedStyle($(".haut-vue")).paddingRight);
-        const droite = portrait.matches ? 0 : (largeur(pastilles) || largeur(haut));
+        const droite = mobile.matches ? 0 : (largeur(pastilles) || largeur(haut));
         const libre = bordDroit - (droite ? droite + ecart : 0) - barre.getBoundingClientRect().left;
         if (largeur(barre) > libre) {
           barre.classList.add("serree");
@@ -155,8 +162,9 @@ const Disposition = {
       store.set(heightKey(), "");
       setMapHeight(null);
     });
-    // Téléphone en portrait (ticket #53) : moitié-moitié, hauteur de la carte non réglable ; la poignée porte le bouton « Onglets »,
-    // qui fait monter le panneau par-dessus la carte (mêmes conditions que le bloc « portrait » de style.css)
+    // Téléphone (tickets #53 et #101) : moitié-moitié (haut et bas en portrait, gauche et droite en paysage), hauteur de la carte non
+    // réglable ; la poignée porte le bouton « Onglets », qui fait monter le panneau par-dessus l'élément du bas (portrait) ou de droite
+    // (paysage) (mêmes conditions que les blocs « mobile » de style.css)
     const tabsButton = $("#bouton-onglets");
     function setTabsOpen(open) {
       document.body.classList.toggle("onglets-ouverts", open);
@@ -166,13 +174,13 @@ const Disposition = {
       if (!open) map.resize();
     }
     tabsButton.addEventListener("click", () => setTabsOpen(!document.body.classList.contains("onglets-ouverts")));
-    portrait.addEventListener("change", () => {  // rotation : panneau refermé, cartes redessinées à leur nouvelle taille
+    for (const rotation of rotations) rotation.addEventListener("change", () => {  // rotation : panneau refermé, cartes redessinées à leur nouvelle taille
       setTabsOpen(false);
       map.resize();
       window.dispatchEvent(new Event("resize"));
     });
     grip.addEventListener("pointerdown", (event) => {
-      if (mapBox.hidden || portrait.matches) return;
+      if (mapBox.hidden || mobile.matches) return;
       event.preventDefault();
       const startY = event.clientY, startHeight = mapBox.getBoundingClientRect().height;
       // Limites : 8rem de carte au moins, 6rem de panneau (ou de colonne) au moins
@@ -285,4 +293,4 @@ const Disposition = {
   },
 };
 
-export { Disposition };
+export { Disposition, REQUETE_MOBILE, REQUETE_PAYSAGE };

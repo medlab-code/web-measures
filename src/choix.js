@@ -10,6 +10,7 @@ import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Couche } from "./couche.js";
 import { Dessus } from "./dessus.js";
+import { REQUETE_MOBILE } from "./disposition.js";
 import { Fiche } from "./fiche.js";
 import { echec } from "./erreurs.js";
 
@@ -568,9 +569,9 @@ const Choix = {
         }
         try {
           const style = win.document.createElement("style");
-          // Règles du mode mobile (@media … max-width: 900px) laissées de côté : la fenêtre détachée est étroite (640 px au moins,
+          // Règles du mode mobile (@media … max-width: 900px ou max-height: 500px) laissées de côté : la fenêtre détachée est étroite (640 px au moins,
           // parfois en portrait), elle passerait en mode mobile (bouton « Ici », boutons plus gros en portrait)
-          style.textContent = [...sheet.cssRules].filter((rule) => !(rule instanceof CSSMediaRule && rule.conditionText.includes("max-width: 900px")))
+          style.textContent = [...sheet.cssRules].filter((rule) => !(rule instanceof CSSMediaRule && /max-width: 900px|max-height: 500px/.test(rule.conditionText)))
             .map((rule) => rule.cssText).join("\n");
           win.document.head.append(style);
         } catch {
@@ -663,7 +664,7 @@ const Choix = {
     }, "top-left");
     $("#rattacher-carte").addEventListener("click", toggleMapWindow);
     // Pas de carte détachée en mode mobile (bouton masqué par style.css) : si l'on y passe avec la carte détachée, elle revient dans la page
-    window.matchMedia("(orientation: portrait) and (max-width: 900px)").addEventListener("change", (event) => {
+    window.matchMedia(REQUETE_MOBILE).addEventListener("change", (event) => {
       if (event.matches) etat.mapWindow?.close();  // pagehide : carte remise en place
     });
 

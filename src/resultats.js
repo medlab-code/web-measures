@@ -9,6 +9,7 @@ import { Attente } from "./attente.js";
 import { Bus } from "./bus.js";
 import { Carte } from "./carte.js";
 import { Dessus } from "./dessus.js";
+import { REQUETE_MOBILE, REQUETE_PAYSAGE } from "./disposition.js";
 import { echec } from "./erreurs.js";
 
 const Resultats = {
@@ -269,22 +270,25 @@ const Resultats = {
         window.dispatchEvent(new Event("resize"));
       }
     }
-    // Téléphone en portrait (mêmes conditions que style.css) : pas de carte en grand ; le bouton ne fait que permuter haut et bas (classe
-    // « vues-permutees », mise en page dans style.css), la carte et la visionneuse gardent leurs outils
-    const portraitSwap = window.matchMedia("(orientation: portrait) and (max-width: 900px)");
+    // Téléphone en portrait ou en paysage (mêmes conditions que style.css) : pas de carte en grand ; le bouton ne fait que permuter haut et
+    // bas (portrait) ou gauche et droite (paysage) (une seule classe « vues-permutees », gardée à la rotation ; mise en page dans
+    // style.css), la carte et la visionneuse gardent leurs outils
+    const portraitSwap = window.matchMedia(REQUETE_MOBILE);
+    const paysageSwap = window.matchMedia(REQUETE_PAYSAGE);
     const wantSwap = () => setSwapped(!document.fullscreenElement && !portraitSwap.matches && (userSwap || measureSwap));
     const swapButton = Object.assign(document.createElement("button"), { type: "button", className: "echanger-vues",
       innerHTML: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>', ariaLabel: "Échanger la carte et la visionneuse" });
     swapButton.setAttribute("aria-pressed", "false");
-    // Portrait : infobulle et aria-label disent l'action
+    // Mode mobile : infobulle et aria-label disent l'action
     const permuted = () => document.body.classList.contains("vues-permutees");
     function swapLabel() {
       const on = portraitSwap.matches ? permuted() : etat.swapped;
-      swapButton.title = portraitSwap.matches ? (on ? "Visionneuse en haut, carte en bas" : "Carte en haut, visionneuse en bas")
+      const [premier, second] = paysageSwap.matches ? ["à gauche", "à droite"] : ["en haut", "en bas"];
+      swapButton.title = portraitSwap.matches ? (on ? `Visionneuse ${premier}, carte ${second}` : `Carte ${premier}, visionneuse ${second}`)
         : on ? "Remettre la carte et la visionneuse à leur place" : "Échanger la carte et la visionneuse (place et taille)";
       swapButton.setAttribute("aria-label", portraitSwap.matches ? swapButton.title : "Échanger la carte et la visionneuse");
     }
-    portraitSwap.addEventListener("change", () => {
+    for (const mq of [portraitSwap, paysageSwap]) mq.addEventListener("change", () => {  // paysage ↔ portrait : libellé à refaire
       if (portraitSwap.matches) userSwap = false;  // carte en grand quittée en entrant dans le mode mobile
       wantSwap();
       swapButton.setAttribute("aria-pressed", String(portraitSwap.matches ? permuted() : etat.swapped));

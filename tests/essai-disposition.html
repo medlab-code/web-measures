@@ -115,6 +115,42 @@ const { sleep, until, expect, expectSoon, fail, fin } = Essai;
     expect("mobile : la visionneuse garde ses outils", shown(doc.querySelector("#reglage-image")));
     const m2 = click(swapButton);
     await expectSoon("mobile : un second clic remet la visionneuse en haut", () => !doc.body.classList.contains("vues-permutees") && rect(vue).top < rect(carte).top, m2);
+    // Permutation active, puis rotation en paysage de téléphone (800 × 380) : permutation gardée, moitiés gauche et droite (#101)
+    step = "paysage";
+    const bar = doc.querySelector("#poignee-carte"), panneau = doc.querySelector("#panneau"), onglets = doc.querySelector("#bouton-onglets");
+    click(swapButton);
+    await expectSoon("portrait : permutation active avant la rotation", () => doc.body.classList.contains("vues-permutees"));
+    frame.style.width = "800px"; frame.style.height = "380px";
+    await expectSoon("paysage : permutation gardée, carte à gauche et visionneuse à droite, même hauteur, côte à côte",
+      () => doc.body.classList.contains("vues-permutees") && rect(carte).right <= rect(vue).left + 1 && rect(vue).width > 100 && rect(carte).width > 100
+        && Math.abs(rect(vue).height - rect(carte).height) < 2 && Math.abs(rect(vue).top - rect(carte).top) < 2);
+    expect("paysage : pas de bouton pour détacher la carte", !detacher || !shown(detacher));
+    expect("paysage : pas de carte en grand", !doc.body.classList.contains("carte-en-grand"));
+    expect("paysage : la barre des onglets est sous l'élément de droite (la visionneuse permutée)",
+      shown(onglets) && rect(bar).top >= rect(vue).bottom - 1 && rect(bar).left >= rect(vue).left - 1 && rect(bar).right <= rect(vue).right + 1);
+    const p1 = click(swapButton);
+    await expectSoon("paysage : un clic échange gauche et droite (visionneuse à gauche, carte à droite)",
+      () => !doc.body.classList.contains("vues-permutees") && rect(vue).right <= rect(carte).left + 1, p1);
+    expect("paysage : la barre est sous la carte, à droite", rect(bar).top >= rect(carte).bottom - 1 && rect(bar).left >= rect(carte).left - 1);
+    click(onglets);
+    await expectSoon("paysage : le panneau ouvert recouvre la carte (droite) et laisse la visionneuse (gauche)",
+      () => shown(panneau) && rect(panneau).left >= rect(carte).left - 1 && rect(panneau).right <= rect(carte).right + 1 && rect(panneau).width > 100
+        && rect(panneau).left >= rect(vue).right - 1);
+    click(onglets);
+    await expectSoon("paysage : la barre referme le panneau", () => !shown(panneau));
+    const mention = [...doc.querySelectorAll(".filigrane")].filter(shown).length;
+    expect("paysage : pas de mention en double (comme en portrait, retirée)", mention <= 1, String(mention));
+    frame.style.width = "420px"; frame.style.height = "900px";
+    await expectSoon("paysage → portrait : permutation toujours là (inchangée à la rotation), carte en haut",
+      () => !doc.body.classList.contains("vues-permutees") && rect(vue).top < rect(carte).top);
+    click(swapButton);
+    frame.style.width = "800px"; frame.style.height = "380px";
+    await expectSoon("portrait permuté → paysage : permutation gardée (carte à gauche)", () => doc.body.classList.contains("vues-permutees") && rect(carte).right <= rect(vue).left + 1);
+    // Tablette en paysage (1024 × 768) : disposition large, comme une fenêtre d'ordinateur
+    frame.style.width = "1024px"; frame.style.height = "768px";
+    await expectSoon("tablette en paysage : disposition large (pas de bouton « Onglets »)", () => !shown(onglets) && shown(doc.querySelector("aside")));
+    frame.style.width = "1400px"; frame.style.height = "1000px";
+    await expectSoon("fenêtre large : disposition large", () => !shown(onglets));
     expect("aucune erreur JavaScript pendant les clics", errors.length === 0, errors.join(" | "));
   } catch (e) { fail("exception : " + (e.stack || e)); }
   await fin();

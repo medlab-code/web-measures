@@ -1365,7 +1365,7 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   cursor: grab;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 900px), (orientation: landscape) and (max-height: 500px) {  /* écran étroit, ou téléphone en paysage (#101) */
   main { flex-direction: column; }
   #vue, #place-vue { min-height: 55vh; }
   aside { width: auto !important; border-top: 1px solid var(--bord); }  /* largeur réglée ignorée */
@@ -1393,29 +1393,48 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   .maplibregl-ctrl-top-left button.mesurer-carte { padding: 0.15rem calc(0.45rem + var(--pastille-marge)) 0.15rem calc(0.3rem + var(--pastille-marge)); gap: 0.25rem; }
   .maplibregl-ctrl-top-left select.outil-carte { padding: 0 calc(0.35rem + var(--pastille-marge)); }
 }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (pointer: coarse), (orientation: landscape) and (max-height: 500px) {
   .maplibregl-ctrl-top-left button.localiser-carte { display: flex; }
   .maplibregl-ctrl-top-left button.localiser-carte.attente svg { animation: mobile-localisation 1s infinite; }
 }
 @keyframes mobile-localisation { 50% { opacity: 0.35; } }
 
-/* Téléphone en portrait (ticket #53) : visionneuse en haut, carte en bas, moitié-moitié ; le panneau à onglets monte par-dessus la
-   carte (bouton « Onglets » dans la barre sous la carte, refermable). Ni colonne réglable ni repli de la colonne ou de la carte :
-   ils restent déployés. Zones tactiles d'au moins 44 px. L'affichage large et le paysage ne changent pas (disposition.js :
-   PORTRAIT, mêmes conditions). */
+/* Téléphone (tickets #53 et #101), moitié-moitié ; le panneau à onglets monte par-dessus l'élément du bas en portrait (visionneuse en
+   haut, carte en bas) ou de droite en paysage (visionneuse à gauche, carte à droite) : bouton « Onglets » dans la barre sous la carte,
+   refermable. Ni colonne réglable ni repli de la colonne ou de la carte : ils restent déployés. Zones tactiles d'au moins 44 px.
+   L'affichage large (tablette en paysage comprise) ne change pas. Conditions : disposition.js (REQUETE_PORTRAIT, REQUETE_PAYSAGE,
+   REQUETE_MOBILE), à tenir identiques ici. Trois blocs : placement en portrait, placement en paysage, puis le reste, commun. */
 #bouton-onglets { display: none; }
+/* Placement en portrait. Grille : deux moitiés égales l'une sur l'autre, puis la barre de 30 px */
 @media (orientation: portrait) and (max-width: 900px) {
-  /* Pas de carte en grand : la bascule ne fait que permuter les deux moitiés (classe « vues-permutees » sur body, posée par resultats.js).
-     Grille : deux moitiés égales, puis la barre de 30 px. `aside` disparaît de la mise en page (display: contents) pour que la carte, la barre
-     et le panneau se placent directement ; le panneau recouvre la moitié du bas (rangée 2), jamais celle du haut */
-  main { overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) 30px; }
-  #vue, #place-vue { min-height: 0; }
-  aside, html:not(:fullscreen) aside[hidden] { display: contents; }  /* colonne masquée au grand écran : ici toujours affichée */
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) 30px; }
   #vue { grid-row: 1; grid-column: 1; }
-  #carte, #carte-detachee { grid-row: 2; grid-column: 1; min-height: 0; }
+  #carte, #carte-detachee { grid-row: 2; grid-column: 1; }
   body.vues-permutees #vue { grid-row: 2; }
   body.vues-permutees #carte, body.vues-permutees #carte-detachee { grid-row: 1; }
   #poignee-carte { grid-row: 3; grid-column: 1; }
+  /* Panneau : feuille par-dessus l'élément du bas (rangée 2), jamais celui du haut */
+  #panneau { grid-row: 2; grid-column: 1; border-top: 1px solid var(--bord); box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35); }
+}
+/* Placement en paysage (#101). Grille : deux moitiés côte à côte, puis la barre de 30 px sous la moitié de droite (la colonne de gauche
+   garde sa rangée vide) ; le panneau recouvre la moitié de droite (rangée 1) */
+@media (orientation: landscape) and (max-height: 500px) {
+  main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 30px; }
+  #vue { grid-row: 1; grid-column: 1; }
+  #carte, #carte-detachee { grid-row: 1; grid-column: 2; }
+  body.vues-permutees #vue { grid-column: 2; }
+  body.vues-permutees #carte, body.vues-permutees #carte-detachee { grid-column: 1; }
+  #poignee-carte { grid-row: 2; grid-column: 2; }
+  #panneau { grid-row: 1; grid-column: 2; border-left: 1px solid var(--bord); box-shadow: -4px 0 12px rgba(0, 0, 0, 0.35); }
+}
+@media (orientation: portrait) and (max-width: 900px), (orientation: landscape) and (max-height: 500px) {
+  /* Pas de carte en grand : la bascule ne fait que permuter les deux moitiés (classe « vues-permutees » sur body, posée par resultats.js).
+     La grille est posée dans les deux blocs précédents. `aside` disparaît de la mise en page (display: contents) pour que la carte, la
+     barre et le panneau se placent directement ; le panneau ne recouvre qu'une moitié (celle du bas, ou de droite), jamais l'autre */
+  main { overflow: hidden; display: grid; }
+  #vue, #place-vue { min-height: 0; }
+  aside, html:not(:fullscreen) aside[hidden] { display: contents; }  /* colonne masquée au grand écran : ici toujours affichée */
+  #carte, #carte-detachee { min-height: 0; }
   #poignee-colonne { display: none; }
   /* Carte : toute la place de sa moitié, hauteur réglée ignorée */
   body:not(.fenetre-carte) #carte, body:not(.fenetre-carte) #carte[hidden] { display: block; height: auto !important; }
@@ -1424,10 +1443,9 @@ body.profil-recalcul .bord-curseur { opacity: 0.4; pointer-events: none; }
   .maplibregl-ctrl button.detacher-carte { display: none; }  /* pas de carte détachée en mode mobile (choix.js la rattache au passage) */
   #bouton-onglets { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; height: 100%; padding: 0; border: 0;
     background: none; color: var(--texte); font-weight: 600; font-size: 0.85rem; line-height: 1; cursor: pointer; }
-  /* Panneau : feuille par-dessus l'élément du bas (carte, ou visionneuse si la carte est en haut), de la hauteur exacte de cette zone
-     (le bloc `aside`, jusqu'à la barre) ; l'élément du haut reste visible. La barre « Onglets » reste dessous pour le refermer */
-  #panneau { display: none; grid-row: 2; grid-column: 1; min-height: 0; position: relative; z-index: 30; background: var(--fond);
-    border-top: 1px solid var(--bord); box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35); }
+  /* Panneau : feuille par-dessus l'élément du bas ou de droite (carte, ou visionneuse si permutées), de la taille exacte de cette zone
+     (le bloc `aside`, jusqu'à la barre) ; l'autre élément reste visible. La barre « Onglets » reste dessous pour le refermer */
+  #panneau { display: none; min-height: 0; position: relative; z-index: 30; background: var(--fond); }
   body.onglets-ouverts #panneau { display: flex; }
   /* Barre d'outils sur toute la largeur ; captures et plein écran passent dessous, à droite, puis la mention de version (jamais en doublon :
      carte en grand, elle est sur la carte) : aucun bouton n'en recouvre un autre. La mention reste visible même quand disposition.js la
