@@ -976,9 +976,9 @@ class Session:
                               "sequences": sequences, "sightings": list(sightings),
                               "ground_z": ground_z, "locked": True}  # verrouillé dès la validation
             self._ref_ground()  # sinon demandé maintenant
-            self.message = ("Point de référence {} validé ({}) : c'est le pied. Cliquez maintenant le sommet "
-                            "de l'objet (curseur le long de la droite verte), depuis cette photo ou une autre de la "
-                            "triangulation (à choisir sur la carte).").format(name, measures.pm(r["uncertainty"], 1)) + warning
+            self.message = ("Point de référence {} validé ({}) : c'est le pied. Posez maintenant le sommet "
+                            "de l'objet en glissant le curseur le long de la droite verte, depuis cette photo ou une autre de "
+                            "la triangulation (à choisir sur la carte).").format(name, measures.pm(r["uncertainty"], 1)) + warning
             return self.status()
         self.message = "Point {} gardé ({}).".format(name, measures.pm(r["uncertainty"], 1)) + warning
         return self.status()

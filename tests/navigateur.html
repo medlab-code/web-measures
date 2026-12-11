@@ -461,7 +461,10 @@ async function feature(id) {
   const d = Math.hypot(...metres(ref, p0));
   log("point de référence à " + d.toFixed(2) + " m de la photo (cible à " + Math.hypot(...metres(target, p0)).toFixed(2) + " m)");
   const yawRef = Math.atan2(...metres(ref, p0)) - photos[0].properties["view:azimuth"] * Math.PI / 180;
-  psvClick(yawRef, 0.25);  // seul le sommet : le pied est la visée du point depuis cette photo (-0,3)
+  // Sommet posé par le curseur de la droite verte (le clic ne pose plus le sommet) : à la hauteur d'un point vu à +0,25 rad, le pied étant
+  // la visée du point depuis cette photo (-0,3 rad) ; le glisser lui-même est contrôlé par essai-rtk
+  expect("le clic ne pose plus le sommet", (psvClick(yawRef, 0.25), !doc.querySelector("#statut").textContent.startsWith("Hauteur :")));
+  w.mesures.refresh(app.set_top_height(d * (Math.tan(0.25) + Math.tan(0.3))));
   await until(() => doc.querySelector("#statut").textContent.startsWith("Hauteur :"), 15000, "hauteur");
   log("résultat : " + doc.querySelector("#statut").textContent);
   near("hauteur (Dijon)", metresIn(doc.querySelector("#statut").textContent), d * (Math.tan(0.25) + Math.tan(0.3)), 0.02);
