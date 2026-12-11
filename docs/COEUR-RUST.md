@@ -190,6 +190,28 @@ Le Worker de calcul (`src/worker-calcul.js`) ne fait que deux choses : l'inclina
 
 Point d'arrêt : vérification par l'auteur sur des photos réelles et sur un portable i3, puis fusion dans `dev`.
 
+Sous-étapes (11/12/2026) :
+
+- **2a. Décodage des photos** — à faire. Pillow décode en gris à la moitié de la taille (mise à l'échelle du JPEG, sans
+  passer par la pleine taille : 12 288 px de large en HD), puis réduit en bilinéaire. Deux candidats, comparés sur des
+  photos HD réelles dans un Worker de Chrome : `createImageBitmap` avec `resizeWidth` (décodeur natif) ou décodage en
+  Rust avec mise à l'échelle du JPEG (crate `jpeg-decoder`). Critères : temps, mémoire de pointe (un i3 a souvent 8 Go),
+  écart de la bande obtenue avec celle de Pillow et effet sur l'inclinaison trouvée (même calcul Python sur chaque bande).
+  L'équivalence au bit près n'est pas possible ici (décodeurs différents) : tolérance à fixer sur l'inclinaison.
+- **2b. Inclinaison en Rust** — fait (11/12/2026), pas encore branché : `rust/mesures-core/src/autotilt.rs`. Cas écrits
+  par `tools/cas-autotilt.py` (9 scènes synthétiques, 9 photos du cache de `controle-verticales`, la photo routière),
+  rejoués par `cargo test --release -p mesures-core --test autotilt_reference` : 19 cas identiques à Python à 1e-9 près
+  (segments, haut, incertitudes, arêtes, motif d'échec). Aucun cas « trop forte » dans le cache.
+  Prévu : `segments`, `_refine`, `fit`, `_clusters`, `_gap` de `py/core/autotilt.py` et
+  la logique de `py/web_tilt.py`, dans `mesures-core`. Équivalence à bande égale : scènes synthétiques de
+  `tests/coeur/test_autotilt.py` portées, plus des bandes réelles tirées par Python (gardées hors du dépôt, dans
+  `~/.cache/web-measures/cas-rust/`) ; tolérance écrite sur le haut (`up`), l'incertitude et le nombre de segments.
+- **2c. Capture en Rust** — à faire. `render_view` et `_bilinear` de `py/core/capture.py` ; JPEG encodé par le
+  navigateur (`OffscreenCanvas.convertToBlob`).
+- **2d. Worker sans Pyodide** — à faire. Pool de Workers Rust pour l'inclinaison (photo et voisines en parallèle) et la
+  capture ; `web_host.run_task` et la capture branchés dessus ; Pyodide, numpy et Pillow retirés du Worker.
+- **2e. Mesure et vérification** — à faire. `mesure-dessus` (normale et bridée), puis vérification par l'auteur.
+
 ### 3. Hors portage : hauteur de caméra par parallaxe dans un Worker — fait (4a57805, sur `dev`)
 
 `estimateHeight` (`src/dessus.js`, JavaScript) tourne sur le fil de la page : 0,67 s, 1,4 s bridée, en une tâche

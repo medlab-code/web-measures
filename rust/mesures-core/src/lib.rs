@@ -5,6 +5,8 @@
 //!
 //! Testable par `cargo test` et réutilisable en natif ; la crate `mesures-wasm` l'expose à JavaScript.
 
+pub mod autotilt;
+
 /// Version de la bibliothèque (celle de l'espace de travail).
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
