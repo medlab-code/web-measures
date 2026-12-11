@@ -192,15 +192,11 @@ const Mesure = {
       return ["", [], 0];
     }
 
-    /** Hauteur, pied posé sur cette photo (RTK) : option choisie (src/cercle.js) et acceptée par le calcul (circle.ok). */
-    const circleSetup = () => etat.footChoice === "rtk" && Boolean(etat.circle?.ok);
-
     function measureHint(mode) {
       if (mode === "releve") {
         return "Relevé d'objets : visez l'objet depuis plusieurs photos puis « Valider le point triangulé », ou gardez-le sur une seule photo";
       }
       if (mode === "height") {
-        if (etat.aiming && circleSetup()) return "Hauteur, étape 1 : réglez le cercle à la molette (ou ↑ ↓) jusqu'au pied de l'objet, puis cliquez le sommet (le pied est le point du cercle à sa verticale)";
         if (etat.aiming) return "Hauteur, étape 1 : visez le pied depuis plusieurs photos (lecteur, carte), puis « Valider le point triangulé »";
         if (etat.newMeasure && etat.height?.validee) {
           return `Mesure envoyée dans l'onglet Mesures. Autre hauteur depuis ce point : « Nouvelle mesure depuis ${etat.newMeasure} » ; autre objet : « Nouveau point de référence ».`;
@@ -242,10 +238,9 @@ const Mesure = {
       $("#etapes").replaceChildren(...steps.map((step, k) => Object.assign(document.createElement("li"), {
         textContent: steps.length > 1 ? `${k + 1} · ${step}` : step, className: k < current ? "faite" : k === current ? "courante" : "" })));
       const state = $("#etat-mesure");
-      const onCircle = mode === "height" && etat.aiming && circleSetup();  // pied sur cette photo : pas de triangulation
-      state.hidden = !sighting && !taking && !onCircle;
-      state.className = onCircle ? "prise" : sighting ? "visee" : taking ? "prise" : "";
-      state.textContent = onCircle ? "Pied sur cette photo" : sighting ? "Triangulation en cours" : taking ? "Mesure en cours" : "";
+      state.hidden = !sighting && !taking;
+      state.className = sighting ? "visee" : taking ? "prise" : "";
+      state.textContent = sighting ? "Triangulation en cours" : taking ? "Mesure en cours" : "";
       // Nom de la mesure et étape déjà dans l'en-tête de la carte d'étape (« Hauteur, étape 1 : »…) : retirés
       const MODE_NAMES = /^(?:Hauteur|Largeur|Relevé d'objets|Longueur sur la carte|Surface sur la carte|Calage de l'inclinaison)[^:]*: /;
       const tip = measureHint(mode).replace(MODE_NAMES, "");

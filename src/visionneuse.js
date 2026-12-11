@@ -15,7 +15,7 @@ const Visionneuse = {
   init(host) {
     const $ = (selector) => document.querySelector(selector);
     const {
-      etat, map, viewer, largeur, cercle, redresse, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
+      etat, map, viewer, largeur, redresse, askFiche, movingId, endMoving, moveOverlayObject, placeOverlayObject, remindZoom,
       passesFilter, setPhoto,
     } = host;
 
@@ -170,8 +170,6 @@ const Visionneuse = {
             const onCross = inside ? nearCross(x, y) : undefined;  // undefined : None en Python (null y serait jsnull)
             if (etat.app && event.data?.rightclick) {  // clic droit : sélection d'un point à recaler
               Bus.refresh(host.photoReady() ? etat.app.select_point(event.data.yaw, event.data.pitch, onCross) : host.LOADING);
-            } else if (etat.app && host.photoReady() && cercle.onClick(event.data)) {
-              // pied posé sur le cercle au sol (src/cercle.js) : le clic est pris
             } else if (etat.app) {
               if (host.photoReady()) remindZoom();
               Bus.refresh(host.photoReady() ? etat.app.click(event.data.yaw, event.data.pitch, onCross) : host.LOADING);

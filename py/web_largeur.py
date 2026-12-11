@@ -9,7 +9,6 @@ import math
 
 import web_profils
 from core import autotilt, metadata, precision, triangulation
-from core import ground as foot_ground
 
 NOSE_STEP = 0.05  # m : pas des points de la droite
 NOSE_REACH = 12.0  # m : de part et d'autre du droit de la caméra
@@ -22,9 +21,6 @@ NOSE_FAR_DEFAULT = 6.0  # m : butée lointaine au-delà du nez quand la photo su
 NOSE_GROUND_STEP = 0.5  # m : pas des points où le relief est lu (pas du MNT LiDAR HD), interpolé linéairement entre eux
 NOSE_GROUND_MAX = 50  # lectures du relief gardées (une par photo et par droite)
 NOSE_ROTATION_MAX = 45.0  # degrés : rotation à la main de la droite, de part et d'autre de la perpendiculaire au trajet
-FOOT_MAX = foot_ground.FOOT_MAX_DISTANCE  # m : rayon maximal du cercle (ground.foot)
-CIRCLE_STEP = 2  # degrés : pas des caps du cercle au sol du pied sur une seule photo (#81)
-CIRCLE_GROUND_MAX = 30  # lectures du relief du cercle gardées
 NOSE_FLAT = "plat (relief indisponible)"  # source du sol quand le MNT manque ou échoue
 
 
@@ -34,8 +30,6 @@ class Largeur:
     def __init__(self, app=None):
         self.app = app
         self.nose_ground = {}  # (lon, lat, axe, direction, d) -> (source, sigma, [(décalage, dz)]), {} en lecture, None indisponible (_nose_ground)
-        self.circle_ground = {}  # (lon, lat, rayon arrondi à 0,1 m) -> (source, sigma, [dz par cap, tous les CIRCLE_STEP°]), {} en lecture, None indisponible
-        self.circle_ground_last = None  # (lon, lat, relief) du dernier relief lu du cercle : sert pendant la molette
         self.nose_ground_last = None  # (caméra et distance, relief) du dernier relief lu : sert pendant le glissement de la rotation
         self.birdeye_ground = {}  # photo -> ce que la vue du dessus applique : {up, sigma, manual, height, height_sigma, ground} (birdeye_tilt_set)
         self.birdeye_pitch = {}  # photo -> tangage lu sur ses raccords par la vue du dessus, relatif à la route, en degrés (birdeye_tilt_set ; 60 au plus)
@@ -355,78 +349,4 @@ class Largeur:
             out["sol_dz"] = [[x, round(z, 3)] for x, z in ground[2]]
         if abs(turn) > 3.0:
             out["virage"] = round(turn)  # écart (degrés) entre l'axe à la photo et l'axe à la droite (pas encore affiché)
-        return json.dumps(out)
-
-    def _circle_ground(self, lon, lat, radius, read=True):
-        """(relief, en lecture) sous le cercle de rayon `radius` m centré sur la caméra : (source, sigma, [dz par cap 0, 2, … 358°])
-        ou None (indisponible : sol plat). Même lecture que la droite (precision.fetch_terrain, MNT LiDAR HD, une requête pour la
-        caméra et les 180 points) ; dz relatif au sol sous la caméra. Sans `read` (molette), pas de nouvelle lecture : le relief du
-        dernier rayon lu pour cette caméra sert en attendant."""
-        key = (round(lon, 6), round(lat, 6), round(radius, 1))
-        if key in self.circle_ground:
-            ground = self.circle_ground[key]
-            if ground:
-                self.circle_ground_last = (key[:2], ground)
-                return ground, False
-            if ground == {}:
-                last = self.circle_ground_last
-                return (last[1] if last and last[0] == key[:2] else None), True
-            return None, False
-        last = self.circle_ground_last
-        if not read:
-            return (last[1] if last and last[0] == key[:2] else None), False
-        self.circle_ground[key] = {}  # {} : en lecture
-        if len(self.circle_ground) > CIRCLE_GROUND_MAX:
-            del self.circle_ground[next(iter(self.circle_ground))]
-        caps = range(0, 360, CIRCLE_STEP)
-        points = [(lon, lat)] + [triangulation._geographic(radius * math.sin(math.radians(c)), radius * math.cos(math.radians(c)), lon, lat)
-                                 for c in caps]
-
-        def done(zs, source, error):
-            if error or not zs or len(zs) != len(points) or None in zs:
-                self.circle_ground[key] = None
-            else:
-                sigma = triangulation.RGE_ALTI_ERROR if source == "RGE ALTI" else triangulation.LIDAR_ERROR
-                self.circle_ground[key] = (source, sigma, [z - zs[0] for z in zs[1:]])
-
-        precision.fetch_terrain(points, done)  # synchrone dans les essais, asynchrone dans la page
-        ground = self.circle_ground.get(key)
-        if ground:
-            self.circle_ground_last = (key[:2], ground)
-            return ground, False
-        if ground == {}:
-            return (last[1] if last and last[0] == key[:2] else None), True
-        return None, False
-
-    def circle_line(self, radius=8.0, relief=True):
-        """JSON du cercle au sol de rayon `radius` m (borné à [0,5 ; 100]) centré sur la caméra, pour poser le pied sur une seule
-        photo (#81) : {r, max (ground.FOOT_MAX_DISTANCE), far (r > max : trop loin pour une profondeur sûre), points: [[cap en
-        degrés 0 à 358 tous les CIRCLE_STEP°, yaw, pitch]] (radians, repère de la photo affichée ; un point dont le sol est à dz
-        au-dessus du sol sous la caméra est vu à l'élévation -atan2(H - dz, r), comme la droite de nose_line), hauteur,
-        hauteur_source, sol, sol_sigma, sol_en_lecture (MNT pas encore arrivé : sol plat en attendant, cercle refait à son arrivée)}.
-        {"error": …} sans photo 360°. Sans `relief` (molette) : aucune lecture lancée.
-        Méthode : docs/calculs/02-point-hauteur-releve-pont.md, § 3.1."""
-        item = self.app.item
-        if not item:
-            return json.dumps({"error": "Aucune photo affichée."})
-        if not autotilt.is_360(item):
-            return json.dumps({"error": "Photo non 360° : le cercle au sol n'est tracé que sur les photos 360°."})
-        try:
-            r = min(max(float(radius), 0.5), 100.0)
-        except (TypeError, ValueError):
-            r = 8.0
-        height, source, _ = self._nose_height(item)
-        lon, lat = (float(v) for v in item["geometry"]["coordinates"][:2])
-        fixed = self.app.calibration.position(item.get("collection"), lon, lat)
-        if fixed:
-            lon, lat = fixed[0], fixed[1]
-        ground, reading = self._circle_ground(lon, lat, r, relief)
-        project = self.app._view_projector()
-        points = []
-        for k, cap in enumerate(range(0, 360, CIRCLE_STEP)):
-            dz = ground[2][k] if ground else 0.0
-            yaw, pitch = project(float(cap), -math.degrees(math.atan2(height - dz, r)))
-            points.append([cap, round(yaw, 6), round(pitch, 6)])
-        out = {"r": r, "max": FOOT_MAX, "far": r > FOOT_MAX, "points": points, "hauteur": height, "hauteur_source": source,
-               "sol": ground[0] if ground else NOSE_FLAT, "sol_sigma": ground[1] if ground else None, "sol_en_lecture": reading}
         return json.dumps(out)

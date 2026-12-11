@@ -240,22 +240,14 @@ enregistrée en PNG et copiée dans le presse-papiers">
             <div class="corps-fiche">
               <p id="mode-mesure" class="consigne" hidden>Navigation désactivée dans la visionneuse pendant une mesure</p>
               <div id="largeur-emplacement"></div>
-              <!-- Hauteur, tant qu'aucun pied n'est posé : triangulé (deux photos) ou posé sur un cercle au sol de cette photo RTK (src/cercle.js, #81) -->
-              <fieldset id="pied-choix" class="pied-choix" hidden>
-                <legend>Pied</legend>
-                <label><input type="radio" name="pied-choix" value="tri" checked> triangulé (deux photos)</label>
-                <label><input type="radio" name="pied-choix" value="rtk" id="pied-rtk"> sur cette photo (RTK)</label>
-              </fieldset>
               <!-- Hauteur et relevé : redresser la verticale de l'image en glissant sur la ligne bleue (src/redresse.js, #81) -->
-              <fieldset id="redresse-fiche" class="pied-choix" hidden>
+              <fieldset id="redresse-fiche" class="choix-fiche" hidden>
                 <legend>Redressement</legend>
                 <label><input type="radio" name="redressement" value="affichage" checked> à l'affichage seulement (calculs inchangés)</label>
                 <label><input type="radio" name="redressement" value="calcul"> appliqué au calage des calculs</label>
                 <p id="redresse-lecture" class="discret"></p>
                 <button id="redresse-retablir" type="button" disabled title="L'image n'est pas tournée : rien à rétablir">Rétablir l'image</button>
               </fieldset>
-              <div id="cercle-lecture" hidden><strong class="valeur-forte"></strong> <span class="discret"></span></div>
-              <p id="cercle-consigne" class="consigne" hidden></p>
               <!-- Hauteur terminée : valeur en grand, en attente jusqu'à « Valider la mesure » (App.validate_height) -->
               <div id="hauteur-lecture" hidden>
                 <div class="valeur-ligne">

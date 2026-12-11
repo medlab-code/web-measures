@@ -6,9 +6,7 @@ relie à sa visionneuse, à sa carte et à son panneau.
 - points de référence et relevé d'objets : visées cliquées dans les photos, triangulées
   (tools.Triangulator) ;
 - hauteur : sommet (et pied) cliqués dans la photo → mesure (measures.MeasureTool) calée sur
-  le point de référence (Measure.anchor). Le pied vient de deux façons : triangulé depuis deux
-  photos au moins (keep_point), ou, sur une photo RTK, posé sur un cercle au sol centré sur la
-  caméra, réglé jusqu'à toucher le pied, sans seconde photo (circle_height, #81) ;
+  le point de référence (Measure.anchor) ;
 - recalage d'un point (clic sur sa croix, nouvelle visée, flèches du clavier), consignes,
   repères de la visionneuse (photo affichée, projetés sur les autres photos), points à cadrer
   sur la carte ;
@@ -25,13 +23,11 @@ au constructeur).
 
 import math
 import traceback
-from datetime import datetime
 
 from . import (
     autotilt,
     calibration,
     geometry,
-    ground,
     host,
     measures,
     metadata,
@@ -59,7 +55,6 @@ BRIDGE_ALERT = ("D'après la BD TOPO de l'IGN, cette photo est prise sur un pont
                 "(LiDAR HD, RGE ALTI) y donne le "
                 "terrain sous l'ouvrage, plusieurs mètres sous le tablier : les mesures seraient fausses. "
                 "Cocher « Sur un pont » (sol tiré des photos au lieu du modèle de terrain) ?")
-CIRCLE_MIN_RADIUS = 0.5  # m : rayon minimal du cercle du pied (circle_height)
 BRIDGE_ASKED_RADIUS = 200.0  # m : pas de nouvelle proposition près d'un pont déjà proposé
 # Photo sortie du pont, case cochée : proposition de la décocher (voir take_bridge_alert)
 BRIDGE_LEFT_ALERT = ("D'après la BD TOPO de l'IGN, cette photo n'est plus sur un pont. Décocher « Sur un pont » "
@@ -183,8 +178,8 @@ class Session:
         déjà lue tout près), puis le point et ses mesures recalés avec elle (voir
         tools.Triangulator._ask_ground, son équivalent pendant les visées)."""
         ref = self.ref_point
-        if not ref or ref.get("moved") or self.bridge or asks >= tools.GROUND_ASKS or not ref.get("sightings"):
-            return  # (sans visées : pied posé sur un cercle, circle_height ; son relief vient du cercle)
+        if not ref or ref.get("moved") or self.bridge or asks >= tools.GROUND_ASKS:
+            return
         try:
             r = tools.solve_on_ground(ref["sightings"], True, ref.get("ground_z"))
         except triangulation.TriangulationError:
@@ -316,9 +311,6 @@ class Session:
         la précision RTK et le sol actuels."""
         ref = self.ref_point
         if not ref or ref.get("moved"):
-            return self.status()
-        if ref.get("circle") is not None:
-            self.message = "Le point {} a été posé sur un cercle : il n'a pas de visées à recalculer.".format(ref["name"])
             return self.status()
         before = (ref["lon"], ref["lat"])
         self._recompute(None, force_reference=True, explicit_reference=True)
@@ -832,11 +824,9 @@ class Session:
 
     def _locked(self):
         """Hauteur faite depuis le point de référence (et toujours là) : les clics ne
-        servent plus qu'à ajuster ses points, jusqu'à new_measure. Pied posé sur un cercle (circle_height) : jamais
-        verrouillé, chaque sommet cliqué donne une nouvelle hauteur depuis ce pied ; seul « Nouveau point de
-        référence », au choix de l'utilisateur, le change."""
+        servent plus qu'à ajuster ses points, jusqu'à new_measure."""
         ref = self.ref_point
-        if not self.measure_done or ref is None or ref.get("circle") is not None:
+        if not self.measure_done or ref is None:
             return False
         return self.mode == "height" and any((m.reference or {}).get("name") == ref["name"] for m in self._heights())
 
@@ -898,11 +888,9 @@ class Session:
         if m.error:
             self.message = m.error
             return
-        other = (" Autre hauteur depuis ce pied : cliquez un autre sommet ; autre pied : « Nouveau point de référence »."
-                 if ref.get("circle") is not None else
-                 " Autre hauteur depuis ce point : « Nouvelle mesure depuis {} ».".format(ref["name"]))
         self.message = (m.status() + self._rtk_warning(ref["sequences"] + [c.get("sequence") for c in m.clicks])
-                        + " Pour l'ajuster, cliquez une de ses croix." + other)
+                        + " Pour l'ajuster, cliquez une de ses croix. Autre hauteur depuis ce point : « Nouvelle "
+                          "mesure depuis {} ».".format(ref["name"]))
         self.measure_done = True
         self.tool.finish()  # mesure terminée : affichée avec les autres pendant les visées suivantes
 
@@ -985,106 +973,6 @@ class Session:
             return self.status()
         self.message = "Point {} gardé ({}).".format(name, measures.pm(r["uncertainty"], 1)) + warning
         return self.status()
-
-    # Pied posé sur un cercle au sol (hauteur sur une seule photo, #81) ------------------------
-    def circle_state(self):
-        """Le pied peut-il se poser sur un cercle au sol ? {"ok", "reason" (texte du grisé, "" si ok),
-        "max" (rayon maximal, m), "pose" (pied déjà posé sur un cercle : {"r", "photo"}, sinon None)}. Il faut : la hauteur, une mesure active, une photo affichée à position
-        RTK vérifiée (la profondeur vient de la hauteur de caméra et du relief LiDAR, pas de la
-        triangulation), hors pont (relief LiDAR écarté), et aucun point de référence déjà posé
-        (« Nouveau point de référence » d'abord : sinon le cercle remplacerait un point qui porte
-        des hauteurs)."""
-        top = ground.FOOT_MAX_DISTANCE
-        if not self.active or self.mode != "height" or not self.item:
-            reason = "Choisissez la hauteur et affichez une photo."
-        elif not (self.quality or {}).get("precise"):
-            reason = "Position RTK non vérifiée sur cette photo : triangulez le pied depuis deux photos."
-        elif self.bridge:
-            reason = "Photo sur un pont : le relief LiDAR y est écarté, triangulez le pied depuis deux photos."
-        elif self.ref_point is not None:
-            reason = "Un point de référence est déjà posé : « Nouveau point de référence » pour en poser un autre."
-        else:
-            reason = ""
-        ref = self.ref_point
-        posed = ({"r": ref["circle"], "photo": next(iter(ref["feet"]), None)}
-                 if ref and ref.get("circle") is not None else None)  # pied déjà posé sur un cercle : rayon et photo
-        return {"ok": not reason, "reason": reason, "max": top, "pose": posed}
-
-    def circle_height(self, radius, top_yaw, top_pitch, foot_pitch):
-        """Hauteur sur une seule photo : le pied est le point du cercle au sol (rayon radius, m, horizontal, centré
-        sur la caméra) à la verticale du sommet, c'est-à-dire au même cap ; foot_pitch est son élévation dans la
-        photo (radians, négative sous l'horizon, lue sur le cercle dessiné sur le relief LiDAR). Pose le point de
-        référence (sans visées, pied à radius de la caméra, incertitude de ground.foot, du cap et du GPS), puis
-        le sommet (top_yaw, top_pitch) par le chemin habituel (_height_click). Angles en radians dans le repère
-        de la photo, comme aim et select_point. Refuse (message, rien de posé) si circle_state refuse, si le
-        rayon dépasse ground.FOOT_MAX_DISTANCE ou est trop petit, ou si le pied est au-dessus de l'horizon.
-        Méthode : docs/calculs/02-point-hauteur-releve-pont.md, § 3.1."""
-        self.refusal = None
-        state = self.circle_state()
-        if not state["ok"]:
-            self.message = state["reason"]
-            return self.status()
-        try:
-            r, top_yaw, top_pitch, foot_pitch = (float(v) for v in (radius, top_yaw, top_pitch, foot_pitch))
-        except (TypeError, ValueError):
-            r = float("nan")
-        if not all(math.isfinite(v) for v in (r, top_yaw, top_pitch, foot_pitch)) or r < CIRCLE_MIN_RADIUS:
-            self.message = f"Rayon du cercle trop petit ou invalide (au moins {measures._num(CIRCLE_MIN_RADIUS, 1)} m)."
-            return self.status()
-        if r > ground.FOOT_MAX_DISTANCE:
-            self.message = (f"Pied à plus de {measures._num(ground.FOOT_MAX_DISTANCE, 0)} m : la profondeur est trop incertaine sur une seule photo ; triangulez "
-                            "le pied depuis deux photos ou recalez-le sur la carte.")
-            return self.status()
-        if foot_pitch >= 0:
-            self.message = "Pied au-dessus de l'horizon : réglez le cercle sur le sol, au pied de l'objet."
-            return self.status()
-        self._check_tilt()
-        heading = self._heading()
-        foot = tools.photo_click(self.item, (math.degrees(top_yaw) + heading) % 360, math.degrees(foot_pitch),
-                                 self.calibration, self.quality, [top_yaw, foot_pitch], self._axis(self.item))
-        top = tools.photo_click(self.item, (math.degrees(top_yaw) + heading) % 360, math.degrees(top_pitch),
-                                self.calibration, self.quality, [top_yaw, top_pitch], self._axis(self.item))
-        if foot is None or top is None or foot["elev"] >= 0:
-            self.message = ("Position de la photo inconnue." if foot is None or top is None else
-                            "Pied au-dessus de l'horizon : réglez le cercle sur le sol, au pied de l'objet.")
-            return self.status()
-        h, _, sigma_h = self.camera_of(self.item, self.quality)
-        # relief du cercle : droite telle que le rayon du pied la coupe à r (hauteur du rayon à r, sous la caméra)
-        slope = (h + r * math.tan(math.radians(foot["elev"]))) / r
-        tilt = self.calibration.tilt(foot["pic"])
-        sigma_tilt = tilt["sigma"] if tilt and tilt.get("sigma") is not None else calibration.UNCALIBRATED
-        profile = [(0.0, 0.0), (ground.MAX_DISTANCE, slope * ground.MAX_DISTANCE)]
-        try:
-            depth = ground.foot(profile, h, foot["elev"], math.hypot(calibration.AIM_ERROR, sigma_tilt), sigma_h)
-        except ground.GroundError as e:
-            self.message = str(e)
-            return self.status()
-        if depth["sigma"] is None:
-            self.message = "Pied trop incertain sur une seule photo : triangulez-le depuis deux photos."
-            return self.status()
-        sigma_az = math.radians(math.hypot(calibration.AIM_ERROR, sigma_tilt,
-                                           self.calibration.heading_error(foot["sequence"], foot["lon"], foot["lat"]) or 0.0))
-        gps = foot["accuracy"] or triangulation.GPS_ACCURACY
-        unc = math.sqrt(depth["sigma"] ** 2 + (r * sigma_az) ** 2 + gps ** 2)
-        lon, lat = triangulation.offset(foot["lon"], foot["lat"], foot["yaw"], r)
-        pic = foot["pic"]
-        # le pied remplace ce qui était en cours (visées isolées, clic de pied) : un seul point de référence
-        self.epoch += 1
-        self.tool.clear()
-        self.triangulator.clear()
-        name = _point_name(self.named)
-        self.named += 1
-        self.points.append((lon, lat, {
-            "nom": name, "nb_visees": 1, "angle": None, "incert_m": round(unc, 2), "ecart_m": None,
-            "dist_max_m": round(r, 1), "gps_m": round(gps, 1), "photos": pic, "methode_pied": "photo RTK",
-            "date_mesure": datetime.now().isoformat(timespec="seconds"), "commentaire": ""}))
-        self.point_views[name] = {pic: [top_yaw, foot_pitch]}
-        self.ref_point = {"lon": lon, "lat": lat, "uncertainty": unc, "cov": None, "name": name,
-                          "sequences": [foot.get("sequence")], "sightings": [], "feet": {pic: [top_yaw, foot_pitch]},
-                          "ground_z": None, "locked": True, "circle": r}
-        self.ref_sel = False
-        self.measure_done = False
-        return self._height_click(top)
 
     def move_handle(self, index, lon, lat):
         """Poignée n° index (voir handles) glissée sur la carte en (lon, lat)."""
@@ -1323,7 +1211,6 @@ class Session:
             "new_measure": self.ref_point["name"] if self._locked() else None,
             "recompute_ref": ({"name": self.ref_point["name"], "shift": self.ref_point["recompute_shift"]}
                               if self.ref_point and self.ref_point.get("recompute_shift") is not None else None),
-            "circle": self.circle_state(),  # bouton « Cercle » : ok, raison du grisé, rayon maximal
             "active": self.active,
             "lights": self._lights(pic) if item else [],
             "guide": self.guide(),

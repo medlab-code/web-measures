@@ -9,7 +9,7 @@ from unittest import mock
 
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
 import web_app
-from aide_calculs import App, Parcours
+from aide_calculs import Parcours
 from core import precision, triangulation
 
 
@@ -46,8 +46,6 @@ class ParcoursHauteur(Parcours):
         features = json.loads(a.export_geojson(), parse_constant=interdit)["features"]
         hauteur = next(f["properties"] for f in features if f["properties"]["type"] == "hauteur")
         self.assertIsNone(hauteur["incert_m"])
-        self.assertEqual(hauteur["methode_pied"], "triangulé")
-        self.assertEqual([f["properties"]["methode_pied"] for f in features if f["properties"]["type"] == "point triangulé"], ["triangulé"])
         self.assertNotIn("±", hauteur["etiquette"])
         lignes = [ligne.split(";") for ligne in a.export_csv().splitlines()]
         colonne = lignes[0].index("incert_m")
@@ -406,165 +404,3 @@ class ParcoursHauteur(Parcours):
                 self.assertAlmostEqual(eb - ea, 0.5, delta=0.001, msg=f"bande {k}, à {north} m")
                 self.assertAlmostEqual(nb - na, 0.0, delta=0.001)
                 self.assertAlmostEqual(ea, left, delta=0.002)
-
-
-class PiedSurCercle(Parcours):
-    """Hauteur sur une seule photo RTK : pied posé sur un cercle au sol centré sur la caméra (Session.circle_height, #81)."""
-
-    RAYON, POTEAU = 9.24, 3.95
-
-    def photo_rtk(self, precise=True):
-        """Photo p1 affichée, hauteur active, position RTK vérifiée (ou non)."""
-        a = self.app
-        a.set_mode("height")
-        self.show("p1")
-        a.quality = {"precise": precise, "accuracy": 0.02, "lidar": False, "height": None} if precise is not None else None
-        return a
-
-    def angles(self, rayon=None, poteau=None):
-        """(élévation du pied, du sommet) en radians pour un poteau à rayon m, de poteau m de haut, sol plat."""
-        r = rayon or self.RAYON
-        return math.atan2(-self.CAMERA, r), math.atan2((poteau or self.POTEAU) - self.CAMERA, r)
-
-    def test_poteau_sur_sol_plat(self):
-        """Poteau de 3,95 m à 9,24 m : hauteur retrouvée, pied à 9,24 m de la caméra, incertitude raisonnable, rien d'autre posé."""
-        a = self.photo_rtk()
-        self.assertTrue(a.circle_state()["ok"])
-        pied, sommet = self.angles()
-        yaw = math.radians(30)
-        a.circle_height(self.RAYON, yaw, sommet, pied)
-        mesure = a.tool.measures()[-1]
-        self.assertTrue(mesure.result, a.status())
-        self.assertAlmostEqual(mesure.result["value"], self.POTEAU, delta=0.05)  # calage de la photo non calée : ~1 cm ; marge 5 cm
-        self.assertTrue(0.05 < mesure.result["uncertainty"] < 1.0, mesure.result["uncertainty"])
-        ref = a.ref_point
-        self.assertEqual((ref["circle"], ref["sightings"]), (self.RAYON, []))
-        lon, lat, _ = a.points[-1]
-        x, y = triangulation.local(lon, lat, *a.item["geometry"]["coordinates"][:2])  # point par rapport à la caméra
-        self.assertAlmostEqual(math.hypot(x, y), self.RAYON, delta=0.01)
-        self.assertAlmostEqual(math.degrees(math.atan2(x, y)), 30, delta=0.1)  # cap de la visée du sommet
-        self.assertEqual(a.points[-1][2]["methode_pied"], "photo RTK")
-        self.assertEqual(len(a.points), 1)
-        self.assertFalse(json.loads(a.state())["new_measure"])  # pied sur un cercle : jamais verrouillé
-        a.viewer_marks()  # marques sans visées : pas d'erreur
-
-    def test_sommets_suivants_depuis_le_meme_pied(self):
-        """Pied posé sur le cercle : chaque sommet cliqué ensuite donne une nouvelle hauteur depuis ce pied, sans
-        « Nouvelle mesure depuis A » ; le point de référence ne change pas (seul « Nouveau point de référence » le change)."""
-        a = self.photo_rtk()
-        pied, sommet = self.angles()
-        yaw = math.radians(30)
-        a.circle_height(self.RAYON, yaw, sommet, pied)
-        ref = a.ref_point
-        _, panneau = self.angles(poteau=2.5)
-        a.click(yaw, panneau)
-        hauteurs = [m for m in a.tool.measures() if m.result]
-        self.assertEqual(len(hauteurs), 2, a.status())
-        self.assertAlmostEqual(hauteurs[-1].result["value"], 2.5, delta=0.05)
-        self.assertIs(a.ref_point, ref)
-        self.assertEqual(len(a.points), 1)
-        self.assertFalse(a.circle_state()["ok"])  # nouveau cercle : « Nouveau point de référence » d'abord
-
-    def test_pied_deplacable_sur_la_carte(self):
-        """Le pied posé sur le cercle est une poignée de la carte comme celui d'une hauteur ordinaire (move_handle)."""
-        a = self.photo_rtk()
-        pied, sommet = self.angles()
-        a.circle_height(self.RAYON, math.radians(30), sommet, pied)
-        poignees = json.loads(a.handles())
-        self.assertEqual(len(poignees), 1)  # hauteur : seul le pied se recale, le sommet en découle
-        avant = a.tool.measures()[-1].result["value"]
-        a.move_handle(0, poignees[0][0] + 0.00001, poignees[0][1])  # pied déplacé d'environ 0,8 m
-        apres = a.tool.measures()[-1]
-        self.assertNotEqual(apres.result["value"], avant, a.status())
-
-    def test_methode_pied_dans_les_exports(self):
-        """Colonne « methode_pied » des exports : « photo RTK » pour la hauteur et son point, « recalé sur la carte » une fois le
-        pied déplacé à la main ; une hauteur triangulée (autre classe) porte « triangulé »."""
-        a = self.photo_rtk()
-        pied, sommet = self.angles()
-        a.circle_height(self.RAYON, math.radians(30), sommet, pied)
-        a.validate_height()
-
-        def methodes():
-            features = json.loads(a.export_geojson())["features"]
-            return {f["properties"]["type"]: f["properties"]["methode_pied"] for f in features}
-        self.assertEqual(methodes(), {"hauteur": "photo RTK", "point triangulé": "photo RTK"})
-        lignes = [ligne.split(";") for ligne in a.export_csv().splitlines()]
-        self.assertEqual([ligne[lignes[0].index("methode_pied")] for ligne in lignes[1:]], ["photo RTK", "photo RTK"])
-        poignees = json.loads(a.handles())
-        a.move_handle(0, poignees[0][0] + 0.00001, poignees[0][1])
-        self.assertEqual(methodes(), {"hauteur": "recalé sur la carte", "point triangulé": "photo RTK"})
-
-    def test_trace_du_cercle(self):
-        """Tracé du cercle (App.circle_line) : sol plat, élévation -atan(H / r) à tous les caps ; au-delà de 12 m « far » ; erreur sans photo."""
-        a = self.photo_rtk()
-        cercle = json.loads(a.circle_line(9.0))
-        self.assertEqual((cercle["r"], cercle["max"], cercle["far"], len(cercle["points"])), (9.0, 12.0, False, 180))
-        for cap, yaw, pitch in cercle["points"]:
-            self.assertAlmostEqual(pitch, -math.atan(self.CAMERA / 9.0), delta=1e-5)
-        self.assertEqual([p[0] for p in cercle["points"]][:3], [0, 2, 4])
-        self.assertTrue(json.loads(a.circle_line(12.5))["far"])
-        self.assertFalse(json.loads(a.circle_line(12.0))["far"])
-        self.assertIn("error", json.loads(App(lambda *args: None).circle_line()))
-
-    def test_refus_trop_loin(self):
-        """À 13 m : refus au message clair, rien de posé."""
-        a = self.photo_rtk()
-        pied, sommet = self.angles(13.0)
-        texte = a.circle_height(13.0, 0.0, sommet, pied)
-        self.assertIn("plus de 12 m", texte)
-        self.assertIn("triangulez", texte)
-        self.assertEqual((a.ref_point, a.points), (None, []))
-
-    def test_refus_rayon_ou_pied_aberrant(self):
-        a = self.photo_rtk()
-        pied, sommet = self.angles()
-        self.assertIn("trop petit", a.circle_height(0.1, 0.0, sommet, pied))
-        self.assertIn("trop petit", a.circle_height(float("nan"), 0.0, sommet, pied))
-        self.assertIn("au-dessus de l'horizon", a.circle_height(5.0, 0.0, sommet, 0.1))
-        self.assertEqual((a.ref_point, a.points), (None, []))
-
-    def test_refus_photo_non_rtk(self):
-        for quality in (None, False):
-            a = self.photo_rtk(precise=quality)
-            etat = a.circle_state()
-            self.assertFalse(etat["ok"])
-            self.assertIn("RTK non vérifiée", etat["reason"])
-            pied, sommet = self.angles()
-            self.assertIn("RTK non vérifiée", a.circle_height(self.RAYON, 0.0, sommet, pied))
-            self.assertIsNone(a.ref_point)
-
-    def test_refus_sur_un_pont(self):
-        a = self.photo_rtk()
-        a.set_bridge(True)
-        etat = a.circle_state()
-        self.assertFalse(etat["ok"])
-        self.assertIn("pont", etat["reason"])
-        pied, sommet = self.angles()
-        self.assertIn("pont", a.circle_height(self.RAYON, 0.0, sommet, pied))
-        self.assertIsNone(a.ref_point)
-
-    def test_etat_exposee_et_raisons(self):
-        """« circle » dans l'état : grisé hors hauteur, sans photo, ou une fois un point de référence posé."""
-        a = self.app
-        self.assertFalse(json.loads(a.state())["circle"]["ok"])  # ni mesure ni photo
-        a = self.photo_rtk()
-        etat = json.loads(a.state())["circle"]
-        self.assertEqual((etat["ok"], etat["reason"], etat["max"]), (True, "", 12.0))
-        a.set_mode("tri")
-        self.assertFalse(a.circle_state()["ok"])
-        a.set_mode("height")
-        pied, sommet = self.angles()
-        a.circle_height(self.RAYON, 0.0, sommet, pied)
-        self.assertIn("Nouveau point de référence", a.circle_state()["reason"])
-        a.new_reference()
-        self.assertTrue(a.circle_state()["ok"])
-
-    def test_recalcul_du_point_sans_visees(self):
-        """Recalculer le point posé sur un cercle ne le déplace pas ni ne plante."""
-        a = self.photo_rtk()
-        pied, sommet = self.angles()
-        a.circle_height(self.RAYON, 0.0, sommet, pied)
-        avant = (a.ref_point["lon"], a.ref_point["lat"])
-        a.recompute_reference()
-        self.assertEqual(avant, (a.ref_point["lon"], a.ref_point["lat"]))

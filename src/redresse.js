@@ -13,7 +13,7 @@
 // UNE frontière de conversion, ici : « photo » (le repère de la photo, celui de tout le reste de l'application et du calcul) et
 // « monde » (le repère de l'écran, celui de PSV). Posée aux trois seuls endroits où l'application passe de l'un à l'autre :
 // - dataHelper.sphericalCoordsToViewerCoords / viewerCoordsToSphericalCoords de la visionneuse (remplacés ici, une fois) : tous les
-//   appelants (fiche, largeur, cercle, croix, visionneuse) reçoivent et rendent des angles de la photo ;
+//   appelants (fiche, largeur, croix, visionneuse) reçoivent et rendent des angles de la photo ;
 // - les clics (dispatchEvent de src/visionneuse.js appelle convertClick) ;
 // - les traits, croix et étiquettes (src/traits.js : setFrame).
 //
@@ -233,7 +233,7 @@ const Redresse = {
         event.preventDefault();
         reset();
       });
-      // La molette zoome (ou règle le cercle, src/cercle.js) même au-dessus de la ligne : elle est rendue à la visionneuse
+      // La molette zoome même au-dessus de la ligne : elle est rendue à la visionneuse
       handle.addEventListener("wheel", (event) => {
         if (!etat.psv) return;
         event.preventDefault();

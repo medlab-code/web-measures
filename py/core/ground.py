@@ -8,9 +8,7 @@ terrain, décrit par un profil d'altitudes le long de la visée (MNT ou service
 d'altimétrie). Sans profil, le sol est supposé plat et horizontal. On en déduit
 la position des points au sol (utilisée par geometry.py pour toutes les mesures)
 et la hauteur d'un objet, pied puis sommet (utilisée par le calage de la hauteur
-de caméra, avec le même modèle que les mesures). Elle sert aussi à poser le pied d'une
-hauteur sur une seule photo (foot, #81) : la visée du pied est prolongée jusqu'au relief
-LiDAR lu le long de la visée, avec l'incertitude de profondeur correspondante.
+de caméra, avec le même modèle que les mesures).
 
 La précision chute vite avec la distance (une erreur d'inclinaison de 0,5°
 déplace un point situé à 15 m de plus d'un mètre) : réservé aux objets proches.
@@ -19,15 +17,11 @@ Module sans dépendance, testé seul (tests/coeur/).
 
 import math
 
-from .triangulation import LIDAR_ERROR, offset
+from .triangulation import offset
 
 PITCH_ERROR = 0.5  # erreur d'inclinaison supposée (degrés) pour l'incertitude affichée
 MAX_DISTANCE = 60.0  # longueur du profil de terrain et portée maximale d'une mesure
 FLAT = "sol plat"
-# Distance (m) au-delà de laquelle le pied posé sur une seule photo n'est plus assez sûr en profondeur
-# (essai tests/essai-profondeur.html du 10/12/2026 : écart médian 0,36 m à 5-10 m, 0,20 m à 10-12 m,
-# rien de mesuré au-delà).
-FOOT_MAX_DISTANCE = 12.0
 
 
 class GroundError(ValueError):
@@ -73,42 +67,6 @@ def anchored(profile, ground_z):
         return profile
     dz = ground_z - profile[0][1]
     return [(s, z + dz) for s, z in profile]
-
-
-def foot(profile, camera_height, elevation, sigma_elev, sigma_height, ground_z=None,
-         sigma_ground=LIDAR_ERROR, max_distance=FOOT_MAX_DISTANCE):
-    """Pied d'une hauteur posé sur une seule photo : visée prolongée jusqu'au relief.
-
-    Retourne {"distance": s (m), "z": altitude du sol au pied, "sigma": incertitude de la
-    profondeur (m) ou None, "parts": {"elev", "height", "ground"} (m, None si non calculable),
-    "far": s > max_distance}. « far » ne refuse rien : la décision revient à l'appelant.
-    Visée au-dessus de l'horizon ou sans sol : GroundError (message de intersect).
-
-    L'incertitude vient de trois sources, chacune par variation (demi-écart maximal des
-    deux sens) : l'élévation ± sigma_elev (degrés), la hauteur de caméra ± sigma_height, et
-    le sol au pied ± sigma_ground (modélisé comme un décalage de la hauteur de caméra du
-    même montant : le sol LiDAR sous la caméra est compté dans sigma_height). Le total est
-    la somme quadratique. L'erreur de profondeur croît à peu près comme d²/H·σ_e (d distance,
-    H hauteur de caméra, σ_e en radians). Une variante qui ne touche plus le sol rend la part
-    concernée et sigma à None (« non calculable »), jamais inf. Méthode et essai de viabilité :
-    docs/calculs/02-point-hauteur-releve-pont.md, § 3.1.
-    """
-    prof = anchored(profile or flat_profile(), ground_z)
-    s, z = intersect(prof, camera_height, elevation)
-
-    def half_range(dh, de):
-        try:
-            hi = intersect(prof, camera_height + dh, elevation + de)[0]
-            lo = intersect(prof, camera_height - dh, elevation - de)[0]
-        except GroundError:
-            return None
-        return abs(hi - lo) / 2
-
-    parts = {"elev": half_range(0.0, sigma_elev), "height": half_range(sigma_height, 0.0),
-             "ground": half_range(sigma_ground, 0.0)}
-    values = list(parts.values())
-    sigma = None if None in values else math.sqrt(sum(v * v for v in values))
-    return {"distance": s, "z": z, "sigma": sigma, "parts": parts, "far": s > max_distance}
 
 
 def _ground_point(camera_height, click, ground_z=None):
