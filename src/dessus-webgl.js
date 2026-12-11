@@ -373,9 +373,10 @@ function blendProgram() {
 let blendPx = null, blendIn = null, blendTmpA = null, blendTmpB = null, blendMask = null, blendW = null, blendV = null, blendGrid = null;
 let blendReadFb = null, blendAlone = null, blendBoth = null;
 const blendShiftTex = [];
+let blendShiftKey = "";  // photos (identifiants) dont blendShiftTex garde les écarts de teinte
 /** Comme render, raccords fondus : tout par la carte graphique, sauf les bandes basses (LOW x LOW), lues et floutées ici.
  * shortcut: deux voisines au plus (précédente et suivante), à étendre si la vue en prend davantage */
-function renderBlended(layers, terrain, frame = layers[0].pose, band = null, size = SIZE, zone = null) {
+function renderBlended(layers, terrain, frame = layers[0].pose, band = null, size = SIZE, zone = null, fast = false) {
   if (layers.length < 2 || layers.length > 3 || !readsBack()) return render(layers, terrain, frame, band, size, 0, null, REACH, zone);
   const g = context(), lowRender = Math.min(size, LOW * 2), lowLevel = Math.log2(lowRender / LOW), k = size / LOW, L2 = LOW * LOW;
   blendPx ??= new Uint8Array(4 * L2);
@@ -393,61 +394,70 @@ function renderBlended(layers, terrain, frame = layers[0].pose, band = null, siz
     return boxBlur(blendTmpB, r, LOW, out);
   };
   const px = blendPx, inp = blendIn, mask = blendMask;
-  // Bande basse de chaque photo seule (hors de son véhicule) : rendue à 512 px puis réduite à LOW px par mipmap
-  blendReadFb ??= g.createFramebuffer();
-  if (!blendAlone || blendAlone.size !== lowRender || blendAlone.levels !== lowLevel + 1) {
-    blendAlone?.target.free();
-    blendAlone = { size: lowRender, levels: lowLevel + 1, target: target(lowRender, lowLevel + 1) };
-  }
-  const read = blendReadFb, alone = blendAlone.target, rLow = radius(LOW_SIGMA), rFill = radius(FILL_SIGMA);
-  const low = layers.map((layer) => {
-    render([layer], terrain, frame, band, lowRender, 2, alone);
-    if (lowLevel > 0) {
-      g.bindTexture(g.TEXTURE_2D, alone.texture);
-      g.generateMipmap(g.TEXTURE_2D);
-      g.bindTexture(g.TEXTURE_2D, null);
+  // Écarts de teinte : relectures synchrones de la carte graphique et une soixantaine de flous en JavaScript, le plus gros du coût.
+  // Aperçu rapide (glissement du calage, `fast`) : ceux du dernier rendu complet des mêmes photos, repris tels quels (écarts lents,
+  // flous de plusieurs mètres : le léger décalage dû au roulis ou au tangage en cours ne se voit pas) ; refaits au rendu complet.
+  const key = layers.map((layer) => layer.pose.pic).join(" ");
+  const reuse = fast && key === blendShiftKey;
+  const shifts = reuse ? blendShiftTex.slice(0, layers.length - 1) : measureShifts();
+  blendShiftKey = key;
+  function measureShifts() {
+    // Bande basse de chaque photo seule (hors de son véhicule) : rendue à 512 px puis réduite à LOW px par mipmap
+    blendReadFb ??= g.createFramebuffer();
+    if (!blendAlone || blendAlone.size !== lowRender || blendAlone.levels !== lowLevel + 1) {
+      blendAlone?.target.free();
+      blendAlone = { size: lowRender, levels: lowLevel + 1, target: target(lowRender, lowLevel + 1) };
     }
-    g.bindFramebuffer(g.FRAMEBUFFER, read);
-    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, alone.texture, lowLevel);
-    g.readPixels(0, 0, LOW, LOW, g.RGBA, g.UNSIGNED_BYTE, px);  // lignes du sud au nord
-    for (let q = 0; q < L2; q++) inp[q] = px[4 * q + 3] / 255;
-    blur(inp, rLow, mask);
-    return [0, 1, 2].map((c) => {
-      for (let q = 0; q < L2; q++) inp[q] = px[4 * q + c];
-      const v = blur(inp, rLow, new Float32Array(L2));
-      for (let q = 0; q < L2; q++) v[q] = mask[q] > 0.05 ? v[q] / mask[q] : NaN;
-      return v;
-    });
-  });
-  g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, null, 0);
-  g.bindFramebuffer(g.FRAMEBUFFER, null);
-  // Écart de chaque voisine à la photo affichée, étendu sous le véhicule (un seul flou du masque par voisine : identique sur R, V, B)
-  const shifts = low.slice(1).map((color, idx) => {
-    const grid = blendGrid;
-    grid.fill(0);
-    for (let q = 0; q < L2; q++) inp[q] = !Number.isNaN(low[0][0][q]) && !Number.isNaN(color[0][q]) ? 1 : 0;
-    const w = blur(inp, rFill, blendW);
-    for (let c = 0; c < 3; c++) {
-      for (let q = 0; q < L2; q++) {
-        const d = low[0][c][q] - color[c][q];
-        inp[q] = Number.isNaN(d) ? 0 : d;
+    const read = blendReadFb, alone = blendAlone.target, rLow = radius(LOW_SIGMA), rFill = radius(FILL_SIGMA);
+    const low = layers.map((layer) => {
+      render([layer], terrain, frame, band, lowRender, 2, alone);
+      if (lowLevel > 0) {
+        g.bindTexture(g.TEXTURE_2D, alone.texture);
+        g.generateMipmap(g.TEXTURE_2D);
+        g.bindTexture(g.TEXTURE_2D, null);
       }
-      const v = blur(inp, rFill, blendV);
-      for (let q = 0; q < L2; q++) grid[4 * q + c] = w[q] > 1e-3 ? v[q] / w[q] : 0;
-    }
-    if (!blendShiftTex[idx]) {
-      const texture = g.createTexture();
-      g.bindTexture(g.TEXTURE_2D, texture);
-      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, LOW, LOW, 0, g.RGBA, g.FLOAT, grid);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
-      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
-      blendShiftTex[idx] = texture;
-    } else {
-      g.bindTexture(g.TEXTURE_2D, blendShiftTex[idx]);
-      g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, LOW, LOW, g.RGBA, g.FLOAT, grid);
-    }
-    return blendShiftTex[idx];
-  });
+      g.bindFramebuffer(g.FRAMEBUFFER, read);
+      g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, alone.texture, lowLevel);
+      g.readPixels(0, 0, LOW, LOW, g.RGBA, g.UNSIGNED_BYTE, px);  // lignes du sud au nord
+      for (let q = 0; q < L2; q++) inp[q] = px[4 * q + 3] / 255;
+      blur(inp, rLow, mask);
+      return [0, 1, 2].map((c) => {
+        for (let q = 0; q < L2; q++) inp[q] = px[4 * q + c];
+        const v = blur(inp, rLow, new Float32Array(L2));
+        for (let q = 0; q < L2; q++) v[q] = mask[q] > 0.05 ? v[q] / mask[q] : NaN;
+        return v;
+      });
+    });
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, null, 0);
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    // Écart de chaque voisine à la photo affichée, étendu sous le véhicule (un seul flou du masque par voisine : identique sur R, V, B)
+    return low.slice(1).map((color, idx) => {
+      const grid = blendGrid;
+      grid.fill(0);
+      for (let q = 0; q < L2; q++) inp[q] = !Number.isNaN(low[0][0][q]) && !Number.isNaN(color[0][q]) ? 1 : 0;
+      const w = blur(inp, rFill, blendW);
+      for (let c = 0; c < 3; c++) {
+        for (let q = 0; q < L2; q++) {
+          const d = low[0][c][q] - color[c][q];
+          inp[q] = Number.isNaN(d) ? 0 : d;
+        }
+        const v = blur(inp, rFill, blendV);
+        for (let q = 0; q < L2; q++) grid[4 * q + c] = w[q] > 1e-3 ? v[q] / w[q] : 0;
+      }
+      if (!blendShiftTex[idx]) {
+        const texture = g.createTexture();
+        g.bindTexture(g.TEXTURE_2D, texture);
+        g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, LOW, LOW, 0, g.RGBA, g.FLOAT, grid);
+        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
+        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
+        blendShiftTex[idx] = texture;
+      } else {
+        g.bindTexture(g.TEXTURE_2D, blendShiftTex[idx]);
+        g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, LOW, LOW, g.RGBA, g.FLOAT, grid);
+      }
+      return blendShiftTex[idx];
+    });
+  }
   if (!blendBoth || blendBoth.size !== size) {
     blendBoth?.target.free();
     blendBoth = { size, target: dualTarget(size) };

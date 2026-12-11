@@ -1473,11 +1473,11 @@ const Dessus = (() => {
   let calageListener = null;  // (pic, ok, final) : photo affichée calée (Dessus.onCalibrated) ; final faux : première lecture, raffinement en cours
   const displayed = document.createElement("canvas");  // image montrée sur la carte (source « canvas »), réutilisée à chaque affichage
   let drawn = 0;  // nombre d'affichages de l'image (essais : image refaite ou non)
-  function drawDisplayed(layers, size) {
+  function drawDisplayed(layers, size, fast = false) {  // fast : aperçu pendant un glissement (écarts de teinte repris)
     const axis = roadAxis(layers);
     const zone = zoneOn ? zoneRect(layers) : null;  // rectangle net de la zone mesurable : image affichée seulement, sans la bande de ±8 m
     const band = edgesOn || zone ? null : [...axis, 1e6, BEST.wide];
-    const canvas = withNeighbours() ? renderBlended(layers, shown.terrain, layers[0].pose, band, size, zone)
+    const canvas = withNeighbours() ? renderBlended(layers, shown.terrain, layers[0].pose, band, size, zone, fast)
       : render(layers, shown.terrain, layers[0].pose, band, size, 0, null, REACH, zone);
     // Image copiée dans le canevas d'affichage (un seul, réutilisé), source « canvas » de la carte : aucun encodage PNG
     if (displayed.width !== canvas.width || displayed.height !== canvas.height) [displayed.width, displayed.height] = [canvas.width, canvas.height];
@@ -1499,7 +1499,7 @@ const Dessus = (() => {
     showPitch();
     const layers = readyLayers();
     if (!layers.length) return;
-    drawDisplayed(layers, fast ? 512 : SIZE);
+    drawDisplayed(layers, fast ? 512 : SIZE, fast);
     const source = map.getSource(IMAGE_ID);
     if (source) {
       source.play();

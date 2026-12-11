@@ -175,6 +175,12 @@ function centre(pixels, line, around) {
   let tint = 0;
   for (let k = 0; k < plain.length; k += 4) if (plain[k + 3] > 250) tint = Math.max(tint, Math.abs(blended[k] - blended[k + 2] - plain[k] + plain[k + 2]));
   await expect("raccords fondus : teinte inchangée", tint <= 20, `écart ${tint}`);
+  // Aperçu rapide (glissement du calage, fast) : écarts de teinte du dernier rendu complet des mêmes photos repris ; pose
+  // inchangée : image identique à celle du rendu complet
+  const full = pixels(Dessus.renderBlended(pair, terrain, p0, null, 512)), quick = pixels(Dessus.renderBlended(pair, terrain, p0, null, 512, null, true));
+  let differ = 0;
+  for (let k = 0; k < full.length; k++) if (full[k] !== quick[k]) differ++;
+  await expect("aperçu rapide : écarts de teinte repris, même image", differ === 0, `${differ} octets différents`);
   // Photo affichée non retouchée hors de son véhicule (ellipse, puis contour à -40° : 2,2 m autour de la caméra), raccords
   // fondus compris ; dessous, les voisines
   const ring = [{ pano: pano0, pose: { ...p0, outline: new Array(128).fill(-40) } }, { pano: pano1, pose: { ...p1, outline: new Array(128).fill(-40) } }];
