@@ -41,6 +41,21 @@ const TOTAL = 5000, SPREAD = 40;  // objets voulus ; m : décalage de chaque cop
     w.mesures.openPhoto(photo);
     await until(() => w.mesures.psv?.getPictureMetadata?.()?.id === photo.id, 30000, "photo");
     const psv = w.mesures.psv;
+    // Visionneuse sans copie de l'image à chaque rafraîchissement (psv-options d'index.html) et sans essai de débit (src/init.js) ;
+    // la capture, qui relit l'image juste après l'avoir redessinée, garde la photo (pas un rectangle noir ou vide)
+    expect("visionneuse : preserveDrawingBuffer coupé", psv.renderer.renderer.getContext().getContextAttributes().preserveDrawingBuffer === false);
+    expect("visionneuse : débit réputé rapide (pas d'essai de débit)", w.sessionStorage.getItem("pnx-internet-fast") === "true");
+    const shotSpread = () => {  // écart entre la plus claire et la plus sombre des luminances du centre de la capture
+      const shot = w.mesures.thumbnail(), px = shot.getContext("2d").getImageData(shot.width / 4, shot.height / 4, shot.width / 2, shot.height / 2).data;
+      let lo = 255, hi = 0;
+      for (let i = 0; i < px.length; i += 4 * 97) {
+        const y = (px[i] + px[i + 1] + px[i + 2]) / 3;
+        lo = Math.min(lo, y); hi = Math.max(hi, y);
+      }
+      return hi - lo;
+    };
+    await until(() => shotSpread() > 40, 30000, "capture avec la photo");
+    expect("capture : la photo y est", shotSpread() > 40);
     // set_overlay seul (même texte que l'import, objets en WGS 84)
     const forApp = JSON.stringify(features.map(({ geometry }, id) => ({ id, geometry })));
     let t0 = performance.now();

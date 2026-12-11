@@ -62,8 +62,11 @@
       <p id="invite">Cliquez sur le filaire orange de la carte pour choisir une photo.</p>
       <!-- Cadastre sur la carte : croix discrète au centre de la vue, sur la ligne de cap (parcelle visée) -->
       <div id="croix-cadastre" hidden aria-hidden="true"></div>
+      <!-- psv-options : sans copie de l'image WebGL à chaque rafraîchissement (la bibliothèque la garde sur grand écran) ;
+           captures (src/fiche.js) et loupe (src/loupe.js) relisent l'image juste après l'avoir redessinée -->
       <pnx-photo-viewer id="visionneuse" endpoint="https://api.panoramax.xyz/api" widgets="false"
-                        url-parameters="false" keyboard-shortcuts="false" hidden></pnx-photo-viewer>
+                        url-parameters="false" keyboard-shortcuts="false"
+                        psv-options="{rendererParameters: {preserveDrawingBuffer: false}}" hidden></pnx-photo-viewer>
       <!-- Haut de la visionneuse, en grille (style.css, .haut-vue) : barre d'outils à gauche, message et avis au centre sous la barre, captures + version
            à droite ; aucun des éléments n'en recouvre un autre, quelle que soit la taille des étiquettes -->
       <div class="haut-vue">
