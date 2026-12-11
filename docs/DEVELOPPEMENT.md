@@ -62,6 +62,10 @@ jamais tous les Chrome par nom (celui de l'utilisateur serait tué).
 - Serveur de travail : `tools/serveur-local.sh start|stop|status|ouvrir` (sans cache, port 8765). Pour Claude Code,
   lancé et arrêté par les hooks de session de `.claude/settings.local.json` (personnel, non commité) ; pour
   Antigravity, par `.agents/hooks.json`.
+- Essai sur un téléphone du même Wi-Fi : `tools/serveur-local.sh reseau` (second serveur, sur l'adresse IPv4 privée de
+  la machine, port 8780), `reseau-stop` pour l'arrêter (arrêté aussi à la fin de la dernière session). En `http://` sur une
+  adresse du réseau, le navigateur coupe le cache des données géographiques, la géolocalisation et parfois le
+  presse-papiers ; pour tout avoir, pousser sur `dev`.
 - Essai de bout en bout à la main : `tools/serveur-essai.py 8766` (s'arrête quand la page écrit « FIN » ou
   « ERREUR »), puis
   `google-chrome --headless=new --user-data-dir=/tmp/... --no-first-run --remote-debugging-port=0 --window-size=1400,1000 http://127.0.0.1:8766/tests/<page>` ;
