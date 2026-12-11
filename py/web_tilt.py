@@ -4,8 +4,9 @@
 
 autotilt.estimate ne dit pas pourquoi il échoue : estimate refait son calcul et, s'il échoue,
 le refait sans les seuils de autotilt.fit (nombre de segments, incertitude, inclinaison
-maximale) pour savoir lequel a refusé. Calculé dans le Pyodide d'arrière-plan
-(web_host.run_task), qui a numpy.
+maximale) pour savoir lequel a refusé. Référence Python : en ligne, ce calcul est fait par le cœur Rust
+(rust/mesures-core, WebAssembly) dans un Web Worker (web_host.run_task, src/worker-calcul.js) ; ce fichier sert
+aux essais et aux outils (tools/cas-autotilt.py).
 """
 
 import math

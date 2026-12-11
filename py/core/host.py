@@ -14,7 +14,7 @@
   dont abort() l'abandonne sans appeler done (ici, sur place : rien, le calcul est déjà fait) ;
 - api_url : API Panoramax de l'instance choisie.
 
-Rempli par py/web_host.py : réseau du navigateur, décodage par canvas, calcul dans le worker.
+Rempli par py/web_host.py : réseau du navigateur, décodage par canvas, calcul dans un Web Worker (cœur Rust en WebAssembly).
 Les valeurs par défaut rendent le cœur utilisable sans hôte (tests) : pas de réseau, pas
 d'altitude NGF, calcul immédiat.
 """

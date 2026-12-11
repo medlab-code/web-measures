@@ -681,6 +681,22 @@ pub fn estimate_band(
     estimate_pairs(&pairs, azimuth)
 }
 
+/// `autotilt.estimate` de Python sur la bande déjà décodée : texte JSON du `dict` de `fit` (seuils standard), ou
+/// `null` si les verticales sont refusées.
+pub fn estimate_standard_json(
+    band: &[f32],
+    row0: usize,
+    height: usize,
+    width: usize,
+    azimuth: f64,
+) -> String {
+    if width == 0 || height == 0 || band.is_empty() || !band.len().is_multiple_of(width) {
+        return "null".to_string();
+    }
+    let pairs = segments(band, row0, height, width, azimuth);
+    fit(&pairs, &FitLimits::standard(azimuth)).map_or_else(|| "null".to_string(), |v| v.json_full())
+}
+
 /// Fin de [`estimate_band`] : de la liste de segments au résultat (seuils élargis puis tri des refus).
 pub fn estimate_pairs(pairs: &[Segment], azimuth: f64) -> Estimation {
     let limits = FitLimits {

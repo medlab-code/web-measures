@@ -21,7 +21,7 @@ Validé à Pouilly-en-Auxois (photos imajbox) : une inclinaison imposée de 1° 
 verticales, voir terrain_tilt pour l'estimation par le LiDAR HD).
 
 Calculs numpy seuls (sans OpenCV) ; la photo est décodée réduite et rognée à la
-bande utile (host.decode_band), en arrière-plan (host.run_task).
+bande utile (host.decode_band), en arrière-plan (host.run_task : en ligne, port Rust en WebAssembly).
 """
 
 import importlib.util

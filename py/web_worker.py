@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Cédric COCHART
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Calculs lourds de la page, dans un second Pyodide en arrière-plan (Web Worker, voir
-src/calcul.js) : la page reste fluide pendant l'analyse d'une photo HD.
+"""Référence Python des calculs lourds sur les photos HD (plus exécutée en ligne : seulement copiée dans Pyodide avec les autres sources) : depuis l'étape 2d du
+cœur Rust, src/worker-calcul.js les fait par le cœur Rust compilé en WebAssembly, sans Pyodide ni numpy ni Pillow.
+Ce fichier reste la référence des outils tools/cas-*.py (cas de comparaison pour rust/mesures-core/tests/).
 
 - call : fonction d'un module du cœur (inclinaison automatique : autotilt.estimate),
   demandée par web_host.run_task ;

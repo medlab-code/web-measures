@@ -94,7 +94,8 @@ async def _run(function, args, done):
 
 
 def run_task(function, args, done):
-    """function(*args) dans le Pyodide d'arrière-plan (fonction d'un module du cœur, arguments
+    """function(*args) en arrière-plan : src/calcul.js aiguille (module, nom) vers le cœur Rust compilé en WebAssembly,
+    dans un Web Worker (src/worker-calcul.js ; web_tilt.estimate et core.autotilt.estimate seulement ; arguments
     et résultat simples : nombres, textes, octets, listes, dicts), puis done(résultat ou None).
     Rend un Reply : abort() l'abandonne sans appeler done."""
     if _remote is None:

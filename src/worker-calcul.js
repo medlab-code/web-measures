@@ -1,61 +1,70 @@
 // SPDX-FileCopyrightText: 2026 Cédric COCHART
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Web Worker du second Pyodide (calculs lourds sur les photos HD : inclinaison automatique, capture
-// HD), avec numpy et Pillow. Worker de type module (seul accepté par Pyodide), lancé par src/calcul.js,
-// qui lui envoie dans « init » l'adresse de Pyodide, le dossier d'installation et les sources Python
-// qu'il a déjà téléchargées (un seul téléchargement pour la page et l'arrière-plan).
+// Web Worker des calculs lourds sur les photos HD (inclinaison automatique, capture HD), lancé par src/calcul.js
+// (un petit groupe de Workers). Le calcul est fait par le cœur Rust compilé en WebAssembly (src/wasm/, voir
+// docs/COEUR-RUST.md) : ni Pyodide, ni numpy, ni Pillow. Worker de type module, sans import map : le wasm est donc
+// importé en reprenant le « ?v=<commit> » de l'adresse du Worker (cache, voir tools/construire.sh), et rien en local.
+//
+// Messages reçus : { id, type: "call", module, name, args } (fonction distante de py/web_host.run_task, même
+// aiguillage que py/web_worker.call : réponse en texte JSON) et { id, type: "capture", args } (même arguments que
+// py/web_worker.capture : réponse en JPEG, Uint8Array vide si la photo est illisible). Réponses : { id, result } ou
+// { id, error } (avec fatal si l'instance WebAssembly n'est plus sûre : le Worker est alors remplacé) ; { id: 0, error }
+// si le wasm ne se charge pas.
 
-let ready = null;
+const version = new URL(import.meta.url).search;  // « ?v=<commit> » en ligne, vide en local
 
-self.onmessage = async (event) => {
-  const msg = event.data;
-  if (msg.type === "init") {
-    ready = (async () => {
-      const { loadPyodide } = await import(msg.pyodide + "pyodide.mjs");
-      const pyodide = await loadPyodide({ indexURL: msg.pyodide });
-      await pyodide.loadPackage(["numpy", "pillow"]);
-      for (const [path, source] of Object.entries(msg.sources)) {
-        const target = `${msg.root}/${path}`;
-        pyodide.FS.mkdirTree(target.slice(0, target.lastIndexOf("/")));
-        pyodide.FS.writeFile(target, source);
-      }
-      if (msg.profiles && msg.profilesFile) {
-        const baseRoot = msg.root.slice(0, msg.root.lastIndexOf("/"));
-        const profilesTarget = `${baseRoot}/${msg.profilesFile}`;
-        pyodide.FS.mkdirTree(profilesTarget.slice(0, profilesTarget.lastIndexOf("/")));
-        pyodide.FS.writeFile(profilesTarget, msg.profiles);
-      }
-      pyodide.runPython(`import sys\nsys.path.insert(0, "${msg.root}")`);
-      return { pyodide, worker: pyodide.pyimport("web_worker") };
-    })();
-    ready.catch((error) => self.postMessage({ id: 0, error: String(error) }));
-    return;
-  }
+const ready = (async () => {
+  const wasm = await import(`./wasm/mesures_wasm.js${version}`);
+  await wasm.default({ module_or_path: new URL(`./wasm/mesures_wasm_bg.wasm${version}`, import.meta.url) });
+  chauffer(wasm);
+  return wasm;
+})();
+
+/** Inclinaison sur une petite bande factice (60 lignes, ≈ 55 ms) dès le démarrage : Chrome exécute d'abord le
+ * WebAssembly par son compilateur de base, et n'utilise le code optimisé qu'aux appels suivants d'une fonction ; sans
+ * cela, la première photo prend 1,4 s au lieu de 0,6 s (mesure du 11/12/2026, docs/COEUR-RUST.md, 2d). */
+function chauffer(wasm) {
+  const largeur = 6144, lignes = 60;
+  const bande = new Float32Array(lignes * largeur);
+  for (let i = 0; i < bande.length; i++) bande[i] = (i % largeur) % 97 < 3 ? 200 : 90 + ((i * 7919) % 7);
+  wasm.estimate_band(bande, 768, largeur / 2, largeur, 0);
+}
+ready.catch((error) => self.postMessage({ id: 0, error: String(error) }));
+
+const CAPTURE_WIDTH = 1920;
+const CAPTURE_HEIGHT = 1080;
+
+function bytes(value) {
+  return value instanceof Uint8Array ? value : new Uint8Array(value);
+}
+
+/** Fonction distante demandée par py/web_host.run_task : texte JSON (même résultat que py/web_worker.call). */
+function call(wasm, module, name, args) {
+  if (module === "web_tilt" && name === "estimate") return wasm.web_tilt_estimate(bytes(args[0]), Number(args[1]));
+  if (module === "core.autotilt" && name === "estimate") return wasm.autotilt_estimate(bytes(args[0]), Number(args[1]));
+  throw new Error(`fonction distante inconnue : ${module}.${name}`);
+}
+
+/** Capture HD (même arguments que py/web_worker.capture) : JPEG, vide si la photo est illisible. */
+async function capture(wasm, [data, azimuth, is360, heading, pitch, vfov, photoHfov, up]) {
+  const rgba = wasm.capture(bytes(data), azimuth, Boolean(is360), heading, pitch, vfov, photoHfov ?? undefined,
+    up ? Array.from(up) : undefined);
+  if (!rgba) return new Uint8Array(0);
+  const canvas = new OffscreenCanvas(CAPTURE_WIDTH, CAPTURE_HEIGHT);
+  canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength),
+    CAPTURE_WIDTH, CAPTURE_HEIGHT), 0, 0);
+  const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+self.onmessage = async ({ data: msg }) => {
   try {
-    const { pyodide, worker } = await ready;
-    let result;
-    if (msg.type === "call") {
-      // Arguments convertis pour Python seulement ici (la capture prend les siens tels quels),
-      // et libérés même si l'appel échoue : ils contiennent la photo
-      const args = pyodide.toPy(msg.args);
-      try {
-        result = worker.call(msg.module, msg.name, args);
-      } finally {
-        args.destroy();
-      }
-    } else {
-      const raw = worker.capture(...msg.args);
-      try {
-        result = raw?.toJs ? raw.toJs({ create_proxies: false }) : raw;
-      } finally {
-        raw?.destroy?.();
-      }
-    }
-    const transfer = result instanceof Uint8Array && result.byteOffset === 0 && result.byteLength === result.buffer.byteLength
-      ? [result.buffer] : [];
+    const wasm = await ready;
+    const result = msg.type === "call" ? call(wasm, msg.module, msg.name, msg.args) : await capture(wasm, msg.args);
+    const transfer = result instanceof Uint8Array && result.byteLength ? [result.buffer] : [];
     self.postMessage({ id: msg.id, result }, transfer);
   } catch (error) {
-    self.postMessage({ id: msg.id, error: String(error) });
+    self.postMessage({ id: msg.id, error: String(error), fatal: error instanceof WebAssembly.RuntimeError });
   }
 };

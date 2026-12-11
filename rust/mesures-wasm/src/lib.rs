@@ -88,3 +88,29 @@ pub fn capture(
     };
     mesures_core::capture::capture(data, azimuth, is360, heading, pitch, vfov, photo_hfov, up)
 }
+
+/// `web_tilt.estimate` de Python (fonction distante de `py/web_host.py`) : décodage de la photo HD puis inclinaison
+/// automatique, texte JSON (`{"reason":"photo HD illisible"}` si la photo est illisible).
+#[wasm_bindgen]
+pub fn web_tilt_estimate(data: &[u8], azimuth: f64) -> String {
+    use mesures_core::autotilt::{ELEV_MAX, ELEV_MIN, WIDTH};
+    match mesures_core::decode::decode_band(data, WIDTH, ELEV_MIN, ELEV_MAX) {
+        Some((band, row0, h, w)) => {
+            mesures_core::autotilt::estimate_band(&band, row0, h, w, azimuth).to_json()
+        }
+        None => "{\"reason\":\"photo HD illisible\"}".to_string(),
+    }
+}
+
+/// `core.autotilt.estimate` de Python (fonction distante de `py/web_host.py`) : décodage puis `fit` aux seuils
+/// standard, texte JSON du résultat (`null` si la photo est illisible ou les verticales refusées).
+#[wasm_bindgen]
+pub fn autotilt_estimate(data: &[u8], azimuth: f64) -> String {
+    use mesures_core::autotilt::{ELEV_MAX, ELEV_MIN, WIDTH};
+    match mesures_core::decode::decode_band(data, WIDTH, ELEV_MIN, ELEV_MAX) {
+        Some((band, row0, h, w)) => {
+            mesures_core::autotilt::estimate_standard_json(&band, row0, h, w, azimuth)
+        }
+        None => "null".to_string(),
+    }
+}

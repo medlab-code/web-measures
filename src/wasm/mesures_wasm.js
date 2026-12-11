@@ -59,6 +59,29 @@ export class Bande {
 if (Symbol.dispose) Bande.prototype[Symbol.dispose] = Bande.prototype.free;
 
 /**
+ * `core.autotilt.estimate` de Python (fonction distante de `py/web_host.py`) : décodage puis `fit` aux seuils
+ * standard, texte JSON du résultat (`null` si la photo est illisible ou les verticales refusées).
+ * @param {Uint8Array | number[]} data
+ * @param {number} azimuth
+ * @returns {string}
+ */
+export function autotilt_estimate(data, azimuth) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const val2 = +azimuth;
+        const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.autotilt_estimate(ptr0, len0, val2);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * Capture HD de la vue (voir `mesures_core::capture`) : pixels RGBA 1920 × 1080 prêts pour `ImageData` (`undefined`
  * si la photo est illisible). `up` : verticale vraie (3 nombres) ou absente ; `photo_hfov` : champ de la photo
  * classique ou absent.
@@ -159,6 +182,29 @@ export function version() {
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
+ * `web_tilt.estimate` de Python (fonction distante de `py/web_host.py`) : décodage de la photo HD puis inclinaison
+ * automatique, texte JSON (`{"reason":"photo HD illisible"}` si la photo est illisible).
+ * @param {Uint8Array | number[]} data
+ * @param {number} azimuth
+ * @returns {string}
+ */
+export function web_tilt_estimate(data, azimuth) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const val2 = +azimuth;
+        const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.web_tilt_estimate(ptr0, len0, val2);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
 function __wbg_get_imports() {

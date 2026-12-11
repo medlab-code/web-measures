@@ -40,7 +40,7 @@ fi
 (cd rust && cargo build --release --target wasm32-unknown-unknown -p mesures-wasm)
 wasm-bindgen --target web --out-dir src/wasm --no-typescript \
   rust/target/wasm32-unknown-unknown/release/mesures_wasm.wasm
-wasm-opt -O3 src/wasm/mesures_wasm_bg.wasm -o src/wasm/mesures_wasm_bg.wasm
+wasm-opt -O3 --enable-simd src/wasm/mesures_wasm_bg.wasm -o src/wasm/mesures_wasm_bg.wasm
 
 # En-tête SPDX en tête du JavaScript généré
 {

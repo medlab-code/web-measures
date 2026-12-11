@@ -7,7 +7,7 @@
 //! Commande : `cargo test --release -p mesures-core --test autotilt_reference -- --nocapture`
 //! (le mode debug est trop lent sur les bandes de 6144 colonnes).
 
-use mesures_core::autotilt::{estimate_band, segments};
+use mesures_core::autotilt::{estimate_band, estimate_standard_json, segments};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -143,6 +143,19 @@ fn verifier_cas(nom: &str, json: &Value, octets: &[u8]) -> Vec<String> {
         }
     } else {
         comparer_dict("résultat", py, &rs, &mut ecarts);
+    }
+
+    // (3) `autotilt.estimate` (seuils standard) : le même dict qu'un succès de `web_tilt.estimate`, sinon `null`
+    let std: Value = serde_json::from_str(&estimate_standard_json(
+        &bande, row0, height, width, azimuth,
+    ))
+    .expect("estimate_standard_json invalide");
+    if py.get("reason").is_some() {
+        if !std.is_null() {
+            ecarts.push(format!("autotilt.estimate : null attendu, Rust {std}"));
+        }
+    } else {
+        comparer_dict("autotilt.estimate", py, &std, &mut ecarts);
     }
     ecarts
 }

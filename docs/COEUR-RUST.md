@@ -219,8 +219,17 @@ Sous-étapes (11/12/2026) :
   `rust/mesures-core/tests/capture_reference.rs` : à source égale, identique à Python bit à bit (égalité exigée) ; de
   bout en bout, écart moyen 0,6 à 1,6 niveau (décodeur, voir 2a ; borne 2,5). Natif : 0,31 s (décodage 0,20, rendu 0,11)
   contre 0,44 s en Python (Pillow 0,14, numpy 0,26).
-- **2d. Worker sans Pyodide** — à faire. Pool de Workers Rust pour l'inclinaison (photo et voisines en parallèle) et la
-  capture ; `web_host.run_task` et la capture branchés dessus ; Pyodide, numpy et Pillow retirés du Worker.
+- **2d. Worker sans Pyodide** — fait (11/12/2026), à vérifier par l'auteur : `src/worker-calcul.js` appelle le wasm
+  (`web_tilt.estimate`, `core.autotilt.estimate`, capture JPEG par `OffscreenCanvas.convertToBlob`) ; `src/calcul.js`
+  tient un groupe de `clamp(hardwareConcurrency / 2, 1, 4)` Workers (2 sur un i3), le premier lancé au chargement sans
+  attendre Pyodide, chacun arrêté après 30 s d'inactivité (la mémoire d'un wasm ne se rend pas). Le côté Python de la
+  page ne change pas (`web_host.run_task`). Deux réglages, mesurés sous Node (même moteur que Chrome) sur une photo HD :
+  SIMD 128 bits (`rust/.cargo/config.toml`, `wasm-opt --enable-simd`), inclinaison décodage compris de 1,17 à 0,53 s, à
+  1e-4° près de la compilation sans SIMD (les essais natifs restent au bit près) ; chauffe du Worker au démarrage
+  (inclinaison d'une bande factice de 60 lignes, ≈ 50 ms), car Chrome n'utilise le code optimisé qu'aux appels suivants
+  d'une fonction : premier appel de 1,4 à 0,67 s. Pyodide faisait 1,3 s (2 s au premier appel), les photos l'une après
+  l'autre. Page `tests/essai-capture.html` : capture 1920 × 1080 à 1,7 à 2,7 niveaux en moyenne de Python, photo
+  illisible, inclinaison par le Worker.
 - **2e. Mesure et vérification** — à faire. `mesure-dessus` (normale et bridée), puis vérification par l'auteur.
 
 ### 3. Hors portage : hauteur de caméra par parallaxe dans un Worker — fait (4a57805, sur `dev`)
