@@ -13,7 +13,7 @@ Rust, compilé en WebAssembly pour le site et utilisable plus tard en natif (app
 L'interface ne change pas : le JavaScript appelle les mêmes fonctions (`app.results`, `app.birdeye_pose`,
 `capture`…), les mesures donnent les mêmes résultats.
 
-## Gains attendus (à mesurer à l'étape 1 avant d'aller plus loin)
+## Gains attendus (estimation de départ ; mesures à l'étape 1)
 
 - **Démarrage** : Pyodide, numpy et Pillow représentent plusieurs mégaoctets téléchargés et environ 1,3 s de
   processeur pour la compilation au chargement. Un module WebAssembly du cœur ferait quelques centaines de kilooctets
@@ -78,64 +78,145 @@ carte, la visionneuse et les temps réseau (photos, tuiles, services).
 - `LICENCES-TIERCES.md` : licences des crates utilisées (MIT ou Apache, compatibles avec la GPL).
 - Documentation : `docs/DEVELOPPEMENT.md` (outils), règles adaptées dans `AGENTS.md`.
 
-### 1. Mesure de référence — à faire (1 à 2 jours)
+### 1. Mesure de référence — fait (11/12/2026)
 
-Profil de performance Chrome et minuterie dans le Worker, sur la machine de l'auteur, pour :
+Mesures faites le 11/12/2026 par `tools/essais.sh mesure-coeur` (page `tests/mesure-coeur.html`), dans Chrome 159 sans
+fenêtre, sur AMD Ryzen 7 7735HS (16 fils logiques), cache de Chrome chaud (sauf la ligne de téléchargement à froid),
+temps passé dans Python seulement (réseau des photos et des services exclu). Médianes de 3 répétitions quand le calcul
+peut être relancé.
 
 | Mesure | Python (Pyodide) | Rust (WebAssembly) |
 |---|---|---|
-| Démarrage du calcul (téléchargement et compilation) | à mesurer | — |
-| Inclinaison automatique d'une photo (`autotilt`) | à mesurer | — |
-| Capture (`capture`) | à mesurer | — |
-| Pose de la vue du dessus (`birdeye_pose`, `birdeye_neighbours`) | à mesurer | — |
-| Chutes et ponts d'un passage | à mesurer | — |
-| Résultats et export (`results`, `export_geojson`) | à mesurer | — |
+| Démarrage du calcul (téléchargement et compilation) | page : `loadPyodide` 1,4 s, sources 22 ms, `web_host` 70 ms, `web_app` 220 ms, géoïde 190 à 230 ms, `App` < 1 ms, soit environ 2 s ; application prête (carte comprise) 2,5 s. Worker (second Pyodide, numpy et Pillow) : 1,5 s. Téléchargement à froid de 16 Mo (Pyodide, numpy, Pillow) : 0,3 à 0,4 s ici, très variable selon le réseau | — |
+| Inclinaison automatique d'une photo (`autotilt`) | 1,3 s dans le Worker (aller-retour, photo HD de 8,6 Mo), 1,32 s dans la page ; le premier appel 1,5 à 2 s. numpy ≥ 64 % (`einsum` 0,65 s sur 1,57 s profilés) | — |
+| Capture (`capture`) | 0,73 à 0,79 s (Worker, aller-retour 0,79 s) ; décodage Pillow 0,24 s, `_bilinear` 0,33 s ; numpy 3 %, Pillow 2 % (le reste en code Python et natif) | — |
+| Pose de la vue du dessus (`birdeye_pose`, `birdeye_neighbours`) | `birdeye_pose` 0,11 ms, avec deux voisines 0,27 ms ; `birdeye_neighbours` 0,12 ms (sans lancer l'inclinaison, comptée plus haut) | — |
+| Chutes et ponts d'un passage | ouverture d'un pont : 140 ms de Python profilé (environ 70 ms sans profil), dont `web_ponts.py` 6 ms ; bords de route (bouton « Profils ») : 290 ms profilés (environ 150 ms), dont `web_chutes.py` 36 ms, `roads.py` 30 ms, triangulation 34 ms | — |
+| Résultats et export (`results`, `export_geojson`) | `results` 0,07 ms (20 mesures), `export_geojson` 0,19 ms, `releve_json` 0,01 ms | — |
 
-Si aucun calcul ne se fait sentir à l'usage et que seul le démarrage compte, s'arrêter là et en rediscuter : le
-retrait complet de Pyodide (étape 6) est alors le seul gain, et le plus long à obtenir.
+Constats :
 
-### 2. Module pilote : géométrie et triangulation — à faire (3 à 5 jours)
+- Les calculs qui pèsent sont l'inclinaison automatique (1,3 s, dont les deux tiers dans `numpy.einsum` et `argmax`) et la
+  capture HD (0,75 s, Pillow et boucle bilinéaire), tous deux déjà hors du fil de la page (Worker) ; viennent ensuite
+  les bords de route (0,15 à 0,3 s, sur le fil de la page, une tâche longue de 84 ms mesurée).
+- Le démarrage (environ 2 s pour la page, 1,5 s pour le Worker, plus le téléchargement) est le deuxième poste : il ne
+  disparaît qu'avec le retrait de Pyodide (étape 6).
+- Pose de la vue du dessus, ponts, résultats et exports : négligeables (moins d'une milliseconde, ou quelques dizaines
+  de ms sur le fil de la page) ; le portage n'y gagne rien de perceptible.
+- Limites : `cProfile` ralentit environ 2 fois (parts relatives seulement) et ne voit pas les opérateurs numpy
+  (`a + b`), d'où des parts de numpy en borne basse ; chutes et ponts mesurés sur deux photos seulement (un pont, une
+  route) ; résultats mesurés avec 20 longueurs sur la carte, sans hauteur ni relevé.
 
-`py/core/geometry.py` (103 lignes) et `py/core/triangulation.py` (434 lignes) : calcul pur, sans état, couverts par
-`tests/coeur/test_geometry.py` et `test_triangulation.py`. Sert à valider toute la chaîne : génération des cas de
-référence, `cargo test`, compilation, chargement du `.wasm` dans `src/worker-calcul.js`, appel depuis Python
-pendant la transition, déploiement sur le site dev. Mesure du gain réel sur la triangulation.
+Décision (11/12/2026, premier point d'arrêt), d'après les deux tableaux et l'usage réel (vue du dessus et mesure en
+largeur, sur des portables Core i3 de trois ans) : porter **l'inclinaison automatique et la capture** (étape 2), seul gain
+perceptible ; ne pas porter les raccords, le masquage, la mesure en largeur ni le reste de l'application (étapes 4 à 6
+en attente).
 
-### 3. Noyaux numériques — à faire (1 à 2 semaines)
+#### Vue du dessus (11/12/2026)
 
-`autotilt.py` (435 lignes, numpy), `capture.py` (207, numpy), `relief.py`, `ground.py`, `filters.py`, `geoid.py`,
-décodage des bandes d'altitude (`decode_band` de `py/web_worker.py`). numpy remplacé par des boucles simples ou la
-crate `ndarray` selon le cas ; Pillow retiré (images décodées par le navigateur). Point d'arrêt : si le gain sur
-l'inclinaison automatique et la capture est faible, garder la suite en Python.
+Scène : une photo routière et ses deux voisines, vue du dessus ouverte, « Véhicule masqué » coché, dans l'application
+complète. Page `tests/mesure-dessus.html` (`tools/essais.sh mesure-dessus`) : trois ouvertures à froid (réglages appris,
+tangages et base de l'application vidés), médiane ; une quatrième « chaude ». Cache de Chrome chaud : réseau des photos et
+des tuiles de 0,1 à 0,4 s au total, compté à part. Profil par fonction : `tools/profil-mesure.py` (CDP `Profiler` sur le fil
+de la page et les Workers, 200 µs, sans les déformer beaucoup). « Normale » : AMD Ryzen 7 7735HS, 16 fils. « Bridée »
+(approximation d'un portable Core i3 à 2 cœurs et 4 fils, `--bride`) : Chrome limité aux processeurs logiques 0-3 par
+`taskset` (2 cœurs physiques et leurs 2 fils chacun, 4 fils visibles) et ralentissement CDP `Emulation.setCPUThrottlingRate`
+de 2 sur la page ; **les Workers échappent au ralentissement** (CDP : « pris en charge pour les pages seulement »), donc
+Workers (vue du dessus, Python) ne subissent que la limite à 4 fils, et le fil de la page est ralenti au double en plus.
 
-### 4. Mesures et calage — à faire (1 à 2 semaines)
+| Mesure | Normale | Bridée | Nature du calcul |
+|---|---|---|---|
+| Ouverture jusqu'à l'image finale (raccords et masquage faits), à froid | 6,6 s (7,4 ; 6,5 ; 6,7) | 10 à 11,2 s (11,5 ; 10,0 ; 9,9, puis 11,2 ; 10,4 ; 11,5 sur une 2e passe) | dont Python (inclinaison) ≈ 5 s ; chaude : 3,3 s, bridée 7 à 8,6 s |
+| Première image affichée | 0,24 s | 0,7 à 0,8 s (2,6 s la première fois) | WebGL, décodage |
+| Inclinaison automatique des photos (Worker Python), 3 appels à froid : la photo, puis chaque voisine, l'un après l'autre | 2,2 s puis 1,4 s et 1,4 s, soit 5,1 s cumulées | 2,7 s puis 1,8 s et 1,8 s, soit 6,2 à 6,6 s | Python (numpy `einsum`) ; **bloque le masquage** (les voisines attendent leur inclinaison), pas le fil de la page |
+| Raccords, `alignJoin` ×2 en parallèle (un Worker par voisine) | 277 ms par appel, 546 ms cumulés, mur 344 ms ; `setMain` ×2 44 ms ; `lineOrBend` ×2 34 ms | 430 ms par appel, 830 ms cumulés, mur 555 ms ; `setMain` 72 ms ; `lineOrBend` 50 ms | JavaScript pur (`dessus-cv.js`) |
+| Répartition dans les Workers (temps cumulé de l'ouverture) | `fft2` + `fftWithPlan` 435 ms (80 %), `boxBlur` 93 ms, `prepareRasterSums` 66 ms, `highPass` 116 ms, `blockShifts` propre 50 ms | `fft2` + `fftWithPlan` 570 ms, `boxBlur` 130 ms, `prepareRasterSums` 80 ms, `highPass` 163 ms | JavaScript pur, SIMD possible |
+| Pool de Workers | 2 Workers utilisés sur 4 permis (2 voisines) ; en chaud 4 (voisines à deux pas pour le tangage) | idem (4 fils visibles) | |
+| Masquage : WebGL (`readPixels` + `finish`) | 136 ms en 36 appels (fil de la page) ; `drawImage`, `texImage2D` (photos en texture) 0,5 à 0,6 s en plus | 148 ms ; `drawImage` + `texImage2D` 1,2 à 1,3 s | WebGL et natif Chrome, pas de gain |
+| Masquage : JavaScript sur le fil de la page | hauteur de caméra par parallaxe (`estimateHeight`) 0,67 s dont `parallax` 0,29 s, `readGrain` 0,33 s, `boxBlur` 0,19 s, `fft2` 0,2 s, `scoreAt` 56 ms ; `renderBlended` 0,26 s | `estimateHeight` 1,36 s dont `parallax` 0,61 s, `boxBlur` 0,44 s ; `renderBlended` 0,36 s | JavaScript pur (candidat), hors Worker |
+| Fil de la page : temps actif d'une ouverture | 2,4 s, dont `dessus-cv.js` 0,47 s, décodage et GL natifs 0,7 s | 4,8 s, dont `dessus-cv.js` 1,05 s, natifs 1,4 s | |
+| Fil de la page : tâches longues (> 50 ms) | 5 tâches, 1,5 s, la plus longue 0,67 s | 7 tâches, 3,3 s, la plus longue 1,4 s | gêne l'interface |
+| Autres fonctions de `dessus-cv.js` au-delà de 20 ms | `linesPitch` 2 appels, 169 ms (à chaud seulement ; 112 puis 58 ms) ; `roadHeading` et `lineField` < 35 ms | `linesPitch` non mesuré à froid | JavaScript pur |
+| Mesure en largeur : `nose_line` | 3,1 à 3,2 ms par appel (que le relief soit lu ou non), soit ≈ 320 appels/s au plus ; réponse de 15 Ko | 7,4 à 8,1 ms, ≈ 125 à 135 appels/s | Python, sur le fil de la page |
+| Validation d'une largeur (`add_nose_width`) | ≈ 0,1 à 0,3 ms | 0,3 ms | Python, négligeable |
+| Démarrage : `loadPyodide` de la page | 1,4 s ; `web_app` 220 ms, géoïde 190 à 230 ms ; application prête (carte comprise) 2,5 s | `loadPyodide` 3,7 s ; `web_host` 0,19 s, `web_app` 0,62 s, géoïde 0,42 s ; application prête 6,8 s | Pyodide (disparaît à l'étape 6) |
+| Démarrage : Worker Pyodide (numpy et Pillow) jusqu'au premier appel | 1,5 s | 1,95 s | Pyodide |
+| Inclinaison automatique d'une photo HD, Worker (aller-retour) | 1,3 s (2 s le premier) | 1,47 s (2,2 s le premier) ; dans la page, ralentie 2 fois : 2,9 s | Python et numpy |
+| Capture HD, Worker (aller-retour) | 0,79 s | 0,88 s ; dans la page 1,58 s | Python, Pillow |
 
-`measures.py` (673), `calibration.py` (837), `precision.py` (403), `roads.py` (304), `tools.py` (324),
-`metadata.py` (133), `host.py`. Lecture de `donnees/profils-campagnes.json` (serde).
+Constats :
 
-### 5. Session et application — à faire (3 à 5 semaines)
+- À froid, la vue du dessus avec véhicule masqué met 6,6 s (normale) à 10 s ou plus (bridée) ; la première image arrive en
+  0,24 s (0,7 s bridée). Les trois quarts du temps normal, 5 s sur 6,6, sont l'inclinaison automatique en Python (une
+  photo après l'autre dans l'unique Worker Python, 1,4 à 2,2 s chacune) : le masquage des voisines l'attend. C'est le
+  gain le plus fort du portage (Python vers Rust, numpy `einsum` en tête), plus que n'importe quel noyau JavaScript.
+- Le recalage des raccords (`alignJoin`) est en JavaScript pur, déjà en parallèle (un Worker par voisine) : 0,55 s cumulée,
+  0,34 s de mur en normale, 0,83 s et 0,55 s en bridée. 80 % tiennent dans `fft2` et `fftWithPlan` : bon candidat
+  WebAssembly SIMD (gain typique 1,5 à 3 fois), soit 0,1 à 0,2 s de mur gagnés ; sur le fil de la page, `estimateHeight`
+  (0,67 s normale, 1,4 s bridée, `parallax`, `boxBlur`, `fft2`) n'est pas dans un Worker et gêne l'interface (tâches
+  longues de 0,67 s, 1,4 s bridée) : le déplacer dans le pool compte autant que le porter.
+- WebGL et natif de Chrome : `readPixels` et `finish` pèsent 0,14 s, `drawImage` et `texImage2D` (photos en texture) 0,5 à
+  0,7 s en normale, 1,2 à 1,4 s en bridée, sur le fil de la page : pas de gain à attendre du portage.
+- Mesure en largeur : `nose_line` coûte 3 ms (7 à 8 ms bridée) par appel sur le fil de la page, soit 125 à 320 appels par
+  seconde : suffisant pour suivre le curseur, rien de perceptible à gagner.
+- Limites : une seule photo routière (deux voisines à froid) ; la passe bridée n'est qu'une approximation (le ralentissement
+  CDP ne touche pas les Workers, les 4 fils sont ceux d'un Ryzen, plus rapides que ceux d'un i3 : un vrai i3 serait
+  plus lent encore, le mur des Workers aussi) ; la première ouverture à froid inclut le démarrage des Workers ; les
+  profils par fonction (CDP) ralentissent peu mais comptent le temps natif de Chrome dans « (program) » ; réseau (cache
+  chaud) non représentatif d'un premier passage.
 
-La plus grosse part, avec l'état de l'application : `session.py` (1 696), `web_app.py` (1 575), `web_chutes.py`
-(1 529), `web_pose.py` (852), `web_ponts.py` (538), `web_largeur.py` (349), `web_profils.py`, `web_tilt.py`,
-`web_host.py`. Les méthodes `app.*` appelées par `src/*.js` deviennent des exports `wasm-bindgen` d'un objet
-`App` ; le JavaScript les appelle directement, sans passer par Python. Les essais de bout en bout (`Parcours` de
-`tests/aide_calculs.py`) sont portés en Rust ou rejoués par les pages d'essai du navigateur.
+### 2. Inclinaison et capture en Rust, Worker sans Pyodide — à faire (≈ 1 à 2 jours, plus les vérifications de l'auteur)
 
-### 6. Retrait de Pyodide — à faire (≈ 1 semaine)
+Le Worker de calcul (`src/worker-calcul.js`) ne fait que deux choses : l'inclinaison automatique
+(`web_tilt.estimate`, appelée par `web_host.run_task` depuis `py/web_pose.py`) et la capture (`capture` de
+`py/web_worker.py`). Les deux passent en Rust, et le Worker ne charge plus Pyodide, numpy ni Pillow.
 
-`src/worker-calcul.js` ne charge plus que le `.wasm` ; `PY_FILES`, `py/` et les essais Python retirés (ou gardés
-dans un dossier de référence, à décider) ; `src/calcul.js`, `docs/calculs/` (noms de fonctions Python cités) et
-`AGENTS.md` mis à jour. Essais complets (`tools/essais.sh complet`) avant la fusion dans `dev`.
+- **Cœur** : `py/core/autotilt.py` (435 lignes, numpy, `einsum` en tête) et `py/core/capture.py` (207 lignes,
+  interpolation bilinéaire) dans `mesures-core`, avec SIMD (`+simd128`) pour les boucles chaudes.
+- **Images** : décodées par le navigateur dans le Worker (`createImageBitmap`, `OffscreenCanvas`), le cœur reçoit les
+  pixels bruts (Pillow retiré).
+- **Parallélisme** : les inclinaisons de la photo et de ses voisines, aujourd'hui l'une après l'autre dans l'unique
+  Worker Python, tournent en parallèle dans un petit pool de Workers Rust (2 sur un i3, 4 au plus), un Worker coûtant
+  quelques dizaines de ms à démarrer au lieu de 1,5 s.
+- **Équivalence** : cas de référence générés par le Python actuel sur des photos réelles (photo routière de la mesure, et
+  quelques photos de la campagne dont l'inclinaison est connue), rejoués par `cargo test` ; tolérance écrite (par exemple
+  0,01° sur le tangage et le roulis). `tests/coeur/test_autotilt.py` et `test_capture.py` restent la référence.
+- **Interface** : `web_host.run_task` et la capture gardent leurs signatures côté Python de la page ; seul le Worker
+  change. `PY_FILES` du Worker retiré, `py/core/autotilt.py` et `capture.py` gardés tant que la page en a besoin
+  (à vérifier : sinon retirés).
+- **Mesure du gain** : `tools/essais.sh mesure-dessus` et `tools/profil-mesure.py --bride`, avant et après.
+- Attendu (estimation, à mesurer) : ouverture à froid de la vue du dessus de 6,6 s à ≈ 2 s ; sur un i3, de plus de 10 s
+  à ≈ 3 à 4 s ; démarrage du Worker de 1,5 s à quelques dizaines de ms ; numpy et Pillow plus téléchargés.
 
-### 7. Suite possible — à décider
+Point d'arrêt : vérification par l'auteur sur des photos réelles et sur un portable i3, puis fusion dans `dev`.
+
+### 3. Hors portage : hauteur de caméra par parallaxe dans un Worker — à faire (≈ 2 h, sur `dev`)
+
+`estimateHeight` (`src/dessus.js`, JavaScript) tourne sur le fil de la page : 0,67 s, 1,4 s bridée, en une tâche
+longue qui fige l'interface. Le déplacer dans le pool de `src/worker-dessus.js`, comme les raccords. Sans Rust,
+indépendant de la branche.
+
+### 4. Raccords en Rust SIMD — écarté (11/12/2026)
+
+`alignJoin` (FFT surtout) est déjà en parallèle : 0,34 s de mur, 0,55 s bridée ; un portage SIMD n'y gagnerait que 0,1
+à 0,2 s. À rouvrir seulement si les voisines se multiplient (plus de deux) ou si un vrai i3 montre un mur bien plus long.
+
+### 5. Reste de l'application et retrait de Pyodide de la page — en attente
+
+Mesures, calage, session, chutes, ponts, largeur (`py/core/measures.py`, `calibration.py`, `session.py`,
+`py/web_*.py`…) : de moins d'1 ms à 0,15 s par calcul, rien de perceptible à gagner ; seul le démarrage de la page
+(≈ 2 s, ≈ 3,7 s bridée pour `loadPyodide`) disparaîtrait, pour un portage de l'ordre de 1 à 2 semaines. À rouvrir si
+ce démarrage devient gênant. Les étapes détaillées de la première version (pilote géométrie et triangulation, mesures et
+calage, session et application, retrait de Pyodide) restent la base de ce travail le cas échéant.
+
+### 6. Suite possible — à décider
 
 - Cœur natif pour une application de bureau (Tauri, ou Qt par cxx-qt).
-- Calculs en parallèle dans plusieurs Workers (inclinaison des voisines, vue du dessus) si le profil le justifie.
 
-## Durée totale
+## Durée
 
-Environ 2 à 3 mois de travail pour le retrait complet de Pyodide ; environ 3 semaines pour les étapes 0 à 3, qui
-donnent déjà la mesure du gain sur les calculs les plus lourds.
+Les étapes 0 et 1, prévues en 2 à 3 jours, ont pris environ 2 h (estimation faite en jours de développeur humain).
+Étape 2 : ≈ 1 à 2 jours, plus les vérifications de l'auteur ; étape 3 : ≈ 2 h.
 
 ## Risques
 
@@ -144,6 +225,5 @@ donnent déjà la mesure du gain sur les calculs les plus lourds.
 - **Écarts numériques** (ordre des opérations, fonctions de numpy) : tolérances écrites et justifiées dans les cas
   de référence, jamais élargies pour faire passer un essai sans en comprendre la cause.
 - **Branche longue** : `dev` continue d'avancer ; fusionner `dev` dans `coeur-rust` à chaque étape, et fusionner
-  `coeur-rust` dans `dev` dès qu'une étape est complète et vérifiée (étapes 2, 3, 4…), plutôt qu'en une fois à la
-  fin.
+  `coeur-rust` dans `dev` dès que l'étape 2 est complète et vérifiée.
 - **Taille du `.wasm`** : à surveiller à chaque étape (`wasm-opt -O3`, pas de crate lourde sans besoin).

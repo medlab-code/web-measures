@@ -1,0 +1,287 @@
+<!doctype html><meta charset="utf-8"><title>Mesure de référence du cœur Python</title>
+<!-- SPDX-FileCopyrightText: 2026 Cédric COCHART -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Étape 1 de docs/COEUR-RUST.md : temps passé dans Python (Pyodide) par les calculs qu'un portage en Rust pourrait
+     accélérer. Des chiffres, pas de contrôle de vitesse. Lancer : tools/essais.sh mesure-coeur (bilan : « contrôles »).
+     1. Pyodide de la page, monté ici comme le fait src/calcul.js (startCalcul) : téléchargement, initialisation, sources,
+        modules, création de l'application ; puis numpy et Pillow ajoutés (ce que le Worker charge en plus) ;
+        inclinaison automatique (web_tilt.estimate) et capture (web_worker.capture) chronométrées dans Python
+        (time.perf_counter), avec un profil cProfile pour la part de numpy et de Pillow (borne basse : les opérateurs
+        de numpy, a + b, ne passent pas par un appel visible du profil).
+     2. Worker de src/worker-calcul.js (celui de la page, sans le modifier) : démarrage jusqu'au premier appel répondu,
+        puis estimate et capture, aller-retour compris (copie de la photo, conversion des arguments).
+     3. Application complète dans un iframe : ouverture d'une photo (pont : chute et ponts), profil cProfile glissé dans le
+        Pyodide de l'application par ses objets (aucun fichier de production modifié) ; pose de la vue du dessus,
+        résultats et exports chronométrés depuis la page (aller-retour JS compris). -->
+<script>try { localStorage.clear(); indexedDB.deleteDatabase("web-measures"); } catch {}</script>
+<pre id="log"></pre>
+<table id="tableau" border="1" cellpadding="4"></table>
+<script src="commun.js"></script>
+<script>
+const { log, sleep, until, ready, expect, fail, fin } = Essai;
+const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/";
+const ROOT = "/home/pyodide/web";
+// Pont de l'essai des ponts (canal de Bourgogne) : photo 360° avec nuage LiDAR, chute et ponts calculés à l'ouverture
+const PHOTO = "2eed13c0-cb03-437f-9752-2f3b6b0d0478";
+const REPETITIONS = 3;
+const lignes = [];  // [mesure, valeur, détail]
+const ms = (x) => (x < 10 ? x.toFixed(2).replace(".", ",") + " ms" : x >= 1000 ? (x / 1000).toFixed(2).replace(".", ",") + " s" : x.toFixed(0) + " ms");
+const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+const rapporter = (nom, valeur, detail = "") => {
+  lignes.push([nom, valeur, detail]);
+  log(`MESURE ${nom} : ${valeur}${detail ? " (" + detail + ")" : ""}`);
+};
+const afficher = () => {
+  document.getElementById("tableau").innerHTML = lignes.map((l) => "<tr>" + l.map((c) => `<td>${c}</td>`).join("") + "</tr>").join("");
+};
+const chrono = async (f) => { const t = performance.now(); const r = await f(); return [performance.now() - t, r]; };
+
+async function sources() {
+  const code = await (await fetch("../src/calcul.js")).text();
+  const liste = [...code.match(/PY_FILES = \[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const [duree, entrees] = await chrono(() => Promise.all(liste.map(async (p) => [p, await (await fetch("../py/" + p)).text()])));
+  const profils = await (await fetch("../donnees/profils-campagnes.json")).text();
+  return { liste, sources: Object.fromEntries(entrees), profils, duree };
+}
+
+// Code Python de mesure, évalué dans le Pyodide de la page puis de l'application
+const PY_BANC = `
+import cProfile, pstats, time, json
+def banc(fonction, n):
+    t = []
+    for _ in range(n):
+        d = time.perf_counter(); fonction(); t.append((time.perf_counter() - d) * 1000)
+    return t
+def classer(profil):
+    """Temps propre (tottime, ms) par famille d'après un cProfile arrêté."""
+    familles = {}
+    haut = []
+    for (fichier, ligne, nom), (cc, nc, tt, ct, _) in pstats.Stats(profil).stats.items():
+        if "numpy" in fichier or "numpy" in nom: f = "numpy"
+        elif "PIL" in fichier or "PIL" in nom: f = "PIL"
+        elif fichier.startswith("~") or fichier.startswith("<"): f = "natif (hors numpy, PIL)"
+        else:
+            f = fichier.split("/web/")[-1]
+        familles[f] = familles.get(f, 0) + tt * 1000
+        haut.append((tt * 1000, f"{fichier.split('/')[-1]}:{ligne}:{nom}"))
+    haut.sort(reverse=True)
+    return json.dumps({"familles": familles, "haut": haut[:6], "total": sum(familles.values())})
+def profiler(fonction):
+    p = cProfile.Profile(); p.enable()
+    try: fonction()
+    finally: p.disable()
+    return classer(p)
+`;
+
+(async () => {
+  try {
+    // ---------- Conditions
+    rapporter("machine", `${navigator.hardwareConcurrency} fils logiques, ${navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]}`);
+    const src = await sources();
+    rapporter("sources Python lues par fetch", ms(src.duree), `${src.liste.length} fichiers, ${(Object.values(src.sources).join("").length / 1e3).toFixed(0)} Ko`);
+
+    // Photo 360° de l'essai (HD)
+    const feature = (await (await fetch("https://panoramax.ign.fr/api/search?ids=" + PHOTO)).json()).features[0];
+    const azimut = feature.properties["view:azimuth"] ?? 0;
+    const [dHd, hd] = await chrono(async () => new Uint8Array(await (await fetch(feature.assets.hd.href)).arrayBuffer()));
+    rapporter("photo HD (réseau, hors calcul)", ms(dHd), `${(hd.length / 1e6).toFixed(1)} Mo`);
+
+    // ---------- Téléchargement à froid (sans le cache de Chrome) des fichiers de Pyodide
+    const lock = await (await fetch(PYODIDE + "pyodide-lock.json")).json();
+    const fichiers = ["pyodide.asm.wasm", "python_stdlib.zip", "pyodide.asm.js", "pyodide.mjs"];
+    const vus = new Set();
+    const ajouter = (nom) => {
+      if (vus.has(nom)) return;
+      vus.add(nom);
+      const p = lock.packages[nom];
+      if (!p) return;
+      fichiers.push(p.file_name);
+      (p.depends || []).forEach(ajouter);
+    };
+    ["numpy", "pillow"].forEach(ajouter);
+    let octets = 0;
+    const [dNet] = await chrono(() => Promise.all(fichiers.map(async (f) => {
+      const n = (await (await fetch(PYODIDE + f, { cache: "no-store" })).arrayBuffer()).byteLength;
+      octets += n;
+    })));
+    rapporter("téléchargement à froid de Pyodide + numpy + Pillow", ms(dNet), `${(octets / 1e6).toFixed(1)} Mo en parallèle, cache ignoré (dépend du réseau, pas du calcul)`);
+
+    // ---------- 1. Pyodide de la page
+    const [dImport, mod] = await chrono(() => import(PYODIDE + "pyodide.mjs"));
+    const [dBoot, pyodide] = await chrono(() => mod.loadPyodide({ indexURL: PYODIDE }));
+    rapporter("page : chargement de pyodide.mjs", ms(dImport), "cache chaud");
+    rapporter("page : loadPyodide (wasm, bibliothèque standard)", ms(dBoot), "cache chaud : compilation et initialisation");
+    const [dEcrit] = await chrono(async () => {
+      for (const [path, source] of Object.entries(src.sources)) {
+        const cible = `${ROOT}/${path}`;
+        pyodide.FS.mkdirTree(cible.slice(0, cible.lastIndexOf("/")));
+        pyodide.FS.writeFile(cible, source);
+      }
+      const profils = `${ROOT.slice(0, ROOT.lastIndexOf("/"))}/donnees/profils-campagnes.json`;
+      pyodide.FS.mkdirTree(profils.slice(0, profils.lastIndexOf("/")));
+      pyodide.FS.writeFile(profils, src.profils);
+      pyodide.runPython(`import sys\nsys.path.insert(0, "${ROOT}")`);
+    });
+    rapporter("page : écriture des sources dans Pyodide", ms(dEcrit));
+    pyodide.runPython(PY_BANC);
+    const importer = (nom) => pyodide.runPython(`import time, importlib\n_d = time.perf_counter()\nimportlib.import_module("${nom}")\n(time.perf_counter() - _d) * 1000`);
+    rapporter("page : import de web_host (cœur de base)", ms(importer("web_host")));
+    rapporter("page : import de web_app (application, sans numpy)", ms(importer("web_app")));
+    const geoid = new Uint8Array(await (await fetch("../donnees/fr_ign_RAF20.tif")).arrayBuffer());
+    const [dGeoide] = await chrono(() => pyodide.pyimport("web_host").load_geoid("donnees/fr_ign_RAF20.tif", geoid));
+    rapporter("page : lecture du géoïde (load_geoid)", ms(dGeoide));
+    const [dApp, app0] = await chrono(() => pyodide.pyimport("web_app").App(() => {}, null, "https://panoramax.ign.fr/api"));
+    rapporter("page : création de l'application (App)", ms(dApp));
+    app0.destroy?.();
+
+    // numpy et Pillow : ce que le Worker ajoute
+    const [dPaquets] = await chrono(() => pyodide.loadPackage(["numpy", "pillow"]));
+    rapporter("page : loadPackage numpy + Pillow", ms(dPaquets), "cache chaud : téléchargement local, compilation wasm");
+    rapporter("page : import de numpy", ms(importer("numpy")));
+    rapporter("page : import de PIL.Image", ms(importer("PIL.Image")));
+    rapporter("page : import de web_worker (cœur avec numpy)", ms(importer("web_worker")));
+    rapporter("page : import de web_tilt", ms(importer("web_tilt")));
+
+    // Inclinaison automatique et capture, dans Python
+    pyodide.globals.set("_hd", hd);
+    pyodide.globals.set("_az", azimut);
+    pyodide.runPython(`
+import web_tilt, web_worker
+_octets = bytes(_hd.to_py())
+def _est(): return web_tilt.estimate(_octets, _az)
+def _cap(): return web_worker.capture(_octets, 0.0, True, _az, 0.0, 70.0, None, None)
+`);
+    const bancPy = (f) => JSON.parse(pyodide.runPython(`json.dumps(banc(${f}, ${REPETITIONS}))`));
+    const profilPy = (f) => JSON.parse(pyodide.runPython(`profiler(${f})`));
+    const resumeProfil = (p) => {
+      const f = p.familles, t = p.total;
+      const part = (k) => `${(100 * (f[k] || 0) / t).toFixed(0)} %`;
+      return `profil cProfile : numpy ${part("numpy")}, PIL ${part("PIL")}, natif ${part("natif (hors numpy, PIL)")}, `
+        + `Python ${(100 * (t - (f.numpy || 0) - (f.PIL || 0) - (f["natif (hors numpy, PIL)"] || 0)) / t).toFixed(0)} %`;
+    };
+    for (const [nom, f] of [["inclinaison automatique (web_tilt.estimate)", "_est"], ["capture (web_worker.capture)", "_cap"]]) {
+      const t = bancPy(f);
+      const reste = t.slice(1);
+      rapporter(`page, ${nom}`, ms(median(t)), `médiane de ${t.length}, premier ${ms(t[0])}, autres ${reste.map(ms).join(" ; ")}`);
+      const p = profilPy(f);
+      rapporter(`page, ${nom} : part de numpy / Pillow`, resumeProfil(p), `total profilé ${ms(p.total)} ; haut : ${p.haut.slice(0, 4).map((h) => `${h[1]} ${ms(h[0])}`).join(" ; ")}`);
+    }
+
+    // ---------- 2. Worker de src/worker-calcul.js
+    const worker = new Worker(new URL("../src/worker-calcul.js", location.href), { type: "module" });
+    let id = 0;
+    const attente = new Map();
+    worker.onmessage = (e) => { const a = attente.get(e.data.id); attente.delete(e.data.id); if (e.data.error) a.reject(new Error(e.data.error)); else a.resolve(e.data.result); };
+    worker.onerror = (e) => log("ERREUR Worker : " + e.message);
+    const appeler = (message, transfert = []) => new Promise((resolve, reject) => { const n = ++id; attente.set(n, { resolve, reject }); worker.postMessage({ ...message, id: n }, transfert); });
+    const [dWorker] = await chrono(async () => {
+      worker.postMessage({ type: "init", pyodide: PYODIDE, root: ROOT, sources: src.sources, profiles: src.profils, profilesFile: "donnees/profils-campagnes.json" });
+      await appeler({ type: "call", module: "json", name: "dumps", args: [1] });
+    });
+    rapporter("Worker : démarrage jusqu'au premier appel répondu", ms(dWorker), "pyodide.mjs + loadPyodide + numpy + Pillow + sources + import de web_worker, cache chaud, second Pyodide");
+    const bancWorker = async (f) => { const t = []; for (let i = 0; i < REPETITIONS; i++) { const [d] = await chrono(f); t.push(d); } return t; };
+    const tEst = await bancWorker(() => appeler({ type: "call", module: "web_tilt", name: "estimate", args: [hd.slice(), azimut] }));
+    rapporter("Worker, inclinaison automatique (aller-retour)", ms(median(tEst)), `médiane de ${tEst.length}, ${tEst.map(ms).join(" ; ")}`);
+    const tCap = await bancWorker(() => appeler({ type: "capture", args: [hd.slice(), 0, true, azimut, 0, 70, null, null] }));
+    rapporter("Worker, capture (aller-retour)", ms(median(tCap)), `médiane de ${tCap.length}, ${tCap.map(ms).join(" ; ")}`);
+    worker.terminate();
+    afficher();
+
+    // ---------- 3. Application complète dans un iframe
+    const cadre = Object.assign(document.createElement("iframe"), { src: "../index.html" });
+    cadre.style.cssText = "width:1400px;height:900px;border:0";
+    const t0 = performance.now();
+    document.body.append(cadre);
+    const w = cadre.contentWindow;
+    await ready(w);
+    rapporter("application complète : de l'iframe à l'application prête", ms(performance.now() - t0), "page, Pyodide de la page, carte, démarrage du Worker en parallèle ; attente par pas de 250 ms");
+    const doc = w.document;
+    doc.querySelector("#reglages-defaut")?.close();
+    const app = w.mesures.app;
+    // Accès au Pyodide de l'application par ses objets : exec de Python, sans toucher aux fichiers de production
+    const globales = app.pose.birdeye_pose.__globals__;
+    const natifs = globales.get("__builtins__");
+    const exec = typeof natifs.get === "function" ? natifs.get("exec") : natifs.exec;
+    const espace = (typeof natifs.get === "function" ? natifs.get("dict") : natifs.dict)();
+    exec(PY_BANC + "\nimport sys\n_prof = cProfile.Profile()\n", espace);
+    const py = (code) => exec(code, espace);
+    const lu = (nom) => espace.get(nom);
+    const longues = [];
+    new w.PerformanceObserver((l) => longues.push(...l.getEntries().map((e) => e.duration))).observe({ type: "longtask", buffered: false });
+    py("_prof.enable()");
+    const t1 = performance.now();
+    w.mesures.openPhoto(feature);
+    const fini = () => /max :|non mesurée|impossible|non calculée/.test(doc.querySelector("#chute")?.textContent || "");
+    await until(fini, 150000, "chute de la photo");
+    const dOuverture = performance.now() - t1;
+    await sleep(3000);  // calculs qui suivent (inclinaison, vue du dessus)
+    py("_prof.disable()\n_rapport = classer(_prof)");
+    const rapport = JSON.parse(lu("_rapport"));
+    const f = rapport.familles;
+    rapporter("ouverture du pont : durée jusqu'à la chute affichée", ms(dOuverture), `réseau compris ; texte : ${doc.querySelector("#chute")?.textContent.replace(/\n/g, " ")}`);
+    rapporter("ouverture du pont : temps dans Python de la page (profilé)", ms(rapport.total), `cProfile ralentit d'environ 2 fois ; ${Object.entries(f).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k} ${ms(v)}`).join(" ; ")}`);
+    const chutesPonts = Object.entries(f).filter(([k]) => /web_chutes|web_ponts/.test(k)).reduce((s, [, v]) => s + v, 0);
+    rapporter("chutes et ponts : temps propre de web_chutes.py + web_ponts.py (profilé)", ms(chutesPonts), `hors fonctions du cœur et natifs appelés ; haut : ${rapport.haut.slice(0, 5).map((h) => `${h[1]} ${ms(h[0])}`).join(" ; ")}`);
+    rapporter("ouverture du pont : tâches longues de la page (> 50 ms)", `${longues.length} tâches, somme ${ms(longues.reduce((s, d) => s + d, 0))}, plus longue ${ms(Math.max(0, ...longues))}`, "profil actif");
+
+    // Bords de route (bouton « Profils ») sur une photo hors pont : web_chutes._compute_edges, profils, lecture des bords
+    const routiere = (await (await fetch("https://panoramax.ign.fr/api/search?ids=cd8cf3a0-6567-40f0-8805-94172a5dfc3c")).json()).features[0];
+    w.mesures.openPhoto(routiere);
+    await until(() => app.item?.get("id") === routiere.id, 30000, "photo routière");
+    await sleep(4000);
+    const chuteTexte = () => doc.querySelector("#chute")?.textContent || "";
+    const bords = () => /Bords de route/.test(chuteTexte()) && !/lecture|en cours|calcul en/.test(chuteTexte().split("\n").slice(1).join(" "));
+    longues.length = 0;
+    py("_prof = cProfile.Profile()\n_prof.enable()");
+    const t2 = performance.now();
+    app.request_edges();
+    await until(bords, 150000, "bords de route");
+    const dBords = performance.now() - t2;
+    await sleep(1500);
+    py("_prof.disable()\n_rapport = classer(_prof)");
+    const rb = JSON.parse(lu("_rapport")), fb = rb.familles;
+    rapporter("bords de route : durée jusqu'au résultat", ms(dBords), `réseau compris (BD TOPO, LiDAR) ; ${chuteTexte().replace(/\n/g, " ").slice(0, 160)}`);
+    rapporter("bords de route : temps dans Python de la page (profilé)", ms(rb.total), `cProfile ralentit d'environ 2 fois ; ${Object.entries(fb).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k} ${ms(v)}`).join(" ; ")}`);
+    rapporter("bords de route : web_chutes.py + web_ponts.py (profilé)", ms(Object.entries(fb).filter(([k]) => /web_chutes|web_ponts/.test(k)).reduce((s2, [, v]) => s2 + v, 0)), `haut : ${rb.haut.slice(0, 5).map((h) => `${h[1]} ${ms(h[0])}`).join(" ; ")}`);
+    rapporter("bords de route : tâches longues de la page (> 50 ms)", `${longues.length} tâches, somme ${ms(longues.reduce((s2, d2) => s2 + d2, 0))}, plus longue ${ms(Math.max(0, ...longues))}`, "profil actif");
+
+    // Vue du dessus : pose, voisines
+    // Appels de moins d'une milliseconde : chaque valeur est la moyenne de 100 appels (minuterie de 0,1 ms)
+    const lot = (f2) => { const d = performance.now(); for (let i = 0; i < 100; i++) f2(); return (performance.now() - d) / 100; };
+    const pose = (n) => Array.from({ length: n }, () => lot(() => app.birdeye_pose()));
+    const tPose = pose(5);
+    log(`pose : ${app.birdeye_pose().length} caractères`);
+    rapporter("pose de la vue du dessus (birdeye_pose)", ms(median(tPose)), `médiane de ${tPose.length}, ${tPose.map(ms).join(" ; ")}`);
+    const [lon, lat] = routiere.geometry.coordinates, d = 0.0006;
+    const voisines = (await (await fetch(`https://panoramax.ign.fr/api/search?bbox=${lon - d},${lat - d},${lon + d},${lat + d}&collections=${routiere.collection}&limit=30`)).json()).features
+      .filter((x) => x.id !== routiere.id).slice(0, 2);
+    const texteVoisines = JSON.stringify(voisines);
+    const tVois = [];
+    for (let i = 0; i < REPETITIONS; i++) tVois.push(lot(() => app.birdeye_neighbours(texteVoisines, false)));
+    rapporter("voisines de la vue du dessus (birdeye_neighbours, sans lancer l'inclinaison)", ms(median(tVois)), `${voisines.length} voisines, médiane de ${tVois.length}, ${tVois.map(ms).join(" ; ")}`);
+    const tPoseV = pose(5);
+    log(`pose avec voisines : ${app.birdeye_pose().length} caractères`);
+    rapporter("pose de la vue du dessus avec voisines", ms(median(tPoseV)), `médiane de ${tPoseV.length}, ${tPoseV.map(ms).join(" ; ")}`);
+
+    // Résultats et exports : quelques mesures sur la carte (longueurs) pour avoir de quoi lister
+    const NB = 20;
+    let ajoutees = 0;
+    try {
+      for (let i = 0; i < NB; i++) {
+        app.add_map_length(lon, lat + i * 1e-5, lon + 5e-5, lat + i * 1e-5, 4.2 + i / 10, 0.1, "[]");
+        ajoutees++;
+      }
+    } catch (e) { log("add_map_length indisponible : " + e); }
+    const bancApp = (nom, f2, n = 5) => { const t = []; let r = f2(); for (let i = 0; i < n; i++) t.push(lot(f2)); rapporter(nom, ms(median(t)), `médiane de ${n} lots de 100 appels, ${t.map(ms).join(" ; ")} par appel ; réponse ${(String(r).length / 1e3).toFixed(1)} Ko`); return r; };
+    const lignesRes = JSON.parse(bancApp(`résultats (results), ${ajoutees} mesures de longueur`, () => app.results())).length;
+    log(`results : ${lignesRes} lignes`);
+    bancApp("export GeoJSON (export_geojson)", () => app.export_geojson());
+    bancApp("relevé (releve_json)", () => app.releve_json());
+    // Même chose sans mesure, pour l'ordre de grandeur de base
+    log(`état : ${ajoutees} mesures ajoutées`);
+    expect("mesures faites", lignes.length > 20);
+  } catch (e) { fail("exception : " + (e.stack || e)); }
+  afficher();
+  await fin();
+})();
+</script>
