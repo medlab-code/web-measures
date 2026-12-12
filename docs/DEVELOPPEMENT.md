@@ -38,7 +38,7 @@ Sources dans `rust/` (voir `docs/COEUR-RUST.md`) ; le `.wasm` compilé est gard�
 - `tools/wasm.sh` : compile, lie (`wasm-bindgen --target web`), optimise (`wasm-opt -O3`), écrit l'empreinte des sources
   dans `src/wasm/sources.sha256`. `tools/wasm.sh --verifier` : refuse (code 1) si `src/wasm/` ne correspond plus aux
   sources (aussi lancé par lefthook).
-- `tools/essais.sh rust` : `cargo fmt --check`, `clippy`, `cargo test`, `--verifier` ; bilan seul.
+- `tools/essais.sh rust` : `cargo fmt --check`, `clippy`, `cargo test --release`, `--verifier` ; bilan seul.
 - `rust/target/` (hors dépôt) peut grossir : `cargo clean` dans `rust/`.
 
 ## Caches

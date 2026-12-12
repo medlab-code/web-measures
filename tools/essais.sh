@@ -15,7 +15,7 @@
 #                                 # bilan seul, plus les traces des tests en échec ; journal : py.log
 #   tools/essais.sh py-rapide [module…]   # tests/coeur plus les modules donnés (test_calage_campagne, test_echelle_passages…) ;
 #                                 # sans argument : coeur, test_calculs_* (tests/test_calculs_*.py), test_etats, test_js, test_calage_campagne (environ 15 s)
-#   tools/essais.sh rust          # cœur Rust (rust/) : cargo fmt --check, clippy, cargo test, tools/wasm.sh --verifier ;
+#   tools/essais.sh rust          # cœur Rust (rust/) : cargo fmt --check, clippy, cargo test --release, tools/wasm.sh --verifier ;
 #                                 # bilan seul, journal : rust.log
 #   tools/essais.sh essai-decodage  # étape 2a du cœur Rust (docs/COEUR-RUST.md) : décodage de 6 photos HD, createImageBitmap contre
 #                                 # wasm ; hors des groupes ci-dessus (cas à produire d'abord par tools/cas-decodage.py, servis
@@ -128,7 +128,7 @@ if [ "${1:-}" = rust ]; then
   debut=$(date +%s)
   : > "$journaux/rust.log"
   statut=OK
-  for etape in "cargo fmt --check" "cargo clippy --all-targets -- -D warnings" "cargo test" "../tools/wasm.sh --verifier"; do
+  for etape in "cargo fmt --check" "cargo clippy --all-targets -- -D warnings" "cargo test --release" "../tools/wasm.sh --verifier"; do
     echo "=== $etape" >> "$journaux/rust.log"
     # shellcheck disable=SC2086  # une commande et ses arguments, séparés par des espaces
     if (cd rust && $etape) >> "$journaux/rust.log" 2>&1; then

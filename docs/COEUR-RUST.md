@@ -77,7 +77,7 @@ carte, la visionneuse et les temps réseau (photos, tuiles, services).
     natif) ;
   - `mesures-wasm` : les fonctions exportées vers JavaScript (`wasm-bindgen`).
 - `tools/wasm.sh` : compilation, `wasm-opt -O3` (vitesse avant taille), copie dans `src/wasm/`. Intégration à `tools/essais.sh`
-  (`rust` : `cargo test` et `cargo clippy`, bilan seul) et à lefthook (`cargo fmt --check`, `clippy`).
+  (`rust` : `cargo test --release` et `cargo clippy`, bilan seul) et à lefthook (`cargo fmt --check`, `clippy`).
 - `LICENCES-TIERCES.md` : licences des crates utilisées (MIT ou Apache, compatibles avec la GPL).
 - Documentation : `docs/DEVELOPPEMENT.md` (outils), règles adaptées dans `AGENTS.md`.
 
