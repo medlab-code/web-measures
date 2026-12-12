@@ -43,6 +43,14 @@ import { pourUtilisateur } from "./erreurs.js";
   // Démarrage : site interactif tout de suite = aucune animation (la pastille n'apparaît qu'après 300 ms) ; sinon « Démarrage » jusqu'à ce que la
   // carte soit chargée (fin ci-dessous, une fois l'interface initialisée). Le chargement du calcul (Pyodide, en arrière-plan) ne compte pas.
   const attenteDemarrage = Attente.start($("#vue"), { icone: Attente.icones.equerre, message: "Démarrage" });
+  // Erreur pendant l'initialisation (navigateur ancien, WebGL 2 refusé au pilote graphique, que MapLibre 5 exige…) : la pastille passe en échec
+  // au lieu de pulser sans fin ; écouteur retiré en fin d'initialisation (fin de ce fichier)
+  const erreurDemarrage = (event) => {
+    const webgl2 = Boolean(document.createElement("canvas").getContext("webgl2"));
+    attenteDemarrage.echec(webgl2 ? `Démarrage interrompu (${event.message || "erreur"}) : navigateur à mettre à jour ?`
+      : "Carte impossible : WebGL 2 indisponible (navigateur ou pilote graphique à mettre à jour)");
+  };
+  window.addEventListener("error", erreurDemarrage);
   // Éléments du cadre de la carte (#avis-carte, #fond, #filigrane-carte…) : cherchés dans la carte, là où elle se trouve (détachée, elle est dans le
   // document de la fenêtre à part, que `document.querySelector` ne voit pas)
   const $carte = (selector) => map.getContainer().querySelector(selector);
@@ -390,6 +398,8 @@ import { pourUtilisateur } from "./erreurs.js";
     }
   })();
   const map = Carte.createMap("carte", { vectorPlan: true, rotation: false, background: store.get("fond", "noms"), ...lastPlace });  // Plan IGN vectoriel : texte net à tout zoom ; carte toujours nord en haut
+  let styleCharge = false;  // style de départ prêt : la carte est utilisable, même si ses tuiles arrivent encore (plafond de la pastille « Démarrage », plus bas)
+  map.once("style.load", () => { styleCharge = true; });
   Recherche.attach(map);
   Requeteur.attach(map, (...args) => openNearest(...args));  // choix de la photo : déclaré plus bas
   Carte.showMilestones(map);
@@ -1429,6 +1439,14 @@ import { pourUtilisateur } from "./erreurs.js";
     map.off("error", erreurStyle);
     attenteDemarrage.fin();  // sans effet si l'échec a déjà été signalé (attente.js : fin() ne fait rien hors de l'état « cours »)
   });
+  // « load » attend aussi toutes les tuiles de la vue : cache vide (navigation privée), réseau lent ou tuile sans réponse le retardaient
+  // longtemps, voire toujours. Au plus PLAFOND_DEMARRAGE ms après l'ouverture, la pastille s'en va dès que le style est prêt.
+  const PLAFOND_DEMARRAGE = 5000;
+  setTimeout(() => {
+    if (styleCharge) attenteDemarrage.fin();
+    else map.once("style.load", () => attenteDemarrage.fin());
+  }, Math.max(0, PLAFOND_DEMARRAGE - performance.now()));
+  window.removeEventListener("error", erreurDemarrage);
 
   // Pour les essais depuis la console : window.mesures.app.click(yaw, pitch)
   window.mesures = {
