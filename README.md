@@ -103,5 +103,5 @@ GPL v2 ou ultérieure (fichier `LICENSE`). Bibliothèques, données et
 services tiers, avec leurs licences et les mentions à garder : `LICENCES-TIERCES.md`.
 
 Données hébergées avec le site : `donnees/fr_ign_RAF20.tif`, grille du géoïde RAF20 (altitudes NGF), « Dérivé d'un
-travail de l'IGN France », [Licence Ouverte Etalab](https://www.etalab.gouv.fr/licence-ouverte-open-licence/),
+travail de l'IGN France », [Licence Ouverte Etalab](https://www.data.gouv.fr/pages/legal/licences/etalab-2-0),
 copie du fichier `fr_ign_RAF20.tif` du dépôt PROJ-data (cdn.proj.org).
