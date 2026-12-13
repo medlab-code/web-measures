@@ -240,6 +240,16 @@ Sous-étapes (11/12/2026) :
   : Workers non ralentis) : 5,25 s (10 à 11,2 s avant), inclinaison 0,84 à 0,88 s. La page de mesure ne voit pas le
   premier Worker de calcul, créé avant qu'elle n'instrumente la page : son décompte d'appels d'inclinaison est
   incomplet.
+- **Bilan après portage (12/12/2026)** — `tools/essais.sh mesure-dessus` et `mesure-coeur`, `tools/profil-mesure.py`
+  (normale et `--bride`). Vue du dessus à froid : image finale 2,97 s (3,0 à 3,3 s selon la passe), bridée 5,5 s ;
+  chaude 1,9 à 2,1 s, bridée 4,1 s ; plus longue tâche du fil de la page 0,23 s (0,49 s bridée). Inclinaison en Rust
+  0,55 s par photo dans le Worker (0,7 à 1 s pendant l'ouverture), capture 0,41 s (0,79 s en Python). Reste : raccords
+  et parallaxe en JavaScript dans les Workers (mur 1,1 s, 1,7 s bridée ; FFT et flou, voir étape 4) ; sur le fil de la
+  page, `drawImage` 0,48 s (1 s bridée) et `readPixels` 0,19 s, WebGL et natif, hors de portée d'un portage. Bords de
+  route : 0,76 s jusqu'au résultat, surtout le réseau (BD TOPO, LiDAR), environ 0,14 s de Python sur le fil de la
+  page, une tâche longue de 83 ms profilée : pas de Worker à prévoir. Démarrage : application prête en 2,5 s, dont
+  1,4 s de `loadPyodide` (étape 5). Conclusion : rien d'autre à porter ; seul le retrait de Pyodide (étape 5)
+  changerait encore quelque chose de perceptible.
 
 ### 3. Hors portage : hauteur de caméra par parallaxe dans un Worker — fait (4a57805, sur `dev`)
 

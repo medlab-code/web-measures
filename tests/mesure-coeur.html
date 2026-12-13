@@ -8,8 +8,9 @@
         inclinaison automatique (web_tilt.estimate) et capture (web_worker.capture) chronométrées dans Python
         (time.perf_counter), avec un profil cProfile pour la part de numpy et de Pillow (borne basse : les opérateurs
         de numpy, a + b, ne passent pas par un appel visible du profil).
-     2. Worker de src/worker-calcul.js (celui de la page, sans le modifier) : démarrage jusqu'au premier appel répondu,
-        puis estimate et capture, aller-retour compris (copie de la photo, conversion des arguments).
+     2. Worker de src/worker-calcul.js (celui de la page, sans le modifier ; cœur Rust en WebAssembly depuis l'étape 2) :
+        démarrage jusqu'à la première inclinaison répondue, puis estimate et capture, aller-retour compris (copie de la
+        photo, conversion des arguments).
      3. Application complète dans un iframe : ouverture d'une photo (pont : chute et ponts), profil cProfile glissé dans le
         Pyodide de l'application par ses objets (aucun fichier de production modifié) ; pose de la vue du dessus,
         résultats et exports chronométrés depuis la page (aller-retour JS compris). -->
@@ -175,10 +176,9 @@ def _cap(): return web_worker.capture(_octets, 0.0, True, _az, 0.0, 70.0, None, 
     worker.onerror = (e) => log("ERREUR Worker : " + e.message);
     const appeler = (message, transfert = []) => new Promise((resolve, reject) => { const n = ++id; attente.set(n, { resolve, reject }); worker.postMessage({ ...message, id: n }, transfert); });
     const [dWorker] = await chrono(async () => {
-      worker.postMessage({ type: "init", pyodide: PYODIDE, root: ROOT, sources: src.sources, profiles: src.profils, profilesFile: "donnees/profils-campagnes.json" });
-      await appeler({ type: "call", module: "json", name: "dumps", args: [1] });
+      await appeler({ type: "call", module: "web_tilt", name: "estimate", args: [hd.slice(), azimut] });
     });
-    rapporter("Worker : démarrage jusqu'au premier appel répondu", ms(dWorker), "pyodide.mjs + loadPyodide + numpy + Pillow + sources + import de web_worker, cache chaud, second Pyodide");
+    rapporter("Worker : démarrage jusqu'au premier appel répondu", ms(dWorker), "chargement du cœur Rust (.wasm) + première inclinaison automatique, cache chaud");
     const bancWorker = async (f) => { const t = []; for (let i = 0; i < REPETITIONS; i++) { const [d] = await chrono(f); t.push(d); } return t; };
     const tEst = await bancWorker(() => appeler({ type: "call", module: "web_tilt", name: "estimate", args: [hd.slice(), azimut] }));
     rapporter("Worker, inclinaison automatique (aller-retour)", ms(median(tEst)), `médiane de ${tEst.length}, ${tEst.map(ms).join(" ; ")}`);
