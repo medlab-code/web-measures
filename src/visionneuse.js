@@ -183,6 +183,7 @@ const Visionneuse = {
           }
         });
         host.applyMeasureUi();
+        host.syncAnisotropic?.();
         Bus.refresh();
         updateCursor();
         largeur.update();  // visionneuse prête : bouton « Largeur dans la visionneuse »

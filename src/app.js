@@ -1097,6 +1097,7 @@ import { pourUtilisateur } from "./erreurs.js";
     showOverViewer, askFiche, saveAs, download, exportName,
     photoFileName, escapeHtml, placeMarkup, showPane, photoProducer, updateProducers,
     showPlace, passesFilter, filterActive, currentFilter, remindZoom, lookAtHeading,
+    syncAnisotropic: () => reglages.syncAnisotropic(),
   });
 
   // Résultats, carte et visionneuse échangées, boutons de la carte (la vue du dessus, capture, export) : src/resultats.js

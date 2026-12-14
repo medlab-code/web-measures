@@ -224,15 +224,24 @@ const Profil = (() => {
     let d = "", prev = null;
     const peaks = new Map();  // plus haut point de la ligne de chaque côté
     // plus haut point des cases voisines (±0,25 m) : une case où le laser n'a touché que des branches basses ne creuse pas ;
-    // puis moyenne sur ±1 m : le feuillage des arbres sans dents de scie
-    const top = new Map(fine.vegetation.map(([x]) => [x,
-      Math.max(...fine.vegetation.filter(([v]) => Math.abs(v - x) <= 0.25 + 1e-6).map(([, z]) => z))]));
-    const near = (x) => {  // moyenne des sommets à 1 m près
-      const v = [...top].filter(([u]) => Math.abs(u - x) <= 1 + 1e-6).map(([, z]) => z);
-      return v.reduce((a, b) => a + b, 0) / v.length;
-    };
-    for (const [x] of fine.vegetation) {
-      const z = near(x);
+    // puis moyenne sur ±1 m : le feuillage des arbres sans dents de scie (fenêtres glissantes O(N))
+    const veg = fine.vegetation, n = veg.length;
+    const top = new Float64Array(n), q = [];
+    for (let i = 0, hi = 0, qh = 0; i < n; i++) {
+      const xi = veg[i][0];
+      while (hi < n && veg[hi][0] <= xi + 0.25 + 1e-6) {
+        const zv = veg[hi][1];
+        while (q.length > qh && veg[q[q.length - 1]][1] <= zv) q.pop();
+        q.push(hi++);
+      }
+      while (qh < q.length && veg[q[qh]][0] < xi - 0.25 - 1e-6) qh++;
+      top[i] = veg[q[qh]][1];
+    }
+    for (let i = 0, lo = 0, hi = 0, sum = 0; i < n; i++) {
+      const x = veg[i][0];
+      while (hi < n && veg[hi][0] <= x + 1 + 1e-6) sum += top[hi++];
+      while (lo < hi && veg[lo][0] < x - 1 - 1e-6) sum -= top[lo++];
+      const z = sum / (hi - lo);
       if (x < xmin || x > xmax) { prev = null; continue; }
       if (!(z <= peaks.get(x < 0)?.[1])) peaks.set(x < 0, [x, z]);
       d += `${prev !== null && x - prev <= 0.5 + 1e-6 ? "L" : "M"}${X(x).toFixed(1)},${Math.max(ceiling, Z(z)).toFixed(1)}`;

@@ -679,19 +679,28 @@ const Reglages = {
       host.applyMeasureUi();
       host.showParcelMark();
     });
-    let anisoTimer = 0;
-    const syncAnisoTimer = (on) => {
-      clearInterval(anisoTimer);
-      anisoTimer = on ? setInterval(() => anisotropic(true), 1000) : 0;
-    };
+    let anisoPsv = null;
+    const onAnisoUpdate = () => anisotropic(true);
+    function syncAnisotropic(on = $("#anisotrope").checked) {
+      if (anisoPsv && (anisoPsv !== etat.psv || !on)) {
+        anisoPsv.removeEventListener?.("render", onAnisoUpdate);
+        anisoPsv.removeEventListener?.("picture-loaded", onAnisoUpdate);
+        anisoPsv = null;
+      }
+      if (!etat.psv) return;
+      anisotropic(on);
+      if (on && anisoPsv !== etat.psv) {
+        etat.psv.addEventListener("render", onAnisoUpdate);
+        etat.psv.addEventListener("picture-loaded", onAnisoUpdate);
+        anisoPsv = etat.psv;
+      }
+    }
     $("#anisotrope").checked = store.get("anisotrope") === "1";
-    syncAnisoTimer($("#anisotrope").checked);
     $("#anisotrope").addEventListener("change", (event) => {
       store.set("anisotrope", event.target.checked ? "1" : "0");
-      anisotropic(event.target.checked);
-      syncAnisoTimer(event.target.checked);
+      syncAnisotropic(event.target.checked);
     });
-    return { updateProfile };
+    return { updateProfile, syncAnisotropic };
   },
 };
 

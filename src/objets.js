@@ -258,6 +258,21 @@ const Objets = {
      * Colonne oui / non : case à cocher ; texte : valeurs des autres objets proposées (liste du navigateur, valeur
      * nouvelle possible) ; nombres : rien de proposé. */
     let attributesKey = "";
+    const colMeta = new Map();
+    function columnMeta(column) {
+      if (!colMeta.has(column)) {
+        const values = etat.overlay.features.map((f) => f.properties[column]).filter((v) => v != null && v !== "");
+        const yesNo = Boolean(values.length) && values.every((v) => typeof v === "boolean" || /^(oui|non)$/i.test(v));
+        colMeta.set(column, {
+          yesNo,
+          asText: yesNo && values.some((v) => typeof v === "string"),
+          hasText: values.some((v) => typeof v !== "number"),
+          numeric: values.some((v) => typeof v === "number"),
+          sorted: null,
+        });
+      }
+      return colMeta.get(column);
+    }
     function showObjectAttributes() {
       const on = etat.overlay && etat.objectCurrent != null;
       const columns = on
@@ -268,24 +283,24 @@ const Objets = {
       const p = on ? etat.overlay.features[etat.objectCurrent].properties : {};
       $("#objet-attributs").replaceChildren(...columns.map((c, k) => {
         const label = Object.assign(document.createElement("label"), { textContent: c });
-        const values = etat.overlay.features.map((f) => f.properties[c]).filter((v) => v != null && v !== "");
-        const yesNo = values.length && values.every((v) => typeof v === "boolean" || /^(oui|non)$/i.test(v));
-        if (yesNo) {  // oui / non : case à cocher, valeur écrite dans la forme de la colonne (booléen, ou « oui » / « non »)
+        const meta = columnMeta(c);
+        if (meta.yesNo) {  // oui / non : case à cocher, valeur écrite dans la forme de la colonne (booléen, ou « oui » / « non »)
           const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: p[c] === true || /^oui$/i.test(p[c]) });
-          const asText = values.some((v) => typeof v === "string");
-          box.addEventListener("change", () => setObjectValue(c, asText ? (box.checked ? "oui" : "non") : box.checked));
+          box.addEventListener("change", () => setObjectValue(c, meta.asText ? (box.checked ? "oui" : "non") : box.checked));
           label.append(box);
           return label;
         }
         const input = Object.assign(document.createElement("input"), { type: "text", value: p[c] == null ? "" : String(p[c]) });
         input.addEventListener("change", () => setObjectAttribute(c, input.value));
         label.append(input);
-        if (values.some((v) => typeof v !== "number")) {  // texte : valeurs des autres objets proposées, à jour à chaque saisie
+        if (meta.hasText) {  // texte : valeurs des autres objets proposées, à jour à chaque saisie
           const list = Object.assign(document.createElement("datalist"), { id: `objet-valeurs-${k}` });
           input.setAttribute("list", list.id);
-          input.addEventListener("focus", () => list.replaceChildren(...[...new Set(etat.overlay.features.map((f) => f.properties[c])
-            .filter((v) => v != null && v !== "").map(String))].sort((x, y) => x.localeCompare(y, "fr", { numeric: true }))
-            .map((v) => new Option(v))));
+          input.addEventListener("focus", () => {
+            meta.sorted ??= [...new Set(etat.overlay.features.map((f) => f.properties[c])
+              .filter((v) => v != null && v !== "").map(String))].sort((x, y) => x.localeCompare(y, "fr", { numeric: true }));
+            list.replaceChildren(...meta.sorted.map((v) => new Option(v)));
+          });
           label.append(list);
         }
         return label;
@@ -295,7 +310,7 @@ const Objets = {
     /** Attribut de l'objet du parcours : vide → null ; nombre si la colonne en a ailleurs (virgule acceptée). */
     function setObjectAttribute(column, text) {
       const t = text.trim(), n = Number(t.replace(",", "."));
-      const numeric = etat.overlay.features.some((f) => typeof f.properties[column] === "number");
+      const { numeric } = columnMeta(column);
       setObjectValue(column, !t ? null : numeric && Number.isFinite(n) ? n : t);
     }
     function setObjectValue(column, value) {
@@ -305,6 +320,7 @@ const Objets = {
 
     /** Couche modifiée (attribut, statut ; geometry : objet ajouté ou supprimé, numéros refaits) : à réenregistrer. */
     function objectEdited(geometry = false) {
+      colMeta.clear();
       if (geometry) {
         etat.overlay.features.forEach((f, i) => { f.id = i; });
         overlayAt.clear();
@@ -403,7 +419,11 @@ const Objets = {
       objectEdited();  // couleur ou étiquette selon le statut, tableau
     }
     $("#couche-parcours").addEventListener("toggle", showObjectTable);
-    $("#objets-recherche").addEventListener("input", showObjectTable);
+    let searchTimer = 0;
+    $("#objets-recherche").addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(showObjectTable, 120);
+    });
     $("#objet-statut").addEventListener("change", (event) => setObjectCheck("verif", event.target.value));
     $("#objet-note").addEventListener("change", (event) => setObjectCheck("verif_note", event.target.value.trim()));
     for (const [id, step] of [["#objet-precedent", -1], ["#objet-suivant", 1]]) $(id).addEventListener("click", () => {
@@ -415,6 +435,7 @@ const Objets = {
     // mapLabel : colonne de l'étiquette de la mini-carte ; null : « id » (sans tenir compte de la casse), sinon la première
     function loadOverlay(name, read, color = "", label = "", fit = false, visible = true, colors = {}, masks = {},
       mapLabel = null, label2 = "") {
+      colMeta.clear();
       etat.overlay = { name, ...read, couleurs: colors, masques: masks };  // masques : { colonne: [clés de légende masquées] }
       // gardé (restoreOverlay)
       if (!etat.overlay.filtre?.colonne || !read.columns.includes(etat.overlay.filtre.colonne)) etat.overlay.filtre = null;
@@ -798,6 +819,7 @@ const Objets = {
       return body ? `${type.toUpperCase()} ${body()}` : "";
     }
     $("#couche-retirer").addEventListener("click", () => {
+      colMeta.clear();
       etat.overlay = null;
       etat.moving = null;
       Bus.status("", "", { fin: MOVING_MSG });

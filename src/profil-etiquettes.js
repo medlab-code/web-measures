@@ -231,9 +231,17 @@ function declutter(svg, { top, bottom, left, right }, obstacles = [], { mode = "
       // rangées régulières : « rangee », dans la bande réservée (la plus basse contre le plafond) ; « enveloppe », sur tout le cadre
       const base = lab === "rangee" ? ceiling - ETIQ.marge - 3 : top + 16;
       const count = lab === "rangee" ? ETIQ.rangees : Math.floor((bottom - top - 16) / ETIQ.pas) + 1;
+      const maxRight = Math.max(0, right - m.w / 2 - ax), maxLeft = Math.max(0, ax - left - m.w / 2);
+      const maxDx = Math.max(maxRight, maxLeft);
       for (let r = 0; r < count; r++) {
         const y = lab === "rangee" ? base - r * ETIQ.pas : base + (count - 1 - r) * ETIQ.pas;  // r croît en montant
-        for (let dx = 0; dx <= right - left; dx += 6) for (const sg of dx ? [1, -1] : [1]) add(ax + sg * dx, y, "middle", r);
+        add(ax, y, "middle", r);
+        for (let dx = 6; dx < maxDx; dx += 6) {
+          if (dx < maxRight) add(ax + dx, y, "middle", r);
+          if (dx < maxLeft) add(ax - dx, y, "middle", r);
+        }
+        if (maxRight > 0) add(ax + maxRight, y, "middle", r);
+        if (maxLeft > 0) add(ax - maxLeft, y, "middle", r);
       }
     } else {
       for (const d of [0, 16, -16, 32, -32, 48, -48, 64, -64]) add(x0, y0 + d, anchor0, Math.abs(d) / 16);

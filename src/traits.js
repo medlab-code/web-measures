@@ -54,6 +54,24 @@ const Traits = (() => {
   const images = new Map();  // texte et style d'une étiquette -> { texture, w, h, pw, ph } (px)
   const enabledAttribs = new Set();
   const quadBuf = new Float32Array(24);
+  let flatBuf = new Float32Array(4096), flatLen = 0;
+
+  function pushVertex(x, y, c, d = 0, on = 0, off = 0) {
+    if (flatLen + FLOATS > flatBuf.length) {
+      const grown = new Float32Array(flatBuf.length * 2);
+      grown.set(flatBuf);
+      flatBuf = grown;
+    }
+    flatBuf[flatLen++] = x;
+    flatBuf[flatLen++] = y;
+    flatBuf[flatLen++] = c[0];
+    flatBuf[flatLen++] = c[1];
+    flatBuf[flatLen++] = c[2];
+    flatBuf[flatLen++] = c[3];
+    flatBuf[flatLen++] = d;
+    flatBuf[flatLen++] = on;
+    flatBuf[flatLen++] = off;
+  }
 
   function clearImages() {
     for (const old of images.values()) gl.deleteTexture(old.texture);
@@ -150,11 +168,18 @@ const Traits = (() => {
    * provisional}] ; marks.ticks : curseurs, comme ceux de setExtra (hauteurs faites, dans le style de la droite à curseurs).
    * Redessinés à l'image suivante.
    */
+  const prepCross = (c) => ({ ...c, vector: vector(c.at), colorRgba: rgba(c.color), ringRgba: c.ring ? rgba(c.ring) : null });
+  const prepTick = (c) => ({
+    ...c, vector: vector(c.at), acrossVector: c.across ? vector(c.across) : null,
+    colorRgba: rgba(c.color), edgeRgba: c.edge ? rgba(c.edge) : null,
+    dotRgba: c.dot ? rgba(c.dotColor || "#ffffff") : null,
+  });
+
   function set(list, marks = {}) {
     if (!psv) return;
     lines = list.map((line) => ({ ...line, rgba: rgba(line.color), vectors: line.points.map(vector) }));
-    crosses = (marks.crosses || []).map((c) => ({ ...c, vector: vector(c.at) }));
-    ticks = (marks.ticks || []).map((c) => ({ ...c, vector: vector(c.at), acrossVector: c.across ? vector(c.across) : null }));
+    crosses = (marks.crosses || []).map(prepCross);
+    ticks = (marks.ticks || []).map(prepTick);
     labels = (marks.labels || []).map((l) => ({ ...l, vector: vector(l.at) }));
     psv.needsUpdate();
   }
@@ -172,8 +197,8 @@ const Traits = (() => {
     if (!psv) return;
     layers.set(name, {
       lines: (layer.lines || []).map((line) => ({ ...line, extra: true, rgba: rgba(line.color, line.alpha ?? 1), vectors: line.points.map(vector) })),
-      crosses: (layer.crosses || []).map((c) => ({ ...c, vector: vector(c.at) })),
-      ticks: (layer.ticks || []).map((c) => ({ ...c, vector: vector(c.at), acrossVector: c.across ? vector(c.across) : null })),
+      crosses: (layer.crosses || []).map(prepCross),
+      ticks: (layer.ticks || []).map(prepTick),
       labels: (layer.labels || []).map((l) => ({ ...l, vector: vector(l.at) })),
     });
     extra = { lines: [], crosses: [], ticks: [], labels: [] };
@@ -256,29 +281,32 @@ const Traits = (() => {
     return found;
   }
 
-  /** Trait d'écran (px), plein : deux triangles (6 sommets x, y, couleur, 0, 0, 0) ajoutés à into. */
-  function segment(into, ax, ay, bx, by, width_, color) {
+  /** Trait d'écran (px), plein : deux triangles (6 sommets x, y, couleur, 0, 0, 0) ajoutés au tampon. */
+  function segment(ax, ay, bx, by, width_, color) {
     const length = Math.hypot(bx - ax, by - ay);
     if (length < 1e-6) return;
     const half = width_ / 2, ux = (bx - ax) / length * half, uy = (by - ay) / length * half, nx = -uy, ny = ux;
-    const corner = (x, y) => into.push(x, y, ...color, 0, 0, 0);
-    corner(ax - ux + nx, ay - uy + ny); corner(ax - ux - nx, ay - uy - ny); corner(bx + ux + nx, by + uy + ny);
-    corner(bx + ux + nx, by + uy + ny); corner(ax - ux - nx, ay - uy - ny); corner(bx + ux - nx, by + uy - ny);
+    pushVertex(ax - ux + nx, ay - uy + ny, color);
+    pushVertex(ax - ux - nx, ay - uy - ny, color);
+    pushVertex(bx + ux + nx, by + uy + ny, color);
+    pushVertex(bx + ux + nx, by + uy + ny, color);
+    pushVertex(ax - ux - nx, ay - uy - ny, color);
+    pushVertex(bx + ux - nx, by + uy - ny, color);
   }
 
-  /** Cercle d'écran de rayon r (px), en 32 traits ajoutés à into. */
-  function circle(into, x, y, r, width_, color) {
+  /** Cercle d'écran de rayon r (px), en 32 traits ajoutés au tampon. */
+  function circle(x, y, r, width_, color) {
     for (let k = 0; k < 32; k++) {
       const a = k / 32 * 2 * Math.PI, b = (k + 1) / 32 * 2 * Math.PI;
-      segment(into, x + r * Math.cos(a), y + r * Math.sin(a), x + r * Math.cos(b), y + r * Math.sin(b), width_, color);
+      segment(x + r * Math.cos(a), y + r * Math.sin(a), x + r * Math.cos(b), y + r * Math.sin(b), width_, color);
     }
   }
 
   /** Étiquettes placées à l'écran (at : position d'écran d'un point, ou null ; pxX, pxY : pas d'un pixel physique en px CSS) :
    * les autres d'abord, puis celles des points d'arrivée écartées vers le bas, de la plus haute à la plus basse, avec un trait
-   * de renvoi blanc vers leur croix (ajouté à out). Rectangles calés sur les pixels physiques et gardés dans rects (labelRects) ;
+   * de renvoi blanc vers leur croix. Rectangles calés sur les pixels physiques et gardés dans rects (labelRects) ;
    * rend [[étiquette, rectangle, texture]]. */
-  function placeLabels(at, out, labels, pxX, pxY) {
+  function placeLabels(at, labels, pxX, pxY) {
     const placed = [], quads = [];
     const align = (r, tex) => {  // origine et taille exactes en pixels physiques : texte net sans flou de rééchantillonnage
       const left = Math.round(r.left / pxX) * pxX, top = Math.round(r.top / pxY) * pxY;
@@ -318,7 +346,7 @@ const Traits = (() => {
       }
       if (shift > 0) {  // renvoi : trait blanc de la croix à l'étiquette écartée
         const x = label.place === "cote" ? s[0] + (label.gap ?? 10) - 4 : s[0], y0 = label.place === "cote" ? s[1] : s[1] + 10;
-        segment(out, x, y0, x, y0 + shift, 1.5, WHITE);
+        segment(x, y0, x, y0 + shift, 1.5, WHITE);
       }
       put(label, r, tex.texture);
     }
@@ -371,7 +399,7 @@ const Traits = (() => {
       const s = screen(c);
       return s[0] < -MARGIN * 5 || s[0] > width + MARGIN * 5 || s[1] < -MARGIN * 5 || s[1] > height + MARGIN * 5 ? null : s;
     };
-    const out = [];
+    flatLen = 0;
 
     for (const line of drawnLines) {
       const half = line.width / 2, [on, off] = line.dash || [0, 0];
@@ -396,9 +424,12 @@ const Traits = (() => {
         const x0 = ax + (bx - ax) * kept[0] - ux * half, y0 = ay + (by - ay) * kept[0] - uy * half;
         const x1 = ax + (bx - ax) * kept[1] + ux * half, y1 = ay + (by - ay) * kept[1] + uy * half;
         const d0 = start + length * kept[0] - half, d1 = start + length * kept[1] + half;
-        const corner = (x, y, d) => out.push(x, y, ...line.rgba, d, on, off);
-        corner(x0 + nx, y0 + ny, d0); corner(x0 - nx, y0 - ny, d0); corner(x1 + nx, y1 + ny, d1);
-        corner(x1 + nx, y1 + ny, d1); corner(x0 - nx, y0 - ny, d0); corner(x1 - nx, y1 - ny, d1);
+        pushVertex(x0 + nx, y0 + ny, line.rgba, d0, on, off);
+        pushVertex(x0 - nx, y0 - ny, line.rgba, d0, on, off);
+        pushVertex(x1 + nx, y1 + ny, line.rgba, d1, on, off);
+        pushVertex(x1 + nx, y1 + ny, line.rgba, d1, on, off);
+        pushVertex(x0 - nx, y0 - ny, line.rgba, d0, on, off);
+        pushVertex(x1 - nx, y1 - ny, line.rgba, d1, on, off);
       }
     }
 
@@ -406,43 +437,44 @@ const Traits = (() => {
     for (const c of drawnCrosses) {
       const s = at(c.vector);
       if (!s) continue;
-      const [x, y] = s;
-      for (const [w, color] of [[4, BLACK], [2, rgba(c.color)]]) {
-        segment(out, x - 9, y, x + 9, y, w, color);
-        segment(out, x, y - 9, x, y + 9, w, color);
+      const [x, y] = s, color = c.colorRgba || rgba(c.color);
+      for (const [w, clr] of [[4, BLACK], [2, color]]) {
+        segment(x - 9, y, x + 9, y, w, clr);
+        segment(x, y - 9, x, y + 9, w, clr);
       }
-      if (c.ring) circle(out, x, y, 10, 2, rgba(c.ring));
+      if (c.ring) circle(x, y, 10, 2, c.ringRgba || rgba(c.ring));
     }
 
     for (const c of drawnTicks) {  // poignées : trait vertical d'écran, avec un liseré si edge est donné
       const s = at(c.vector);
       if (!s) continue;
+      const color = c.colorRgba || rgba(c.color), edge = c.edge ? (c.edgeRgba || rgba(c.edge)) : null;
       const t = c.acrossVector ? at(c.acrossVector) : null;
       if (t) {  // across : trait perpendiculaire à la droite point -> across, à l'écran, centré sur le point
         const dx = t[0] - s[0], dy = t[1] - s[1], n = Math.hypot(dx, dy);
         if (n > 1e-6) {
           const px = -dy / n * c.length / 2, py = dx / n * c.length / 2;
-          if (c.edge) segment(out, s[0] - px, s[1] - py, s[0] + px, s[1] + py, c.width + 3, rgba(c.edge));
-          segment(out, s[0] - px, s[1] - py, s[0] + px, s[1] + py, c.width, rgba(c.color));
+          if (edge) segment(s[0] - px, s[1] - py, s[0] + px, s[1] + py, c.width + 3, edge);
+          segment(s[0] - px, s[1] - py, s[0] + px, s[1] + py, c.width, color);
         }
         continue;
       }
       // up : seule la moitié haute (length / 2 au-dessus du point, le trait s'arrête au point) ; sinon centré sur le point
       const top = s[1] - c.length / 2, bottom = c.up ? s[1] - c.width / 2 : s[1] + c.length / 2;
-      if (c.edge) segment(out, s[0], top, s[0], bottom, c.width + 3, rgba(c.edge));  // liseré seulement si demandé
-      segment(out, s[0], top, s[0], bottom, c.width, rgba(c.color));
+      if (edge) segment(s[0], top, s[0], bottom, c.width + 3, edge);  // liseré seulement si demandé
+      segment(s[0], top, s[0], bottom, c.width, color);
     }
     // points de visée (dot : rayon en px, carré de 2 r de côté, couleur dotColor), dessinés après tous les traits pour rester visibles dessus
     for (const c of drawnTicks) {
       const s = c.dot && at(c.vector);
-      if (s) segment(out, s[0], s[1] - 1e-3, s[0], s[1] + 1e-3, 2 * c.dot, rgba(c.dotColor || "#ffffff"));
+      if (s) segment(s[0], s[1] - 1e-3, s[0], s[1] + 1e-3, 2 * c.dot, c.dotRgba || rgba(c.dotColor || "#ffffff"));
     }
 
-    const quads = placeLabels(at, out, drawnLabels, width / canvas.width, height / canvas.height);  // étiquettes : [étiquette, rectangle, texture]
+    const quads = placeLabels(at, drawnLabels, width / canvas.width, height / canvas.height);  // étiquettes : [étiquette, rectangle, texture]
 
-    if (out.length) {
-      use(flat, new Float32Array(out), width, height);
-      gl.drawArrays(gl.TRIANGLES, 0, out.length / FLOATS);
+    if (flatLen) {
+      use(flat, flatBuf.subarray(0, flatLen), width, height);
+      gl.drawArrays(gl.TRIANGLES, 0, flatLen / FLOATS);
     }
     if (quads.length) {
       let bound = false;
