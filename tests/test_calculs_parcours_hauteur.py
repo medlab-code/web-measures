@@ -10,7 +10,7 @@ from unittest import mock
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
 import web_app
 from aide_calculs import Parcours
-from core import precision, triangulation
+from core import calibration, precision, triangulation
 
 
 class ParcoursHauteur(Parcours):
@@ -444,3 +444,24 @@ class ParcoursHauteur(Parcours):
         self.assertIsNone(curseur["top"])
         self.assertEqual(len(curseur["others"]), 1)
         self.assertIsNone(json.loads(a.state())["height"])
+
+    def test_releve_single_erreur_cap_et_main(self):
+        """releve_single : erreur de cap par défaut de triangulation.heading_error et inclinaison manuelle (hand=True)."""
+        a = self.app
+        a.set_mode("releve")
+        self.show("p2")
+        self.aim("p2", self.B)
+        s = a.triangulator.sightings[0]
+        s["heading_error"] = None  # sans cap calé : doit utiliser HEADING_ERROR (5°), pas 0°
+        lon, lat, unc_sans_cap, d = a.releve_single()
+        with mock.patch.object(triangulation, "heading_error", return_value=0.0):
+            _, _, unc_zero, _ = a.releve_single()
+        self.assertGreater(unc_sans_cap, unc_zero)
+        self.assertEqual(triangulation.heading_error(s), triangulation.HEADING_ERROR)
+        self.assertGreater(lon, 0.0)
+        self.assertGreater(lat, 0.0)
+        self.assertGreater(d, 0.0)
+        # Inclinaison manuelle non forcée (hand=True) : doit abaisser sigma_tilt par rapport à UNCALIBRATED
+        a.calibration.set_hand_tilt("p2", (0.0, 0.0, 1.0), sigma=calibration.HAND_SIGMA, forced=False)
+        _, _, unc_main, _ = a.releve_single()
+        self.assertLess(unc_main, unc_sans_cap)

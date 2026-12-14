@@ -728,12 +728,12 @@ class App(session.Session):
         if elev < SINGLE_MIN_ELEV:
             return None
         h, _, sigma_h = self.camera_of(self.item, self.quality)  # hauteur et incertitude de la même source (calée, monture, écart RTK − sol, réglage)
-        tilt = self.calibration.tilt(s["pic"])
+        tilt = self.calibration.tilt(s["pic"], hand=True)
         sigma_tilt = tilt["sigma"] if tilt and tilt.get("sigma") is not None else calibration.UNCALIBRATED
         e = math.radians(elev)
         d = h / math.tan(e)
         sigma_e = math.radians(math.hypot(calibration.AIM_ERROR, sigma_tilt))
-        sigma_az = math.radians(math.hypot(calibration.AIM_ERROR, sigma_tilt, s.get("heading_error") or 0.0))
+        sigma_az = math.radians(math.hypot(calibration.AIM_ERROR, sigma_tilt, triangulation.heading_error(s)))
         gps = s["accuracy"] or triangulation.GPS_ACCURACY
         unc = math.sqrt((h / math.sin(e) ** 2 * sigma_e) ** 2 + (sigma_h / math.tan(e)) ** 2
                         + (d * sigma_az) ** 2 + gps ** 2)
