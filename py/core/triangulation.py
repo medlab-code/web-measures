@@ -408,14 +408,22 @@ def _result3d(sightings, found, angle):
         n = len(sightings)
         uncertainty = max(uncertainty, sum(accuracies) / n)
     residuals = []
-    for s in sightings:
+    spreads = []
+    for s, t, a in zip(sightings, distances, accuracies):
         px, py = _local(s["lon"], s["lat"], lon0, lat0)
         h, e = math.radians(s["heading"]), math.radians(s["elev"])
         d = (math.sin(h) * math.cos(e), math.cos(h) * math.cos(e), math.sin(e))
+        side = (math.cos(h), -math.sin(h), 0.0)  # écart latéral, horizontal (comme dans solve3d)
+        up = (d[1] * side[2] - d[2] * side[1], d[2] * side[0] - d[0] * side[2], d[0] * side[1] - d[1] * side[0])
         v = (x - px, y - py, z - float(s["alt"]))
-        t = sum(v[k] * d[k] for k in range(3))
-        residuals.append(math.sqrt(max(sum(c * c for c in v) - t * t, 0.0)))
-    spread = max(r / _sigma(t, a, heading_error(s)) for r, t, a, s in zip(residuals, distances, accuracies, sightings))
+        r_side = abs(sum(v[k] * side[k] for k in range(3)))
+        r_up = abs(sum(v[k] * up[k] for k in range(3)))
+        residuals.append(math.hypot(r_side, r_up))
+        sigma_side = _sigma(t, a, heading_error(s))
+        eerr = math.hypot(s["elev_error"] if s.get("elev_error") is not None else ELEV_ERROR, CLICK_ERROR)
+        sigma_up = max(math.hypot(t * math.tan(math.radians(eerr)), ALT_ERROR), 0.01)
+        spreads.append(math.hypot(r_side / sigma_side, r_up / sigma_up))
+    spread = max(spreads)
     lon, lat = _geographic(x, y, lon0, lat0)
     return {
         "lon": lon,

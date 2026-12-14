@@ -203,6 +203,33 @@ class Solve3d(unittest.TestCase):
         self.assertEqual(triangulation.solve(sightings, True)["method"], "plan")
         self.assertEqual(triangulation.solve(sightings, False)["method"], "3d")  # point hors sol
 
+    def test_spread_3d_normalise_selon_l_axe_vertical(self):
+        # Écart vertical avec incertitude latérale large et incertitude verticale fine :
+        # spread doit refléter r_up / sigma_up (et pas r / sigma_side), tout en gardant r_side / sigma_side en plan.
+        t = (0.5, 25.0, self.ground(25.0))
+        sightings = self.sightings(
+            t, norths=(0.0, 5.0, 10.0), noise=((0.0, 0.0), (0.0, 2.0), (0.0, 0.0)),
+            accuracy=2.0, heading_error=5.0, elev_error=0.1,
+        )
+        r = triangulation.solve(sightings, False)
+        self.assertEqual(r["method"], "3d")
+        # La visée centrale dévie d'environ 2° verticalement : r_up > 0,15 m avec sigma_up < 0,08 m -> spread > 2
+        # (l'ancien code normalisait par sigma_side > 2 m, donnant spread < 0,2)
+        self.assertGreater(r["spread"], 2.0)
+        # Vérification directe de _result3d sur un résidu purement vertical vs purement latéral
+        lon0, lat0 = point(0.0, 0.0)
+        s0 = {"lon": lon0, "lat": lat0, "heading": 0.0, "elev": 0.0, "alt": 302.2,
+              "accuracy": 2.0, "heading_error": 5.0, "elev_error": 0.1}
+        s1 = {"lon": point(10.0, 10.0)[0], "lat": point(10.0, 10.0)[1], "heading": 270.0, "elev": 0.0, "alt": 302.2,
+              "accuracy": 2.0, "heading_error": 5.0, "elev_error": 0.1}
+        cov = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+        res_v = triangulation._result3d([s0, s1], (0.0, 10.0, 303.2, cov, [10.0, 10.0], (lon0, lat0)), 90.0)
+        sigma_up = math.hypot(10.0 * math.tan(math.radians(math.hypot(0.1, triangulation.CLICK_ERROR))),
+                              triangulation.ALT_ERROR)
+        self.assertAlmostEqual(res_v["spread"], 1.0 / sigma_up, places=5)
+        res_h = triangulation._result3d([s0, s1], (1.0, 10.0, 302.2, cov, [10.0, 10.0], (lon0, lat0)), 90.0)
+        self.assertAlmostEqual(res_h["spread"], 1.0 / triangulation._sigma(10.0, 2.0, 5.0), places=5)
+
 
 class HeadingError(unittest.TestCase):
     def test_values(self):
