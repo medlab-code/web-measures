@@ -998,3 +998,39 @@ class CameraOf(Base):
         s.calibration.camera = lambda seq: None
         s.tool.camera_host = None  # cœur seul : réglage
         self.assertEqual(s.tool.camera_full(c1), (CAMERA, None, 0.15))
+
+    def test_measure_overrides_and_reference_rollback(self):
+        """Clic refusé avec anchor, reject_last et relocate échoué ne laissent ni override fantôme ni perte de reference."""
+        measures_mod = module("core.measures")
+        tools = module("core.tools")
+        # 1. add_click avec anchor qui échoue nettoie overrides[idx]
+        m = measures_mod.Measure(self.s.tool, "height", "vertical")
+        p_foot = tools.photo_click(self.p1, *direction(0.0, (5.0, 3.0, 0.0)), self.s.calibration)
+        p_bad = tools.photo_click(self.p2, *direction(6.0, (5.0, 3.0, 2.0)), self.s.calibration)  # autre photo -> refusé en hauteur
+        lon_a, lat_a = point(5.0, 3.0)
+        m.add_click(p_foot, anchor=(lon_a, lat_a))
+        self.assertIn(0, m.overrides)
+        m.add_click(p_bad, anchor=(lon_a, lat_a))
+        self.assertIsNotNone(m.error)
+        self.assertEqual(len(m.clicks), 1)
+        self.assertNotIn(1, m.overrides)
+
+        # 2. reject_last retire aussi overrides[1] et aimed[1]
+        p_top = tools.photo_click(self.p1, *direction(0.0, (5.0, 3.0, 2.0)), self.s.calibration)
+        m.add_click(p_top, anchor=(lon_a, lat_a))
+        self.assertIn(1, m.overrides)
+        m.error = "rejet simulé"
+        m.reject_last()
+        self.assertEqual(len(m.clicks), 1)
+        self.assertNotIn(1, m.overrides)
+        self.assertIsNone(m.reference)
+
+        # 3. relocate échoué préserve self.reference
+        m.add_click(p_top)
+        m.anchor(lon_a, lat_a, 0.05, "A")
+        ref_avant = dict(m.reference)
+        # Déplacement à l'envers derrière la photo : provoque une erreur géométrique lors de compute()
+        lon_derriere, lat_derriere = point(-5.0, -50.0)
+        m.relocate(0, lon_derriere, lat_derriere)
+        self.assertIsNotNone(m.error)
+        self.assertEqual(m.reference, ref_avant)

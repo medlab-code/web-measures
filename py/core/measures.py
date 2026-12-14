@@ -112,15 +112,22 @@ class Measure:
         pas à toucher le sol (hors de portée). La mesure terminée est ensuite calée par anchor."""
         if notice:
             self.notice = notice
+        idx = len(self.clicks)
+        had_override = idx in self.overrides
+        old_override = self.overrides.get(idx)
         self.clicks.append(click)
         if anchor:
             lon, lat = anchor[:2]
             x, y = triangulation.local(lon, lat, click["lon"], click["lat"])
-            self.overrides[len(self.clicks) - 1] = (lon, lat, math.degrees(math.atan2(x, y)))
+            self.overrides[idx] = (lon, lat, math.degrees(math.atan2(x, y)))
         self.compute()
         if self.error:
             error = self.error
             self.clicks.pop()  # clic refusé : on le refait
+            if had_override:
+                self.overrides[idx] = old_override
+            else:
+                self.overrides.pop(idx, None)
             self.compute()
             self.error = error
 
@@ -129,8 +136,8 @@ class Measure:
         vertical est orienté face à la photo qui l'a visé. Sur le plan vertical (hauteur), le
         pied et le sommet se déplacent ensemble, du même décalage : la mesure garde sa forme,
         seule sa place change. Un point glissé à la main remplace le point triangulé (anchor)."""
+        state = dict(self.overrides), set(self.aimed), self.reference
         self.reference = None
-        state = dict(self.overrides), set(self.aimed)
         for k, (lon_k, lat_k) in self._moved(index, lon, lat).items():
             c = self.clicks[k]
             x, y = triangulation.local(lon_k, lat_k, c["lon"], c["lat"])
@@ -139,7 +146,7 @@ class Measure:
         self.compute()
         if self.error:
             error = self.error
-            self.overrides, self.aimed = state
+            self.overrides, self.aimed, self.reference = state
             self.compute()
             self.error = error
 
@@ -157,7 +164,10 @@ class Measure:
         """Refuse le dernier clic d'une mesure que le calage sur le point triangulé (anchor) a rendue impossible : le clic
         est retiré, le calage aussi (il se refait au prochain clic), l'erreur reste affichée."""
         error = self.error
+        idx = len(self.clicks) - 1
         self.clicks.pop()
+        self.overrides.pop(idx, None)
+        self.aimed.discard(idx)
         self.reference = None
         self.compute()
         self.error = error
