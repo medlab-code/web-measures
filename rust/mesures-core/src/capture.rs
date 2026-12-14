@@ -130,6 +130,19 @@ fn en_octet(v: f32) -> u8 {
 /// Calcule la vue `width` × `height` (RVB 8 bits, ligne par ligne) à partir de la photo source : `render_view` de
 /// `py/core/capture.py`, sortie bornée à 0..255 et tronquée.
 pub fn render_view(src: &Source, vue: &Vue, width: usize, height: usize) -> Vec<u8> {
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let total = 3usize.saturating_mul(width).saturating_mul(height);
+    if src.w == 0
+        || src.h == 0
+        || src.rgb.len() < 3usize.saturating_mul(src.w).saturating_mul(src.h)
+        || !vue.vfov.is_finite()
+        || vue.vfov <= 0.0
+        || vue.vfov >= 180.0
+    {
+        return vec![BACKGROUND; total];
+    }
     // `_view_rays`
     let f = ((height as f64 / 2.0) / (vue.vfov.to_radians() / 2.0).tan()) as f32;
     let decal_u = (0.5 - width as f64 / 2.0) as f32;
@@ -146,7 +159,10 @@ pub fn render_view(src: &Source, vue: &Vue, width: usize, height: usize) -> Vec<
     let (sw, shh) = (src.w, src.h);
     let deux_pi = (2.0 * std::f64::consts::PI) as f32;
     let pi = std::f64::consts::PI as f32;
-    let hfov = vue.photo_hfov.filter(|&h| h != 0.0).unwrap_or(70.0);
+    let hfov = vue
+        .photo_hfov
+        .filter(|&h| h.is_finite() && h > 0.0 && h < 180.0)
+        .unwrap_or(70.0);
     let fc = ((sw as f64 / 2.0) / (hfov.to_radians() / 2.0).tan()) as f32;
     let (cx, cy) = (
         (sw as f64 / 2.0 - 0.5) as f32,
@@ -287,5 +303,79 @@ mod tests {
         };
         let v = render_view(&src, &vue, 8, 6);
         assert!(v.iter().all(|&o| o == BACKGROUND));
+    }
+
+    #[test]
+    fn sortie_vide_et_source_vide_ou_tronquee() {
+        let rgb = vec![120u8; 3 * 8 * 4];
+        let vue = Vue {
+            azimuth: 0.0,
+            is360: true,
+            heading: 0.0,
+            pitch: 0.0,
+            vfov: 50.0,
+            photo_hfov: None,
+            up: None,
+        };
+        let valide = Source {
+            rgb: &rgb,
+            w: 8,
+            h: 4,
+        };
+        assert!(render_view(&valide, &vue, 0, 6).is_empty());
+        assert!(render_view(&valide, &vue, 6, 0).is_empty());
+
+        let vide = Source {
+            rgb: &[],
+            w: 0,
+            h: 4,
+        };
+        assert_eq!(render_view(&vide, &vue, 4, 3), vec![BACKGROUND; 3 * 4 * 3]);
+
+        let tronquee = Source {
+            rgb: &rgb[..10],
+            w: 8,
+            h: 4,
+        };
+        assert_eq!(
+            render_view(&tronquee, &vue, 4, 3),
+            vec![BACKGROUND; 3 * 4 * 3]
+        );
+    }
+
+    #[test]
+    fn champ_invalide_protege() {
+        let rgb = vec![150u8; 3 * 16 * 12];
+        let src = Source {
+            rgb: &rgb,
+            w: 16,
+            h: 12,
+        };
+        for vfov in [0.0, -20.0, 180.0, f64::NAN] {
+            let vue = Vue {
+                azimuth: 0.0,
+                is360: false,
+                heading: 0.0,
+                pitch: 0.0,
+                vfov,
+                photo_hfov: Some(70.0),
+                up: None,
+            };
+            assert_eq!(render_view(&src, &vue, 4, 3), vec![BACKGROUND; 3 * 4 * 3]);
+        }
+        for photo_hfov in [Some(-10.0), Some(180.0), Some(f64::NAN)] {
+            let vue = Vue {
+                azimuth: 0.0,
+                is360: false,
+                heading: 0.0,
+                pitch: 0.0,
+                vfov: 40.0,
+                photo_hfov,
+                up: None,
+            };
+            let v = render_view(&src, &vue, 4, 3);
+            assert_eq!(v.len(), 3 * 4 * 3);
+            assert!(v.contains(&150));
+        }
     }
 }
