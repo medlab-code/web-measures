@@ -267,11 +267,13 @@ const Calcul = (() => {
     return answer;
   }
 
-  /** Capture HD (voir py/web_worker.capture, référence Python) : JPEG en Uint8Array (vide si la photo est illisible). */
-  function capture(params, bytes) {
+  /** Capture HD (voir py/web_worker.capture, référence Python) : JPEG en Uint8Array (vide si la photo est illisible),
+   * ou ImageBitmap RGBA transféré si raw. */
+  function capture(params, bytes, { raw = false } = {}) {
     const p = params;
     return request({
       type: "capture",
+      raw,
       args: [bytes, p.azimuth, p.is360, p.heading, p.pitch, p.vfov, p.photo_hfov, p.up],
     }, transferables([bytes]));
   }

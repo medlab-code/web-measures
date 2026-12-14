@@ -130,10 +130,19 @@ fn en_octet(v: f32) -> u8 {
 /// Calcule la vue `width` × `height` (RVB 8 bits, ligne par ligne) à partir de la photo source : `render_view` de
 /// `py/core/capture.py`, sortie bornée à 0..255 et tronquée.
 pub fn render_view(src: &Source, vue: &Vue, width: usize, height: usize) -> Vec<u8> {
+    render_view_stride::<3>(src, vue, width, height)
+}
+
+fn render_view_stride<const STRIDE: usize>(
+    src: &Source,
+    vue: &Vue,
+    width: usize,
+    height: usize,
+) -> Vec<u8> {
     if width == 0 || height == 0 {
         return Vec::new();
     }
-    let total = 3usize.saturating_mul(width).saturating_mul(height);
+    let total = STRIDE.saturating_mul(width).saturating_mul(height);
     if src.w == 0
         || src.h == 0
         || src.rgb.len() < 3usize.saturating_mul(src.w).saturating_mul(src.h)
@@ -141,7 +150,13 @@ pub fn render_view(src: &Source, vue: &Vue, width: usize, height: usize) -> Vec<
         || vue.vfov <= 0.0
         || vue.vfov >= 180.0
     {
-        return vec![BACKGROUND; total];
+        let mut out = vec![BACKGROUND; total];
+        if STRIDE == 4 {
+            for px in out.as_chunks_mut::<4>().0 {
+                px[3] = 255;
+            }
+        }
+        return out;
     }
     // `_view_rays`
     let f = ((height as f64 / 2.0) / (vue.vfov.to_radians() / 2.0).tan()) as f32;
@@ -171,45 +186,58 @@ pub fn render_view(src: &Source, vue: &Vue, width: usize, height: usize) -> Vec<
     let (xmax, ymax) = ((sw - 1) as f32, (shh - 1) as f32);
     let (swf, shf) = (sw as f32, shh as f32);
 
-    let mut sortie = vec![0u8; 3 * width * height];
+    let mut sortie = vec![0u8; total];
+    let dir_photo = |x: f32, y2: f32, y2_2: f32, z2_sh: f32, z2_ch: f32| -> (f32, f32, f32) {
+        let x3 = x * ch + z2_sh;
+        let z3 = -x * sh + z2_ch;
+        let n = (x3 * x3 + y2_2 + z3 * z3).sqrt();
+        let (mut dx, mut dy, mut dz) = (x3 / n, y2 / n, z3 / n);
+        if let Some(inc) = &inclinaison {
+            (dx, dy, dz) = inc.appliquer(dx, dy, dz);
+        }
+        (dx * ca - dz * sa, dy, dx * sa + dz * ca)
+    };
+    let ecrire = |sortie: &mut [u8], o: usize, valeur: [f32; 3]| {
+        for k in 0..3 {
+            sortie[o + k] = en_octet(valeur[k]);
+        }
+        if STRIDE == 4 {
+            sortie[o + 3] = 255;
+        }
+    };
     for j in 0..height {
         let y = (decal_v - j as f32) / f;
-        for (i, &x) in u.iter().enumerate() {
-            let z = 1.0f32;
-            // inclinaison (rotation autour de l'axe x)
-            let y2 = y * cp + z * sp;
-            let z2 = -y * sp + z * cp;
-            // cap (rotation autour de l'axe vertical)
-            let x3 = x * ch + z2 * sh;
-            let z3 = -x * sh + z2 * ch;
-            let n = (x3 * x3 + y2 * y2 + z3 * z3).sqrt();
-            let (mut dx, mut dy, mut dz) = (x3 / n, y2 / n, z3 / n);
-            if let Some(inc) = &inclinaison {
-                (dx, dy, dz) = inc.appliquer(dx, dy, dz);
-            }
-            // repère de la photo (centre de l'image = azimut)
-            let px = dx * ca - dz * sa;
-            let pz = dx * sa + dz * ca;
-            let py = dy;
-            let valeur = if vue.is360 {
+        // invariants de la ligne (rotation pitch pour z = 1.0f32 et sous-produits)
+        let y2 = y * cp + sp;
+        let z2 = -y * sp + cp;
+        let y2_2 = y2 * y2;
+        let z2_sh = z2 * sh;
+        let z2_ch = z2 * ch;
+        let row_o = STRIDE * j * width;
+        if vue.is360 {
+            for (i, &x) in u.iter().enumerate() {
+                let (px, py, pz) = dir_photo(x, y2, y2_2, z2_sh, z2_ch);
                 let lon = px.atan2(pz);
                 let lat = py.clamp(-1.0, 1.0).asin();
                 let xs = (lon / deux_pi + 0.5) * swf - 0.5;
                 let ys = (0.5 - lat / pi) * shf - 0.5;
-                bilineaire(src, xs, ys, true)
-            } else {
+                ecrire(
+                    &mut sortie,
+                    row_o + STRIDE * i,
+                    bilineaire(src, xs, ys, true),
+                );
+            }
+        } else {
+            for (i, &x) in u.iter().enumerate() {
+                let (px, py, pz) = dir_photo(x, y2, y2_2, z2_sh, z2_ch);
                 let xs = cx + fc * px / pz;
                 let ys = cy - fc * py / pz;
-                let valide = pz > 1e-6 && xs >= 0.0 && xs <= xmax && ys >= 0.0 && ys <= ymax;
-                if valide {
+                let valeur = if pz > 1e-6 && xs >= 0.0 && xs <= xmax && ys >= 0.0 && ys <= ymax {
                     bilineaire(src, xs, ys, false)
                 } else {
                     [f32::from(BACKGROUND); 3]
-                }
-            };
-            let o = 3 * (j * width + i);
-            for k in 0..3 {
-                sortie[o + k] = en_octet(valeur[k]);
+                };
+                ecrire(&mut sortie, row_o + STRIDE * i, valeur);
             }
         }
     }
@@ -241,12 +269,12 @@ pub fn capture(
         photo_hfov: if is360 { None } else { photo_hfov },
         up,
     };
-    let vue_rvb = render_view(&Source { rgb: &rgb, w, h }, &vue, OUT_W, OUT_H);
-    let mut rgba = Vec::with_capacity(4 * OUT_W * OUT_H);
-    for p in vue_rvb.as_chunks::<3>().0 {
-        rgba.extend_from_slice(&[p[0], p[1], p[2], 255]);
-    }
-    Some(rgba)
+    Some(render_view_stride::<4>(
+        &Source { rgb: &rgb, w, h },
+        &vue,
+        OUT_W,
+        OUT_H,
+    ))
 }
 
 #[cfg(test)]

@@ -46,14 +46,16 @@ function call(wasm, module, name, args) {
   throw new Error(`fonction distante inconnue : ${module}.${name}`);
 }
 
-/** Capture HD (même arguments que py/web_worker.capture) : JPEG, vide si la photo est illisible. */
-async function capture(wasm, [data, azimuth, is360, heading, pitch, vfov, photoHfov, up]) {
+/** Capture HD (même arguments que py/web_worker.capture) : JPEG ou ImageBitmap RGBA si raw (null/vide si illisible). */
+async function capture(wasm, [data, azimuth, is360, heading, pitch, vfov, photoHfov, up], raw = false) {
   const rgba = wasm.capture(bytes(data), azimuth, Boolean(is360), heading, pitch, vfov, photoHfov ?? undefined,
     up ? Array.from(up) : undefined);
-  if (!rgba) return new Uint8Array(0);
+  if (!rgba) return raw ? null : new Uint8Array(0);
+  const image = new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength),
+    CAPTURE_WIDTH, CAPTURE_HEIGHT);
+  if (raw) return createImageBitmap(image);
   const canvas = new OffscreenCanvas(CAPTURE_WIDTH, CAPTURE_HEIGHT);
-  canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength),
-    CAPTURE_WIDTH, CAPTURE_HEIGHT), 0, 0);
+  canvas.getContext("2d").putImageData(image, 0, 0);
   const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
   return new Uint8Array(await blob.arrayBuffer());
 }
@@ -61,8 +63,9 @@ async function capture(wasm, [data, azimuth, is360, heading, pitch, vfov, photoH
 self.onmessage = async ({ data: msg }) => {
   try {
     const wasm = await ready;
-    const result = msg.type === "call" ? call(wasm, msg.module, msg.name, msg.args) : await capture(wasm, msg.args);
-    const transfer = result instanceof Uint8Array && result.byteLength ? [result.buffer] : [];
+    const result = msg.type === "call" ? call(wasm, msg.module, msg.name, msg.args) : await capture(wasm, msg.args, msg.raw);
+    const transfer = result instanceof Uint8Array && result.byteLength ? [result.buffer]
+      : result instanceof ImageBitmap ? [result] : [];
     self.postMessage({ id: msg.id, result }, transfer);
   } catch (error) {
     self.postMessage({ id: msg.id, error: String(error), fatal: error instanceof WebAssembly.RuntimeError });

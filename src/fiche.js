@@ -95,21 +95,17 @@ const Fiche = (() => {
       commencer();
       const response = await fetch(params.href);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const jpeg = await Calcul.capture(params, new Uint8Array(await response.arrayBuffer()));
-      if (!jpeg?.length) throw new Error("format d'image non reconnu");
+      const bitmap = await Calcul.capture(params, new Uint8Array(await response.arrayBuffer()), { raw: true });
+      if (!bitmap) throw new Error("format d'image non reconnu");
       // Cartouches (attribution, localisation) dessinés ici : polices du navigateur, accents compris
-      const image = new Image();
-      const url = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
-      try {
-        image.src = url;
-        await image.decode();
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
       const ctx = canvas.getContext("2d");
-      ctx.filter = filtrePhoto();  // luminosité et contraste de l'écran, sur la photo seule (pas sur les cartouches)
-      ctx.drawImage(image, 0, 0);
+      try {
+        ctx.filter = filtrePhoto();  // luminosité et contraste de l'écran, sur la photo seule (pas sur les cartouches)
+        ctx.drawImage(bitmap, 0, 0);
+      } finally {
+        bitmap.close();
+      }
       ctx.filter = "none";
       await fontReady();
       drawCartouches(ctx, canvas, Math.max(14, Math.round(canvas.height / 54)), params.caption, place);
