@@ -445,9 +445,17 @@ class Calibration:
             old = data.get("verticals")
             self.ignored_verticals = sum(1 for v in old.values() if v) if isinstance(old, dict) else 0
             for seq, obs in (data.get("landmarks") or {}).items():
-                obs = [{k: (o[k] if k == "pic" else float(o[k])) for k in keys} for o in obs]
-                if obs:
-                    self.landmarks[seq] = obs
+                valides = []
+                for o in obs:
+                    try:
+                        item = {k: (o[k] if k == "pic" else float(o[k])) for k in keys}
+                    except (TypeError, ValueError, KeyError):
+                        continue
+                    if item["prior"] > 0 and item["accuracy"] > 0 and all(
+                            math.isfinite(item[k]) for k in keys if k != "pic"):
+                        valides.append(item)
+                if valides:
+                    self.landmarks[seq] = valides
             for seq, obs in (data.get("heights") or {}).items():
                 obs = [o for o in (_height_obs(o) for o in obs) if o is not None]
                 if obs:
@@ -655,6 +663,10 @@ class Calibration:
         t = self.tilt(pic) if pic else None
         return t["sigma"] if t and t.get("sigma") is not None else UNCALIBRATED
 
+    def invalidate_cameras(self):
+        """Vide le cache des hauteurs de caméra calées (appelé quand une inclinaison externe change)."""
+        self._cameras.clear()
+
     def camera(self, sequence):
         """Hauteur de caméra calée de la séquence : dict height, sigma, count, legacy (calages
         d'une version précédente, figés), ou None."""
@@ -747,6 +759,8 @@ class Calibration:
         if not obs:
             return None
         result = self._solve_pose(obs)
+        if result is None:
+            return None
         if lon is not None and lat is not None and min(
                 math.hypot(*_local(lon, lat, plon, plat)) for plon, plat in result["photos"]) > REACH:
             return None

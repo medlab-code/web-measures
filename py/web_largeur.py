@@ -86,6 +86,7 @@ class Largeur:
                     self.app._stamp_confidence({pic})
                     self.app.notify()
         if changed:
+            self.app.calibration.invalidate_cameras()
             self.app._recompute({pic})
             self.app.notify()
         return changed

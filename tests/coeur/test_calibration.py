@@ -6,6 +6,7 @@ import math
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from support import LAT0, LON0, bearing, distance, module, point
 
@@ -481,3 +482,39 @@ class TiltConfidenceTest(unittest.TestCase):
         self.assertEqual([fam(n) for n in ("lidar", "vue du dessus", "vue du dessus (réglée à la main)", "terrain web")], ["terrain"] * 4)
         self.assertEqual(fam("roulis de campagne"), "constante")
         self.assertEqual(fam("tangage lu sur les raccords"), "mixte")
+
+
+class CacheEtGardeFous(unittest.TestCase):
+    def test_invalidate_cameras_recalcule_avec_nouvelle_inclinaison(self):
+        h = 2.1
+        clicks = [{"lon": LON0, "lat": LAT0, "yaw": 0.0,
+                   "elev": math.degrees(math.atan2(-h, d)), "raw": [0.0, math.degrees(math.atan2(-h, d))],
+                   "pic": "p1", "sequence": "s"} for d in (8.0, 11.0)]
+        cal = calibration.Calibration()
+        cal.load({"format": cal.FORMAT, "heights": {"s": [{"kind": "ground", "known": 3.0, "clicks": clicks}]}})
+        avant = cal.camera("s")["height"]
+        tilt_extern = calibration.tilt_entry(tilted_up(2.0, 0.0), 0.2, "vue du dessus")
+        cal.ground_tilt = lambda pic: tilt_extern if pic == "p1" else None
+        self.assertEqual(cal.camera("s")["height"], avant)  # en cache tant qu'on n'invalide pas
+        cal.invalidate_cameras()
+        self.assertNotAlmostEqual(cal.camera("s")["height"], avant, places=2)
+
+    def test_pose_retourne_none_si_solve_echoue(self):
+        cal = calibration.Calibration()
+        cal.landmarks["s"] = [{"pic": "p1", "lon": LON0, "lat": LAT0, "yaw": 0.0, "elev": 0.0,
+                               "mlon": LON0, "mlat": LAT0, "accuracy": 1.0, "prior": 2.0}]
+        with mock.patch.object(cal, "_solve_pose", return_value=None):
+            self.assertIsNone(cal.pose("s", LON0, LAT0))
+
+    def test_load_rejette_prior_ou_accuracy_non_positifs(self):
+        cal = calibration.Calibration()
+        base = {"pic": "p1", "lon": LON0, "lat": LAT0, "yaw": 0.0, "elev": 0.0,
+                "mlon": LON0 + 0.001, "mlat": LAT0, "accuracy": 1.0, "prior": 2.0}
+        cal.load({"format": cal.FORMAT, "landmarks": {
+            "bad_prior": [dict(base, prior=0.0)],
+            "bad_acc": [dict(base, accuracy=-1.0)],
+            "good": [base],
+        }})
+        self.assertNotIn("bad_prior", cal.landmarks)
+        self.assertNotIn("bad_acc", cal.landmarks)
+        self.assertIn("good", cal.landmarks)

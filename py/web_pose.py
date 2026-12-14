@@ -214,6 +214,7 @@ class Pose:
             cal._models.clear()
             if self.app.item and self.app.item.get("id") in self.tilt_reasons:
                 self._relay(self.app.item)
+        cal.invalidate_cameras()
         self.app._calibration_changed()
         self.app.notify()
         return self.app.status()
@@ -705,6 +706,7 @@ class Pose:
         """Verticales à seuil élargi de la photo arrivées : mesures et visées qui en dépendent recalculées (rang 5)."""
         if self.birdeye_loose.get(pic) != loose:
             self.birdeye_loose[pic] = loose
+            self.app.calibration.invalidate_cameras()
             self.app._recompute({pic})
 
     def _terrain_of(self, item, done):
