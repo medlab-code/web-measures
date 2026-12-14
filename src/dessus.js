@@ -183,7 +183,8 @@ const Dessus = (() => {
 
   /** Image (ImageBitmap) de l'adresse url, reprise en cas de panne passagère jusqu'à l'annulation par signal. */
   async function fetchImage(url, signal) {
-    for (let attempt = 1; ; attempt++) {
+    const maxAttempts = 4;  // essais au plus par tuile : évite les reprises sans fin hors ligne
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       let response = null, blob = null;
       try {
         const timeout = AbortSignal.timeout(IMAGE_STALL * 1000);
@@ -193,11 +194,23 @@ const Dessus = (() => {
         if (signal?.aborted) throw error;
       }
       if (blob) return createImageBitmap(blob);
-      if (response && !response.ok && response.status < 500 && response.status !== 429 && attempt >= 2) {
-        throw new Error(`serveur d'images, ${url.split("/").slice(2, 3)} : HTTP ${response.status}`);
+      const permanent = response && !response.ok && response.status < 500 && response.status !== 429 && attempt >= 2;
+      if (permanent || attempt >= maxAttempts) {
+        const status = response && !response.ok ? `HTTP ${response.status}` : "échec réseau";
+        throw new Error(`serveur d'images, ${url.split("/").slice(2, 3)} : ${status}`);
       }
-      await new Promise((resolve) => setTimeout(resolve, Math.min(5000, 500 * 2 ** attempt)));
-      if (signal?.aborted) throw new DOMException("Téléchargement arrêté", "AbortError");
+      await new Promise((resolve, reject) => {
+        if (signal?.aborted) return reject(new DOMException("Téléchargement arrêté", "AbortError"));
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException("Téléchargement arrêté", "AbortError"));
+        };
+        const timer = setTimeout(() => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        }, Math.min(5000, 500 * 2 ** attempt));
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
     }
   }
 
@@ -499,14 +512,14 @@ const Dessus = (() => {
 
   /** Recalage de chaque voisine sur la principale : Map (photo -> fix), et le bilan affiché. */
   async function alignJoins() {
-    const mine = shown, [main, ...others] = readyLayers(), key = joinKey(), begun = performance.now();
+    const mine = shown, run = mine.run, [main, ...others] = readyLayers(), key = joinKey(), begun = performance.now();
     mine.joining = true;
     say("Raccords en cours");
     await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
     const joins = new Map(), results = [], rests = [], farResults = [];
     let pitchChanged = false;
     try {
-      if (shown === mine && others.length) {
+      if (alive(mine, run) && others.length) {
         const ax = roadAxis([main, ...others]), mainRaw = readRasterRaw(main, mine.terrain, main.pose);
         const targets = [...others, ...(main.pose.groundTilt ? readyFar() : [])];
         const count = Math.min(CV_WORKERS, targets.length);
@@ -517,7 +530,7 @@ const Dessus = (() => {
             [otherRaw.gray.buffer, otherRaw.safe.buffer], idx % count);
         });
         const [, settled] = await Promise.all([Promise.all(mainReady), Promise.all(jobs)]);
-        if (shown !== mine) return;
+        if (!alive(mine, run)) return;
         for (let k = 0; k < others.length; k++) {
           const found = settled[k];
           if (found?.fix) joins.set(others[k].pose.pic, found.fix);
@@ -539,7 +552,7 @@ const Dessus = (() => {
             }, [gray.buffer, safe.buffer], idx % count).then((res) => ({ found, res }));
           });
           const bendDone = await Promise.all(bendJobs);
-          if (shown !== mine) return;
+          if (!alive(mine, run)) return;
           for (const { found, res: { bend, lines } } of bendDone) {
             if (bend && lines) bend.lines = lines;
             found.bend = bend;
@@ -549,9 +562,9 @@ const Dessus = (() => {
     } catch (error) {
       console.warn("Raccords de la vue du dessus :", error);  // l'image reste sans recalage
     } finally {
-      mine.joining = false;
+      if (mine.run === run) mine.joining = false;
     }
-    if (shown !== mine) return;
+    if (!alive(mine, run)) return;
     // tangage de la photo changé : raccords refaits avec lui
     if (pitchChanged) return showImage();
     const done = results.filter((r) => r?.fix), cm = (v) => number(100 * v, 1);
@@ -570,7 +583,7 @@ const Dessus = (() => {
 
   /** Tangage léger lu sur les raccords (sans « Véhicule masqué » : SD uniquement, sans lineOrBend, contour ni parallaxe). */
   async function learnSeamPitch() {
-    const mine = shown, main = readyLayers()[0], peers = seamPeers();
+    const mine = shown, run = mine.run, main = readyLayers()[0], peers = seamPeers();
     if (!main || !peers.length) return;
     const key = seamPitchKey(), ax = roadAxis([main, ...peers]);
     mine.joining = true;
@@ -578,7 +591,7 @@ const Dessus = (() => {
     await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
     let pitchChanged = false;
     try {
-      if (shown === mine) {
+      if (alive(mine, run)) {
         const mainRaw = readRasterRaw(main, mine.terrain, main.pose);
         const count = Math.min(CV_WORKERS, peers.length);
         const mainReady = setMainOnPool(mainRaw, count);
@@ -588,15 +601,15 @@ const Dessus = (() => {
             [otherRaw.gray.buffer, otherRaw.safe.buffer], idx % count).then((r) => ({ other, r }));
         });
         const [, pairs] = await Promise.all([Promise.all(mainReady), Promise.all(jobs)]);
-        if (shown !== mine) return;
+        if (!alive(mine, run)) return;
         pitchChanged = learnPitch(main, pairs);
       }
     } catch (error) {
       console.warn("Tangage sur les raccords :", error);
     } finally {
-      mine.joining = false;
+      if (mine.run === run) mine.joining = false;
     }
-    if (shown !== mine) return;
+    if (!alive(mine, run)) return;
     if (!pitchChanged) mine.seamPitchKey = key;
     await showImage();
   }
@@ -604,7 +617,8 @@ const Dessus = (() => {
   // Sur la mini-carte -----------------------------------------------------------------------
   // shown : { pic, sequence, height, estimated, estimating, key, pose, features, panos (photo -> texture), loading, terrain,
   // sigmaGround, terrainFailed, url }
-  let map = null, shown = null;
+  let map = null, shown = null, runSeq = 0;
+  const alive = (view, run) => shown === view && view?.run === run;
   // Image décalée en travers pour se poser sur l'orthophoto (option d'essai, décochée par défaut, voir locate) : le GPS est à suspecter avant elle
   // (D33 : séquence du 04/07/2025 décalée de 0,75 m, celle du 20/06/2025 sur l'orthophoto à 2 cm près)
   const withPosition = () => positionOn && !shown?.silent;
@@ -768,12 +782,12 @@ const Dessus = (() => {
    * -0,50 ± 0,16°, raccords -0,3 à -0,4° ; RD 1074 : +0,15 ± 0,09° contre +0,17 ± 0,14° ; petite RD : +0,5 ± 0,37°, raccords
    * +0,5°) ; sur sol plat au-delà de 15 m, décalé de +0,3 à +0,4° (pente lointaine). Sinon sur 10 m. */
   async function learnLines() {
-    const mine = shown, [main] = readyLayers(), alone = { ...main, fix: null, bend: null };
+    const mine = shown, run = mine.run, [main] = readyLayers(), alone = { ...main, fix: null, bend: null };
     if (onLidar(mine) && mine.wideTerrain === undefined) {  // terrain sur ±LINES_WIDE m lu d'abord (une fois par photo)
       mine.wideTerrain = "reading";
       readTerrain(mine.pose, abort.signal, LINES_WIDE, TERRAIN_SMOOTH)
         .then((z) => z && smoothTerrain(z, mine.pose.heading, TERRAIN_SMOOTH)).catch(() => null).then((terrain) => {
-        if (shown !== mine) return;
+        if (!alive(mine, run)) return;
         mine.wideTerrain = terrain;
         showImage();
       });
@@ -788,17 +802,17 @@ const Dessus = (() => {
         const wide = readViewRaw(alone, mine.wideTerrain, main.pose, LINES_WIDE, 2048);
         found = await runCv("linesPitch", { ...wide, heading: main.pose.heading, height: main.pose.height, far: LINES_WIDE },
           [wide.rgba.buffer]);
-        if (shown !== mine) return;
+        if (!alive(mine, run)) return;
         wideRead = Boolean(found);
       }
       if (!found) {  // sans LiDAR, ou rien de lu sur 25 m (route sinueuse) : sur 10 m, avec le terrain de la vue
         const v = readViewRaw(alone, mine.terrain, main.pose);
         found = await runCv("linesPitch", { ...v, heading: main.pose.heading, height: main.pose.height, far: null },
           [v.rgba.buffer]);
-        if (shown !== mine) return;
+        if (!alive(mine, run)) return;
       }
     } finally {
-      mine.learningLines = false;
+      if (mine.run === run) mine.learningLines = false;
     }
     if (found && !flatOption && found.spread >= LINES_SPREAD && Math.abs(pitchOffset + found.pitch) <= PITCH_MAX) {
       const all = readLines(), kept = all[mine.sequence] || {};
@@ -1543,9 +1557,9 @@ const Dessus = (() => {
     if (!layers[0]?.pose?.groundTilt && CalageOrtho.active()) closeCalageForChange();
     $("#dessus-caler-ortho").disabled = !(shown?.corners && !shown.silent && layers[0]?.pose?.groundTilt);
     if (shown.relief === undefined && !flatGround(pose)) {  // diagnostic du relief, lu une fois par photo (grille déjà en mémoire)
-      const mine = shown;
+      const mine = shown, run = mine.run;
       mine.relief = null;
-      readRelief(pose).catch(() => null).then((relief) => { if (shown === mine && relief) { mine.relief = relief; say(etat, etatResult); } });
+      readRelief(pose).catch(() => null).then((relief) => { if (alive(mine, run) && relief) { mine.relief = relief; say(etat, etatResult); } });
     }
     const flat = pose.flat ? `pont à moins de ${number(pose.flat_radius, 0)} m` : flatOption ? "option" : shown.terrainFailed ? "service d'altitude injoignable"
       : "pas de LiDAR HD ici";
@@ -1607,29 +1621,29 @@ const Dessus = (() => {
   /** Écart en travers de la photo principale à l'orthophoto (profils en travers, voir orthoShift), sans toucher au
    * tangage : la vue s'y pose au-delà de SHIFT_MIN (voir shiftOf). */
   async function locate() {
-    const mine = shown, [main] = readyLayers();
+    const mine = shown, run = mine.run, [main] = readyLayers();
     mine.locating = true;
     mine.locatedWith = withNeighbours();
     say("Position sur l'orthophoto en cours");
     try {
       const ortho = await readOrthoRaw(mine.pose, abort.signal);
-      if (shown !== mine) return;
+      if (!alive(mine, run)) return;
       const view = readViewRaw(main, mine.terrain, mine.pose);
       const found = await runCv("locate", {
         viewRgba: view.rgba, viewSize: view.size, viewReach: view.reach,
         orthoData: ortho.data, px: ortho.px, x0: ortho.x0, y0: ortho.y0, x1: ortho.x1, y1: ortho.y1,
         heading: mine.pose.heading,
       }, [view.rgba.buffer, ortho.data.buffer]);
-      if (shown !== mine) return;
+      if (!alive(mine, run)) return;
       if (found) mine.shift = [-found.shift * found.us[0], -found.shift * found.us[1]];
       mine.located = found ? Math.abs(found.shift) : null;
     } catch {
-      if (abort.signal.aborted) return;
+      if (!alive(mine, run) || abort.signal.aborted) return;
       mine.located = null;  // orthophoto injoignable : position GPS gardée
     } finally {
-      mine.locating = false;
+      if (mine.run === run) mine.locating = false;
     }
-    if (shown !== mine) return;
+    if (!alive(mine, run)) return;
     if (withPosition() && mine.located > SHIFT_MIN) cancelStart();  // départ pris sur l'image avant décalage
     await showImage();
   }
@@ -1641,11 +1655,11 @@ const Dessus = (() => {
 
   /** Hauteur de caméra de la séquence, lue une fois toutes les photos prêtes, puis image refaite. */
   async function measureHeight() {
-    const mine = shown;
+    const mine = shown, run = mine.run;
     mine.estimated = mine.estimating = true;
     say("Hauteur de caméra en calcul");
     await new Promise((resolve) => setTimeout(resolve));  // l'image déjà faite s'affiche d'abord
-    if (shown !== mine) return;
+    if (!alive(mine, run)) return;
     const [main, ...others] = readyLayers(), flat = (l) => ({ ...l, pose: { ...l.pose, groundTilt: false } });
     // CD21 : sans verticales, la hauteur lue avec l'inclinaison de la route suffit à choisir la monture
     let found = null;
@@ -1653,7 +1667,7 @@ const Dessus = (() => {
       found = await estimateHeight(main, others, mine.terrain)
         || (main.pose.fleet && main.pose.up ? await estimateHeight(flat(main), others.map(flat), mine.terrain) : null);
     } catch (error) { console.error("Hauteur de caméra :", error); }  // échec du Worker : pas de hauteur
-    if (shown !== mine) return;
+    if (!alive(mine, run)) return;
     if (found?.length) {
       const all = readParallax(), kept = all[mine.sequence] || {};
       kept[main.pose.pic] = found.map((h) => Math.round(h * 1000) / 1000);
@@ -1670,7 +1684,7 @@ const Dessus = (() => {
 
   /** Lance la lecture des photos voisines (HD avec « Véhicule masqué », SD seule pour le tangage sur les raccords). */
   function loadNeighbours(signal) {
-    const mine = shown;
+    const mine = shown, run = mine.run;
     if (!withNeighbours() && !wantSeamPitch(mine)) return;
     if (withNeighbours()) readSequenceOutline(mine, signal);
     const far = flatGround(mine.pose) ? [] : (mine.pose.far || []);
@@ -1688,7 +1702,7 @@ const Dessus = (() => {
       mine.loading.add(pose.pic);
       const tiles = useSd ? sdTilesOf(feature) : tilesOf(feature);
       loadPano(tiles, Math.min(NEAR_LIMIT, maxTextureSize()), signal).then((part) => {
-        if (shown !== mine) { part.canvas.width = 0; return; }
+        if (!alive(mine, run)) { part.canvas.width = 0; return; }
         const old = mine.panos.get(pose.pic);
         if (old) context().deleteTexture(old.texture);
         mine.panos.set(pose.pic, panoTexture(part));
@@ -1697,8 +1711,8 @@ const Dessus = (() => {
       }).catch((error) => {
         if (!signal.aborted) console.warn("Photo voisine de la vue du dessus :", error);
       }).finally(() => {
-        mine.loading.delete(pose.pic);
-        if (shown === mine && mine.panos.has(mine.pic) && (isNear || !busy() || (!withNeighbours() && mine.loading.size === 0))) showImage();
+        if (mine.run === run) mine.loading.delete(pose.pic);
+        if (alive(mine, run) && mine.panos.has(mine.pic) && (isNear || !busy() || (!withNeighbours() && mine.loading.size === 0))) showImage();
       });
     }
   }
@@ -1731,9 +1745,12 @@ const Dessus = (() => {
   function resume() {
     shown = parked;
     parked = null;
+    shown.run = ++runSeq;
     abort = new AbortController();
     if (shown.estimating) shown.estimated = shown.estimating = false;
-    shown.joining = shown.locating = false;
+    shown.joining = shown.locating = shown.learningLines = false;
+    shown.loading.clear();
+    if (shown.wideTerrain === "reading") shown.wideTerrain = undefined;
     applySettings(shown.sequence, shown.pic);
   }
 
@@ -1768,10 +1785,10 @@ const Dessus = (() => {
   /** Terrain relu (LiDAR HD / RGE ALTI, grille brute en mémoire) pour une vue posée sur le sol plat qui n'a plus à l'être
    * (emprise d'un pont arrivée après le terrain, option « Sol plat » décochée) ; vue refaite dessus. */
   function rereadTerrain(mine) {
-    const pose = mine.pose;
+    const pose = mine.pose, run = mine.run;
     mine.terrainFailed = false;
     readTerrain(pose, abort.signal).catch(() => null).then((terrain) => {
-      if (shown !== mine || flatGround(mine.pose)) return;
+      if (!alive(mine, run) || flatGround(mine.pose)) return;
       if (mine.pose !== pose && JSON.stringify(mine.pose.deck || []) !== JSON.stringify(pose.deck || [])) return rereadTerrain(mine);
       if (!terrain) mine.terrainFailed = true;
       Object.assign(mine, { terrain: terrain || deck(), estimated: false, joins: null, joinText: "", seamPitchKey: null, located: undefined, placed: undefined });
@@ -1865,7 +1882,7 @@ const Dessus = (() => {
     parked = null;
     const controller = abort = new AbortController(), { signal } = controller;
     shown = {
-      photo, pic: photo.id, sequence: photo.collection, key, pose, features, silent,
+      photo, pic: photo.id, sequence: photo.collection, key, pose, features, silent, run: ++runSeq,
       height: sequenceParallax(photo.collection), estimated: false, estimating: false,
       panos: new Map(), sdPanos: new Set(), loading: new Set(), terrain: null, sigmaGround: FLAT_SIGMA, terrainFailed: false,
       seamPitchCached: photoPitch(photo.collection, photo.id) !== undefined, seamPitchKey: null,
@@ -1878,17 +1895,18 @@ const Dessus = (() => {
     else if (!flatGround(pose) && shown.terrain === flatDeck) Object.assign(shown, { terrain: null, joins: null, estimated: false });  // reprise d'une vue plate (option décochée depuis)
     applySettings(photo.collection, photo.id);
     shown.sequenceHeight = pose.pending ? null : sequenceHeight(photo.collection, pose);
-    const mine = shown;
+    const mine = shown, run = mine.run;
     verticalsOn = $("#dessus-verticales").checked = false;  // route d'abord ; verticales si la photo est en zone d'habitation
     Lieu.inTown(...photo.geometry.coordinates.slice(0, 2)).catch(() => false).then((town) => {
-      if (shown !== mine || !town || verticalsOn) return;
+      if (!alive(mine, run) || !town || verticalsOn) return;
       verticalsOn = $("#dessus-verticales").checked = true;
       if (mine.panos.has(mine.pic)) showImage();
     });
     if (mine.lateral === undefined) {  // virage : incertitude d'inclinaison majorée à son arrivée
       lateralOf(photo, pose, signal).catch(() => 0).then((lateral) => {
+        if (!alive(mine, run)) return;
         mine.lateral = lateral;
-        if (shown === mine && mine.panos.has(mine.pic) && LEAN * lateral >= 0.1) showImage();
+        if (mine.panos.has(mine.pic) && LEAN * lateral >= 0.1) showImage();
       });
     }
     if (!silent) {
@@ -1899,8 +1917,11 @@ const Dessus = (() => {
     try {
       const tiles = tilesOf(photo);
       const pre = prefetched?.pic === photo.id ? prefetched : null;  // panorama lu à l'avance
-      if (pre) prefetched = null;
-      else dropPrefetch();  // lecture à l'avance d'une autre photo : inutile
+      if (pre) {
+        prefetched = null;
+        if (signal.aborted) pre.abort.abort();
+        else signal.addEventListener("abort", () => pre.abort.abort(), { once: true });
+      } else dropPrefetch();  // lecture à l'avance d'une autre photo : inutile
       const [terrain, part] = await Promise.all([
         (known && shown.terrain) || flatGround(pose) ? Promise.resolve(flatGround(pose) ? deck() : shown.terrain) : readTerrain(pose, signal).catch((error) => {
           console.warn("Terrain de la vue du dessus :", error);
@@ -1908,21 +1929,21 @@ const Dessus = (() => {
           return null;
         }),
         pre ? pre.part : loadPano(tiles, maxTextureSize(), signal)]);
-      if (shown !== mine) { part.canvas.width = 0; return; }
+      if (!alive(mine, run)) { part.canvas.width = 0; return; }
       mine.terrain = flatGround(mine.pose) ? deck() : terrain;  // pont signalé ou option cochée pendant la lecture
       if (!flatGround(mine.pose) && terrain === flatDeck) {  // option décochée pendant la lecture : relief à lire
         mine.terrain = await readTerrain(mine.pose, signal).catch(() => { mine.terrainFailed = true; return null; }) || deck();
-        if (shown !== mine) { part.canvas.width = 0; return; }
+        if (!alive(mine, run)) { part.canvas.width = 0; return; }
       } else if (terrain && !known && !flatGround(mine.pose) && JSON.stringify(mine.pose.deck || []) !== JSON.stringify(pose.deck || [])) {
         mine.terrain = await readTerrain(mine.pose, signal).catch(() => terrain);  // emprise d'un pont arrivée pendant la lecture
-        if (shown !== mine) { part.canvas.width = 0; return; }
+        if (!alive(mine, run)) { part.canvas.width = 0; return; }
       }
       mine.sigmaGround = onLidar(mine) ? LIDAR_SIGMA : FLAT_SIGMA;
       mine.panos.set(mine.pic, panoTexture(part));
       loadNeighbours(signal);
       await showImage();
     } catch (error) {
-      if (!signal.aborted) {
+      if (!signal.aborted && alive(mine, run)) {
         const message = echec("Vue du dessus impossible", error, "Vue du dessus :");
         say(message);
         stopWait(mine, message, true);
