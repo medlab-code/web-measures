@@ -88,31 +88,49 @@ const FRAGMENT = `#version 300 es
   }`;
 
 let gl = null, program = null, programLocs = null, meshCache = null;
+function resetContext() {
+  gl = program = programLocs = meshCache = null;
+  blend = blendLocs = blendCorners = null;
+  blendReadFb = blendAlone = blendBoth = null;
+  blendShiftTex.length = 0;
+  blendShiftKey = "";
+  bendTextures.clear();
+}
 function context() {
-  if (gl) return gl;
+  if (gl) {
+    if (!gl.isContextLost()) return gl;
+    resetContext();
+  }
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;
-  gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, premultipliedAlpha: false });
-  if (!gl) throw new Error("WebGL 2 indisponible");
-  program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-    gl.attachShader(program, shader);
+  const g = canvas.getContext("webgl2", { preserveDrawingBuffer: true, premultipliedAlpha: false });
+  if (!g) throw new Error("WebGL 2 indisponible");
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event.preventDefault();
+    resetContext();
+  });
+  const prog = g.createProgram();
+  for (const [type, source] of [[g.VERTEX_SHADER, VERTEX], [g.FRAGMENT_SHADER, FRAGMENT]]) {
+    const shader = g.createShader(type);
+    g.shaderSource(shader, source);
+    g.compileShader(shader);
+    if (!g.getShaderParameter(shader, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(shader));
+    g.attachShader(prog, shader);
   }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-  const u = (name) => gl.getUniformLocation(program, name);
-  programLocs = {
-    ground: gl.getAttribLocation(program, "ground"),
+  g.linkProgram(prog);
+  if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(prog));
+  const u = (name) => g.getUniformLocation(prog, name);
+  const locs = {
+    ground: g.getAttribLocation(prog, "ground"),
     reach: u("reach"), sure: u("sure"), wide: u("wide"), shade: u("shade"), joinReach: u("joinReach"),
     masked: u("masked"), stage: u("stage"), band: u("band"), bend: u("bend"), zone: u("zone"),
     hasBend: u("hasBend"), index: u("index"), fix: u("fix"), fixMore: u("fixMore"), turn: u("turn"),
     camera: u("camera"), car: u("car"), hasOutline: u("hasOutline"), outline: u("outline"),
     height: u("height"), sigma: u("sigma"), heading: u("heading"), top: u("top"),
   };
+  gl = g;
+  program = prog;
+  programLocs = locs;
   return gl;
 }
 
@@ -131,7 +149,10 @@ function panoTexture({ canvas, top }) {
   g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT);
   g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
   const anisotropy = g.getExtension("EXT_texture_filter_anisotropic");  // le sol lointain est très comprimé en long
-  if (anisotropy) g.texParameterf(g.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, 16);
+  if (anisotropy) {
+    const max = g.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1;
+    g.texParameterf(g.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, max));
+  }
   canvas.width = canvas.height = 0;
   return { texture, top };
 }
@@ -256,7 +277,7 @@ function bendTexture(field) {
 
 /** Libère les textures WebGL des panoramas et des champs de déformation d'une vue jetée. */
 function freeViewTextures(panos, results) {
-  if (!gl) return;
+  if (!gl || gl.isContextLost()) return;
   panos.forEach((pano) => gl.deleteTexture(pano.texture));
   for (const r of results || []) {
     if (r?.bend && bendTextures.has(r.bend)) {
@@ -344,29 +365,32 @@ const BLEND = `#version 300 es
   }`;
 let blend = null, blendLocs = null, blendCorners = null;
 function blendProgram() {
-  if (blend) return blend;
   const g = context();
-  blend = g.createProgram();
+  if (blend) return blend;
+  const prog = g.createProgram();
   for (const [type, source] of [[g.VERTEX_SHADER, BLEND_VERTEX], [g.FRAGMENT_SHADER, BLEND]]) {
     const shader = g.createShader(type);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-    gl.attachShader(blend, shader);
+    g.shaderSource(shader, source);
+    g.compileShader(shader);
+    if (!g.getShaderParameter(shader, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(shader));
+    g.attachShader(prog, shader);
   }
-  g.linkProgram(blend);
-  if (!g.getProgramParameter(blend, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(blend));
-  blendLocs = {
-    corner: g.getAttribLocation(blend, "corner"),
-    shown: g.getUniformLocation(blend, "shown"),
-    winner: g.getUniformLocation(blend, "winner"),
-    shift1: g.getUniformLocation(blend, "shift1"),
-    shift2: g.getUniformLocation(blend, "shift2"),
-    scale: g.getUniformLocation(blend, "scale"),
+  g.linkProgram(prog);
+  if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(prog));
+  const locs = {
+    corner: g.getAttribLocation(prog, "corner"),
+    shown: g.getUniformLocation(prog, "shown"),
+    winner: g.getUniformLocation(prog, "winner"),
+    shift1: g.getUniformLocation(prog, "shift1"),
+    shift2: g.getUniformLocation(prog, "shift2"),
+    scale: g.getUniformLocation(prog, "scale"),
   };
-  blendCorners = g.createBuffer();
-  g.bindBuffer(g.ARRAY_BUFFER, blendCorners);
+  const corners = g.createBuffer();
+  g.bindBuffer(g.ARRAY_BUFFER, corners);
   g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
+  blend = prog;
+  blendLocs = locs;
+  blendCorners = corners;
   return blend;
 }
 
