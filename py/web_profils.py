@@ -91,13 +91,18 @@ def _date_of(item):
     return str(((item or {}).get("properties") or {}).get("datetime") or "")[:10]
 
 
+def providers_of(item):
+    """Fournisseurs d'une fiche STAC (racine ou properties.providers)."""
+    return (item or {}).get("providers") or ((item or {}).get("properties") or {}).get("providers") or []
+
+
 def profile_of(item, profiles=CAMPAIGN_PROFILES):
     """Profil de campagne de la photo (fiche STAC) : d'abord une fiche listant explicitement sa séquence (`collection`),
     sinon la première fiche sans `sequences` dont le producteur est un fournisseur et dont la période `[first, end[`
     contient la date de prise de vue ; None sinon."""
     date = _date_of(item)
     seq = (item or {}).get("collection")
-    producers = {p.get("id") for p in (item or {}).get("providers") or []}
+    producers = {p.get("id") for p in providers_of(item)}
     if seq:
         by_seq = next((p for p in profiles if p["producer"] in producers and seq in (p.get("sequences") or ())), None)
         if by_seq is not None:

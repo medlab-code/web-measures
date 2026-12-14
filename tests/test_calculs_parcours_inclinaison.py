@@ -8,6 +8,7 @@ from typing import ClassVar
 from unittest import mock
 
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
+import web_app
 import web_host
 import web_profils
 from aide_calculs import Parcours, Pose
@@ -523,3 +524,23 @@ class ParcoursInclinaison(Parcours):
         self.assertEqual(len(results), 1)
         self.assertFalse(results[0][0])
         self.assertEqual(fetched, [])
+
+    def test_other_portions_404_non_transitoire(self):
+        """RankPrecisionChecker._other_portions : HTTP 404 en fin de séquence ne marque pas transient=True."""
+        checker = web_app.RankPrecisionChecker()
+        checker._items["seq-404"] = {
+            "links": [{"rel": "collection", "href": "https://exemple.fr/api/collections/seq-404"}],
+            "properties": {"geovisio:rank_in_collection": 200},
+        }
+        failed = {"precise": False, "reason": "écart GPS"}
+        out = []
+        with mock.patch.object(web_app.host, "fetch_json", lambda url, done: done(None, "HTTP 404")):
+            checker._other_portions("seq-404", 5.0, 47.0, failed, out.append)
+        self.assertEqual(len(out), 1)
+        self.assertFalse(out[0].get("transient", False))
+
+        out_err = []
+        with mock.patch.object(web_app.host, "fetch_json", lambda url, done: done(None, "HTTP 503")):
+            checker._other_portions("seq-404", 5.0, 47.0, failed, out_err.append)
+        self.assertEqual(len(out_err), 1)
+        self.assertTrue(out_err[0].get("transient", False))

@@ -11,6 +11,7 @@ aboutit après coup, la session appelle notify() pour que la page se redessine.
 import itertools
 import json
 import math
+import time
 from datetime import datetime
 from typing import ClassVar
 
@@ -129,8 +130,9 @@ class RankPrecisionChecker(precision.PrecisionChecker):
             r = ranks.pop(0)
 
             def got_item(data, error):
-                if error:  # au-delà de la fin de la séquence (HTTP 404), ou instance injoignable
-                    unread[0] += 1
+                if error:
+                    if "404" not in str(error):  # 404 : au-delà de la fin de la séquence ; autre erreur : instance injoignable
+                        unread[0] += 1
                     next_portion()
                     return
                 feats = (data or {}).get("features") or []
@@ -884,6 +886,7 @@ class App(session.Session):
     OVERLAY_STEP = 5.0  # m : pas des lignes, pour suivre le terrain entre leurs sommets
     OVERLAY_CHUNK = 150  # points par requête d'altitude (longueur de l'adresse)
     POINT_GROUND_MAX = 200  # couples (caméra, point) dont l'altitude est gardée (view_point)
+    GROUND_RETRY_DELAY = 60.0  # s : délai avant de réessayer une lecture d'altitude en échec réseau
     OVERLAY_TIMEOUT_MS = 5000  # ms : sans réponse, sol supposé de niveau avec la caméra (objets à plat)
     OVERLAY_MAX = 900  # points d'altitude au plus demandés par photo (sommets pas encore lus)
 
@@ -933,21 +936,31 @@ class App(session.Session):
 
     def _point_ground(self, here_lon, here_lat, lon, lat):
         """Altitudes du sol (LiDAR HD, sinon RGE ALTI) sous la caméra et sous le point : (z caméra, z point), ou None
-        (lecture en cours, ou altitude manquante). Une lecture par couple de points, gardée ; redessin à l'arrivée."""
+        (lecture en cours, ou altitude manquante ; réessai après GROUND_RETRY_DELAY en cas d'erreur réseau).
+        Une lecture par couple de points, gardée ; redessin à l'arrivée."""
         key = tuple(round(v, 7) for v in (here_lon, here_lat, lon, lat))
         if key in self.point_ground:
-            return self.point_ground[key]
+            cached = self.point_ground[key]
+            if isinstance(cached, tuple):
+                return cached
+            if cached is None or time.monotonic() < cached:
+                return None
         self.point_ground[key] = None
         if len(self.point_ground) > self.POINT_GROUND_MAX:  # les plus anciennes oubliées
             del self.point_ground[next(iter(self.point_ground))]
 
         def done(zs, source, error):
-            if not error and zs and len(zs) == 2 and None not in zs:
+            if error:
+                self.point_ground[key] = time.monotonic() + self.GROUND_RETRY_DELAY
+            elif zs and len(zs) == 2 and None not in zs:
                 self.point_ground[key] = (zs[0], zs[1])
                 self.notify()
+            else:
+                self.point_ground[key] = None
 
         precision.fetch_terrain([(here_lon, here_lat), (lon, lat)], done)
-        return self.point_ground.get(key)  # réponse déjà là (lecture en cache) : prise tout de suite
+        res = self.point_ground.get(key)
+        return res if isinstance(res, tuple) else None  # réponse déjà là (lecture en cache) : prise tout de suite
 
     def overlay_marks(self):
         """JSON [{id, kind, points: [[cap, élévation]], dist}] (radians, repère de la photo affichée ;

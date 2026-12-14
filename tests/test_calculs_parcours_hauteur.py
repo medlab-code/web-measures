@@ -465,3 +465,34 @@ class ParcoursHauteur(Parcours):
         a.calibration.set_hand_tilt("p2", (0.0, 0.0, 1.0), sigma=calibration.HAND_SIGMA, forced=False)
         _, _, unc_main, _ = a.releve_single()
         self.assertLess(unc_main, unc_sans_cap)
+
+    def test_point_ground_reessaie_apres_erreur_reseau(self):
+        """_point_ground : retry_at sur erreur réseau, None définitif sans erreur si hors couverture."""
+        a = self.app
+        now = [200.0]
+        calls = []
+
+        def fake_fetch(points, done):
+            calls.append(len(calls))
+            if len(calls) == 1:
+                done(None, None, "HTTP 503")
+            elif len(calls) == 2:
+                done([200.0, 201.0], "LiDAR HD", None)
+
+        with mock.patch.object(web_app.time, "monotonic", lambda: now[0]), \
+                mock.patch.object(precision, "fetch_terrain", fake_fetch):
+            self.assertIsNone(a._point_ground(5.0, 47.0, 5.001, 47.001))
+            now[0] = 250.0
+            self.assertIsNone(a._point_ground(5.0, 47.0, 5.001, 47.001))
+            self.assertEqual(len(calls), 1)
+            now[0] = 261.0
+            self.assertEqual(a._point_ground(5.0, 47.0, 5.001, 47.001), (200.0, 201.0))
+            self.assertEqual(len(calls), 2)
+        # Sans erreur mais altitudes absentes -> cache définitif None
+        calls2 = []
+        with mock.patch.object(web_app.time, "monotonic", lambda: now[0]), \
+                mock.patch.object(precision, "fetch_terrain", lambda pts, done: (calls2.append(1), done([None, None], None, None))):
+            self.assertIsNone(a._point_ground(5.0, 47.0, 5.002, 47.002))
+            now[0] += 500.0
+            self.assertIsNone(a._point_ground(5.0, 47.0, 5.002, 47.002))
+            self.assertEqual(len(calls2), 1)

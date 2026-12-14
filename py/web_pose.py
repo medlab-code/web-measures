@@ -365,7 +365,7 @@ class Pose:
                 "pending": pending(pic), "height": height, "height_source": source, "rtk_height": rtk,
                 "height_sigma": cam["sigma"] if cam else max(q.get("spread") or 0, 0.05) if verified else 0.3,
                 "relative_sigma": 0.05 if verified else 0.3,  # position d'une photo à sa voisine (trajectoire)
-                "fleet": any(p.get("id") == self.FLEET_PRODUCER for p in item.get("providers") or []),
+                "fleet": any(p.get("id") == self.FLEET_PRODUCER for p in web_profils.providers_of(item)),
                 "roll_defect": self._roll_defect(item), "roll_share": self.ROLL_SHARE,
                 "pitch_default": self._pitch_default(item)[0], "pitch_default_sigma": self._pitch_default(item)[1], "mount": self._fleet_mount(item),
                 "width_reach": web_largeur.NOSE_REACH,  # m : portée latérale de la droite de largeur (même source)

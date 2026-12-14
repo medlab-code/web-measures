@@ -117,6 +117,19 @@ class VueDessus(unittest.TestCase):
         self.assertEqual(web_profils.profile_of(item("seq-1"), table)["id"], "seq-a")
         self.assertEqual(web_profils.profile_of(item("seq-3"), table)["id"], "seq-b")
         self.assertEqual(web_profils.profile_of(item("seq-autre"), table)["id"], "par-date")
+        in_props = {"properties": {"datetime": "2025-07-08T10:00:00Z", "providers": [{"id": Pose.FLEET_PRODUCER}]}}
+        self.assertEqual(web_profils.profile_of(in_props)["id"], "cd21-2025-renault-captur-bleu")
+        a_pose = self.app_on(360)
+        pose_item = {
+            "id": "p-props", "collection": "s",
+            "geometry": {"type": "Point", "coordinates": [5.0, 47.0]},
+            "properties": {
+                "view:azimuth": 0.0, "datetime": "2025-07-08T10:00:00Z",
+                "pers:interior_orientation": {"field_of_view": 360},
+                "providers": [{"id": Pose.FLEET_PRODUCER}],
+            },
+        }
+        self.assertTrue(a_pose.pose._birdeye_of(pose_item, lambda _pic: False)["fleet"])
         self.assertTrue(any("séquence en double" in e for e in web_profils.check_profiles([p_seq_a, dict(p_seq_b, sequences=["seq-1"])])))
         self.assertTrue(any("liste non vide" in e for e in web_profils.check_profiles([dict(p_seq_a, sequences=[])])))
 

@@ -6,6 +6,7 @@ web_app.App (self.largeur) : ses méthodes lisent l'état de l'application (self
 
 import json
 import math
+import time
 
 import web_profils
 from core import autotilt, metadata, precision, triangulation
@@ -21,6 +22,7 @@ NOSE_GROUND_STEP = 0.5  # m : pas des points où le relief est lu (pas du MNT Li
 NOSE_GROUND_MAX = 50  # lectures du relief gardées (une par photo et par droite)
 NOSE_ROTATION_MAX = 45.0  # degrés : rotation à la main de la droite, de part et d'autre de la perpendiculaire au trajet
 NOSE_FLAT = "plat (relief indisponible)"  # source du sol quand le MNT manque ou échoue
+GROUND_RETRY_DELAY = 60.0  # s : délai avant de réessayer une lecture d'altitude en erreur réseau
 
 
 class Largeur:
@@ -186,24 +188,26 @@ class Largeur:
         (hôte JS) : tant qu'elle n'est pas arrivée, en lecture est vrai (sol plat en attendant) et src/largeur.js redemande la droite."""
         key = tuple(round(v, 6) for v in (lon, lat, axis, along, d))
         base = key[:3] + key[4:]
-        if key in self.nose_ground:
-            ground = self.nose_ground[key]
-            if ground:
-                self.nose_ground_last = (base, ground)
-                return ground, False
-            if ground == {}:
+        cached = self.nose_ground.get(key)
+        expired = isinstance(cached, dict) and "retry_at" in cached and time.monotonic() >= cached["retry_at"]
+        if key in self.nose_ground and not expired:
+            if isinstance(cached, tuple):
+                self.nose_ground_last = (base, cached)
+                return cached, False
+            if cached == {}:
                 last = self.nose_ground_last
                 if last and last[0][:3] == base[:3]:
                     return last[1], True
-            return None, ground == {}
+                return None, True
+            return None, False
         if not read:
             # glissement de la rotation : pas de nouvelle lecture, relief déjà lu pour cette caméra à l'angle précédent
             # (ou à la distance précédente : glissement de la droite en profondeur, relief approché en attendant)
             last = self.nose_ground_last
             if last and last[0][:3] == base[:3]:
                 return last[1], False
-            ground = self.nose_ground.get(key)
-            return (ground or None), False
+            ground = cached if isinstance(cached, tuple) else None
+            return ground, False
         self.nose_ground[key] = {}  # {} : en lecture
         if len(self.nose_ground) > NOSE_GROUND_MAX:
             del self.nose_ground[next(iter(self.nose_ground))]
@@ -214,15 +218,17 @@ class Largeur:
                                                            lon, lat) for x in offsets]
 
         def done(zs, source, error):
-            if error or not zs or len(zs) != len(points) or None in zs:
-                self.nose_ground[key] = None  # relief indisponible : sol plat
+            if error:
+                self.nose_ground[key] = {"retry_at": time.monotonic() + GROUND_RETRY_DELAY}
+            elif not zs or len(zs) != len(points) or None in zs:
+                self.nose_ground[key] = None  # relief indisponible : sol plat définitif
             else:
                 sigma = triangulation.RGE_ALTI_ERROR if source == "RGE ALTI" else triangulation.LIDAR_ERROR
                 self.nose_ground[key] = (source, sigma, [(x, z - zs[0]) for x, z in zip(offsets, zs[1:])])
 
         precision.fetch_terrain(points, done)  # synchrone dans les essais, asynchrone dans la page
         ground = self.nose_ground.get(key)
-        if ground:
+        if isinstance(ground, tuple):
             self.nose_ground_last = (base, ground)
             return ground, False
         if ground == {}:

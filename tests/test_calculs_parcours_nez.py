@@ -4,11 +4,13 @@
 
 import json
 import math
+from unittest import mock
 
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
 import web_app
+import web_largeur
 from aide_calculs import HOST, App, Parcours, Pose
-from core import calibration, host, triangulation
+from core import calibration, host, precision, triangulation
 
 
 class ParcoursNez(Parcours):
@@ -267,3 +269,30 @@ class ParcoursNez(Parcours):
         host.install(**HOST)
         other.load_releve(self.app.releve_json())
         self.assertEqual([f["properties"]["essence"] for f in json.loads(other.export_geojson(True))["features"]], ["tilleul"])
+
+    def test_nose_ground_reessaie_apres_erreur_reseau(self):
+        """_nose_ground réessaie après GROUND_RETRY_DELAY sur erreur réseau, mais garde None si hors couverture."""
+        self.show("p1")
+        now = [100.0]
+        calls = []
+
+        def fake_fetch(points, done):
+            calls.append(len(points))
+            done(None, None, "HTTP 503" if len(calls) == 1 else None) if len(calls) <= 2 else done([100.0] * len(points), "LiDAR HD", None)
+
+        with mock.patch.object(web_largeur.time, "monotonic", lambda: now[0]), \
+                mock.patch.object(precision, "fetch_terrain", fake_fetch):
+            # 1er appel : erreur réseau -> None, retry_at = 160
+            self.assertEqual(self.app.largeur._nose_ground(5.0415, 47.3220, 0.0, 0.0, 5.0), (None, False))
+            self.assertEqual(len(calls), 1)
+            # Avant expiration : pas de nouvelle requête
+            now[0] = 150.0
+            self.assertEqual(self.app.largeur._nose_ground(5.0415, 47.3220, 0.0, 0.0, 5.0), (None, False))
+            self.assertEqual(len(calls), 1)
+            # Après GROUND_RETRY_DELAY : nouvelle requête ; si zs manque sans erreur -> None définitif
+            now[0] = 161.0
+            self.assertEqual(self.app.largeur._nose_ground(5.0415, 47.3220, 0.0, 0.0, 5.0), (None, False))
+            self.assertEqual(len(calls), 2)
+            now[0] = 300.0
+            self.assertEqual(self.app.largeur._nose_ground(5.0415, 47.3220, 0.0, 0.0, 5.0), (None, False))
+            self.assertEqual(len(calls), 2)
