@@ -291,7 +291,11 @@ class Session:
             except triangulation.TriangulationError:
                 return None
             shift = tools._metres((ref["lon"], ref["lat"]), (r["lon"], r["lat"]))
-            d_unc = abs(r["uncertainty"] - ref["uncertainty"])
+            u_new, u_old = r["uncertainty"], ref.get("uncertainty")
+            if u_new is None or u_old is None:
+                d_unc = float("inf") if u_new != u_old else 0.0
+            else:
+                d_unc = abs(u_new - u_old)
             if shift >= 0.01 or d_unc >= 0.01:
                 ref["recompute_shift"] = round(shift, 2)
             else:

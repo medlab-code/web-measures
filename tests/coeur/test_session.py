@@ -769,6 +769,24 @@ class Height(Base):
             self.assertTrue(self.s.triangulator.lidar and self.s.calibration.lidar)
             self.assertEqual(self.s._lidar_z(ref), ref["ground_z"])
 
+    def test_locked_reference_uncertainty_none_does_not_crash(self):
+        """Point de référence verrouillé avec incertitude None : _recompute_reference ne lève pas TypeError."""
+        tools = module("core.tools")
+        self.s.set_mode("height")
+        self.aim(self.p1, 0.0, (5.0, 3.0, 0.0))
+        self.aim(self.p2, 6.0, (5.0, 3.0, 0.0))
+        self.s.keep_point()
+        self.s.ref_point["locked"] = True
+        self.s.ref_point["uncertainty"] = None
+        r = {"lon": self.s.ref_point["lon"], "lat": self.s.ref_point["lat"], "uncertainty": None}
+        with mock.patch.object(tools, "solve_on_ground", return_value=r):
+            self.assertIsNone(self.s._recompute_reference(lambda p: True))
+            self.assertIsNone(self.s.ref_point.get("recompute_shift"))
+            r_diff = {**r, "uncertainty": 0.5}
+        with mock.patch.object(tools, "solve_on_ground", return_value=r_diff):
+            self.assertIsNone(self.s._recompute_reference(lambda p: True))
+            self.assertEqual(self.s.ref_point.get("recompute_shift"), 0.0)
+
     def test_bridge_ignores_lidar_tilt(self):
         cal = self.s.calibration
         cal._models["s1"] = {"offset": (0.0, 0.0), "sigma": 0.3, "count": 9}
