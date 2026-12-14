@@ -191,22 +191,28 @@ class Terrain(unittest.TestCase):
 
     def test_sources_melees_relues_en_rge_alti(self):
         precision, host = web_app.precision, web_app.host
-        sources = iter(["LiDAR HD", "RGE ALTI"])  # 2e paquet : un point manquait en LiDAR HD
         old = precision.fetch_terrain, host.fetch_json
-        asked = []
-        precision.fetch_terrain = lambda pts, done: done([100.0] * len(pts), next(sources), None)
-        host.fetch_json = lambda url, done, timeout_ms=None: (asked.append(url), done(
-            {"elevations": [{"z": 99.5}] * (url.split("lon=")[1].split("&")[0].count("|") + 1)}, None))
         try:
-            a = Chutes()
-            got = []
-            a._terrain([(5.0 + k * 1e-5, 47.0) for k in range(a.FALL_POINTS + 10)], lambda *r: got.append(r))
+            for order in (["LiDAR HD", "RGE ALTI"], ["RGE ALTI", "LiDAR HD"]):
+                sources = iter(order)
+                asked = []
+
+                def fake_fetch(pts, done, s=sources):
+                    src = next(s)
+                    done([100.0 if src == "LiDAR HD" else 99.5] * len(pts), src, None)
+
+                precision.fetch_terrain = fake_fetch
+                host.fetch_json = lambda url, done, timeout_ms=None, asked=asked: (asked.append(url), done(
+                    {"elevations": [{"z": 99.5}] * (url.split("lon=")[1].split("&")[0].count("|") + 1)}, None))
+                a = Chutes()
+                got = []
+                a._terrain([(5.0 + k * 1e-5, 47.0) for k in range(a.FALL_POINTS + 10)], lambda *r, out=got: out.append(r))
+                zs, source, _error = got[0]
+                self.assertEqual(source, "RGE ALTI")
+                self.assertEqual(len(asked), 1)  # seul le paquet LiDAR HD est relu ; celui déjà en RGE ALTI est réutilisé
+                self.assertTrue(all(z == 99.5 for z in zs) and len(zs) == a.FALL_POINTS + 10)
         finally:
             precision.fetch_terrain, host.fetch_json = old
-        zs, source, _error = got[0]
-        self.assertEqual(source, "RGE ALTI")
-        self.assertEqual(len(asked), 2)  # les deux paquets relus en RGE ALTI
-        self.assertTrue(all(z == 99.5 for z in zs) and len(zs) == a.FALL_POINTS + 10)
 
     def test_reponse_incomplete_pas_decalee(self):
         precision = web_app.precision

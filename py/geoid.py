@@ -72,9 +72,12 @@ class Grid:
                 line = raw[r * tw * 4:(r + 1) * tw * 4]
                 if predictor == 3:  # octets différenciés, rangés par plan (poids fort d'abord)
                     line = bytes(v & 0xFF for v in accumulate(line))
-                    line = bytes(b for i in range(tw) for b in (line[i], line[tw + i], line[2 * tw + i],
-                                                                 line[3 * tw + i]))
-                    values = struct.unpack(">" + "f" * tw, line)
+                    buf = bytearray(4 * tw)
+                    buf[0::4] = line[:tw]
+                    buf[1::4] = line[tw:2 * tw]
+                    buf[2::4] = line[2 * tw:3 * tw]
+                    buf[3::4] = line[3 * tw:4 * tw]
+                    values = struct.unpack(">" + "f" * tw, buf)
                 else:
                     values = struct.unpack(bo + "f" * tw, line)
                 for c in range(tw):

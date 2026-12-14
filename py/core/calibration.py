@@ -392,6 +392,7 @@ class Calibration:
         # par une version précédente (valeur figée)
         self.heights = {}
         self._cameras = {}  # séquence -> hauteur recalculée (cache, vidé à chaque modification)
+        self._poses = {}  # séquence -> (clé, recalage de cap et position _solve_pose) (cache)
         # pic -> inclinaison automatique : sequence, heading (cap du centre de l'image),
         # verticals (up, count, sigma : d'après les verticales de la photo, ou None), lidar
         # ((pente, dévers) en degrés sous le véhicule, ou None), lidar_source (nom de precision.TERRAINS qui a donné ce sol : « LiDAR HD »
@@ -416,7 +417,8 @@ class Calibration:
         self.changed = None
 
     def _notify(self):
-        self._cameras = {}  # l'inclinaison ou le cap ont pu changer : hauteurs à recalculer
+        self._cameras = {}  # l'inclinaison ou le cap ont pu changer : hauteurs et poses à recalculer
+        self._poses = {}
         if self.changed is not None:
             self.changed()
 
@@ -435,7 +437,7 @@ class Calibration:
         Les entrées illisibles sont ignorées, ainsi que les verticales tracées à la main (mode retiré le 10/12/2026 : compte
         dans `ignored_verticals`, et clé « auto_off » des photos dont le calcul automatique était écarté). Ne déclenche pas `changed`."""
         self.landmarks, self.heights = {}, {}
-        self.auto, self._models, self._cameras = {}, {}, {}
+        self.auto, self._models, self._cameras, self._poses = {}, {}, {}, {}
         self.bridge_pics = set()
         self.ignored_verticals = 0
         if not isinstance(data, dict) or data.get("format") != self.FORMAT:
@@ -482,7 +484,7 @@ class Calibration:
                     mine[key] = obs
                     added += 1
         self.bridge_pics |= other.bridge_pics
-        self._models, self._cameras = {}, {}
+        self._models, self._cameras, self._poses = {}, {}, {}
         return added
 
     # Inclinaison ---------------------------------------------------------
@@ -664,8 +666,9 @@ class Calibration:
         return t["sigma"] if t and t.get("sigma") is not None else UNCALIBRATED
 
     def invalidate_cameras(self):
-        """Vide le cache des hauteurs de caméra calées (appelé quand une inclinaison externe change)."""
+        """Vide le cache des hauteurs de caméra calées et des poses (appelé quand une inclinaison externe change)."""
         self._cameras.clear()
+        self._poses.clear()
 
     def camera(self, sequence):
         """Hauteur de caméra calée de la séquence : dict height, sigma, count, legacy (calages
@@ -758,7 +761,18 @@ class Calibration:
         obs = self.landmarks.get(sequence) if sequence else None
         if not obs:
             return None
-        result = self._solve_pose(obs)
+        key = (
+            id(obs),
+            len(obs),
+            tuple((o["pic"], o["lon"], o["lat"], o["mlon"], o["mlat"], o["yaw"], o["elev"],
+                   o["accuracy"], o["prior"], (self.tilt(o["pic"]) or {}).get("up")) for o in obs),
+        )
+        cached = self._poses.get(sequence)
+        if cached and cached[0] == key:
+            result = cached[1]
+        else:
+            result = self._solve_pose(obs)
+            self._poses[sequence] = (key, result)
         if result is None:
             return None
         if lon is not None and lat is not None and min(

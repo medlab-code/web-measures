@@ -1427,25 +1427,32 @@ class Chutes(Ponts):
     def _terrain(self, points, done):
         """precision.fetch_terrain par paquets de FALL_POINTS points (une requête chacun), l'un après l'autre ;
         done(altitudes, source, erreur). Une seule source pour des altitudes comparées entre elles : chaque paquet choisit
-        la sienne (LiDAR HD, RGE ALTI s'il y manque un point) ; si l'un est passé en RGE ALTI, tous sont relus en RGE ALTI."""
-        out, sources = [], []
+        la sienne (LiDAR HD, RGE ALTI s'il y manque un point) ; si l'un est passé en RGE ALTI, les paquets encore en LiDAR
+        HD sont relus en RGE ALTI (ceux déjà obtenus en RGE ALTI sont réutilisés)."""
+        chunk_zs, sources = [], []
         chunks = [points[k:k + self.FALL_POINTS] for k in range(0, len(points), self.FALL_POINTS)]
 
         def step(k):
             def got(ground, source, error):
                 if error or not source:
                     return done(None, source, error)
-                out.extend(ground if len(ground) == len(chunks[k]) else [None] * len(chunks[k]))  # incomplète : pas décalée
+                chunk_zs.append(ground if len(ground) == len(chunks[k]) else [None] * len(chunks[k]))  # incomplète : pas décalée
                 sources.append(source)
                 if k + 1 < len(chunks):
                     return step(k + 1)
                 if len(set(sources)) == 1:
-                    return done(out, source, None)
+                    return done([z for part in chunk_zs for z in part], source, None)
                 relay(0, [])  # sources mêlées
 
             precision.fetch_terrain(chunks[k], got)
 
-        def relay(k, zs):  # tous les paquets en RGE ALTI
+        def relay(k, zs):  # tous les paquets en RGE ALTI (sans relire ceux déjà en RGE ALTI)
+            if sources[k] == "RGE ALTI":
+                zs.extend(chunk_zs[k])
+                if k + 1 < len(chunks):
+                    return relay(k + 1, zs)
+                return done(zs, "RGE ALTI", None)
+
             def got(data, error):
                 if error:
                     return done(None, None, error)

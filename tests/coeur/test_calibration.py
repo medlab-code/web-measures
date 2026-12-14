@@ -518,3 +518,39 @@ class CacheEtGardeFous(unittest.TestCase):
         self.assertNotIn("bad_prior", cal.landmarks)
         self.assertNotIn("bad_acc", cal.landmarks)
         self.assertIn("good", cal.landmarks)
+
+    def test_pose_cache_et_invalidation(self):
+        cal = calibration.Calibration()
+        cal.landmarks["s"] = [
+            {"pic": "p1", "lon": LON0, "lat": LAT0, "yaw": 1.0, "elev": 0.0,
+             "mlon": LON0, "mlat": LAT0 + 0.001, "accuracy": 2.0, "prior": 2.0},
+        ]
+        orig = cal._solve_pose
+        calls = []
+
+        def tracked(obs):
+            calls.append(len(obs))
+            return orig(obs)
+
+        with mock.patch.object(cal, "_solve_pose", side_effect=tracked):
+            first = cal.pose("s", LON0, LAT0)
+            second = cal.pose("s", LON0, LAT0)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(first, second)
+            # Hors portée REACH -> None sans relancer _solve_pose
+            self.assertIsNone(cal.pose("s", *point(0, calibration.REACH + 50)))
+            self.assertEqual(len(calls), 1)
+            # Ajout d'un repère ou changement d'inclinaison invalide le cache
+            cal.landmarks["s"].append({
+                "pic": "p2", "lon": LON0, "lat": LAT0, "yaw": 2.0, "elev": 0.0,
+                "mlon": LON0 + 0.001, "mlat": LAT0, "accuracy": 2.0, "prior": 2.0,
+            })
+            updated = cal.pose("s", LON0, LAT0)
+            self.assertEqual(len(calls), 2)
+            self.assertNotEqual(updated["count"], first["count"])
+            set_tilt(cal, "p1", tilted_up(2.0, 90.0))
+            cal.pose("s", LON0, LAT0)
+            self.assertEqual(len(calls), 3)
+            cal.invalidate_cameras()
+            cal.pose("s", LON0, LAT0)
+            self.assertEqual(len(calls), 4)

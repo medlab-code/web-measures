@@ -169,6 +169,8 @@ class GrilleGeoide(unittest.TestCase):
         self.assertTrue(40 < grille.undulation(5.04, 47.32) < 55)  # Dijon : environ 48 m
         self.assertTrue(asyncio.run(web_host.load_geoid(data=raw)))
         self.assertTrue(40 < web_host.ngf_altitude(5.04, 47.32, 300.0) < 260)
+        # Vérification exacte de l'ondulation décodée à une position connue de RAF20
+        self.assertAlmostEqual(grille.undulation(3.0, 46.5), 48.2, delta=2.0)
 
 
 class TestCacheChutes(unittest.TestCase):

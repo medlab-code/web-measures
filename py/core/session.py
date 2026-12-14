@@ -1393,7 +1393,7 @@ class Session:
         """Hauteur : fonction h (voir _vertical_line)."""
         return self._vertical_line()[0]
 
-    def _vertical_line(self):
+    def _vertical_line(self, project=None):
         """Hauteur : (at, height_of). at : fonction h (m au-dessus du pied) -> (yaw, pitch) en radians dans le repère de la visionneuse, direction
         du point de la verticale vraie qui passe par le point de référence, vu de la photo affichée. Le pied est la croix du
         pied (là où il a été visé depuis cette photo, sinon projeté au sol). Verticale tracée dans le monde puis ramenée
@@ -1413,10 +1413,10 @@ class Session:
                                     math.degrees(view[1]), lon, lat, hand=True)
         d = self._ref_distance()
         z0 = d * math.tan(math.radians(max(-89.0, min(89.0, elev))))
+        project = project or self._view_projector(hand=True)
 
         def at(h):
-            yaw, pitch = cal.uncorrect(pic, sequence, bearing, math.degrees(math.atan2(z0 + h, d)), lon, lat, hand=True)
-            return math.radians((yaw - heading + 540) % 360 - 180), math.radians(pitch)
+            return project(bearing, math.degrees(math.atan2(z0 + h, d)))
 
         def height_of(raw_yaw, raw_elev):
             _, e = cal.correct(pic, sequence, raw_yaw, raw_elev, lon, lat, hand=True)
@@ -1457,17 +1457,16 @@ class Session:
         référence (m) ; editable : le sommet peut être posé ou déplacé (set_top_height) ; name : nom du point de référence}."""
         if not (self.active and self.item and self.mode == "height" and self.ref_point):
             return None
-        at, height_of = self._vertical_line()
+        project = self._view_projector(hand=True)
+        at, height_of = self._vertical_line(project=project)
         below = round(FOOT_RANGE / CURSOR_STEP)
         steps = round(VERTICAL_LENGTH / CURSOR_STEP)
         points = [dict(zip(("yaw", "pitch"), at((k - below) * CURSOR_STEP))) for k in range(steps + below + 1)]
         m = self._editable_height()
-        pic = self.item.get("id")
         # Point de fuite : l'inverse exact du calage appliqué au zénith (élévation 90°, sans la perte de précision d'un point
         # très haut) ; le cap du zénith est indifférent, seul compte le résultat de la rotation
-        lon, lat = (float(v) for v in self.item["geometry"]["coordinates"][:2])
-        up_yaw, up_pitch = self.calibration.uncorrect(pic, self.item.get("collection"), 0.0, 90.0, lon, lat, hand=True)
-        up = {"yaw": math.radians((up_yaw - self._heading() + 540) % 360 - 180), "pitch": math.radians(up_pitch)}
+        up_yaw, up_pitch = project(0.0, 90.0)
+        up = {"yaw": up_yaw, "pitch": up_pitch}
         others = [height_of(*o.clicks[1]["raw"]) for o in self._cursor_heights() if o is not m]
         return {"points": points, "top": m.result["value"] if m is not None else None, "others": others,
                 "start": -FOOT_RANGE, "up": up, "distance": self._ref_distance(), "editable": self._cursor_ready(),
