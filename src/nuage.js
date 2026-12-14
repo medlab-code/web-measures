@@ -200,9 +200,14 @@ const Nuage = (() => {
       };
       worker.onerror = (event) => fail(event.message || "arrêt du décodeur LiDAR");
       worker.onmessage = (event) => {
-        const { id, points, error, claire } = event.data;
+        const { id, points, error, claire, fatal } = event.data;
         const request = waiting.get(id);
         waiting.delete(id);
+        if (fatal) {
+          if (request) request.reject(claire ? new ErreurClaire(error) : new Error(error));
+          fail(error || "erreur interne du décodeur LiDAR");
+          return;
+        }
         if (!request) return;
         if (error) request.reject(claire ? new ErreurClaire(error) : new Error(error));
         else request.resolve(points);

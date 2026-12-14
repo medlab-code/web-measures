@@ -33,7 +33,7 @@ self.onmessage = async (event) => {
   const msg = event.data;
   try {
     const lib = await ensureLaz();
-    if (msg.count === 0) {
+    if (!(msg.count > 0) || !msg.buffer?.byteLength || !(msg.length > 0)) {
       const points = new Float64Array(0);
       self.postMessage({ id: msg.id, points }, [points.buffer]);
       return;
@@ -41,10 +41,15 @@ self.onmessage = async (event) => {
     const keep = new Uint8Array(256);
     for (const cls of msg.classes) keep[cls] = 1;
     const bytes = new Uint8Array(msg.buffer);
-    const input = lib._malloc(bytes.byteLength), output = lib._malloc(msg.length);
-    const decoder = new lib.ChunkDecoder();
-    let cap = Math.min(msg.count, 4096), out = new Float64Array(cap * PT_STRIDE), n = 0;
+    let input = 0, output = 0, decoder = null;
+    let cap = 0, out = null, n = 0;
     try {
+      input = lib._malloc(bytes.byteLength);
+      output = lib._malloc(msg.length);
+      if (!input || !output) throw new Error("mémoire WASM insuffisante");
+      decoder = new lib.ChunkDecoder();
+      cap = Math.min(msg.count, 4096);
+      out = new Float64Array(cap * PT_STRIDE);
       lib.HEAPU8.set(bytes, input);
       decoder.open(msg.format, msg.length, input);
       const [sx, sy, sz] = msg.scale, [ox, oy, oz] = msg.offset;
@@ -77,13 +82,19 @@ self.onmessage = async (event) => {
         n++;
       }
     } finally {
-      decoder.delete();
-      lib._free(input);
-      lib._free(output);
+      try {
+        if (decoder) decoder.delete();
+        if (input) lib._free(input);
+        if (output) lib._free(output);
+      } catch (cleanupError) {
+        console.warn("Libération WASM LiDAR :", cleanupError);
+      }
     }
     const points = n === cap ? out : out.slice(0, n * PT_STRIDE);
     self.postMessage({ id: msg.id, points }, [points.buffer]);
   } catch (error) {
-    self.postMessage({ id: msg.id, error: error?.message || String(error), claire: Boolean(error?.claire) });
+    const fatal = error instanceof WebAssembly.RuntimeError;
+    if (fatal) ready = null;
+    self.postMessage({ id: msg.id, error: error?.message || String(error), claire: Boolean(error?.claire), fatal });
   }
 };
