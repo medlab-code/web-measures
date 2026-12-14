@@ -82,11 +82,13 @@ const Services = (() => {
     const out = [];
     const link = links.find((l) => l.rel === "collection")?.href || "";
     if (link && !link.startsWith(PANORAMAX_API)) out.push(link.replace(/\/$/, ""));
-    const sites = [links.find((l) => l.rel === "via")?.href, feature?.assets?.sd?.href || feature?.assets?.hd?.href];
-    for (const href of sites) {
-      try {
-        out.push(`${new URL(href).origin}/api/collections/${encodeURIComponent(feature.collection)}`);
-      } catch { /* adresse absente ou illisible */ }
+    if (feature?.collection) {
+      const sites = [links.find((l) => l.rel === "via")?.href, feature?.assets?.sd?.href || feature?.assets?.hd?.href];
+      for (const href of sites) {
+        try {
+          out.push(`${new URL(href).origin}/api/collections/${encodeURIComponent(feature.collection)}`);
+        } catch { /* adresse absente ou illisible */ }
+      }
     }
     return [...new Set(out)];
   }

@@ -57,19 +57,20 @@ const PanoramaxApi = {
    * et emprise de la séquence ([ouest, sud, est, nord] ou null) ; lève une ErreurClaire (message lisible) si la séquence est introuvable.
    */
   async resolveSequence(text) {
+    const base = apiUrl;
     const found = String(text || "").match(UUID);
     if (!found) throw new ErreurClaire("Identifiant de séquence invalide : collez un UUID (ou un lien Panoramax qui en contient un).");
     let id = found[0].toLowerCase();
     const get = async (url) => {
       try { return await fetch(url); } catch { throw new ErreurClaire("Instance Panoramax injoignable."); }
     };
-    let response = await get(`${apiUrl}/collections/${id}`);
+    let response = await get(`${base}/collections/${id}`);
     if (!response.ok) {  // peut-être une photo : sa fiche donne la séquence (collection)
-      const search = await get(`${apiUrl}/search?ids=${id}`);
+      const search = await get(`${base}/search?ids=${id}`);
       const collection = search.ok ? (await search.json()).features?.[0]?.collection : null;
       if (!collection) throw new ErreurClaire("Séquence introuvable sur l'instance choisie (Filtre › Instance).");
       id = collection;
-      response = await get(`${apiUrl}/collections/${id}`);
+      response = await get(`${base}/collections/${id}`);
     }
     const bbox = response.ok ? (await response.json()).extent?.spatial?.bbox?.[0] : null;
     return { id, bbox: bbox?.length >= 4 ? bbox : null };
@@ -78,11 +79,12 @@ const PanoramaxApi = {
   /** Photos qui passent le filtre `accept` autour du point, de la plus proche à la plus lointaine,
    * dans un carré de `radius` m de demi-côté ; limit : photos demandées au plus (SEARCH_LIMIT par défaut). */
   async photosNear(lng, lat, radius, accept = () => true, limit = SEARCH_LIMIT) {
+    const base = apiUrl;
     const dlat = radius / 111320;
     const dlon = radius / (111320 * Math.cos(lat * Math.PI / 180));
     const bbox = [lng - dlon, lat - dlat, lng + dlon, lat + dlat].map((v) => v.toFixed(7)).join(",");
     const search = async (lim) => {
-      const response = await fetch(`${apiUrl}/search?bbox=${bbox}&limit=${lim}`);
+      const response = await fetch(`${base}/search?bbox=${bbox}&limit=${lim}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const features = (await response.json()).features || [];
       const found = features.filter((f) => accept(f))
@@ -99,7 +101,8 @@ const PanoramaxApi = {
 
   /** Fiche STAC d'une photo, par son identifiant (cache LRU en mémoire et déduplication des requêtes). */
   photoById(id) {
-    const key = `${apiUrl}|${id}`;
+    const base = apiUrl;
+    const key = `${base}|${id}`;
     if (photoCache.has(key)) {
       const found = photoCache.get(key);
       photoCache.delete(key);
@@ -109,11 +112,11 @@ const PanoramaxApi = {
     const pending = photoInFlight.get(key);
     if (pending) return pending;
     const req = (async () => {
-      const response = await fetch(`${apiUrl}/search?ids=${encodeURIComponent(id)}`);
+      const response = await fetch(`${base}/search?ids=${encodeURIComponent(id)}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       const feature = (data.features || [])[0] || null;
-      if (feature) lruSet(photoCache, key, feature, PHOTO_CACHE_MAX);
+      if (feature && apiUrl === base) lruSet(photoCache, key, feature, PHOTO_CACHE_MAX);
       return feature;
     })().finally(() => {
       if (photoInFlight.get(key) === req) photoInFlight.delete(key);
@@ -131,9 +134,10 @@ const PanoramaxApi = {
    * celles retournées qui passent `accept` ; rend null si aucun essai n'aboutit.
    */
   async randomPhoto(accept, { since = null, kind = null, maxGps = null, producer = null, sequence = null } = {}) {
+    const base = apiUrl;
     const get = async (path, params = {}) => {
       const qs = Object.keys(params).length ? `?${new URLSearchParams(params)}` : "";
-      const response = await fetch(`${apiUrl}/${path}${qs}`);
+      const response = await fetch(`${base}/${path}${qs}`);
       if (!response.ok) {
         // Détail donné par l'API (« message »), s'il y en a un
         let detail = "";
@@ -142,7 +146,8 @@ const PanoramaxApi = {
       }
       return response.json();
     };
-    const sinceMs = since ? Date.parse(since) : null;
+    const parsedSince = since ? Date.parse(since) : NaN;
+    const sinceMs = Number.isFinite(parsedSince) ? parsedSince : null;
     const temporalBounds = (collection) => {
       const [from, to] = ((collection?.extent?.temporal?.interval || [])[0] || []).map((d) => Date.parse(d));
       if (!(to >= from)) return null;
@@ -174,7 +179,7 @@ const PanoramaxApi = {
 
     // Cas 2 : tirage sur l'instance (avec ou sans producteur)
     const listCollections = async (extra) => {
-      if (producer && apiUrl !== META_API) {
+      if (producer && base !== META_API) {
         const data = await get(`users/${encodeURIComponent(producer)}/collection`, extra);
         return (data.links || []).filter((l) => l.rel === "child");
       }
