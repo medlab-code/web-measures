@@ -351,16 +351,17 @@ function diagnoseRelief(z, m, heading, under = null) {
   }
   const pct = (v) => number(100 * v, 0);
   if (out.valid < RELIEF_MIN_VALID) out.reasons.push(`grille partielle (${pct(out.valid)} %)`);
-  if (out.rms > RELIEF_MAX_RMS) out.reasons.push(`relief irrégulier (${number(100 * out.rms, 0)} cm)`);
-  if (out.slope > RELIEF_MAX_SLOPE) out.reasons.push(`pente forte (${number(out.slope, 0)} %)`);
-  if (out.rupture > RELIEF_MAX_BREAK) out.reasons.push(`rupture de pente (${number(out.rupture, 1)}°)`);
+  if (out.rms != null && out.rms > RELIEF_MAX_RMS) out.reasons.push(`relief irrégulier (${number(100 * out.rms, 0)} cm)`);
+  if (out.slope != null && out.slope > RELIEF_MAX_SLOPE) out.reasons.push(`pente forte (${number(out.slope, 0)} %)`);
+  if (out.rupture != null && out.rupture > RELIEF_MAX_BREAK) out.reasons.push(`rupture de pente (${number(out.rupture, 1)}°)`);
   return out;
 }
 /** Ligne du diagnostic pour l'étiquette : { text, alert }, ou null. */
 function reliefLine(relief) {
   if (!relief) return null;
   if (relief.reasons.length) return { text: `Relief douteux : ${relief.reasons.join(", ")}`, alert: true };
-  return { text: `Relief LiDAR HD : ${number(100 * relief.valid, 0)} % des points, écart au plan ${number(100 * relief.rms, 0)} cm`, alert: false };
+  const rms = relief.rms != null ? `, écart au plan ${number(100 * relief.rms, 0)} cm` : "";
+  return { text: `Relief LiDAR HD : ${number(100 * relief.valid, 0)} % des points${rms}`, alert: false };
 }
 
 /** Date AAAA-MM-JJ en JJ/MM/AAAA, décalée de `days` jours. */

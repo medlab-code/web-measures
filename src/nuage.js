@@ -12,7 +12,7 @@
 // sol (2) et eau (9).
 
 import { ErreurClaire } from "./erreurs.js";
-import { lruSet } from "./lru.js";
+import { lruGet, lruSet } from "./lru.js";
 
 const Nuage = (() => {
   const WFS = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&OUTPUTFORMAT=application/json"
@@ -393,15 +393,7 @@ const Nuage = (() => {
     if (sepEntry) {
       sepSign = sepEntry.cote === "gauche" ? -1 : 1;
       const mid = sepSign * (sepEntry.separateur[0] + sepEntry.separateur[1]) / 2;
-      const runs = [];
-      for (let k = 0; k < cells.length; k++) {
-        if (cells[k].kind === "enrobé") continue;
-        let w = k;
-        // un trou d'une case d'enrobé (pied de glissière, case peu remplie) ne coupe pas la bande
-        while (w + 1 < cells.length && (cells[w + 1].kind !== "enrobé" || (w + 2 < cells.length && cells[w + 2].kind !== "enrobé"))) w++;
-        runs.push([cells[k].x - BIN / 2, cells[w].x + BIN / 2]);
-        k = w;
-      }
+      const runs = separatorRuns(cells);
       const near = runs.filter(([a, b]) => b - a >= SEPARATOR[0] && b - a <= SEPARATOR[1] && Math.min(Math.abs(a - mid), Math.abs(b - mid),
         a <= mid && mid <= b ? 0 : Infinity) <= 2).sort((p, q) => Math.abs((p[0] + p[1]) / 2 - mid) - Math.abs((q[0] + q[1]) / 2 - mid));
       if (near.length) {
@@ -506,6 +498,7 @@ const Nuage = (() => {
     // Le long du tablier : nœuds proches de ce qu'on en connaît, jusqu'à n'en plus trouver de nouveau (pont plus long que son
     // tronçon BD TOPO ; bien moins de nœuds qu'un carré autour d'un long pont)
     let seeds = [o, ...chain.map((p) => toL93(...p))], found = null;
+    const seen = new Map();  // cache local : évite les boucles si le pont dépasse READS_MAX nœuds
     for (let round = 0, added = true; added && round < DECK_ROUNDS; round++) {
       added = false;
       const room = DECK_REACH + 2 * DECK_CELL, xs = seeds.map((p) => p[0]), ys = seeds.map((p) => p[1]);
@@ -520,23 +513,32 @@ const Nuage = (() => {
           const size = 2 * tile.half / 2 ** n.d, x0 = tile.center[0] - tile.half + n.x * size, y0 = tile.center[1] - tile.half + n.y * size;
           const near = seeds.some(([x, y]) => Math.hypot(Math.max(x0 - x, 0, x - x0 - size), Math.max(y0 - y, 0, y - y0 - size)) <= room);
           const id = `${tile.url}:${n.at}`;
-          if (near && !reads.has(id)) todo.push([tile, n, id]);
-          else if (reads.has(id)) {
-            const pts = reads.get(id);
-            reads.delete(id);
-            reads.set(id, pts);
+          if (seen.has(id)) {
+            chunks.push(seen.get(id));
+          } else if (reads.has(id)) {
+            const pts = lruGet(reads, id);
+            seen.set(id, pts);
             chunks.push(pts);
+          } else if (near) {
+            todo.push([tile, n, id]);
           }
         }
       }
       for (const [done, [tile, n, id]] of todo.entries()) {
+        if (seen.has(id)) {
+          chunks.push(seen.get(id));
+          continue;
+        }
         if (reads.has(id)) {
-          chunks.push(reads.get(id));
+          const pts = lruGet(reads, id);
+          seen.set(id, pts);
+          chunks.push(pts);
           continue;
         }
         progress(`Lecture du nuage LiDAR HD ${Math.round(100 * done / todo.length)} % (${((count.bytes - b0) / 1e6).toFixed(1)} Mo)`,
           done / todo.length);
         const pts = await ground(tile, n, BRIDGE_CLASSES);
+        seen.set(id, pts);
         lruSet(reads, id, pts, READS_MAX);
         chunks.push(pts);
         added = true;
@@ -555,7 +557,26 @@ const Nuage = (() => {
     return { height: found.height, below: found.below };
   }
 
-  return { analyse, toL93, tilesAround, brightRuns, grassRuns, dashedLines, stripTest, bridgeFall, useGeoCache };
+  /** Bandes contiguës non revêtues (séparateur) sans traverser un trou spatial sans points. */
+  function separatorRuns(cells) {
+    const runs = [];
+    for (let k = 0; k < cells.length; k++) {
+      if (cells[k].kind === "enrobé") continue;
+      let w = k;
+      // un trou d'une case d'enrobé (pied de glissière, case peu remplie) ne coupe pas la bande, mais un vide spatial si
+      while (w + 1 < cells.length) {
+        if (cells[w + 1].kind !== "enrobé" && cells[w + 1].x - cells[w].x <= BIN + 1e-6) w++;
+        else if (cells[w + 1].kind === "enrobé" && w + 2 < cells.length
+          && cells[w + 2].kind !== "enrobé" && cells[w + 2].x - cells[w].x <= 2 * BIN + 1e-6) w += 2;
+        else break;
+      }
+      runs.push([cells[k].x - BIN / 2, cells[w].x + BIN / 2]);
+      k = w;
+    }
+    return runs;
+  }
+
+  return { analyse, toL93, tilesAround, brightRuns, grassRuns, dashedLines, separatorRuns, stripTest, bridgeFall, useGeoCache };
 })();
 
 export { Nuage };

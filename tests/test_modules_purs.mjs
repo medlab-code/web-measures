@@ -16,6 +16,7 @@ import { Couche } from "../src/couche.js";
 import { ErreurClaire, echec, pourUtilisateur } from "../src/erreurs.js";
 import { Lieu } from "../src/lieu.js";
 import { lruGet, lruSet } from "../src/lru.js";
+import { Nuage } from "../src/nuage.js";
 import { metresBetween } from "../src/panoramax-api.js";
 import { cassure } from "../src/profil-long.js";
 import {
@@ -171,6 +172,15 @@ test("dessus-terrain.js : terrain, ponts, lissage et diagnostic relief", () => {
   const partial = [...plane];
   for (let k = 0; k < Math.ceil(partial.length * 0.25); k++) partial[k] = -9999;
   assert.ok(diagnoseRelief(partial, n, 0).reasons.some((r) => r.startsWith("grille partielle")));
+
+  // Relief sans plan ajusté (rms == null) : ne doit pas afficher « écart au plan 0 cm »
+  const emptyZone = new Array(n * n).fill(-9999);
+  const diagNull = diagnoseRelief(emptyZone, n, 0);
+  assert.equal(diagNull.rms, null);
+  assert.equal(diagNull.reasons.length, 1);  // grille partielle seulement, pas de faux raisons numériques
+  const lineSansRms = reliefLine({ valid: 1, rms: null, reasons: [] });
+  assert.equal(lineSansRms.alert, false);
+  assert.equal(lineSansRms.text.includes("0 cm"), false);
 });
 
 test("dessus-terrain.js : formatage des étiquettes", () => {
@@ -804,4 +814,19 @@ test("couche.js : géométries aux coordonnées vides ignorées sans erreur", ()
   const res = Couche.read(geo);
   assert.equal(res.features.length, 1);
   assert.equal(res.features[0].properties.nom, "ok");
+});
+
+test("nuage.js : separatorRuns ne fusionne pas à travers un trou sans points", () => {
+  const cell = (x, kind) => ({ x, kind });
+  // Trou d'une case d'enrobé contiguë : fusionné en une seule bande
+  const contiguous = [cell(0.0, "autre"), cell(0.25, "enrobé"), cell(0.5, "autre")];
+  assert.deepEqual(Nuage.separatorRuns(contiguous), [[-0.125, 0.625]]);
+
+  // Trou spatial sans points (absence entre 0.0 et 0.75) : ne doit pas fusionner
+  const gapped = [cell(0.0, "autre"), cell(0.75, "autre")];
+  assert.deepEqual(Nuage.separatorRuns(gapped), [[-0.125, 0.125], [0.625, 0.875]]);
+
+  // Case d'enrobé isolée suivie d'un vide spatial jusqu'à 1.0 : ne doit pas fusionner
+  const gappedOverAsphalt = [cell(0.0, "autre"), cell(0.25, "enrobé"), cell(1.0, "autre")];
+  assert.deepEqual(Nuage.separatorRuns(gappedOverAsphalt), [[-0.125, 0.125], [0.875, 1.125]]);
 });

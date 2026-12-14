@@ -949,7 +949,10 @@ function alignJoin(main, other, rasters, ax, mainPrep = null) {
   for (const prior of [JOIN_PRIOR, JOIN_SHIFT_ONLY]) {
     let keep = test.map((t) => !t), w = null, sd = 0;
     for (let pass = 0; pass < 4 && w !== undefined; pass++) {
-      if (keep.filter(Boolean).length < 16) return found;
+      if (keep.filter(Boolean).length < 16) {
+        w = undefined;
+        break;
+      }
       w = leastSquares(X.filter((_, k) => keep[k]), y.filter((_, k) => keep[k]), prior) ?? undefined;
       if (!w) break;
       const r = y.map((v, k) => v - X[k].reduce((t, x, i) => t + x * w[i], 0));
@@ -959,7 +962,7 @@ function alignJoin(main, other, rasters, ax, mainPrep = null) {
     if (!w) continue;
     const checked = obs.map((o, k) => [Math.abs(o.d),
       Math.abs(o.d - X[k].reduce((t, x, i) => t + x * w[i], 0))]).filter((_, k) => test[k]);
-    if (checked.length < 3) return found;
+    if (checked.length < 3) continue;
     const before = median(checked.map((c) => c[0])), after = median(checked.map((c) => c[1]));
     const sane = w.every((v, i) => Math.abs(v) <= JOIN_LIMIT[i]);
     const fix = after < before && after <= JOIN_GOOD && sane ? w : null;

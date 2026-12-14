@@ -787,8 +787,7 @@ const Dessus = (() => {
     const mine = shown, run = mine.run, [main] = readyLayers(), alone = { ...main, fix: null, bend: null };
     if (onLidar(mine) && mine.wideTerrain === undefined) {  // terrain sur ±LINES_WIDE m lu d'abord (une fois par photo)
       mine.wideTerrain = "reading";
-      readTerrain(mine.pose, abort.signal, LINES_WIDE, TERRAIN_SMOOTH)
-        .then((z) => z && smoothTerrain(z, mine.pose.heading, TERRAIN_SMOOTH)).catch(() => null).then((terrain) => {
+      readTerrain(mine.pose, abort.signal, LINES_WIDE, TERRAIN_SMOOTH).catch(() => null).then((terrain) => {
         if (!alive(mine, run)) return;
         mine.wideTerrain = terrain;
         showImage();
@@ -1043,7 +1042,7 @@ const Dessus = (() => {
     return Math.abs(local.reduce((sum, [x1, y1], k) => { const [x2, y2] = local[(k + 1) % local.length]; return sum + x1 * y2 - x2 * y1; }, 0)) / 2;
   }
   function lengthTo(point) {
-    if (!shown) {  // pas de vue du dessus : longueur sur le fond de carte seul
+    if (!shown || shown.silent) {  // pas de vue du dessus affichée : longueur sur le fond de carte seul
       const [e, n] = toLocal(...point, { lon: trace[0][0], lat: trace[0][1] });
       return { length: Math.hypot(e, n), error: null, photos: "" };
     }
@@ -1408,7 +1407,8 @@ const Dessus = (() => {
   /** Inclinaison par la route, pour le message d'état : part du dévers prise en roulis, défaut de la caméra, virage,
    * tangage (réglé à la main, ou lu : auto), roulis propre à la séquence, puis l'incertitude. */
   function roadTiltText(main, auto) {
-    const notes = [`roulis à ${Math.round(rollShareOf(main) * 100)} % du dévers`];
+    const notes = [];
+    if (onLidar(shown)) notes.push(`roulis à ${Math.round(rollShareOf(main) * 100)} % du dévers`);
     if (rollOffset) notes.push(`roulis réglé à la main ${rollText(rollOffset)}`);
     if (main.roll_defect) notes.push(`${number(main.roll_defect, 1)}° de défaut de la caméra (campagne)`);
     if (LEAN * (shown.lateral || 0) >= 0.5) notes.push(`virage : véhicule penché jusqu'à ${number(LEAN * shown.lateral, 1)}°`);
@@ -1417,7 +1417,8 @@ const Dessus = (() => {
       notes.push(`tangage ${pitchOffset > 0 ? "+" : ""}${number(pitchOffset, 1)}°${how}`);
     }
     if (readSettings()[shown.sequence]?.rollDeg !== undefined && rollOffset !== DEFAULT_ROLL) notes.push("roulis de la séquence");
-    return `inclinaison de la route (${notes.join(", ")}), ±${number(main.sigma, 1)}°`;
+    const detail = notes.length ? ` (${notes.join(", ")})` : "";
+    return `inclinaison de la route${detail}, ±${number(main.sigma, 1)}°`;
   }
 
   /** D'où vient la hauteur de caméra, pour la ligne « Hauteur » de l'étiquette : { label, rtk } (rtk : la hauteur est un écart RTK − sol,
@@ -1789,11 +1790,13 @@ const Dessus = (() => {
   function rereadTerrain(mine) {
     const pose = mine.pose, run = mine.run;
     mine.terrainFailed = false;
-    readTerrain(pose, abort.signal).catch(() => null).then((terrain) => {
+    readTerrain(pose, abort.signal).catch(() => {
+      mine.terrainFailed = true;
+      return null;
+    }).then((terrain) => {
       if (!alive(mine, run) || flatGround(mine.pose)) return;
       if (mine.pose !== pose && JSON.stringify(mine.pose.deck || []) !== JSON.stringify(pose.deck || [])) return rereadTerrain(mine);
-      if (!terrain) mine.terrainFailed = true;
-      Object.assign(mine, { terrain: terrain || deck(), estimated: false, joins: null, joinText: "", seamPitchKey: null, located: undefined, placed: undefined });
+      Object.assign(mine, { terrain, estimated: false, joins: null, joinText: "", seamPitchKey: null, located: undefined, placed: undefined });
       mine.sigmaGround = onLidar(mine) ? LIDAR_SIGMA : FLAT_SIGMA;
       loadNeighbours(abort.signal);
       if (mine.panos.has(mine.pic)) showImage();
@@ -1934,7 +1937,7 @@ const Dessus = (() => {
       if (!alive(mine, run)) { part.canvas.width = 0; return; }
       mine.terrain = flatGround(mine.pose) ? deck() : terrain;  // pont signalé ou option cochée pendant la lecture
       if (!flatGround(mine.pose) && terrain === flatDeck) {  // option décochée pendant la lecture : relief à lire
-        mine.terrain = await readTerrain(mine.pose, signal).catch(() => { mine.terrainFailed = true; return null; }) || deck();
+        mine.terrain = await readTerrain(mine.pose, signal).catch(() => { mine.terrainFailed = true; return null; });
         if (!alive(mine, run)) { part.canvas.width = 0; return; }
       } else if (terrain && !known && !flatGround(mine.pose) && JSON.stringify(mine.pose.deck || []) !== JSON.stringify(pose.deck || [])) {
         mine.terrain = await readTerrain(mine.pose, signal).catch(() => terrain);  // emprise d'un pont arrivée pendant la lecture
