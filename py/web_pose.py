@@ -95,7 +95,7 @@ class Pose:
             if res is None and self.terrain_relay and (self.app.item or {}).get("id") == pic:
                 self._relay(self.app.item)
 
-        web_host.run_task(web_tilt.estimate, args, got)
+        return web_host.run_task(web_tilt.estimate, args, got)
 
     def _tilt_tried(self, pic):
         """Inclinaison automatique de la photo déjà calculée (ou abandonnée), dans cette session ou

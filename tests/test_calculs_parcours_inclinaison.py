@@ -8,6 +8,7 @@ from typing import ClassVar
 from unittest import mock
 
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
+import web_host
 import web_profils
 from aide_calculs import Parcours, Pose
 from core import calibration, host, triangulation
@@ -483,3 +484,10 @@ class ParcoursInclinaison(Parcours):
         self.assertNotEqual(sight(), before)
         a.birdeye_tilt_set("p1", "null")
         self.assertEqual(sight(), before)
+
+    def test_run_tilt_retourne_tache_pour_annulation(self):
+        """Pose._run_tilt doit retourner la tâche Worker afin que TiltChecker.abort() l'annule si la photo est quittée."""
+        task = object()
+        with mock.patch.object(web_host, "run_task", return_value=task):
+            ret = self.app.pose._run_tilt(lambda *a: None, (b"jpeg", 0.0), lambda r: None)
+        self.assertIs(ret, task)

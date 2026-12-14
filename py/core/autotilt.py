@@ -313,6 +313,7 @@ class TiltChecker:
     def __init__(self):
         self._pending = {}  # photo -> rappels en attente
         self._replies = {}  # photo -> téléchargement de la photo HD, puis calcul des verticales, en cours (abort())
+        self._tokens = {}  # photo -> jeton de l'exécution en cours (évite les collisions au retour)
         self.current = None  # dernière photo demandée
         self.run = None  # calcul en arrière-plan : host.run_task, ou celui-ci (tests)
         self.roads = None  # roads.RoadAxisProvider : les points du LiDAR sous l'emprise d'un pont voisin sont écartés (roads.deck_mask)
@@ -346,11 +347,16 @@ class TiltChecker:
                 cb()
             return
         self._pending[pic] = callbacks
+        token = object()
+        self._tokens[pic] = token
         state = {}
 
+        def active():
+            return self.current == pic and self._tokens.get(pic) is token
+
         def finish():
-            if self.current != pic:
-                return  # photo quittée : abandonnée (voir _abandon_others)
+            if not active():
+                return  # photo quittée ou relancée : abandonnée
             if "lidar" not in state or "verticals" not in state:
                 return  # l'autre moitié n'est pas encore arrivée
             if state["lidar_error"] and state["verticals"] is None:
@@ -359,6 +365,7 @@ class TiltChecker:
                 entry = {"sequence": item.get("collection"), "heading": float(heading),
                          "verticals": state["verticals"], "lidar": state["lidar"],
                          "lidar_source": state["lidar_source"], "relief": state.get("relief")}
+            self._tokens.pop(pic, None)
             for cb in [None] + self._pending.pop(pic, []):
                 if cb is None:
                     if entry is not None:
@@ -367,6 +374,8 @@ class TiltChecker:
                     cb()
 
         def got_lidar(ground, source, error):
+            if not active():
+                return
             z = [] if error else list(ground or [])
             ok = len(z) == len(calibration.LIDAR_GRID) and None not in z
             sections = self.roads.sections(lon, lat) if ok and self.roads is not None and pic not in cal.bridge_pics else None
@@ -378,6 +387,8 @@ class TiltChecker:
             slopes = calibration.lidar_slopes(z) if ok else None  # None : trop peu de points gardés, source indisponible
 
             def settle(diagnosis):
+                if not active():
+                    return
                 state["lidar"] = list(slopes) if slopes else None
                 state["lidar_source"] = source if slopes else None  # nom de precision.TERRAINS : seul « LiDAR HD » donne le dévers de la route
                 state["lidar_error"] = bool(error)
@@ -388,6 +399,8 @@ class TiltChecker:
                 return settle(None)
 
             def got_relief(zr):  # relief devant la caméra (LiDAR HD) : diagnostic gardé avec l'entrée (rang 6 de Calibration.tilt)
+                if not active():
+                    return
                 if zr is None or len(zr) != len(relief.zone_offsets(heading)):
                     return settle(None)
                 under = None
@@ -398,17 +411,19 @@ class TiltChecker:
             self.relief(lon, lat, heading, got_relief)
 
         def got_image(data, error):
+            if not active():
+                return  # photo quittée ou relancée pendant le téléchargement : pas de calcul
             self._replies.pop(pic, None)
-            if self.current != pic:
-                return  # photo quittée pendant le téléchargement : pas de calcul
             if error or not data:
                 analysed(None)
             else:
                 task = (self.run or host.run_task)(estimate, (bytes(data), float(heading)), analysed)
-                if task is not None and pic in self._pending:  # calcul en arrière-plan en cours : abandonné avec la photo
+                if task is not None and active():  # calcul en arrière-plan en cours : abandonné avec la photo
                     self._replies[pic] = task
 
         def analysed(res):
+            if not active():
+                return
             self._replies.pop(pic, None)
             state["verticals"] = ({"up": list(res["up"]), "count": res["count"], "sigma": res["sigma"],
                                    **{k: res.get(k) for k in QUALITY}}
@@ -417,9 +432,11 @@ class TiltChecker:
 
         fetch_ground(lon, lat, heading, got_lidar)
         href = ((item.get("assets") or {}).get("hd") or {}).get("href")
-        if href and HAS_NUMPY:
-            self._replies[pic] = host.fetch(href, got_image, prefer_cache=True)
-        else:
+        if href and HAS_NUMPY and active():
+            reply = host.fetch(href, got_image, prefer_cache=True)
+            if reply is not None and active():
+                self._replies[pic] = reply
+        elif active():
             analysed(None)
 
     def _abandon_others(self, keep):
@@ -427,6 +444,7 @@ class TiltChecker:
         d'attente interrompus, rappels oubliés, rien d'enregistré."""
         for pic in [p for p in self._pending if p != keep]:
             self._pending.pop(pic, None)
+            self._tokens.pop(pic, None)
             reply = self._replies.pop(pic, None)
             try:
                 if reply is not None:

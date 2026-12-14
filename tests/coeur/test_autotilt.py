@@ -501,6 +501,37 @@ class Checker(unittest.TestCase):
         self.assertEqual(done, ["a", "b"])
         self.assertFalse(checker.pending("pic"))
 
+    def test_stale_lidar_ignored_and_reentry_isolated(self):
+        """got_lidar d'une photo quittée ne lance ni BD TOPO ni relief ; revenir sur la photo avant son retour ne mélange pas les jetons."""
+        cal, checker = calibration.Calibration(), autotilt.TiltChecker()
+        roads_calls, relief_calls, lidar_cbs, img_cbs = [], [], [], []
+        checker.roads = mock.Mock()
+        checker.roads.sections.side_effect = lambda lon, lat: roads_calls.append((lon, lat)) or []
+        checker.relief = lambda lon, lat, heading, done: relief_calls.append(done)
+        checker.run = lambda fn, args, cb: cb(None)
+        other = dict(ITEM, id="autre")
+        z = [100 + a * 0.2 / 3 for a, _ in calibration.LIDAR_GRID]
+
+        with mock.patch.object(autotilt, "fetch_ground", lambda lon, lat, heading, cb: lidar_cbs.append(cb)), \
+                mock.patch.object(autotilt.host, "fetch", lambda url, cb, **kw: img_cbs.append(cb)), \
+                mock.patch.object(autotilt, "HAS_NUMPY", True):
+            checker.check(ITEM, cal)
+            old_lidar = lidar_cbs[0]
+            checker.check(other, cal)  # on quitte "pic" avant l'arrivée du LiDAR
+            old_lidar(z, "LiDAR HD", None)
+            self.assertEqual(roads_calls, [])
+            self.assertEqual(relief_calls, [])
+            checker.check(ITEM, cal)  # retour rapide sur "pic" (nouveau jeton)
+            old_lidar(z, "LiDAR HD", None)  # l'ancien retour est ignoré malgré self.current == "pic"
+            self.assertEqual(roads_calls, [])
+            self.assertEqual(relief_calls, [])
+            lidar_cbs[-1](z, "LiDAR HD", None)  # le nouveau retour est traité normalement
+            self.assertEqual(len(roads_calls), 1)
+            self.assertEqual(len(relief_calls), 1)
+            relief_calls[0]([100.0] * len(autotilt.relief.zone_offsets(30.0)))
+            img_cbs[-1](None, None)
+        self.assertIn("pic", cal.auto)
+
 
 if __name__ == "__main__":
     unittest.main()
