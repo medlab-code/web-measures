@@ -427,7 +427,13 @@ fn unit(v: [f64; 3]) -> [f64; 3] {
 /// Positions (degrés, médiane) des arêtes distinctes : azimuts de pied triés sur le cercle, regroupés en grappes de
 /// largeur au plus `EDGE_MERGE`. Port de `_clusters` de `py/core/autotilt.py`.
 fn clusters(yaws: &[f64]) -> Vec<f64> {
-    let mut az: Vec<f64> = yaws.iter().map(|a| a.rem_euclid(360.0)).collect();
+    let mut az: Vec<f64> = yaws
+        .iter()
+        .map(|a| {
+            let m = a.rem_euclid(360.0);
+            if m >= 360.0 { 0.0 } else { m }
+        })
+        .collect();
     az.sort_by(|a, b| a.total_cmp(b));
     let n = az.len();
     if n == 0 {
@@ -437,10 +443,11 @@ fn clusters(yaws: &[f64]) -> Vec<f64> {
     let mut cut = 0;
     let mut cut_key = f64::NEG_INFINITY;
     for i in 0..n {
-        let mut key = (az[(i + 1) % n] - az[i]).rem_euclid(360.0);
-        if key == 0.0 {
-            key = 360.0;
-        }
+        let key = if i + 1 < n {
+            az[i + 1] - az[i]
+        } else {
+            az[0] + 360.0 - az[i]
+        };
         if key > cut_key {
             cut_key = key;
             cut = i;
@@ -824,5 +831,21 @@ impl Estimation {
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clusters_doublons_azimut() {
+        assert_eq!(clusters(&[0.0, 0.0, 1.0]).len(), 1);
+        assert_eq!(clusters(&[45.0, 45.0]).len(), 1);
+        assert_eq!(clusters(&[359.5, 0.0, 0.0, 0.5]).len(), 1);
+        let c = clusters(&[10.0, 10.0, 200.0]);
+        assert_eq!(c.len(), 2);
+        assert!((gap(&c) - 190.0).abs() < 1e-9);
+        assert_eq!(clusters(&[-1e-17, 0.0, 200.0]).len(), 2);
     }
 }

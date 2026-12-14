@@ -532,6 +532,16 @@ class Checker(unittest.TestCase):
             img_cbs[-1](None, None)
         self.assertIn("pic", cal.auto)
 
+    def test_clusters_doublons_azimut(self):
+        """Les doublons d'azimut ne doivent pas provoquer de fausse coupe circulaire ni doubler une arête."""
+        self.assertEqual(len(autotilt._clusters([0.0, 0.0, 1.0])), 1)
+        self.assertEqual(len(autotilt._clusters([45.0, 45.0])), 1)
+        self.assertEqual(len(autotilt._clusters([359.5, 0.0, 0.0, 0.5])), 1)
+        c = autotilt._clusters([10.0, 10.0, 200.0])
+        self.assertEqual(len(c), 2)
+        self.assertAlmostEqual(autotilt._gap(c), 190.0)
+        self.assertEqual(len(autotilt._clusters([-1e-17, 0.0, 200.0])), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

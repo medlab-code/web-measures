@@ -151,10 +151,11 @@ def _clusters(yaws):
     """Positions (degrés, médiane) des arêtes distinctes : azimuts de pied triés sur le cercle, regroupés en grappes de largeur au plus
     EDGE_MERGE (une nouvelle s'ouvre dès qu'un azimut est à plus de EDGE_MERGE du premier de la grappe : pas de chaînage,
     une façade dense compte plusieurs arêtes). Rend une liste triée."""
-    az = sorted(a % 360 for a in yaws)
-    if not az:
+    az = sorted(m if (m := a % 360) < 360 else 0.0 for a in yaws)
+    n = len(az)
+    if not n:
         return []
-    cut = max(range(len(az)), key=lambda i: (az[(i + 1) % len(az)] - az[i]) % 360 or 360)  # coupe au plus grand vide
+    cut = max(range(n), key=lambda i: az[i + 1] - az[i] if i + 1 < n else az[0] + 360 - az[i])  # coupe au plus grand vide
     az = az[cut + 1:] + [a + 360 for a in az[:cut + 1]]
     groups = [[az[0]]]
     for a in az[1:]:
