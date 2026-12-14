@@ -195,7 +195,7 @@ def fit(pairs, heading=None, min_segments=None, max_sigma=None, max_tilt=None):
             yaws.append(bottom[0])
     keep = list(range(len(normals)))
     up = (0.0, 0.0, 1.0)
-    for _ in range(8):
+    for it in range(8):
         if len(keep) < 3:
             return None
         a11 = a12 = a22 = r1 = r2 = 0.0
@@ -215,7 +215,7 @@ def fit(pairs, heading=None, min_segments=None, max_sigma=None, max_tilt=None):
         kept = sorted(abs(res[i]) for i in keep)
         sigma = max(1.4826 * kept[len(kept) // 2], FLOOR)
         new = [i for i in range(len(normals)) if abs(res[i]) < 3 * sigma]
-        if new == keep:
+        if new == keep or it == 7:
             break
         keep = new
     min_seg = MIN_SEGMENTS if min_segments is None else min_segments

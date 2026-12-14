@@ -546,7 +546,7 @@ pub fn fit(pairs: &[Segment], limits: &FitLimits) -> Option<Vertical> {
     let mut up = [0.0, 0.0, 1.0];
     let (mut a11, mut a12, mut a22) = (0.0, 0.0, 0.0);
     let mut sigma = 0.0;
-    for _ in 0..8 {
+    for it in 0..8 {
         if keep.len() < 3 {
             return None;
         }
@@ -573,7 +573,7 @@ pub fn fit(pairs: &[Segment], limits: &FitLimits) -> Option<Vertical> {
         let new: Vec<usize> = (0..normals.len())
             .filter(|&i| res[i].abs() < 3.0 * sigma)
             .collect();
-        if new == keep {
+        if new == keep || it == 7 {
             break;
         }
         keep = new;
@@ -847,5 +847,80 @@ mod tests {
         assert_eq!(c.len(), 2);
         assert!((gap(&c) - 190.0).abs() < 1e-9);
         assert_eq!(clusters(&[-1e-17, 0.0, 200.0]).len(), 2);
+    }
+
+    #[test]
+    fn fit_garde_keep_synchronise_huitieme_iteration() {
+        fn res_of(d: f64) -> f64 {
+            let n = cross(vector(0.0, 5.0), vector(d, 25.0));
+            n[2].abs() / dot(n, n).sqrt()
+        }
+        fn d_for_res(target: f64) -> f64 {
+            let (mut lo, mut hi) = (0.0, 20.0);
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if res_of(mid) < target {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            0.5 * (lo + hi)
+        }
+        let mut cur: Vec<Segment> = Vec::new();
+        for i in 0..24 {
+            let az = (i % 2) as f64 * 90.0 + i as f64 * 3.7;
+            let d = 0.02 + 0.02 * i as f64;
+            cur.push(Segment {
+                bottom: (az, 5.0),
+                top: (az + d, 25.0),
+            });
+            cur.push(Segment {
+                bottom: (az + 180.0, 5.0),
+                top: (az + 180.0 + d, 25.0),
+            });
+        }
+        let batch4 = |d: f64, off: f64| -> Vec<Segment> {
+            (0..4)
+                .map(|q| {
+                    let az = q as f64 * 90.0 + off;
+                    Segment {
+                        bottom: (az, 5.0),
+                        top: (az + d, 25.0),
+                    }
+                })
+                .collect()
+        };
+        let mut test = cur.clone();
+        let mut cuts = Vec::new();
+        for _ in 0..9 {
+            let mut rs: Vec<f64> = test
+                .iter()
+                .map(|s| res_of((s.top.0 - s.bottom.0).abs()))
+                .collect();
+            rs.sort_by(|a, b| a.total_cmp(b));
+            let sig = (1.4826 * rs[rs.len() / 2]).max(floor_rad());
+            cuts.push(3.0 * sig);
+            test.extend(batch4(10.0, 0.0));
+        }
+        let mut pairs = cur;
+        for s in 1..9 {
+            let r_target = if s < 8 {
+                0.5 * (cuts[s] + cuts[s + 1])
+            } else {
+                cuts[8] * 1.15
+            };
+            pairs.extend(batch4(d_for_res(r_target), 15.0 + s as f64 * 7.0));
+        }
+        let limits = FitLimits {
+            heading: Some(0.0),
+            min_segments: MIN_SEGMENTS,
+            max_sigma: 5.0,
+            max_tilt: MAX_TILT,
+        };
+        let got = fit(&pairs, &limits).unwrap();
+        assert_eq!(got.count, 52);
+        let yaws_52: Vec<f64> = pairs[..52].iter().map(|s| s.bottom.0).collect();
+        assert_eq!(got.edges, clusters(&yaws_52).len());
     }
 }

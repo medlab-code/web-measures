@@ -542,6 +542,43 @@ class Checker(unittest.TestCase):
         self.assertAlmostEqual(autotilt._gap(c), 190.0)
         self.assertEqual(len(autotilt._clusters([-1e-17, 0.0, 200.0])), 2)
 
+    def test_fit_garde_keep_synchronise_huitieme_iteration(self):
+        """IRLS non convergé à la 8e itération : keep reste synchronisé avec (a11, a12, a22, up, sigma)."""
+        def res_of(d):
+            n = calibration._cross(calibration.vector(0.0, 5.0), calibration.vector(d, 25.0))
+            return abs(n[2]) / math.sqrt(calibration._dot(n, n))
+
+        def d_for_res(target):
+            lo, hi = 0.0, 20.0
+            for _ in range(60):
+                mid = 0.5 * (lo + hi)
+                if res_of(mid) < target:
+                    lo = mid
+                else:
+                    hi = mid
+            return 0.5 * (lo + hi)
+
+        cur = []
+        for i in range(24):
+            az = (i % 2) * 90.0 + i * 3.7
+            d = 0.02 + 0.02 * i
+            cur.append(((az, 5.0), (az + d, 25.0)))
+            cur.append(((az + 180.0, 5.0), (az + 180.0 + d, 25.0)))
+        batch4 = lambda d, off: [((q * 90.0 + off, 5.0), (q * 90.0 + off + d, 25.0)) for q in range(4)]
+        test, cuts = list(cur), []
+        for _ in range(9):
+            rs = sorted(res_of(abs(t[0] - b[0])) for b, t in test)
+            cuts.append(3.0 * max(1.4826 * rs[len(rs) // 2], autotilt.FLOOR))
+            test.extend(batch4(10.0, 0.0))
+        pairs = list(cur)
+        for s in range(1, 9):
+            r_target = 0.5 * (cuts[s] + cuts[s + 1]) if s < 8 else cuts[8] * 1.15
+            pairs.extend(batch4(d_for_res(r_target), 15.0 + s * 7.0))
+        got = autotilt.fit(pairs, 0.0, max_sigma=5.0)
+        self.assertIsNotNone(got)
+        self.assertEqual(got["count"], 52)
+        self.assertEqual(got["edges"], len(autotilt._clusters([b[0] for b, _ in pairs[:52]])))
+
 
 if __name__ == "__main__":
     unittest.main()
