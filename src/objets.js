@@ -359,17 +359,25 @@ const Objets = {
     }
     $("#objet-ajouter").addEventListener("click", () => setAddingObject(!etat.addingObject));
 
+    let objectToken = 0;
     /** Objet n° i de la couche : photo la plus proche (ou celle de son recalage) ouverte, tournée vers lui. */
     async function goToObject(i) {
+      const token = ++objectToken;
       etat.objectCurrent = i;
       showObjectState();
       try {
         const data = await overlayFicheData(i, [], true);
+        if (token !== objectToken) return;
         if (!data.photo) return Bus.status("Aucune photo trouvée près de cet objet (filtre, instance ?).", "echec");
         if (etat.photo?.id !== data.photo) await host.openPhotoReady(data.photo);
-        if (etat.objectCurrent !== i) return;  // un autre objet choisi entre-temps
+        if (token !== objectToken || etat.objectCurrent !== i) return;  // un autre objet choisi entre-temps
         // Dessiné dans la photo une fois le sol lu (5 s au plus, puis à plat) ; masqué ou trop loin : tourné vers sa position
-        await (async () => { for (let t = 0; t < 24 && !overlayEnds(i).length; t++) await new Promise((r) => setTimeout(r, 250)); })();
+        await (async () => {
+          for (let t = 0; t < 24 && token === objectToken && !overlayEnds(i).length; t++) {
+            await new Promise((r) => setTimeout(r, 250));
+          }
+        })();
+        if (token !== objectToken || etat.objectCurrent !== i || !etat.photo) return;
         const ends = overlayEnds(i), azimuth = Number(etat.photo.properties?.["view:azimuth"]);
         if (ends.length) host.frameView(ends);
         else if (Number.isFinite(azimuth)) {
@@ -378,7 +386,7 @@ const Objets = {
           etat.psv.animate({ yaw: bearing - azimuth * Math.PI / 180, pitch: 0, speed: 1200 });
         }
       } catch (error) {
-        Bus.notice(echec(`Objet ${overlayObjectName(i)} : photo non ouverte`, error, "Revue d'un objet :"));
+        if (token === objectToken) Bus.notice(echec(`Objet ${overlayObjectName(i)} : photo non ouverte`, error, "Revue d'un objet :"));
       }
     }
 

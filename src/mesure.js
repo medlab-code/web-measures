@@ -598,14 +598,17 @@ const Mesure = {
       await new Promise((r) => setTimeout(r, 1500));  // repères de la photo dessinés
     }
 
+    let gotoToken = 0;
     /** Affiche la photo d'identifiant id (photo voisine proposée, retour sur la référence). */
     async function goToPhoto(id) {
+      const token = ++gotoToken;
       try {
         const feature = await Carte.photoById(id);
+        if (token !== gotoToken) return;
         if (feature) openPhoto(feature);
         else Bus.notice("Photo introuvable sur l'instance choisie.");
       } catch (error) {
-        console.warn("Changement de photo :", error);
+        if (token === gotoToken) console.warn("Changement de photo :", error);
       }
     }
 

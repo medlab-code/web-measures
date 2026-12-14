@@ -67,8 +67,10 @@ const Favoris = {
       $("#aller-photo button[type=submit]").disabled = !$("#id-photo").value.trim();  // champ vide : sans effet
       $("#aller-photo .aide").hidden = true;  // message périmé dès qu'on retape
     });
+    let navToken = 0;
     $("#aller-photo").addEventListener("submit", async (event) => {
       event.preventDefault();
+      const token = ++navToken;
       const help = $("#aller-photo .aide");
       const match = $("#id-photo").value.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
       help.hidden = false;
@@ -79,6 +81,7 @@ const Favoris = {
       help.textContent = "Recherche de la photo";
       try {
         const feature = await Carte.photoById(match[0].toLowerCase());
+        if (token !== navToken) return;
         if (!feature) {
           help.textContent = "Photo introuvable sur l'instance choisie (Filtre › Instance).";
           return;
@@ -88,11 +91,12 @@ const Favoris = {
         openPhoto(feature);
         map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
       } catch (error) {
-        help.textContent = echec("Recherche impossible", error, "Recherche d'une photo par identifiant :");
+        if (token === navToken) help.textContent = echec("Recherche impossible", error, "Recherche d'une photo par identifiant :");
       }
     });
     // Photo aléatoire : tirée parmi celles qui passent le filtre (instance, producteur, date, type, précision GPS, séquence)
     $("#photo-aleatoire").addEventListener("click", async () => {
+      const token = ++navToken;
       const button = $("#photo-aleatoire");
       const help = $("#aller-photo .aide");
       button.disabled = true;  // grisé pendant le tirage
@@ -103,6 +107,7 @@ const Favoris = {
         const feature = await Carte.randomPhoto(passesFilter, {
           since, kind, maxGps: max_gps, producer: producer ? producer[0] : null,
         });
+        if (token !== navToken) { attente.fin(); return; }
         if (!feature) {
           help.hidden = false;
           help.textContent = "Aucune photo ne correspond aux filtres (réessayez, ou élargissez le filtre).";
@@ -113,6 +118,7 @@ const Favoris = {
         map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
         attente.ok();
       } catch (error) {
+        if (token !== navToken) { attente.fin(); return; }
         help.hidden = false;
         help.textContent = echec("Tirage impossible", error, "Photo aléatoire :");
         attente.echec("Tirage impossible");
@@ -236,14 +242,16 @@ const Favoris = {
           go.lastChild.append(...favoriteName(f));
         } else go.append(...favoriteName(f));
         go.addEventListener("click", async () => {
+          const token = ++navToken;
           try {
             const feature = await Carte.photoById(f.id);
+            if (token !== navToken) return;
             if (!feature) return Bus.notice("Photo du favori introuvable sur l'instance choisie (Filtre › Instance).");
             openPhoto(feature);
             if (Number.isFinite(f.cap)) lookAtHeading(feature, f.cap);
             map.flyTo({ center: feature.geometry.coordinates, zoom: Math.max(map.getZoom(), 17), speed: 1.6 });
           } catch (error) {
-            Bus.notice(echec("Favori : recherche impossible", error, "Favori :"));
+            if (token === navToken) Bus.notice(echec("Favori : recherche impossible", error, "Favori :"));
           }
         });
         const remove = Object.assign(document.createElement("button"), {
@@ -353,20 +361,27 @@ const Favoris = {
         : "Favoris importés : rien de nouveau.");
     }
 
+    const addingFavorites = new Set();
     async function addFavorite() {
       const feature = etat.photo;
-      if (!feature || favorites().some((f) => f.id === feature.id)) return;
-      const [lon, lat] = feature.geometry.coordinates;
-      const { parts } = await Lieu.describe(lon, lat, feature);
-      // Pont : son nom affiché en haut à gauche de la visionneuse, sans la route déjà nommée
-      const bridge = $("#chute").hidden ? "" : ($("#chute .pont")?.textContent || "").replace(/\s*\([^)]*\)$/, "");
-      const name = [parts?.lieudit, parts?.commune, parts?.voie, parts?.pr, bridge].filter(Boolean).join(" – ")
-        || `Photo du ${(feature.properties?.datetime || "").slice(0, 10)}`;
-      const heading = host.viewHeading();  // cap où pointe la visionneuse (null sans azimut de photo)
-      store.set("favoris", JSON.stringify([...favorites().filter((f) => f.id !== feature.id),
-        { id: feature.id, name, commune: parts?.commune || "", voie: parts?.voie || "",
-          ...(heading == null ? {} : { cap: Math.round(heading * 10) / 10 }) }]));  // commune et voie : en gras
-      showFavorites();
+      if (!feature || addingFavorites.has(feature.id) || favorites().some((f) => f.id === feature.id)) return;
+      addingFavorites.add(feature.id);
+      try {
+        const [lon, lat] = feature.geometry.coordinates;
+        const { parts } = await Lieu.describe(lon, lat, feature);
+        if (favorites().some((f) => f.id === feature.id)) return;
+        // Pont : son nom affiché en haut à gauche de la visionneuse, sans la route déjà nommée
+        const bridge = $("#chute").hidden ? "" : ($("#chute .pont")?.textContent || "").replace(/\s*\([^)]*\)$/, "");
+        const name = [parts?.lieudit, parts?.commune, parts?.voie, parts?.pr, bridge].filter(Boolean).join(" – ")
+          || `Photo du ${(feature.properties?.datetime || "").slice(0, 10)}`;
+        const heading = etat.photo?.id === feature.id ? host.viewHeading() : null;  // cap où pointe la visionneuse (null sans azimut de photo)
+        store.set("favoris", JSON.stringify([...favorites().filter((f) => f.id !== feature.id),
+          { id: feature.id, name, commune: parts?.commune || "", voie: parts?.voie || "",
+            ...(heading == null ? {} : { cap: Math.round(heading * 10) / 10 }) }]));  // commune et voie : en gras
+        showFavorites();
+      } finally {
+        addingFavorites.delete(feature.id);
+      }
     }
     showFavorites();
 

@@ -335,29 +335,36 @@ const Requeteur = (() => {
 
     // Attente au centre de la carte (Attente : coche à l'arrivée, croix et message en cas d'échec, visibles sur la carte)
     async function go() {
+      const ticket = ++going;
       // PR tapé sans passer par la liste : retenu s'il existe, signalé sinon
       const typed = prInput.value.trim();
       const attente = typed ? Attente.start(map.getContainer(), { icone: Attente.icones.pr, message: "Recherche du PR" }) : null;
-      if (!pr || String(pr.n) !== typed) pr = await findPr(typed).catch(() => null);
+      const foundPr = pr && String(pr.n) === typed ? pr : await findPr(typed).catch(() => null);
+      if (ticket !== going) {
+        attente?.fin();
+        return;
+      }
+      pr = foundPr;
       prInput.classList.toggle("inconnu", Boolean(typed) && !pr);
       if (!pr) {
         attente?.echec(`PR ${typed} introuvable`);
         return;
       }
       const offset = Math.round(Number(distanceInput.value) || 0);  // négatif : avant le PR
-      const ticket = ++going;
       let lonlat = pr.coords, heading = null, repere = null, borne = "";
       map.flyTo({ center: lonlat, zoom: Math.max(map.getZoom(), 18), duration: FLIGHT });  // vers le PR, sans attendre la distance
+      let locateError = false;
       try {
         ({ lonlat, heading, repere, borne } = await locate(pr, offset));
       } catch (error) {
+        locateError = true;
         console.warn("Requêteur, distance depuis le PR :", error);
-        attente?.echec("Distance depuis le PR introuvable : PR seul montré");
       }
       if (ticket !== going) {  // autre demande entre-temps
         attente?.fin();
         return;
       }
+      if (locateError) attente?.echec("Distance depuis le PR introuvable : PR seul montré");
       // Libellé comme l'étiquette de la visionneuse : dernier PR passé et distance depuis lui
       const label = `${route} ${Lieu.repereText(repere || { n: pr.n, m: offset })}`;
       marker?.remove();
@@ -367,8 +374,10 @@ const Requeteur = (() => {
       marker = new maplibregl.Marker({ element }).setLngLat(lonlat).addTo(map);
       const apart = 111320 * Math.hypot((lonlat[0] - pr.coords[0]) * Math.cos(lonlat[1] * Math.PI / 180), lonlat[1] - pr.coords[1]);
       if (apart > 5) map.easeTo({ center: lonlat, zoom: Math.max(map.getZoom(), 18), duration: FLIGHT });  // point à la distance
-      if (borne) attente?.ok(borne === "debut" ? "Début de la route atteint : point placé au début" : "Fin de la route atteinte : point placé à la fin");
-      else attente?.ok();
+      if (!locateError) {
+        if (borne) attente?.ok(borne === "debut" ? "Début de la route atteint : point placé au début" : "Fin de la route atteinte : point placé à la fin");
+        else attente?.ok();
+      }
       found(lonlat[0], lonlat[1], heading, NEAR_PR);
     }
 

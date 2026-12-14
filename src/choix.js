@@ -81,7 +81,9 @@ const Choix = {
 
     /** Photo la plus proche du point (lng, lat), qui passe le filtre ; avec un cap `heading`
      * (degrés), celle d'un véhicule roulant dans ce sens à 90° près, à défaut la plus proche. */
+    let nearestToken = 0;
     async function openNearest(lng, lat, heading = null, radius = null) {  // radius : voir Carte.photosNear
+      const token = ++nearestToken;
       const attente = Attente.start($("#vue"), { icone: Attente.icones.epingle, message: "Recherche de la photo" });  // au centre de la visionneuse
       const sameWay = (feature) => {
         const azimuth = Number(feature.properties?.["view:azimuth"]);
@@ -91,6 +93,7 @@ const Choix = {
         const feature = (heading != null
           ? await Carte.nearestPhoto(map, lng, lat, (f) => passesFilter(f) && sameWay(f), radius) : null)
           || await Carte.nearestPhoto(map, lng, lat, passesFilter, radius);
+        if (token !== nearestToken) { attente.fin(); return; }
         if (!feature) {
           showPhotoInfo(null, !filterActive() ? "Aucune photo près de ce point : cliquez sur le filaire orange."
             : etat.app ? `Aucune photo près de ce point avec le filtre (${etat.app.filter_text()}).`
@@ -101,6 +104,7 @@ const Choix = {
         openPhoto(feature);
         attente.ok();
       } catch (error) {
+        if (token !== nearestToken) { attente.fin(); return; }
         showPhotoInfo(null, echec("Recherche impossible", error, "Recherche d'une photo :"));
         attente.echec("Recherche impossible");
       }

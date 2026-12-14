@@ -536,6 +536,7 @@ const Reglages = {
     // la lecture et une fois faite
     // rangée sous le repère du travers : le calcul renvoie un nouvel objet profil à chaque rafraîchissement
     const nuage = new Map(), nuageKey = (profile) => JSON.stringify(profile?.repere);
+    let nuageToken = 0, pngToken = 0, pdfToken = 0;
     // « Végétation » grisée tant que l'analyse fine n'a rien fourni pour ce profil (son choix reste retenu)
     const nuageReady = () => {
       const done = nuage.has(nuageKey(etat.edgeProfile?.profile));
@@ -545,45 +546,58 @@ const Reglages = {
     $("#profil-nuage").addEventListener("click", async () => {
       const profile = etat.edgeProfile?.profile, state = $("#profil-nuage-etat");
       if (!profile) return;
+      const key = nuageKey(profile), token = ++nuageToken;
       $("#profil-nuage").disabled = true;
       const bar = $("#profil-nuage-barre");  // sans valeur, animée, tant que le nombre de blocs n'est pas connu
       bar.removeAttribute("value");
       bar.hidden = false;
       try {
         const found = await Nuage.analyse(profile, (text, part) => {
+          if (token !== nuageToken || nuageKey(etat.edgeProfile?.profile) !== key) return;
           state.textContent = text;
           if (part !== undefined) bar.value = part;
         });
-        nuage.set(nuageKey(profile), found);
-        state.textContent = `Nuage LiDAR HD : ${found.points} points du sol, ${found.requetes} requêtes, ${found.secondes} s.`;
-        if (nuageKey(etat.edgeProfile?.profile) === nuageKey(profile)) drawProfile();
+        nuage.set(key, found);
+        if (nuageKey(etat.edgeProfile?.profile) === key) {
+          state.textContent = `Nuage LiDAR HD : ${found.points} points du sol, ${found.requetes} requêtes, ${found.secondes} s.`;
+          drawProfile();
+        }
       } catch (error) {
-        state.textContent = echec("Analyse fine impossible", error, "Analyse fine du nuage LiDAR :");
+        if (token === nuageToken && nuageKey(etat.edgeProfile?.profile) === key) {
+          state.textContent = echec("Analyse fine impossible", error, "Analyse fine du nuage LiDAR :");
+        }
       } finally {
-        bar.hidden = true;
+        if (token === nuageToken) bar.hidden = true;
         nuageReady();
       }
     });
     $("#profil-png").addEventListener("click", async () => {
       const button = $("#profil-png"), dialog = $("#fenetre-profil"), title = dialog.querySelector("h2").textContent;
+      const token = ++pngToken, key = nuageKey(etat.edgeProfile?.profile);
       button.disabled = true;
       try {
         const name = await photoFileName("Profil", "png", { road: etat.edgeProfile?.road });
         const save = await saveAs(name, "image/png");  // au clic
         if (!save) return;
-        await save(await Profil.png(dialog.querySelector("svg"), title, dialog.querySelector(".legende"),
+        const svg = dialog.querySelector("svg");
+        if (!svg || token !== pngToken || nuageKey(etat.edgeProfile?.profile) !== key) {
+          Bus.status("Profil modifié pendant l'export.", "echec");
+          return;
+        }
+        await save(await Profil.png(svg, title, dialog.querySelector(".legende"),
           dialog.querySelector("svg.profil-long")));
         Bus.status("Profil enregistré en PNG.");
       } catch (error) {
         Bus.status(echec("Profil PNG impossible", error, "Export PNG du profil :"), "echec");
       } finally {
-        button.disabled = false;
+        if (token === pngToken) button.disabled = false;
       }
     });
     $("#profil-pdf-long").checked = store.get("profil-pdf-long") === "1";
     $("#profil-pdf-long").addEventListener("change", (event) => store.set("profil-pdf-long", event.target.checked ? "1" : "0"));
     $("#profil-pdf").addEventListener("click", async () => {
       const button = $("#profil-pdf"), dialog = $("#fenetre-profil"), meta = etat.psv?.getPictureMetadata?.(), feature = etat.photo;
+      const token = ++pdfToken, key = nuageKey(etat.edgeProfile?.profile);
       button.disabled = true;  // une seule génération à la fois
       try {
         const name = await photoFileName("Profil", "pdf", { road: etat.edgeProfile?.road });
@@ -595,8 +609,13 @@ const Reglages = {
         const { text, parts } = coords
           ? await Lieu.describe(...coords.slice(0, 2), feature).catch(() => ({ text: "", parts: {} }))
           : { text: "", parts: {} };
+        const svg = dialog.querySelector("svg");
+        if (!svg || token !== pdfToken || nuageKey(etat.edgeProfile?.profile) !== key) {
+          Bus.status("Profil modifié pendant l'export.", "echec");
+          return;
+        }
         const long = $("#profil-pdf-long").checked ? dialog.querySelector("svg.profil-long") : null;
-        const blob = await Profil.pdf(dialog.querySelector("svg"), dialog.querySelector(".legende"), long, {
+        const blob = await Profil.pdf(svg, dialog.querySelector(".legende"), long, {
           photo: meta?.id || "", place: text ? placeMarkup(text, parts) : escapeHtml(etat.edgeProfile?.road || ""),
           edited: `Édité le ${new Date().toLocaleDateString("fr-FR")}`,
           link: meta?.id ? Pdf.photoLink(Carte.apiUrl(), meta.id) : "",
@@ -606,7 +625,7 @@ const Reglages = {
       } catch (error) {
         Bus.status(echec("Profil en PDF impossible", error, "Profil en PDF :"), "echec");
       } finally {
-        button.disabled = false;
+        if (token === pdfToken) button.disabled = false;
       }
     });
     // Filtrage anisotrope 16x des textures du panorama (4x dans le plugin), contre le crénelage et

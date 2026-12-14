@@ -901,7 +901,7 @@ import { pourUtilisateur } from "./erreurs.js";
 
   /** Redessine tout : texte de la mesure, état de la photo, repères, carte, résultats. */
   /** Hauteur de chute d'un pont demandée par App.fall : nuage LiDAR lu une fois par demande, réponse rendue au calcul. */
-  let bridgeReading = null, bridgeProgress = null;
+  let bridgeReading = null, bridgeProgress = null, bridgeToken = 0;
   function updateBridgeProgress(fall) {
     const wrap = $("#chute-progres"), bar = $("#chute-barre"), label = $("#chute-progres-texte");
     const lidar = Boolean(fall?.lidar && bridgeReading === fall.lidar.key);
@@ -915,12 +915,14 @@ import { pourUtilisateur } from "./erreurs.js";
   }
   async function readBridgeFall(ask) {
     if (bridgeReading === ask.key) return;
+    const token = ++bridgeToken, pic = etat.photo?.id;
     bridgeReading = ask.key;
     bridgeProgress = { key: ask.key, text: "", part: undefined };
     updateBridgeProgress(etat.fallNow);
     let answer;
     try {
       answer = await Nuage.bridgeFall(ask.lon, ask.lat, ask.chain, (text, part) => {
+        if (bridgeToken !== token) return;
         bridgeProgress = { key: ask.key, text, part };
         updateBridgeProgress(etat.fallNow);
       }) || { none: true };
@@ -928,9 +930,11 @@ import { pourUtilisateur } from "./erreurs.js";
       console.warn("Hauteur de chute : nuage LiDAR illisible", error);
       answer = { error: true };
     }
+    if (bridgeToken !== token) return;
     bridgeReading = null;
     bridgeProgress = null;
-    refresh(etat.app.use_bridge_lidar(ask.key, JSON.stringify(answer)));
+    if (etat.app && etat.photo?.id === pic) refresh(etat.app.use_bridge_lidar(ask.key, JSON.stringify(answer)));
+    else updateBridgeProgress(etat.fallNow);
   }
 
   let lastChuteKey = null;

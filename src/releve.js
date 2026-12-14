@@ -311,31 +311,43 @@ const Releve = {
       $("#releve-valeurs").replaceChildren();
       $("#releve-erreur").hidden = true;
       showFieldInputs(readFields(), values);
-      $("#releve-enregistrer").onclick = async () => {
+      const saveButton = $("#releve-enregistrer");
+      let saving = false;
+      saveButton.disabled = false;
+      saveButton.onclick = async () => {
+        if (saving) return;
         const list = readFields(), error = fieldsError(list);
         $("#releve-erreur").textContent = error;
         $("#releve-erreur").hidden = !error;
         if (error) return;
-        const keep = $("#releve-garder-modele"), [box, named] = keep.querySelectorAll("input");
-        if (!keep.hidden && box.checked) {
-          const nom = named.value.trim() || named.placeholder;
-          setReleveModels([...releveModels().filter((m) => m.nom !== nom), { nom, champs: list }]);
+        saving = true;
+        saveButton.disabled = true;
+        try {
+          const keep = $("#releve-garder-modele"), [box, named] = keep.querySelectorAll("input");
+          if (!keep.hidden && box.checked) {
+            const nom = named.value.trim() || named.placeholder;
+            setReleveModels([...releveModels().filter((m) => m.nom !== nom), { nom, champs: list }]);
+          }
+          store.set("releve-champs", JSON.stringify(list));
+          const out = {};
+          for (const input of $("#releve-valeurs").querySelectorAll("[data-champ]")) {
+            const type = input.dataset.type;
+            out[input.dataset.champ] = type === "oui_non" ? input.checked
+              : type === "nombre" ? (input.value === "" ? null : Number(input.value)) : input.value;
+          }
+          for (const key of ["voie", "pr", "commune"]) if (key in values) out[key] = values[key];  // lieu déjà lu
+          if (place) {
+            const { parts = {} } = await place.catch(() => ({}));
+            Object.assign(out, { voie: parts.voie || "", pr: parts.pr || "", commune: parts.commune || "" });
+          }
+          if (!dialog.open) return;
+          dialog.close();
+          etat.app.set_comment("point", row.id, $("#releve-commentaire input").value.trim());
+          Bus.refresh(etat.app.set_releve(row.id, JSON.stringify(out)));
+        } finally {
+          saving = false;
+          saveButton.disabled = false;
         }
-        store.set("releve-champs", JSON.stringify(list));
-        const out = {};
-        for (const input of $("#releve-valeurs").querySelectorAll("[data-champ]")) {
-          const type = input.dataset.type;
-          out[input.dataset.champ] = type === "oui_non" ? input.checked
-            : type === "nombre" ? (input.value === "" ? null : Number(input.value)) : input.value;
-        }
-        for (const key of ["voie", "pr", "commune"]) if (key in values) out[key] = values[key];  // lieu déjà lu
-        if (place) {
-          const { parts = {} } = await place;
-          Object.assign(out, { voie: parts.voie || "", pr: parts.pr || "", commune: parts.commune || "" });
-        }
-        dialog.close();
-        etat.app.set_comment("point", row.id, $("#releve-commentaire input").value.trim());
-        Bus.refresh(etat.app.set_releve(row.id, JSON.stringify(out)));
       };
       dialog.returnValue = "";
       showOverViewer(dialog);
