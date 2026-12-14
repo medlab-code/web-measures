@@ -41,19 +41,30 @@ self.onmessage = (event) => {
   try {
     switch (msg.op) {
       case "setMain": {
-        mainRaster = { high: highPass(msg.gray), safe: msg.safe };
-        mainSums ??= allocSums();
-        mainPrep = prepareRasterSums(mainRaster, mainSums);
+        const nextRaster = { high: highPass(msg.gray), safe: msg.safe };
+        const sums = mainSums ?? allocSums();
+        const nextPrep = prepareRasterSums(nextRaster, sums);
+        mainSums = sums;
+        mainRaster = nextRaster;
+        mainPrep = nextPrep;
         self.postMessage({ id: msg.id, result: true });
         break;
       }
       case "alignJoin": {
+        if (!mainRaster || !mainPrep) {
+          self.postMessage({ id: msg.id, result: null });
+          break;
+        }
         const otherRaster = { high: highPass(msg.gray), safe: msg.safe };
         const found = alignJoin(null, msg.other, [mainRaster, otherRaster], msg.ax, mainPrep);
         self.postMessage({ id: msg.id, result: found });
         break;
       }
       case "lineOrBend": {
+        if (!mainRaster || !mainPrep) {
+          self.postMessage({ id: msg.id, result: { bend: null, lines: null } });
+          break;
+        }
         const otherRaster = { high: highPass(msg.gray), safe: msg.safe };
         const lines = lineField(msg.main, msg.other, mainRaster, otherRaster, msg.ax, hidden);
         const bend = lines || (msg.rest ? bendField(msg.rest) : null);
