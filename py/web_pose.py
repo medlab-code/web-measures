@@ -674,16 +674,17 @@ class Pose:
         src/dessus.js."""
         item = self._item_of(pic)
         slope, _, _ = self._route_ground(pic)
-        pitch, pitch_sigma = self._pitch_default(item)
+        pitch, pitch_sigma = self._pitch_default(item) if item is not None else (0.0, None)
         if slope is not None:
             return self._route_up(pic, item, pitch, slope, self.ROUTE_SOURCE)
         defect, share, _ = self._roll_parts(item, pic)
-        profile = self._profile(item)
+        profile = self._profile(item) if item is not None else None
         if not defect and share is None and not pitch:
             return None
         roll = defect + (share or 0.0)
-        axis = self.app._axis(item)
-        axis = self._heading_of(item) if axis is None else axis
+        axis = self.app._axis(item) if item is not None else None
+        if axis is None:
+            axis = self._heading_of(item) if item is not None else (self.app.calibration.auto.get(pic) or {}).get("heading")
         return calibration.tilt_entry(calibration.up_from_components(pitch, roulis_vehicule_depuis_camera(roll), axis or 0.0),
                                       max(calibration.UNCALIBRATED, profile["roll_sigma"] if profile else web_profils.ROLL_SIGMA_DEFAULT, pitch_sigma or 0.0),
                                       "roulis de campagne", fallback=True)
@@ -789,6 +790,7 @@ class Pose:
         def got_photos(ring, clon, clat, data, error):
             feats = [f for f in ([] if error else (data or {}).get("features") or [])
                      if f.get("collection") == seq and f.get("id") != item.get("id")
+                     and len((f.get("geometry") or {}).get("coordinates") or ()) >= 2
                      and _inside(f["geometry"]["coordinates"][:2], ring)]
             feats.sort(key=lambda f: math.hypot(f["geometry"]["coordinates"][0] - clon,
                                                 f["geometry"]["coordinates"][1] - clat))
@@ -799,7 +801,7 @@ class Pose:
 
         def analyse(f):
             href = ((f.get("assets") or {}).get("hd") or {}).get("href")
-            if not href:
+            if not href or self._heading_of(f) is None:
                 return next_zone()
             s["tried"] += 1
             progress()
@@ -808,7 +810,10 @@ class Pose:
         def got_image(f, data, error):
             if error or not data:
                 return next_zone()
-            heading = float(self._heading_of(f))
+            raw_heading = self._heading_of(f)
+            if raw_heading is None:
+                return next_zone()
+            heading = float(raw_heading)
             web_host.run_task(web_tilt.estimate, (bytes(data), heading), lambda res: got_verticals(f, heading, res))
 
         def got_verticals(f, heading, res):

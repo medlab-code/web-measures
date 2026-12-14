@@ -491,3 +491,35 @@ class ParcoursInclinaison(Parcours):
         with mock.patch.object(web_host, "run_task", return_value=task):
             ret = self.app.pose._run_tilt(lambda *a: None, (b"jpeg", 0.0), lambda r: None)
         self.assertIs(ret, task)
+
+    def test_campaign_tilt_sans_fiche_stac(self):
+        """Pose._campaign_tilt ne doit pas lever AttributeError quand la fiche STAC n'est pas encore chargée."""
+        a = self.app
+        a.calibration.lidar = True
+        a.calibration.auto["inconnue"] = {"lidar": [0.0, 2.5], "lidar_source": "LiDAR HD", "heading": 90.0}
+        entry = a.pose._campaign_tilt("inconnue")
+        self.assertIsNotNone(entry)
+        self.assertTrue(entry.get("fallback"))
+
+    def test_find_refs_ignore_photo_sans_cap(self):
+        """_find_refs doit ignorer une photo de zone sans cap ni géométrie complète sans bloquer le relais."""
+        a = self.app
+        ring = [[5.04, 47.32], [5.05, 47.32], [5.05, 47.33], [5.04, 47.33], [5.04, 47.32]]
+        zones = {"features": [{"properties": {"nature": "Quartier"}, "geometry": {"type": "Polygon", "coordinates": [ring]}}]}
+        photos = {"features": [
+            {"id": "sans-cap", "collection": "seq1", "geometry": {"type": "Point", "coordinates": [5.045, 47.325]},
+             "assets": {"hd": {"href": "https://exemple/sans-cap.jpg"}}},
+            {"id": "sans-coords", "collection": "seq1", "geometry": {"type": "Point", "coordinates": []},
+             "assets": {"hd": {"href": "https://exemple/sans-coords.jpg"}}},
+        ]}
+        results = []
+        fetched = []
+        host.install(
+            fetch_json=lambda url, done, **_kw: done(zones if "zone_d_habitation" in url else photos, None),
+            fetch=lambda url, done, **_kw: (fetched.append(url), done(b"", "unused")),
+        )
+        item = {"id": "p0", "collection": "seq1", "geometry": {"type": "Point", "coordinates": [5.0415, 47.3220]}}
+        a.pose._sequence_model(item, lambda ok, reason: results.append((ok, reason)))
+        self.assertEqual(len(results), 1)
+        self.assertFalse(results[0][0])
+        self.assertEqual(fetched, [])
