@@ -77,9 +77,11 @@ function rotation(pose) {
 
 /** Direction brute (cap absolu, élévation, degrés) vue dans la photo d'une direction vraie. */
 function view(east, north, up, pose) {
-  const m = rotation(pose), n = Math.hypot(east, north, up);
+  const n = Math.hypot(east, north, up);
+  if (!n) return [((pose.heading || 0) % 360 + 360) % 360, 0];
+  const m = rotation(pose);
   const [x, y, z] = m.map((row) => (row[0] * east + row[1] * north + row[2] * up) / n);
-  return [((Math.atan2(x, y) / toRad) % 360 + 360) % 360, Math.asin(z) / toRad];
+  return [((Math.atan2(x, y) / toRad) % 360 + 360) % 360, Math.asin(Math.max(-1, Math.min(1, z))) / toRad];
 }
 
 /** Incertitude (m, un écart-type) de la distance au sol entre deux points (est, nord en m depuis la caméra) :
@@ -89,7 +91,8 @@ function uncertainty(a, b, pose, sigmaGround) {
   const d = pose.sigma * toRad, L = length(a, b);
   const moved = (p, nx, ny) => {  // point au sol vu après une petite rotation d'axe horizontal (nx, ny)
     const vx = p[0] + d * ny * -H, vy = p[1] - d * nx * -H, vz = -H + d * (nx * p[1] - ny * p[0]);
-    return [vx * H / -vz, vy * H / -vz];
+    const denom = Math.max(-vz, 1e-6);  // évite division par zéro et inversion sous l'horizon si d * dist >= H
+    return [vx * H / denom, vy * H / denom];
   };
   const east = length(moved(a, 1, 0), moved(b, 1, 0)) - L, north = length(moved(a, 0, 1), moved(b, 0, 1)) - L;
   const scale = L * pose.height_sigma / H;
@@ -129,7 +132,7 @@ const tiltError = (d, pose) => (pose.height * pose.height + d * d) / pose.height
  * véhicule ne cache pas le sol (sa photo n'est pas retouchée) ; dessous, la voisine de plus faible erreur attendue (tiltError,
  * SHADE fois près de son véhicule) qui le voit ; à défaut la principale ; null hors de la vue. layers[].at : position de sa caméra. */
 function sourceOf(point, layers, zone = null) {
-  if (Math.hypot(...point) > REACH || (zone && !inZone(point, zone))) return null;
+  if (!layers?.length || Math.hypot(...point) > REACH || (zone && !inZone(point, zone))) return null;
   const [main, ...others] = layers;
   if (!others.length || !hidden(point[0], point[1], main.pose)) return main;
   let best = main, bestError = Infinity;
@@ -145,7 +148,8 @@ function sourceOf(point, layers, zone = null) {
  * visionneuse » (pose.width_depth, py/web_largeur.py _nose_range) plus MARGE_ZONE, devant comme derrière ; across : portée latérale de
  * la droite (pose.width_reach, NOSE_REACH) plus MARGE_ZONE. null si la pose ne les donne pas. */
 function zoneRect(layers) {
-  const { width_depth: along, width_reach: across } = layers[0].pose;
+  if (!layers?.length) return null;
+  const { width_depth: along, width_reach: across } = layers[0].pose || {};
   return along > 0 && across > 0 ? { axis: roadAxis(layers), along: along + MARGE_ZONE, across: across + MARGE_ZONE } : null;
 }
 /** Le point (est, nord, m depuis la caméra principale) est-il dans le rectangle zone ? Même coupure dans le dessin (FRAGMENT, uniform zone). */

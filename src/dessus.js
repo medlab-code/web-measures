@@ -83,15 +83,17 @@ const Dessus = (() => {
     const links = (photo.links || []).filter((l) => l.rel === "prev" || l.rel === "next");
     if (links.length < 2) return 0;
     const items = await Promise.all(links.map((l) => fetch(l.href, { signal }).then((r) => (r.ok ? r.json() : null))));
-    const points = [photo, ...items].filter((item) => item?.geometry && item.properties?.datetime)
+    const points = [photo, ...items].filter((item) => item?.geometry?.coordinates?.length >= 2 && item.properties?.datetime)
       .map((item) => ({ at: toLocal(...item.geometry.coordinates.slice(0, 2), pose), t: Date.parse(item.properties.datetime) / 1000 }))
+      .filter((p) => Number.isFinite(p.t))
       .sort((p, q) => p.t - q.t);
     if (points.length < 3) return 0;
     const [a, b, c] = points, ab = Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1]), bc = Math.hypot(c.at[0] - b.at[0], c.at[1] - b.at[1]);
     const ac = Math.hypot(c.at[0] - a.at[0], c.at[1] - a.at[1]), dt = c.t - a.t;
-    if (ab < 1 || bc < 1 || ab > 15 || bc > 15 || dt <= 0) return 0;
+    if (ab < 1 || bc < 1 || ac <= 0 || ab > 15 || bc > 15 || dt <= 0) return 0;
     const curvature = 2 * Math.abs((b.at[0] - a.at[0]) * (c.at[1] - b.at[1]) - (b.at[1] - a.at[1]) * (c.at[0] - b.at[0])) / (ab * bc * ac);
-    return ((ab + bc) / dt) ** 2 * curvature;
+    const lateral = ((ab + bc) / dt) ** 2 * curvature;
+    return Number.isFinite(lateral) ? Math.min(lateral, 15) : 0;  // bornée : écarte les pointes sur horodatages très proches
   }
 
   /** Altitudes brutes LiDAR HD d'une grille carrée de ±reach m (lignes du sud au nord, colonnes d'ouest en est, maille STEP)

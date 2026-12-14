@@ -782,3 +782,12 @@ test("lieu : département et numéro de la route d'une section de PR", () => {
   assert.equal(Lieu.routeOfSection("D974"), null);
   assert.equal(Lieu.routeOfSection("21-D974-U"), null);
 });
+
+test("dessus-terrain.js : gardes sur listes vides, direction nulle et horizon d'incertitude", () => {
+  assert.equal(zoneRect([]), null);
+  assert.equal(sourceOf([0, 5], []), null);
+  const pose = { heading: 90, height: 2, height_sigma: 0.05, sigma: 180 / Math.PI * (2 / 3), up: null };
+  assert.deepEqual(view(0, 0, 0, pose), [90, 0]);
+  const u = uncertainty([0, 3], [1, 3], pose, 0.02);
+  assert.ok(Number.isFinite(u) && u >= 0);
+});

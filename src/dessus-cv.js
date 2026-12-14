@@ -225,7 +225,11 @@ function parallax(a, b, keep, u) {
     }
   }
   if (best === -Infinity) return null;
-  const fit = (l, c, r) => (Number.isNaN(l) || Number.isNaN(r) || l - 2 * c + r === 0 ? 0 : (l - r) / (2 * (l - 2 * c + r)));
+  const fit = (l, c, r) => {
+    const denom = l - 2 * c + r;
+    if (Number.isNaN(l) || Number.isNaN(r) || denom >= 0) return 0;  // parabole non concave : pas de maximum réel
+    return Math.max(-0.5, Math.min(0.5, (l - r) / (2 * denom)));
+  };
   const inside = Math.abs(bx) < reach && Math.abs(by) < reach;
   const dx = inside ? fit(evalFull(bx - 1, by), best, evalFull(bx + 1, by)) : 0;
   const dy = inside ? fit(evalFull(bx, by - 1), best, evalFull(bx, by + 1)) : 0;
