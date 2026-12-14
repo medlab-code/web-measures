@@ -651,8 +651,11 @@ class Chutes(Ponts):
         photos ou rang inconnu (profil en long sur l'axe BD TOPO) ; None pendant la lecture ; False si Panoramax n'a pas
         répondu (relue à l'appel suivant)."""
         key = item.get("id")
-        if self.long_tracks.get(key, False) is not False:
-            return self.long_tracks[key]
+        if key in self.long_tracks:
+            cached = self.long_tracks[key]
+            if cached is False:
+                del self.long_tracks[key]
+            return cached
         self._cache_put(self.long_tracks, key, None, self.LONG_TRACKS_MAX)
         seq, rank0 = item.get("collection"), (item.get("properties") or {}).get("geovisio:rank_in_collection")
 
@@ -700,7 +703,10 @@ class Chutes(Ponts):
             self.app.notify()
 
         host.fetch_json(metadata.search_url(lon, lat, self.LONG_REACH + 15, 100, seq, host.api_url), done)
-        return None
+        cached = self.long_tracks.get(key)
+        if cached is False:
+            del self.long_tracks[key]
+        return cached
 
     def _compute_edges(self, key, line, s, width, heading, lon, lat, twin=None, track=None, ends=None, rtk=()):
         """Calcul des bords (voir _edges), rangé dans self.edges[key], puis notify() ; twin : autre chaussée

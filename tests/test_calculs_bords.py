@@ -5,6 +5,7 @@
 import json
 import math
 import unittest
+from unittest import mock
 
 import aide_calculs  # noqa: F401  (installe le faux Pyodide et le chemin de py/ avant les imports ci-dessous)
 import web_app
@@ -539,3 +540,29 @@ class BordsVoisins(unittest.TestCase):
         self.assertIn("relief sur 4 travers sur 5, 1 d'après les travers voisins", res["title"])
         gauche = [e for e in res["profile"]["profils"] if e["cote"] == "gauche"]  # plat partout : largeur type
         self.assertTrue(gauche and not any(e["relief"] or e.get("voisins") for e in gauche))
+
+
+class TrajectoireErreurReseau(unittest.TestCase):
+    """Échec Panoramax dans _track_line : renvoie False une fois à _edges (retry_at) sans boucler sur fetch_json."""
+
+    def test_erreur_async_ne_boucle_pas(self):
+        lon, lat = 5.0, 47.0
+        calc = _chutes()
+        calc.edges_asked["photo"] = (14, 15.0)
+        calc._fall_sections = lambda *a: []
+        item = {"id": "photo", "collection": "s1", "geometry": {"coordinates": [lon, lat]},
+                "properties": {"view:azimuth": 0.0, "geovisio:rank_in_collection": 1}}
+        sec = {"name": "D1", "level": 0, "width": 6.0, "line": [(lon, lat - 0.002), (lon, lat + 0.002)]}
+        callbacks = []
+
+        with mock.patch.object(web_app.host, "fetch_json", side_effect=lambda url, cb: callbacks.append(cb)):
+            premiere = calc._edges(item, [sec], lon, lat)
+            self.assertEqual(premiere["text"], "Bords de route\nCalcul en cours")
+            self.assertEqual(len(callbacks), 1)
+            callbacks[0](None, "erreur HTTP 503")
+            deuxieme = calc._edges(item, [sec], lon, lat)
+            troisieme = calc._edges(item, [sec], lon, lat)
+            self.assertIn("service injoignable", deuxieme["text"])
+            self.assertIn("service injoignable", troisieme["text"])
+            self.assertEqual(len(callbacks), 1)
+
