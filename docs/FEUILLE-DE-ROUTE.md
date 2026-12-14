@@ -13,7 +13,7 @@ Date : 08/12/2026, mise à jour le 14/12/2026. Statut de chaque point : fait, en
   résultats : [analyses/CALAGE-HISTORIQUE.md](analyses/CALAGE-HISTORIQUE.md).
 - Cœur Rust : étapes 0 à 3 fusionnées dans `dev` (5cce9a8) ; arrêté là, repris seulement pour une application de
   bureau (Qt, iced ou egui).
-- Revue de code (14/12/2026) : **en cours** (points 1 à 25 faits sur `dev`, points 26 à 38 à faire, voir section 7).
+- Revue de code (14/12/2026) : **fait** (points 1 à 38 faits sur `dev`, voir section 7).
 
 ## 1. Outil de calage par campagne (#77)
 
@@ -47,7 +47,7 @@ egui. Détail : `docs/COEUR-RUST.md`.
 
 ## 7. Revue de code — bugs, logique et optimisations
 
-**En cours** (14/12/2026) : points 1 à 25 faits sur `dev` (`caf5cab..0f69ac8`, 25 commits atomiques) ; points 26 à 38 à faire.
+**Fait** (14/12/2026) : points 1 à 38 faits sur `dev` (`caf5cab..266214d`, 38 commits atomiques).
 
 ### Fait (1 à 25)
 
@@ -77,21 +77,21 @@ egui. Détail : `docs/COEUR-RUST.md`.
 24. *Fait (c586481).* Jetons et verrous anti-courses asynchrones dans l'interface (`src/choix.js`, `src/mesure.js`, `src/favoris.js`, `src/objets.js`, `src/requeteur.js`, `src/app.js`, `src/reglages.js`, `src/releve.js`).
 25. *Fait (0f69ac8).* `adminCache`, nettoyage complet de `curseursTravers`, grosses couches, réessai QR code et modales (`src/carte.js`, `src/couche.js`, `src/objets.js`, `src/pdf.js`, `src/app.js`, `src/fiche.js`, `tests/test_modules_purs.mjs`).
 
-### À faire — Fautes de logique métier (26 à 32)
+### Fait — Fautes de logique métier (26 à 32)
 
-26. `releve_single` (`py/web_app.py`) : `heading_error` mis à `0°` au lieu de `triangulation.heading_error(s)` et `tilt()` appelé sans `hand=True`.
-27. `triangulation._result3d` (`py/core/triangulation.py`) : normalisation de `spread` 3D par l'écart-type latéral seul.
-28. `autotilt.fit` (`py/core/autotilt.py`, `rust/mesures-core/src/autotilt.rs`) : désynchronisation de `keep` après 8 itérations IRLS non convergées.
-29. `_bottom_under` (`py/web_chutes.py`) : pont entièrement sur large étendue d'eau classé `"sec"`.
-30. Caches d'erreurs réseau et métadonnées : caches sans `retry_at` (`py/web_largeur.py`, `py/web_app.py`), 404 en fin de séquence marqué `transient=True` (`py/web_app.py`), et `properties.providers` ignoré (`py/web_profils.py`, `py/web_pose.py`).
-31. Logique vue du dessus / CV / nuage (`src/dessus.js`, `src/dessus-cv.js`, `src/dessus-terrain.js`, `src/nuage.js`) : double lissage `wideTerrain`, repli `JOIN_SHIFT_ONLY` court-circuité, `deck()` avec `groundTilt = true` sans LiDAR, `lengthTo()` en mode `silent`, `diagnoseRelief()` affichant « 0 cm », séparateur fusionné à travers un trou et éviction LRU dans `Nuage.bridgeFall()`.
-32. Logique carte / profils / exports (`src/carte.js`, `src/profil.js`, `src/fiche-pdf.js`, `src/favoris.js`) : signe de `map.getBearing()` dans le cône de vue, croix caméra dans `Carte.capture()` malgré `cross = false`, `.legende-long` sur mention d'accotement, légende de dévers coupé, `yAt()` en débordement à droite, longueur sur polyligne bouclée, colonnes négatives dans `layoutTable()`, déduplication sensible à la casse dans `importFavorites()`.
+26. *Fait (1bc515c).* `releve_single` (`py/web_app.py`) : `heading_error` mis à `0°` au lieu de `triangulation.heading_error(s)` et `tilt()` appelé sans `hand=True`.
+27. *Fait (17b3047).* `triangulation._result3d` (`py/core/triangulation.py`) : normalisation de `spread` 3D par l'écart-type latéral seul.
+28. *Fait (dd6b0d5).* `autotilt.fit` (`py/core/autotilt.py`, `rust/mesures-core/src/autotilt.rs`, `src/wasm/`) : désynchronisation de `keep` après 8 itérations IRLS non convergées.
+29. *Fait (38d8ba0).* `_bottom_under` (`py/web_chutes.py`) : pont entièrement sur large étendue d'eau classé `"sec"`.
+30. *Fait (a53f225).* Caches d'erreurs réseau et métadonnées : caches sans `retry_at` (`py/web_largeur.py`, `py/web_app.py`), 404 en fin de séquence marqué `transient=True` (`py/web_app.py`), et `properties.providers` ignoré (`py/web_profils.py`, `py/web_pose.py`).
+31. *Fait (76ce059).* Logique vue du dessus / CV / nuage (`src/dessus.js`, `src/dessus-cv.js`, `src/dessus-terrain.js`, `src/nuage.js`) : double lissage `wideTerrain`, repli `JOIN_SHIFT_ONLY` court-circuité, `deck()` avec `groundTilt = true` sans LiDAR, `lengthTo()` en mode `silent`, `diagnoseRelief()` affichant « 0 cm », séparateur fusionné à travers un trou et éviction LRU dans `Nuage.bridgeFall()`.
+32. *Fait (8d2cee8).* Logique carte / profils / exports (`src/carte.js`, `src/profil.js`, `src/profil-long.js`, `src/lieu.js`, `src/requeteur.js`, `src/fiche-pdf.js`, `src/favoris.js`) : signe de `map.getBearing()` dans le cône de vue, croix caméra dans `Carte.capture()` malgré `cross = false`, `.legende-long` sur mention d'accotement, légende de dévers coupé, `yAt()` en débordement à droite, longueur sur polyligne bouclée, colonnes négatives dans `layoutTable()`, déduplication sensible à la casse dans `importFavorites()`.
 
-### À faire — Optimisations (33 à 38)
+### Fait — Optimisations (33 à 38)
 
-33. Pic mémoire WASM (−56 à −75 Mo) et décodage JPEG (`rust/mesures-core/src/decode.rs`) : `decode_rgb` zéro-copie, `decode_band` sur la seule bande `row0..row1`.
-34. Capture HD sans tampon intermédiaire ni double compression JPEG (`rust/mesures-core/src/capture.rs`, `src/worker-calcul.js`, `src/fiche.js`).
-35. Accélération `autotilt.rs` (`rust/mesures-core/src/autotilt.rs`) : `copy_from_slice`, boucle sans `rem_euclid`, `break` dans `refine`, `select_nth_unstable_by`.
-36. Python (`py/core/session.py`, `py/core/calibration.py`, `py/web_chutes.py`, `py/core/geoid.py`) : `_view_projector(hand=True)` dans `_vertical_line` / `height_cursor` (142× → 1×), cache `_solve_pose` par séquence, éviter les doubles requêtes RGE ALTI dans `Chutes._terrain`, décodage par tranches dans `geoid.py`.
-37. Vue du dessus WebGL / CV (`src/dessus-webgl.js`, `src/dessus-cv.js`) : FBO réutilisable `1024×1024` et cache `blendBoth`, tampons réutilisés dans `measureShifts()`, `highPass(main)` calculé une seule fois, `bDenom` précalculé dans `blockShifts()`.
-38. Interface (`src/profil-etiquettes.js`, `src/profil.js`, `src/reglages.js`, `src/traits.js`, `src/objets.js`) : `declutter()` borné, lissage `O(N)` dans `profil.js`, arrêt du `setInterval` 1 Hz sur `anisotropic`, tampon `Float32Array` dans `Traits.draw()`, `debounce` + cache colonnes dans `Objets`.
+33. *Fait (dffb333).* Pic mémoire WASM (−56 à −75 Mo) et décodage JPEG (`rust/mesures-core/src/decode.rs`, `src/wasm/`) : `decode_rgb` zéro-copie, `decode_band` sur la seule bande `row0..row1`.
+34. *Fait (cff451d).* Capture HD sans tampon intermédiaire ni double compression JPEG (`rust/mesures-core/src/capture.rs`, `src/worker-calcul.js`, `src/calcul.js`, `src/fiche.js`, `src/wasm/`).
+35. *Fait (7458e82).* Accélération `autotilt.rs` (`rust/mesures-core/src/autotilt.rs`, `src/wasm/`) : `copy_from_slice`, boucle sans `rem_euclid`, `break` dans `refine`, `select_nth_unstable_by`.
+36. *Fait (ef4b356).* Python (`py/core/session.py`, `py/core/calibration.py`, `py/web_chutes.py`, `py/geoid.py`) : `_view_projector(hand=True)` dans `_vertical_line` / `height_cursor` (142× → 1×), cache `_solve_pose` par séquence, éviter les doubles requêtes RGE ALTI dans `Chutes._terrain`, décodage par tranches dans `geoid.py`.
+37. *Fait (6010c12).* Vue du dessus WebGL / CV (`src/dessus-webgl.js`, `src/dessus-cv.js`, `src/dessus.js`, `src/worker-dessus.js`) : FBO réutilisable `1024×1024` et cache `blendBoth`, tampons réutilisés dans `measureShifts()`, `highPass(main)` calculé une seule fois, `bDenom` précalculé dans `blockShifts()`.
+38. *Fait (266214d).* Interface (`src/profil-etiquettes.js`, `src/profil.js`, `src/reglages.js`, `src/visionneuse.js`, `src/app.js`, `src/traits.js`, `src/objets.js`) : `declutter()` borné, lissage `O(N)` dans `profil.js`, arrêt du `setInterval` 1 Hz sur `anisotropic`, tampon `Float32Array` dans `Traits.draw()`, `debounce` + cache colonnes dans `Objets`.
