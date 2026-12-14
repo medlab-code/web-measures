@@ -16,7 +16,7 @@ import { echec } from "./erreurs.js";
 import {
   JOIN_REACH, LINE_REACH, MAX_HEIGHT, MIN_HEIGHT, MIN_NCC,
   REACH, SIZE,
-  linesPitch, median, orthoShift,
+  highPass, linesPitch, median, orthoShift,
   roadHeading,
 } from "./dessus-cv.js";
 import {
@@ -28,7 +28,7 @@ import {
   smoothTerrain, sourceOf as sourceOfPoint, toLocal, toLonLat, toRad,
   uncertainty, underDeck, view, zoneRect,
 } from "./dessus-terrain.js";
-import { BEST, context, freeViewTextures, geotiff, maxTextureSize, panoTexture, render, renderBlended } from "./dessus-webgl.js";
+import { BEST, context, freeViewTextures, geotiff, maxTextureSize, panoTexture, render, renderBlended, renderToPixels } from "./dessus-webgl.js";
 
 // Convention du roulis du véhicule, dans tout ce fichier et dans le code qui lui parle (py/web_pose.py : profils de campagne, pose.roll_defect) :
 // positif = véhicule penché à DROITE (côté droit plus bas, vu dans le sens de la marche), négatif = à gauche. Le cœur de calcul
@@ -317,10 +317,7 @@ const Dessus = (() => {
   let rasterRgba = null;
   /** Vue d'une photo seule dans le repère de frame, à la hauteur donnée : pixels RGBA (tableau neuf, transférable). */
   function readGrainRgba(layer, terrain, frame, height) {
-    const g = context(), rgba = new Uint8Array(4 * SIZE * SIZE);
-    render([{ pano: layer.pano, pose: { ...layer.pose, height } }], terrain, frame);
-    g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rgba);
-    return rgba;
+    return renderToPixels([{ pano: layer.pano, pose: { ...layer.pose, height } }], terrain, frame);
   }
 
   /** Hauteurs de caméra (m) lues entre la photo principale et ses voisines, ou null. Chaque mesure est refaite à la hauteur
@@ -404,9 +401,7 @@ const Dessus = (() => {
 
   /** Vue d'une photo seule (réglages en cours) : pixels RGBA bruts, pour le worker ou readView. */
   function readViewRaw(layer, terrain, frame, reach = REACH, size = SIZE) {
-    const g = context(), rgba = new Uint8Array(4 * size * size);
-    render([layer], terrain, frame, null, size, 0, null, reach);
-    g.readPixels(0, 0, size, size, g.RGBA, g.UNSIGNED_BYTE, rgba);  // lignes du sud au nord
+    const rgba = renderToPixels([layer], terrain, frame, size, 0, reach);  // lignes du sud au nord
     return { rgba, size, reach };
   }
 
@@ -487,24 +482,24 @@ const Dessus = (() => {
   }
 
   function setMainOnPool(mainRaw, count) {
-    const jobs = [];
+    const mainHigh = highPass(mainRaw.gray), jobs = [];
     for (let slot = 0; slot < count; slot++) {
       const last = slot === count - 1;
-      const gray = last ? mainRaw.gray : mainRaw.gray.slice();
+      const high = last ? mainHigh : mainHigh.slice();
       const safe = last ? mainRaw.safe : mainRaw.safe.slice();
-      jobs.push(runCv("setMain", { gray, safe }, [gray.buffer, safe.buffer], slot));
+      jobs.push(runCv("setMain", { high, safe }, [high.buffer, safe.buffer], slot));
     }
     return jobs;
   }
 
   /** Photo seule dessinée (réglages en cours, sans recalage) : gris (0-255) et sûr (0/1) transférables au worker. */
   function readRasterRaw(layer, terrain, frame, keepFix = false, reach = JOIN_REACH) {
-    const g = context(), n = SIZE * SIZE;
+    const n = SIZE * SIZE;
     rasterRgba ??= new Uint8Array(4 * n);
-    const rgba = rasterRgba, gray = new Float32Array(n), safe = new Uint8Array(n);
     // gris et sol sûr (hors véhicule, à moins de JOIN_REACH m)
-    render([{ ...layer, fix: keepFix ? layer.fix : null, bend: null }], terrain, frame, null, SIZE, 4, null, REACH, null, reach);
-    g.readPixels(0, 0, SIZE, SIZE, g.RGBA, g.UNSIGNED_BYTE, rgba);
+    const rgba = renderToPixels([{ ...layer, fix: keepFix ? layer.fix : null, bend: null }],
+      terrain, frame, SIZE, 4, REACH, reach, rasterRgba);
+    const gray = new Float32Array(n), safe = new Uint8Array(n);
     for (let k = 0; k < n; k++) {
       gray[k] = (rgba[4 * k] + rgba[4 * k + 1] + rgba[4 * k + 2]) / 3;
       safe[k] = rgba[4 * k + 3] > 127 ? 1 : 0;

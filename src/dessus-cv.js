@@ -753,7 +753,7 @@ const allocSums = () => [
   new Float64Array((SIZE + 1) * (SIZE + 1)),
   new Int32Array((SIZE + 1) * (SIZE + 1)),
 ];
-let mainSums = null, blockSums = null, blockBuffers = null;
+let mainSums = null, blockSums = null, blockBuffers = null, blockDenom = null;
 const blockQ = new Float64Array(6);
 function blockFields(W) {  // tampons de blockShifts (fenêtre, gabarit, corrélations), gardés d'un appel à l'autre
   if (blockBuffers?.[0].length !== W * W) {
@@ -794,6 +794,7 @@ function blockShifts(a, b, mainPrep = null) {
     - S[(y + n) * stride + x] + S[y * stride + x];
   // Blocs retenus (assez sûrs, avec de la texture), dans l'ordre de lecture
   const blocks = [], safeBlock = 0.95 * BLOCK * BLOCK, safeWin = 0.95 * W * W, minNorm = 16 * BLOCK * BLOCK;
+  let pxMin = SIZE, pxMax = -1, pyMin = SIZE, pyMax = -1;
   for (let cy = SEARCH + half; cy < SIZE - SEARCH - half; cy += BLOCK_STEP) {
     for (let cx = SEARCH + half; cx < SIZE - SEARCH - half; cx += BLOCK_STEP) {
       const x0 = cx - half, y0 = cy - half;
@@ -802,6 +803,20 @@ function blockShifts(a, b, mainPrep = null) {
       const mean = a1 * invArea, norm = Math.max(a2 - a1 * mean, 0);
       if (norm < minNorm) continue;  // sans texture
       blocks.push({ cx, cy, x0, y0, mean, norm });
+      pxMin = Math.min(pxMin, x0 - SEARCH); pxMax = Math.max(pxMax, x0 + SEARCH);
+      pyMin = Math.min(pyMin, y0 - SEARCH); pyMax = Math.max(pyMax, y0 + SEARCH);
+    }
+  }
+  if (!blocks.length) return out;
+  const dSide = SIZE - BLOCK + 1;
+  if (!blockDenom || blockDenom.length !== dSide * dSide) blockDenom = new Float64Array(dSide * dSide);
+  const denom = blockDenom;
+  for (let py = pyMin; py <= pyMax; py++) {
+    const r0 = py * stride, r1 = r0 + rowOff, dRow = py * dSide;
+    for (let px = pxMin; px <= pxMax; px++) {
+      const s1 = B1[r1 + px + BLOCK] - B1[r0 + px + BLOCK] - B1[r1 + px] + B1[r0 + px];
+      const s2 = B2[r1 + px + BLOCK] - B2[r0 + px + BLOCK] - B2[r1 + px] + B2[r0 + px];
+      denom[dRow + px] = Math.max(s2 - s1 * s1 * invArea, 1e-9);
     }
   }
   const load = (blk) => {  // fenêtre (réelle) et gabarit (imaginaire) du bloc
@@ -821,25 +836,20 @@ function blockShifts(a, b, mainPrep = null) {
     const { cx, cy, x0, y0, norm } = blk;
     let top2 = 0.16 * norm, ky = -1, kx = -1;
     for (let y = 0; y < side; y++) {
-      const py = y0 - SEARCH + y, r0 = py * stride, r1 = r0 + rowOff, sRow = y * W;
+      const py = y0 - SEARCH + y, dRow = py * dSide, sRow = y * W;
       for (let x = 0; x < side; x++) {
         const corr = src[sRow + x];
         if (corr <= 0) continue;
-        const px = x0 - SEARCH + x;
-        const s1 = B1[r1 + px + BLOCK] - B1[r0 + px + BLOCK] - B1[r1 + px] + B1[r0 + px];
-        const s2 = B2[r1 + px + BLOCK] - B2[r0 + px + BLOCK] - B2[r1 + px] + B2[r0 + px];
-        const denom = Math.max(s2 - s1 * s1 * invArea, 1e-9);
-        if (corr * corr > top2 * denom) { top2 = corr * corr / denom; ky = y; kx = x; }
+        const px = x0 - SEARCH + x, d = denom[dRow + px];
+        if (corr * corr > top2 * d) { top2 = corr * corr / d; ky = y; kx = x; }
       }
     }
     if (kx < 2 || ky < 2 || kx > side - 3 || ky > side - 3) return;
     for (let dy = -2, n = 0; dy <= 2; dy++) {
-      const py = y0 - SEARCH + ky + dy, r0 = py * stride, r1 = r0 + rowOff, sRow = (ky + dy) * W;
+      const py = y0 - SEARCH + ky + dy, dRow = py * dSide, sRow = (ky + dy) * W;
       for (let dx = -2; dx <= 2; dx++, n++) {
         const px = x0 - SEARCH + kx + dx;
-        const s1 = B1[r1 + px + BLOCK] - B1[r0 + px + BLOCK] - B1[r1 + px] + B1[r0 + px];
-        const s2 = B2[r1 + px + BLOCK] - B2[r0 + px + BLOCK] - B2[r1 + px] + B2[r0 + px];
-        patch[n] = src[sRow + kx + dx] / Math.sqrt(Math.max(s2 - s1 * s1 * invArea, 1e-9) * norm);
+        patch[n] = src[sRow + kx + dx] / Math.sqrt(denom[dRow + px] * norm);
       }
     }
     const q = blockQ;

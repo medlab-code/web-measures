@@ -88,10 +88,13 @@ const FRAGMENT = `#version 300 es
   }`;
 
 let gl = null, program = null, programLocs = null, meshCache = null;
+const readTargets = new Map(), blendBothCache = new Map();
 function resetContext() {
   gl = program = programLocs = meshCache = null;
   blend = blendLocs = blendCorners = null;
-  blendReadFb = blendAlone = blendBoth = null;
+  blendReadFb = blendAlone = null;
+  readTargets.clear();
+  blendBothCache.clear();
   blendShiftTex.length = 0;
   blendShiftKey = "";
   bendTextures.clear();
@@ -323,6 +326,35 @@ function dualTarget(size) {
   return { texture, winner, frame, free };
 }
 
+/** Obtient ou crée une cible LRU (2 tailles au plus) via build(size). */
+function cachedTarget(cache, key, build) {
+  if (cache.has(key)) {
+    const entry = cache.get(key);
+    cache.delete(key);
+    cache.set(key, entry);
+    return entry;
+  }
+  const entry = build(key);
+  cache.set(key, entry);
+  if (cache.size > 2) {
+    const oldest = cache.keys().next().value;
+    cache.get(oldest).free();
+    cache.delete(oldest);
+  }
+  return entry;
+}
+
+/** Dessine hors-écran (cible FBO mise en cache par taille) et relit les pixels RGBA sans redimensionner le canevas principal. */
+function renderToPixels(layers, terrain, frame, size = SIZE, stage = 0, reach = REACH, joinReach = 11,
+  out = new Uint8Array(4 * size * size)) {
+  const g = context(), into = cachedTarget(readTargets, size, target);
+  render(layers, terrain, frame, null, size, stage, into, reach, null, joinReach);
+  g.bindFramebuffer(g.FRAMEBUFFER, into.frame);
+  g.readPixels(0, 0, size, size, g.RGBA, g.UNSIGNED_BYTE, out);
+  g.bindFramebuffer(g.FRAMEBUFFER, null);
+  return out;
+}
+
 // Fondu des raccords : la luminosité lente d'une photo dépend de l'angle du soleil, le même sol paraît plus clair sur l'une que
 // sur l'autre. Les voisines, sous le véhicule de la photo affichée, prennent sa bande basse (LOW px, flou de LOW_SIGMA m) :
 // écart de teinte lu là où les deux voient le sol, étendu dessous (FILL_SIGMA m) ; détail fin gardé. La photo affichée n'est
@@ -394,8 +426,8 @@ function blendProgram() {
   return blend;
 }
 
-let blendPx = null, blendIn = null, blendTmpA = null, blendTmpB = null, blendMask = null, blendW = null, blendV = null, blendGrid = null;
-let blendReadFb = null, blendAlone = null, blendBoth = null;
+let blendPx = null, blendIn = null, blendTmpA = null, blendTmpB = null, blendMask = null, blendW = null, blendV = null, blendGrid = null, blendLow = null;
+let blendReadFb = null, blendAlone = null;
 const blendShiftTex = [];
 let blendShiftKey = "";  // photos (identifiants) dont blendShiftTex garde les écarts de teinte
 /** Comme render, raccords fondus : tout par la carte graphique, sauf les bandes basses (LOW x LOW), lues et floutées ici.
@@ -433,7 +465,7 @@ function renderBlended(layers, terrain, frame = layers[0].pose, band = null, siz
       blendAlone = { size: lowRender, levels: lowLevel + 1, target: target(lowRender, lowLevel + 1) };
     }
     const read = blendReadFb, alone = blendAlone.target, rLow = radius(LOW_SIGMA), rFill = radius(FILL_SIGMA);
-    const low = layers.map((layer) => {
+    const low = layers.map((layer, idx) => {
       render([layer], terrain, frame, band, lowRender, 2, alone);
       if (lowLevel > 0) {
         g.bindTexture(g.TEXTURE_2D, alone.texture);
@@ -445,9 +477,10 @@ function renderBlended(layers, terrain, frame = layers[0].pose, band = null, siz
       g.readPixels(0, 0, LOW, LOW, g.RGBA, g.UNSIGNED_BYTE, px);  // lignes du sud au nord
       for (let q = 0; q < L2; q++) inp[q] = px[4 * q + 3] / 255;
       blur(inp, rLow, mask);
+      blendLow ??= [0, 1, 2].map(() => [0, 1, 2].map(() => new Float32Array(L2)));
       return [0, 1, 2].map((c) => {
         for (let q = 0; q < L2; q++) inp[q] = px[4 * q + c];
-        const v = blur(inp, rLow, new Float32Array(L2));
+        const v = blur(inp, rLow, blendLow[idx][c]);
         for (let q = 0; q < L2; q++) v[q] = mask[q] > 0.05 ? v[q] / mask[q] : NaN;
         return v;
       });
@@ -482,11 +515,7 @@ function renderBlended(layers, terrain, frame = layers[0].pose, band = null, siz
       return blendShiftTex[idx];
     });
   }
-  if (!blendBoth || blendBoth.size !== size) {
-    blendBoth?.target.free();
-    blendBoth = { size, target: dualTarget(size) };
-  }
-  const both = blendBoth.target;
+  const both = cachedTarget(blendBothCache, size, dualTarget);
   render(layers, terrain, frame, band, size, 0, both, REACH, zone);
   // Mélange sur le canevas
   if (g.canvas.width !== size) g.canvas.width = g.canvas.height = size;
@@ -563,4 +592,4 @@ async function geotiff(image, corners, description = "") {
   return new Blob([out], { type: "image/tiff" });
 }
 
-export { BEST, SURE, context, freeViewTextures, geotiff, maxTextureSize, panoTexture, render, renderBlended };
+export { BEST, SURE, context, freeViewTextures, geotiff, maxTextureSize, panoTexture, render, renderBlended, renderToPixels };

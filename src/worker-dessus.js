@@ -41,7 +41,7 @@ self.onmessage = (event) => {
   try {
     switch (msg.op) {
       case "setMain": {
-        const nextRaster = { high: highPass(msg.gray), safe: msg.safe };
+        const nextRaster = { high: msg.high || highPass(msg.gray), safe: msg.safe };
         const sums = mainSums ?? allocSums();
         const nextPrep = prepareRasterSums(nextRaster, sums);
         mainSums = sums;
