@@ -569,26 +569,50 @@ class Chutes(Ponts):
         except (TypeError, ValueError):
             return not props.get("fictif")
 
+    @staticmethod
+    def _point_in_rings(p, local_rings):
+        """Appartenance d'un point (mètres locaux) à une surface décrite par ses anneaux locaux (règle pair-impair)."""
+        odd = False
+        for pts in local_rings:
+            for c, d in itertools.pairwise(pts):
+                if (c[1] > p[1]) != (d[1] > p[1]) and p[0] < c[0] + (p[1] - c[1]) / (d[1] - c[1]) * (d[0] - c[0]):
+                    odd = not odd
+        return odd
+
     def _bottom_under(self, line, s, forward, lo, hi, lon, lat):
-        """Ce que le LiDAR donne sous le pont (lo, hi) de la route : « eau » si un cours d'eau ou une surface d'eau de la BD TOPO
-        croise la route entre ses bouts, « sec » sinon ; None pendant la lecture de la BD TOPO."""
+        """Ce que le LiDAR donne sous le pont (lo, hi) de la route : « eau » si un cours d'eau croise la route
+        ou si le pont passe au-dessus d'une surface d'eau de la BD TOPO (bord croisé ou point intérieur), « sec »
+        sinon ; None pendant la lecture de la BD TOPO."""
         cell = roads._cell(lon, lat)
         lines, surfaces = self._bdtopo("troncon_hydrographique", cell), self._bdtopo("surface_hydrographique", cell)
         if lines is None or surfaces is None:
             return None
         steps = max(1, math.ceil((hi - lo) / 2.0))
         road = [roads._at(line, s + (1 if forward else -1) * (lo + (hi - lo) * k / steps)) for k in range(steps + 1)]
-        for feat in lines + surfaces:
+        for feat in lines:
             props, geom = feat.get("properties") or {}, feat.get("geometry") or {}
             if not self._water_kept(props):
                 continue
             coords = geom.get("coordinates") or []
             kind = geom.get("type")
-            rings = ([coords] if kind == "LineString" else coords if kind in ("MultiLineString", "Polygon")
-                     else [r for poly in coords for r in poly] if kind == "MultiPolygon" else [])
+            rings = [coords] if kind == "LineString" else coords if kind == "MultiLineString" else []
             for ring in rings:
                 pts = [triangulation.local(q[0], q[1], lon, lat) for q in ring]
                 if any(_crossing(a, b, c, d) for a, b in itertools.pairwise(road) for c, d in itertools.pairwise(pts)):
+                    return "eau"
+        for feat in surfaces:
+            props, geom = feat.get("properties") or {}, feat.get("geometry") or {}
+            if not self._water_kept(props):
+                continue
+            coords = geom.get("coordinates") or []
+            kind = geom.get("type")
+            polys = [coords] if kind == "Polygon" and coords else coords if kind == "MultiPolygon" else []
+            for poly in polys:
+                local_rings = [[triangulation.local(q[0], q[1], lon, lat) for q in ring] for ring in poly]
+                if any(_crossing(a, b, c, d) for pts in local_rings for a, b in itertools.pairwise(road)
+                       for c, d in itertools.pairwise(pts)):
+                    return "eau"
+                if any(self._point_in_rings(p, local_rings) for p in road):
                     return "eau"
         return "sec"
 
@@ -607,18 +631,8 @@ class Chutes(Ponts):
 
         kept = self._water_kept
 
-        def cuts(ring):  # abscisses où le travers coupe la ligne (ou l'anneau) ring, en lon, lat
-            pts = [triangulation.local(q[0], q[1], lon, lat) for q in ring]
+        def cuts(pts):  # abscisses où le travers coupe une ligne ou un anneau en mètres locaux
             return [across(x) for c, d in itertools.pairwise(pts) for x in [_crossing(a, b, c, d)] if x]
-
-        def inside(p, rings):  # point p (mètres locaux) dans la surface, anneaux en lon, lat (règle pair-impair)
-            odd = False
-            for ring in rings:
-                pts = [triangulation.local(q[0], q[1], lon, lat) for q in ring]
-                for c, d in itertools.pairwise(pts):
-                    if (c[1] > p[1]) != (d[1] > p[1]) and p[0] < c[0] + (p[1] - c[1]) / (d[1] - c[1]) * (d[0] - c[0]):
-                        odd = not odd
-            return odd
 
         out = []
         for feat in lines:
@@ -627,7 +641,8 @@ class Chutes(Ponts):
                 continue
             coords = geom.get("coordinates") or []
             for line in coords if geom.get("type") == "MultiLineString" else [coords]:
-                for x in cuts(line):
+                pts = [triangulation.local(q[0], q[1], lon, lat) for q in line]
+                for x in cuts(pts):
                     out.append({"x": x, "nom": props.get("cpx_toponyme_de_cours_d_eau"), "nature": props.get("nature")})
         for feat in surfaces:
             props, geom = feat.get("properties") or {}, feat.get("geometry") or {}
@@ -635,12 +650,13 @@ class Chutes(Ponts):
                 continue
             coords = geom.get("coordinates") or []
             rings = [ring for poly in (coords if geom.get("type") == "MultiPolygon" else [coords]) for ring in poly]
-            xs = sorted(x for ring in rings for x in cuts(ring))
+            local_rings = [[triangulation.local(q[0], q[1], lon, lat) for q in ring] for ring in rings]
+            xs = sorted(x for pts in local_rings for x in cuts(pts))
             # un bout du travers dans l'eau (plan d'eau qui dépasse la portée) : la traversée seule se ferme à ce bout
             reach = round(self.WATER_REACH, 1)
-            if inside(a, rings):
+            if self._point_in_rings(a, local_rings):
                 xs.insert(0, -reach)
-            if inside(b, rings):
+            if self._point_in_rings(b, local_rings):
                 xs.append(reach)
             out += [{"de": xs[k], "a": xs[k + 1], "nature": props.get("nature")} for k in range(0, len(xs) - 1, 2)]
         return out

@@ -123,6 +123,26 @@ class PontsTablier(unittest.TestCase):
         calc._bdtopo = lambda layer, cell: None  # BD TOPO pas encore lue
         self.assertIsNone(calc._bottom_under([(0.0, -200.0), (0.0, 200.0)], 200.0, True, -10.0, 10.0, lon, lat))
 
+        # Pont entièrement contenu dans une grande surface d'eau (aucun bord croisé) -> « eau »
+        box = lambda r: [geo(-r, -r), geo(r, -r), geo(r, r), geo(-r, r), geo(-r, -r)]
+        calc = Chutes()
+        calc._bdtopo = lambda layer, cell: [{"properties": {}, "geometry": {"type": "Polygon", "coordinates": [box(80.0)]}}] \
+            if layer == "surface_hydrographique" else []
+        self.assertEqual(calc._bottom_under([(0.0, -200.0), (0.0, 200.0)], 200.0, True, -10.0, 10.0, lon, lat), "eau")
+
+        # Pont entièrement à l'intérieur d'un trou (île) d'une surface d'eau -> « sec »
+        calc = Chutes()
+        calc._bdtopo = lambda layer, cell: [{"properties": {}, "geometry": {"type": "Polygon", "coordinates": [box(80.0), box(25.0)]}}] \
+            if layer == "surface_hydrographique" else []
+        self.assertEqual(calc._bottom_under([(0.0, -200.0), (0.0, 200.0)], 200.0, True, -10.0, 10.0, lon, lat), "sec")
+
+        # MultiPolygon dont le second polygone contient le pont -> « eau »
+        far_box = [geo(150.0, 150.0), geo(180.0, 150.0), geo(180.0, 180.0), geo(150.0, 180.0), geo(150.0, 150.0)]
+        calc = Chutes()
+        calc._bdtopo = lambda layer, cell: [{"properties": {}, "geometry": {"type": "MultiPolygon", "coordinates": [[far_box], [box(80.0)]]}}] \
+            if layer == "surface_hydrographique" else []
+        self.assertEqual(calc._bottom_under([(0.0, -200.0), (0.0, 200.0)], 200.0, True, -10.0, 10.0, lon, lat), "eau")
+
 
 class Route(unittest.TestCase):
     """Route prolongée par les tronçons voisins de même nom (App._chained)."""
