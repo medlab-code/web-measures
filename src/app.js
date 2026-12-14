@@ -948,6 +948,7 @@ import { pourUtilisateur } from "./erreurs.js";
     if (!etat.app) return;
     writeStatus(text ?? etat.app.status());
     largeur.changed();  // droite de la largeur dans la visionneuse, si l'inclinaison ou la hauteur de caméra ont changé
+    hauteurCurseur.read();
     updateBirdeye();
     const rtkAlert = etat.app.take_rtk_alert();  // séquence sans RTK : fenêtre, une fois par séquence
     if (rtkAlert && !$("#alerte-rtk").open) {

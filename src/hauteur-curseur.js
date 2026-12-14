@@ -83,7 +83,8 @@ const HauteurCurseur = {
     /** Écran (px dans la visionneuse) d'une direction de la photo, ou null derrière la vue (comme src/largeur.js). */
     function screenOf(yaw, pitch) {
       const view = etat.psv.getPosition();
-      const cos = Math.sin(pitch) * Math.sin(view.pitch) + Math.cos(pitch) * Math.cos(view.pitch) * Math.cos(yaw - view.yaw);
+      const at = redresse.monde({ yaw, pitch });
+      const cos = Math.sin(at.pitch) * Math.sin(view.pitch) + Math.cos(at.pitch) * Math.cos(view.pitch) * Math.cos(at.yaw - view.yaw);
       if (cos <= 0.05) return null;
       return etat.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch });
     }
@@ -233,11 +234,18 @@ const HauteurCurseur = {
         next = etat.app ? JSON.parse(etat.app.height_cursor()) : null;
       } catch { /* pas de géométrie */ }
       if (!next) {
+        const hadTurn = Boolean(turn);
         cancelWheel();
         live = liveFoot = null;
         drag = null;
         frozen = shownPoints = turn = null;
+        lineHover = false;
+        hover = null;
         loupe.hide();
+        if (hadTurn) {
+          redresse.bubble(null, "");
+          redresse.turnEnd();
+        }
       } else if (!drag && !wheelTimer) {
         live = liveFoot = null;
       }
@@ -596,7 +604,6 @@ const HauteurCurseur = {
       };
     }
 
-    Bus.on("refresh", read);
     return { read, loupe, get geometry() { return geo; }, get top() { return topHeight(); }, get live() { return live; }, get liveFoot() { return liveFoot; }, get pending() { return wheelTimer !== null; } };
   },
 };
