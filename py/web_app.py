@@ -486,8 +486,7 @@ class App(session.Session):
             dropped = True
         if dropped:
             self.message = ""
-            if not any(m.result for m in self.tool.measures()):
-                self.measure_done = False
+            self.measure_done = False
 
     def _height_card(self):
         """Hauteur à montrer en grand dans la fiche d'action (voir validate_height) : {"texte", "nom", "validee"} pour la dernière hauteur faite depuis le point de référence tant que « Nouvelle mesure

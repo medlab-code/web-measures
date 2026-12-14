@@ -428,3 +428,19 @@ class ParcoursHauteur(Parcours):
                 self.assertAlmostEqual(eb - ea, 0.5, delta=0.001, msg=f"bande {k}, à {north} m")
                 self.assertAlmostEqual(nb - na, 0.0, delta=0.001)
                 self.assertAlmostEqual(ea, left, delta=0.002)
+
+    def test_hauteur_abandon_ne_rouvre_pas_hauteur_validee(self):
+        """Abandonner une 2e hauteur non validée réinitialise measure_done sans rouvrir l'édition de la 1re validée."""
+        a = self.height_p2()
+        a.validate_height()
+        a.new_measure()
+        self.assertTrue(self.aim("p2", self.A, pitch=0.2).startswith("Hauteur :"))
+        self.assertEqual(len(a.tool.measures()), 2)
+        self.show("p1")
+        self.assertEqual(len(a.tool.measures()), 1)
+        self.assertFalse(a.measure_done)
+        self.show("p2")
+        curseur = json.loads(a.height_cursor())
+        self.assertIsNone(curseur["top"])
+        self.assertEqual(len(curseur["others"]), 1)
+        self.assertIsNone(json.loads(a.state())["height"])
