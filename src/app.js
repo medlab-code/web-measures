@@ -703,9 +703,12 @@ import { pourUtilisateur } from "./erreurs.js";
   const darkScheme = window.matchMedia?.("(prefers-color-scheme: dark)");
   function applyTheme() {
     const chosen = $("#theme").value;
-    if (chosen) document.documentElement.dataset.theme = chosen;
-    else if (darkScheme?.matches) document.documentElement.dataset.theme = "dark";
-    else delete document.documentElement.dataset.theme;
+    const theme = chosen || (darkScheme?.matches ? "dark" : "");
+    for (const root of [document.documentElement, etat.mapWindow && !etat.mapWindow.closed ? etat.mapWindow.document.documentElement : null]) {
+      if (!root) continue;
+      if (theme) root.dataset.theme = theme;
+      else delete root.dataset.theme;
+    }
   }
   $("#theme").value = store.get("theme", "");
   applyTheme();

@@ -338,16 +338,20 @@ const Fiche = (() => {
       event.preventDefault();
       end();
     };
+    const mapWin = host?.etat?.mapWindow;
+    const mapDoc = mapWin && !mapWin.closed ? mapWin.document : null;
     const end = () => {
       Bus.status("", "", { fin: cadrageMsg });  // fin du cadrage : valider, annuler ou Échap
       dropFrame(frame);
       document.removeEventListener("keydown", onKey, true);
+      mapDoc?.removeEventListener("keydown", onKey, true);
     };
     bar.append(button("Annuler", "non", () => Bus.status("Fiche annulée.")), button("✔ Valider le cadrage", "oui", go));
     frame.append(bar);
     const below = frame.offsetHeight - (frame.firstChild.offsetTop + frame.firstChild.offsetHeight);
     if (below >= 56) Object.assign(bar.style, { bottom: "auto", top: `${frame.offsetHeight - below + 10}px` });  // sous le cadre
     document.addEventListener("keydown", onKey, true);
+    mapDoc?.addEventListener("keydown", onKey, true);
     cadrageMsg = "Fiche : recadrez la vue dans la visionneuse et la mini-carte (glisser, molette) ; seul l'intérieur des cadres "
       + "sera repris. Puis « Valider le cadrage » (Échap pour annuler).";
     Bus.status(cadrageMsg, "", { tenir: true });

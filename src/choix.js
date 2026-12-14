@@ -460,10 +460,12 @@ const Choix = {
     // Chrome suspend ces rappels et la carte de la fenêtre détachée se figerait : tant que la carte est détachée, les appels
     // passent par la fenêtre détachée quand la page n'est pas visible, et les rappels en attente sont reportés sur la fenêtre
     // visible à chaque changement de visibilité. Le rappel reçoit l'horloge de la PAGE (origine de temps différente).
+    const natifRaf = window.requestAnimationFrame, natifCancel = window.cancelAnimationFrame;
+    let rafCompteur = 1e9;  // identifiants disjoints de ceux du navigateur, gardés si la fenêtre se ferme
+    const rafSuites = new Map();  // id enveloppé transféré à la fermeture -> natif window.requestAnimationFrame
     function enveloppeRaf(win) {
-      const natifRaf = window.requestAnimationFrame, natifCancel = window.cancelAnimationFrame;
       const entrees = new Map();  // identifiant propre -> { source, natif, rappel }
-      let compteur = 0;
+      let active = true;
       const choisirSource = () => (!win.closed && document.visibilityState !== "visible" ? win : window);
       const programmer = (source, appel) => (source === window ? natifRaf.call(window, appel) : source.requestAnimationFrame(appel));
       const annuler = (entree) => {
@@ -472,10 +474,15 @@ const Choix = {
       };
       const demander = (id, rappel) => {
         const source = choisirSource();
-        const appel = () => { entrees.delete(id); rappel(performance.now()); };
+        const appel = () => {
+          entrees.delete(id);
+          rafSuites.delete(id);
+          if (active || source === window) rappel(performance.now());
+        };
         entrees.set(id, { source, natif: programmer(source, appel), rappel });
       };
       const migrer = () => {
+        if (!active) return;
         const source = choisirSource();
         for (const [id, entree] of [...entrees]) {
           if (entree.source === source) continue;
@@ -483,30 +490,58 @@ const Choix = {
           demander(id, entree.rappel);
         }
       };
+      const cancelBridge = (id) => {
+        const suite = rafSuites.get(id);
+        if (suite !== undefined) {
+          rafSuites.delete(id);
+          natifCancel.call(window, suite);
+          if (!rafSuites.size && window.cancelAnimationFrame === cancelBridge) window.cancelAnimationFrame = natifCancel;
+          return;
+        }
+        natifCancel.call(window, id);
+      };
       window.requestAnimationFrame = (rappel) => {
-        const id = ++compteur;
+        const id = ++rafCompteur;
         demander(id, rappel);
         return id;
       };
       window.cancelAnimationFrame = (id) => {
         const entree = entrees.get(id);
-        if (!entree) return;
-        entrees.delete(id);
-        annuler(entree);
+        if (entree) {
+          entrees.delete(id);
+          annuler(entree);
+          return;
+        }
+        const suite = rafSuites.get(id);
+        if (suite !== undefined) {
+          rafSuites.delete(id);
+          natifCancel.call(window, suite);
+          return;
+        }
+        natifCancel.call(window, id);
       };
       document.addEventListener("visibilitychange", migrer);
       win.document.addEventListener("visibilitychange", migrer);  // disparaît avec la fenêtre
       return () => {
+        active = false;
         window.requestAnimationFrame = natifRaf;
-        window.cancelAnimationFrame = natifCancel;
         document.removeEventListener("visibilitychange", migrer);
-        // La fenêtre se ferme : ses rappels en attente seraient perdus, ils repassent par la page
+        // La fenêtre se ferme : ses rappels en attente repassent par la page en conservant leur identifiant d'appel
         for (const [id, entree] of [...entrees]) {
-          if (entree.source === window) continue;
-          annuler(entree);
-          const appel = () => { entrees.delete(id); entree.rappel(performance.now()); };
-          entrees.set(id, { source: window, natif: natifRaf.call(window, appel), rappel: entree.rappel });
+          entrees.delete(id);
+          if (entree.source === window) {
+            rafSuites.set(id, entree.natif);
+          } else {
+            annuler(entree);
+            const natif = natifRaf.call(window, () => {
+              rafSuites.delete(id);
+              if (!rafSuites.size && window.cancelAnimationFrame === cancelBridge) window.cancelAnimationFrame = natifCancel;
+              entree.rappel(performance.now());
+            });
+            rafSuites.set(id, natif);
+          }
         }
+        window.cancelAnimationFrame = rafSuites.size ? cancelBridge : natifCancel;
       };
     }
 
@@ -579,7 +614,10 @@ const Choix = {
         }
       }
       win.document.title = "Carte · Mesures Panoramax";
+      const theme = document.documentElement.dataset.theme;
+      if (theme) win.document.documentElement.dataset.theme = theme;
       win.document.body.classList.add("fenetre-carte");
+      win.document.body.classList.toggle("profil-recalcul", document.body.classList.contains("profil-recalcul"));
       echelleFenetreCarte();
       window.addEventListener("resize", echelleFenetreCarte);  // le changement de zoom du navigateur de la page déclenche « resize »
       win.document.body.append(mapBox);

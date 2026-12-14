@@ -197,11 +197,13 @@ const Reglages = {
     const freeCursors = () => {
       const rec = etat.edgeProfile?.profile && Profil.recalage(etat.edgeProfile.profile);
       if (!rec) return false;
+      const canvasEl = map.getCanvas(), dialogEl = $("#fenetre-profil");
+      const sameDoc = canvasEl.ownerDocument === dialogEl.ownerDocument;
       const [o, p] = rec.repere, xs = Object.values(rec.x), mid = xs.reduce((a, b) => a + b, 0) / xs.length;
-      const canvas = map.getCanvas().getBoundingClientRect(), dialog = $("#fenetre-profil").getBoundingClientRect();
+      const canvas = canvasEl.getBoundingClientRect(), dialog = dialogEl.getBoundingClientRect();
       const at = map.project([o[0] + mid * (p[0] - o[0]), o[1] + mid * (p[1] - o[1])]);
       const [x, y] = [at.x + canvas.left, at.y + canvas.top], margin = 40;
-      const covered = dialog.width && x > dialog.left - margin && x < dialog.right + margin && y > dialog.top - margin && y < dialog.bottom + margin;
+      const covered = sameDoc && dialog.width && x > dialog.left - margin && x < dialog.right + margin && y > dialog.top - margin && y < dialog.bottom + margin;
       const inside = x > canvas.left + margin && x < canvas.right - margin && y > canvas.top + margin && y < canvas.bottom - margin;
       if (inside && !covered) return false;
       const strips = [[canvas.left, canvas.top, dialog.left, canvas.bottom], [dialog.right, canvas.top, canvas.right, canvas.bottom],
@@ -209,7 +211,7 @@ const Reglages = {
         .map(([l, t, r, b]) => [Math.max(l, canvas.left), Math.max(t, canvas.top), Math.min(r, canvas.right), Math.min(b, canvas.bottom)])
         .filter(([l, t, r, b]) => r - l >= 2 * margin && b - t >= 2 * margin)
         .sort((a, b) => (b[2] - b[0]) * (b[3] - b[1]) - (a[2] - a[0]) * (a[3] - a[1]));
-      const free = covered || !dialog.width ? strips[0] : [canvas.left, canvas.top, canvas.right, canvas.bottom];
+      const free = covered ? strips[0] : [canvas.left, canvas.top, canvas.right, canvas.bottom];
       if (!free) return false;
       map.panBy([x - (free[0] + free[2]) / 2, y - (free[1] + free[3]) / 2], { duration: 300 });
       return true;
@@ -409,6 +411,9 @@ const Reglages = {
       const recalculating = waiting !== null && profileDialog.open;
       $("#bords-largeur").disabled = waiting !== null && !profileDialog.open;
       document.body.classList.toggle("profil-recalcul", recalculating);
+      if (etat.mapWindow && !etat.mapWindow.closed) {
+        etat.mapWindow.document.body?.classList.toggle("profil-recalcul", recalculating);
+      }
       autoButton.disabled = recalculating || !recaled(etat.edgeProfile?.profile);
     }
     /** Appelé à chaque rafraîchissement : fall, chute et bords de la photo (null en lecture) ; grisé comme l'ancien bouton « Profils »
