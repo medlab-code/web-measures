@@ -54,7 +54,7 @@ class PhotoFilter:
         if self.kind:
             parts.append({v: k for k, v in KINDS}[self.kind].lower())
         if self.max_gps is not None:
-            parts.append("GPS ≤ {} m".format(str(self.max_gps).rstrip("0").rstrip(".").replace(".", ",")))
+            parts.append("GPS ≤ {} m".format(f"{float(self.max_gps):.6f}".rstrip("0").rstrip(".").replace(".", ",")))
         if self.producer:
             parts.append(f"producteur « {self.producer[1]} »")
         return ", ".join(parts)
