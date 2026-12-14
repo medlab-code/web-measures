@@ -731,6 +731,13 @@ const Choix = {
       }
     }
 
+    function clearPlace() {
+      const lieu = $("#lieu");
+      lieu.innerHTML = "";
+      lieu.title = "";
+      lieu.hidden = true;
+    }
+
     /**
      * Ferme la photo affichée, qui n'est plus de l'instance ou ne passe plus le filtre choisis :
      * ses flèches mèneraient sinon aux photos voisines qu'ils écartent. Les résultats restent.
@@ -748,6 +755,9 @@ const Choix = {
       $("#plein-ecran").disabled = true;
       largeur.update();
       if (document.fullscreenElement) document.exitFullscreen();  // plus de photo à montrer
+      clearPlace();
+      Carte.setActiveSection("");
+      Carte.setRoadLine(map, "");
       Carte.showView(map, null);
       showPhotoInfo(null, message);
     }
@@ -851,6 +861,7 @@ const Choix = {
         Bus.status("", "", { fin: MOVING_MSG });
       }
       etat.photo = feature;
+      clearPlace();
       store.set("photo", feature.id);  // rouverte à la prochaine visite (voir reopenPhoto)
       store.set("photo-lieu", JSON.stringify(feature.geometry.coordinates.slice(0, 2)));  // carte ouverte là (app.js)
       showFavorites();  // étoile de la nouvelle photo
