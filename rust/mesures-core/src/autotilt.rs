@@ -106,13 +106,19 @@ pairwise!(pairwise_f64, f64);
 
 /// `np.median` d'un tableau `f32` (moyenne des deux valeurs centrales si le nombre est pair, en `f32`).
 fn median_f32(values: &[f32]) -> f32 {
-    let mut sorted = values.to_vec();
-    sorted.sort_unstable_by(|a, b| a.total_cmp(b));
-    let n = sorted.len();
+    let mut buf = values.to_vec();
+    let n = buf.len();
+    let mid = n / 2;
+    let hi = *buf.select_nth_unstable_by(mid, f32::total_cmp).1;
     if n % 2 == 1 {
-        sorted[n / 2]
+        hi
     } else {
-        (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+        let lo = buf[..mid]
+            .iter()
+            .copied()
+            .max_by(f32::total_cmp)
+            .unwrap_or(hi);
+        (lo + hi) / 2.0
     }
 }
 
@@ -211,12 +217,22 @@ pub fn segments(
         )
     };
 
+    let left_len = usize::try_from(-low).ok().filter(|&l| l <= width);
+    let right_len = left_len.map(|l| padded - l - width).filter(|&r| r <= width);
     let mut top = 0;
     while top + rows <= total_rows {
         let win = &gx[top * width..(top + rows) * width];
-        for (p, g) in pad.chunks_exact_mut(padded).zip(win.chunks_exact(width)) {
-            for (j, v) in p.iter_mut().enumerate() {
-                *v = g[(j as i64 + low).rem_euclid(width as i64) as usize];
+        if let (Some(l), Some(r)) = (left_len, right_len) {
+            for (p, g) in pad.chunks_exact_mut(padded).zip(win.chunks_exact(width)) {
+                p[..l].copy_from_slice(&g[width - l..]);
+                p[l..l + width].copy_from_slice(g);
+                p[l + width..].copy_from_slice(&g[..r]);
+            }
+        } else {
+            for (p, g) in pad.chunks_exact_mut(padded).zip(win.chunks_exact(width)) {
+                for (j, v) in p.iter_mut().enumerate() {
+                    *v = g[(j as i64 + low).rem_euclid(width as i64) as usize];
+                }
             }
         }
         // Pour chaque pente : somme pondérée des lignes décalées (einsum de Python), valeur absolue, premier maximum.
@@ -256,16 +272,35 @@ pub fn segments(
         // Maxima locaux sur ±4 colonnes (circulaire), au-dessus du seuil, de pente dans la plage cherchée.
         let mut xs = Vec::new();
         let mut xs_slopes = Vec::new();
-        for x in 0..width {
-            let mut max_voisin = f32::NEG_INFINITY;
-            for d in -4_i64..=4 {
-                max_voisin = max_voisin.max(peak[(x as i64 - d).rem_euclid(width as i64) as usize]);
-            }
+        let mut gardes = |x: usize, max_voisin: f32| {
             let slope = slopes[best[x] as usize];
             if peak[x] >= max_voisin && f64::from(peak[x]) > thr && slope.abs() <= MAX_SLOPE {
                 xs.push(x);
                 xs_slopes.push(slope);
             }
+        };
+        let bord = |xs_range: std::ops::Range<usize>, gardes: &mut dyn FnMut(usize, f32)| {
+            for x in xs_range {
+                let mut max_voisin = f32::NEG_INFINITY;
+                for d in -4_i64..=4 {
+                    max_voisin =
+                        max_voisin.max(peak[(x as i64 - d).rem_euclid(width as i64) as usize]);
+                }
+                gardes(x, max_voisin);
+            }
+        };
+        if width <= 8 {
+            bord(0..width, &mut gardes);
+        } else {
+            bord(0..4, &mut gardes);
+            for x in 4..width - 4 {
+                let mut max_voisin = f32::NEG_INFINITY;
+                for &v in &peak[x - 4..=x + 4] {
+                    max_voisin = max_voisin.max(v);
+                }
+                gardes(x, max_voisin);
+            }
+            bord(width - 4..width, &mut gardes);
         }
         if !xs.is_empty() {
             for (xc, b, ok) in refine(win, width, &xs, &xs_slopes, &offs) {
@@ -306,13 +341,15 @@ fn refine(
     let mut m = vec![0.0_f64; rows];
     let mut tmp = vec![0.0_f64; rows];
     let mut tmp2 = vec![0.0_f64; rows];
+    let mut around = Vec::with_capacity(rows * SPAN);
+    let mut residual = vec![0.0_f64; rows];
     for (&x, &slope) in xs.iter().zip(slopes) {
         let (mut a, mut b) = (x as f64, slope);
         let mut ok = true;
         let mut count = 1.0;
         for _ in 0..3 {
             // Recentrée sur la droite trouvée : moins d'effet de la grille des pixels.
-            let mut around = Vec::with_capacity(rows * SPAN);
+            around.clear();
             for line in 0..rows {
                 let c0 = (a + b * offs[line]).round_ties_even() as i64;
                 for (j, col) in cols[line].iter_mut().enumerate() {
@@ -342,6 +379,9 @@ fn refine(
             }
             let n_strong = strong.iter().filter(|&&s| s).count();
             ok &= n_strong as f64 / rows as f64 >= 0.8; // sinon arête interrompue
+            if !ok {
+                break;
+            }
             for line in 0..rows {
                 let mut produits = [0.0_f64; SPAN];
                 for (p, (&w, &c)) in produits.iter_mut().zip(wts[line].iter().zip(&cols[line])) {
@@ -374,16 +414,16 @@ fn refine(
                 tmp[line] = tmp2[line] * (centre[line] - cm);
             }
             let numerator = pairwise_f64(&tmp);
-            if ok {
-                b = numerator / if den > 0.0 { den } else { 1.0 };
-                a = cm - b * om;
-            }
+            b = numerator / if den > 0.0 { den } else { 1.0 };
+            a = cm - b * om;
+        }
+        if !ok {
+            res_out.push((a, b, false));
+            continue;
         }
         // Résidus de la droite finale sur les lignes nettes : pas rectiligne si l'écart-type dépasse 0,4 pixel.
-        let residual: Vec<f64> = (0..rows)
-            .map(|line| centre[line] - (a + b * offs[line]))
-            .collect();
         for line in 0..rows {
+            residual[line] = centre[line] - (a + b * offs[line]);
             tmp[line] = m[line] * residual[line];
         }
         let mean = pairwise_f64(&tmp) / count;
@@ -922,5 +962,12 @@ mod tests {
         assert_eq!(got.count, 52);
         let yaws_52: Vec<f64> = pairs[..52].iter().map(|s| s.bottom.0).collect();
         assert_eq!(got.edges, clusters(&yaws_52).len());
+    }
+
+    #[test]
+    fn median_f32_impair_et_pair() {
+        assert_eq!(median_f32(&[5.0, 1.0, 3.0]), 3.0);
+        assert_eq!(median_f32(&[10.0, 2.0, 8.0, 4.0]), 6.0);
+        assert_eq!(median_f32(&[7.0]), 7.0);
     }
 }
