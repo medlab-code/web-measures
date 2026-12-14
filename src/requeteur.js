@@ -126,7 +126,7 @@ const Requeteur = (() => {
       .map((f) => ({ n: Number(f.properties.numero), a: f.properties.abscisse, s: Lieu.project(line, ...f.geometry.coordinates).s }))
       .sort((x, y) => x.a - y.a);
     // Section tracée dans le sens des PR décroissants : abscisses curvilignes retournées
-    const total = Lieu.project(line, ...line[line.length - 1]).s;
+    const total = Lieu.lineLength(line);
     const reversed = prs.length > 1 && prs[prs.length - 1].s < prs[0].s;
     const along = (v) => (reversed ? total - v : v);
     const wanted = along(Lieu.project(line, ...pr.coords).s) + offset;

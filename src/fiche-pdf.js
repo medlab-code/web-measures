@@ -123,6 +123,30 @@ const FichePdf = (() => {
 
   const cellWeight = (column, row) => (column.gras || row.type === "mesure" ? 700 : 400);
 
+  /** Répartition des largeurs de colonnes dans total, sans largeur négative ni division par zéro. */
+  function columnWidths(natural, longest, fixed, total) {
+    const fixedSum = natural.reduce((s, w, i) => s + (fixed[i] ? w : 0), 0);
+    const flex = natural.map((_, i) => i).filter((i) => !fixed[i]);
+    const flexNatural = flex.reduce((s, i) => s + natural[i], 0), flexMin = flex.reduce((s, i) => s + longest[i], 0);
+    if (fixedSum > total) {
+      const need = fixedSum + flexMin;
+      const scale = need > 0 ? total / need : 0;
+      return natural.map((w, i) => (fixed[i] ? w * scale : longest[i] * scale));
+    }
+    const free = Math.max(0, total - fixedSum);
+    return natural.map((w, i) => {
+      if (fixed[i]) return w;
+      if (!flex.length || !free) return 0;
+      if (flexNatural <= free) return flexNatural > 0 ? w * free / flexNatural : free / flex.length;
+      if (free >= flexMin) {
+        return flexNatural > flexMin
+          ? longest[i] + (free - flexMin) * (w - longest[i]) / (flexNatural - flexMin)
+          : longest[i];
+      }
+      return flexMin > 0 ? longest[i] * free / flexMin : free / flex.length;
+    });
+  }
+
   /** Largeurs des colonnes d'un tableau de largeur total (colonnes sans coupure à leur largeur naturelle, les autres
    * se partagent le reste), puis lignes de texte et hauteur de chaque ligne. */
   function layoutTable(doc, table, rows, total) {
@@ -145,15 +169,7 @@ const FichePdf = (() => {
       }
       return Math.min(natural[i], w + pad);
     });
-    const free = total - natural.reduce((s, w, i) => s + (fixed[i] ? w : 0), 0);
-    const flex = natural.map((_, i) => i).filter((i) => !fixed[i]);
-    const flexNatural = flex.reduce((s, i) => s + natural[i], 0), flexMin = flex.reduce((s, i) => s + longest[i], 0);
-    const widths = natural.map((w, i) => {
-      if (fixed[i]) return w;
-      if (flexNatural <= free) return w * free / flexNatural;
-      if (free >= flexMin) return longest[i] + (free - flexMin) * (natural[i] - longest[i]) / (flexNatural - flexMin);
-      return longest[i] * free / flexMin;
-    });
+    const widths = columnWidths(natural, longest, fixed, total);
     const lineHeight = size * LINE;
     return {
       widths, headHeight: headY + lineHeight + headY + 1.5,
@@ -346,7 +362,7 @@ const FichePdf = (() => {
     return { blob: doc.output("blob"), pages };
   }
 
-  return { make };
+  return { make, columnWidths };
 })();
 
 export { FichePdf };

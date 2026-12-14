@@ -348,9 +348,15 @@ const Favoris = {
     /** Favoris lus d'un fichier (JSON [{ id, name, titre, cap }]), ajoutés à ceux gardés. */
     function importFavorites(read) {
       if (!Array.isArray(read)) return Bus.notice("Fichier de favoris illisible.");
-      const known = new Set(favorites().map((f) => f.id));
+      const known = new Set(favorites().map((f) => String(f.id || "").toLowerCase()));
       const added = read  // fichier venu d'ailleurs : seulement des identifiants de photo et des noms courts
-        .filter((f) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(f?.id) && !known.has(f.id) && known.add(f.id))
+        .filter((f) => {
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(f?.id)) return false;
+          const id = f.id.toLowerCase();
+          if (known.has(id)) return false;
+          known.add(id);
+          return true;
+        })
         .map((f) => ({ id: f.id.toLowerCase(), name: String(f.name || f.id).slice(0, 200),
           commune: String(f.commune || "").slice(0, 100), voie: String(f.voie || "").slice(0, 100),
           ...(typeof f.titre === "string" && f.titre.trim() ? { titre: f.titre.trim().slice(0, 200) } : {}),

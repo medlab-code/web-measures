@@ -1302,11 +1302,11 @@ const Carte = (() => {
     };
     // Curseur de vue (croix, cône, ligne de cap) : marqueur SVG posé sur la carte, redessiné ici à sa position projetée
     if (viewMarker?._map && lastView) {
-      const [lonlat, heading, fov] = lastView, at = map.project(lonlat), reach = Math.hypot(canvas.clientWidth, canvas.clientHeight);
+      const [lonlat, heading, fov, cross = true] = lastView, at = map.project(lonlat), reach = Math.hypot(canvas.clientWidth, canvas.clientHeight);
       g.save();
       g.translate(at.x * k, at.y * k);
       g.scale(k, k);
-      g.rotate(((heading ?? 0) + map.getBearing()) * Math.PI / 180);
+      g.rotate(((heading ?? 0) - map.getBearing()) * Math.PI / 180);
       if (heading != null) {
         const half = Math.min(fov || 90, 170) / 2 * Math.PI / 180, r = 70;
         g.beginPath();
@@ -1320,10 +1320,12 @@ const Carte = (() => {
         g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -reach); g.stroke();
         g.globalAlpha = 1;
       }
-      g.lineCap = "round";
-      for (const [color, width] of [["#ffffff", 6], [CURSEUR, 3]]) {
-        g.strokeStyle = color; g.lineWidth = width;
-        g.beginPath(); g.moveTo(-8, 0); g.lineTo(8, 0); g.moveTo(0, -8); g.lineTo(0, 8); g.stroke();
+      if (cross) {
+        g.lineCap = "round";
+        for (const [color, width] of [["#ffffff", 6], [CURSEUR, 3]]) {
+          g.strokeStyle = color; g.lineWidth = width;
+          g.beginPath(); g.moveTo(-8, 0); g.lineTo(8, 0); g.moveTo(0, -8); g.lineTo(0, 8); g.stroke();
+        }
       }
       g.restore();
     }

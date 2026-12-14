@@ -444,7 +444,7 @@ const Profil = (() => {
               ` (mur, enrochement\u00a0: ${num(height)} m de haut${where2}${r.devers[9] ? ", recalé à la main" : ""})`);
           } else {
             item.append(link, symbol("devers"), html("span", "devers", `${split ? name : "dévers du talus"} ${num(100 * slope, 0)}\u00a0%`),
-              ` (pente moyenne\u00a0: ${num(height)} m de haut sur ${num(Math.abs(x1 - x0))} m${where2}${r.devers[9] ? ", recalé à la main" : ""})`);
+              ` (pente moyenne\u00a0: ${num(height)} m de haut sur ${num(Math.abs(to - from))} m${where2}${r.devers[9] ? ", recalé à la main" : ""})`);
           }
         });
       }
@@ -787,9 +787,11 @@ const Profil = (() => {
 
     // Lecture du graphique, sous les résultats, en discret
     const legend = document.createElement("div");
-    legend.append(results, ...legendLines(profile, main, fine, plants, camera, canopy, show, near).concat(outside).map((t) => (Array.isArray(t) ? legendRow(...t) : html("p", "aide", t))));
-    // PDF : avec la 2e page
+    const row = (t) => (Array.isArray(t) ? legendRow(...t) : html("p", "aide", t));
+    legend.append(results, ...legendLines(profile, main, fine, plants, camera, canopy, show, near).map(row));
+    // PDF : avec la 2e page (avant l'ajout éventuel des mentions outside d'accotement)
     if (profile.en_long?.points?.length && longLegend(profile.en_long, show, profile)) legend.lastElementChild.classList.add("legende-long");
+    legend.append(...outside.map(row));
     survol(svg, f, main, profile, legend);
     const long = drawLong(profile.en_long, camera, show, profile);
     Object.assign(has, long?.presence);

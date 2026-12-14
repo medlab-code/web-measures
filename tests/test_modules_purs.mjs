@@ -14,11 +14,12 @@ import {
 } from "../src/carte-styles.js";
 import { Couche } from "../src/couche.js";
 import { ErreurClaire, echec, pourUtilisateur } from "../src/erreurs.js";
+import { FichePdf } from "../src/fiche-pdf.js";
 import { Lieu } from "../src/lieu.js";
 import { lruGet, lruSet } from "../src/lru.js";
 import { Nuage } from "../src/nuage.js";
 import { metresBetween } from "../src/panoramax-api.js";
-import { cassure } from "../src/profil-long.js";
+import { cassure, yAt } from "../src/profil-long.js";
 import {
   BEND, REACH, SIZE, allocSums, bendField, blockShifts, boxBlur, fft, fft2, highPass,
   leastSquares, median, parallax, percentile, prepareRasterSums, roadHeading, smooth,
@@ -829,4 +830,29 @@ test("nuage.js : separatorRuns ne fusionne pas à travers un trou sans points", 
   // Case d'enrobé isolée suivie d'un vide spatial jusqu'à 1.0 : ne doit pas fusionner
   const gappedOverAsphalt = [cell(0.0, "autre"), cell(0.25, "enrobé"), cell(1.0, "autre")];
   assert.deepEqual(Nuage.separatorRuns(gappedOverAsphalt), [[-0.125, 0.125], [0.875, 1.125]]);
+});
+
+test("lieu.js, profil-long.js et fiche-pdf.js : boucle fermée, yAt et columnWidths", () => {
+  // Lieu.lineLength sur polyligne bouclée (project().s rendait 0 au retour sur le départ)
+  const loop = [[5.0, 47.0], [5.001, 47.0], [5.001, 47.001], [5.0, 47.0]];
+  assert.equal(Lieu.project(loop, ...loop[loop.length - 1]).s, 0);
+  assert.ok(Lieu.lineLength(loop) > 250);
+  assert.equal(Lieu.lineLength([[5.0, 47.0]]), 0);
+
+  // yAt en débordement à gauche, au milieu et à droite
+  const pts = [[10, 2], [20, 6]];
+  assert.equal(yAt(pts, 0), 2);
+  assert.equal(yAt(pts, 15), 4);
+  assert.equal(yAt(pts, 50), 6);
+
+  // FichePdf.columnWidths sans NaN ni colonne négative
+  const overFixed = FichePdf.columnWidths([40, 40, 20], [40, 40, 10], [true, true, false], 60);
+  assert.ok(overFixed.every((w) => Number.isFinite(w) && w > 0));
+  assert.ok(Math.abs(overFixed.reduce((a, b) => a + b, 0) - 60) < 1e-9);
+
+  const equalNaturalMin = FichePdf.columnWidths([40, 30], [40, 30], [false, false], 65);
+  assert.ok(equalNaturalMin.every((w) => Number.isFinite(w) && w > 0));
+
+  const zeroFlex = FichePdf.columnWidths([0, 0], [0, 0], [false, false], 100);
+  assert.deepEqual(zeroFlex, [50, 50]);
 });

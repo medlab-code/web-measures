@@ -119,6 +119,13 @@ const Lieu = (() => {
     return Math.hypot((b[0] - a[0]) * 111320 * k, (b[1] - a[1]) * 111320);
   }
 
+  /** Longueur totale (m) d'une ligne [[lon, lat]…], fiable même si le tracé boucle sur son départ. */
+  function lineLength(line) {
+    let total = 0;
+    for (let i = 1; i < line.length; i++) total += segmentLength(line[i - 1], line[i]);
+    return total;
+  }
+
   /** Projection du point (lon, lat) sur une ligne [[lon, lat]] : { d, s }, distance (m) à la
    * ligne et abscisse curviligne (m) depuis son début. L'abscisse cumule les segments mesurés
    * chacun à sa latitude : une section de PR fait des dizaines de kilomètres, et une seule
@@ -174,7 +181,7 @@ const Lieu = (() => {
     // Section tracée dans le sens des PR décroissants : abscisses curvilignes retournées
     let s = section.p.s;
     if (prs.length > 1 && prs[prs.length - 1].s < prs[0].s) {
-      const total = project(line, ...line[line.length - 1]).s;
+      const total = lineLength(line);
       for (const pr of prs) pr.s = total - pr.s;
       s = total - s;
     }
@@ -451,7 +458,7 @@ const Lieu = (() => {
     return roadLines.get(key);
   }
 
-  return { describe, inTown, numeroRoute, features, milestone, project, segmentLength, repereDe, repereText, roadLine, routeOfSection };
+  return { describe, inTown, lineLength, numeroRoute, features, milestone, project, segmentLength, repereDe, repereText, roadLine, routeOfSection };
 })();
 
 export { Lieu };

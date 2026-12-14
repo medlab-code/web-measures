@@ -334,11 +334,6 @@ function drawLong(long, camera = 1.9, show = SHOW, profile = null) {
     }
     if (show.cassure && fit?.cassure) hard.push([X(fit.parties[0].a), Z(at(fit.parties[0].a)) - 9, X(fit.parties[0].a), Z(at(fit.parties[0].a)) + 9]);
     const H = 16, STEP = 6;  // hauteur de la boîte (texte 12 px, marge comprise), pas des abscisses et des hauteurs
-    const yAt = (pts, x) => {  // y de la courbe pts à l'abscisse x (bout le plus proche hors de la courbe)
-      const k = pts.findIndex(([px]) => px >= x);
-      if (k <= 0) return pts[Math.max(k, 0)][1];
-      return pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * (x - pts[k - 1][0]) / ((pts[k][0] - pts[k - 1][0]) || 1);
-    };
     for (const n of names) {
       const lo = Math.max(n.a, L) + n.nw / 2 + 4, hi = Math.min(n.b, L + pw) - n.nw / 2 - 4;
       const start = Math.min(Math.max(n.lowX, lo), hi);
@@ -368,4 +363,12 @@ function drawLong(long, camera = 1.9, show = SHOW, profile = null) {
   }
 }
 
-export { DECK_SOURCES, cassure, drawLong, longLegend, segmentCutsRect };
+/** Ordonnée interpolée sur pts [[x, y]…] triée par x ; en dehors, bout le plus proche. */
+function yAt(pts, x) {
+  const k = pts.findIndex(([px]) => px >= x);
+  if (k === 0) return pts[0][1];
+  if (k < 0) return pts[pts.length - 1][1];
+  return pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * (x - pts[k - 1][0]) / ((pts[k][0] - pts[k - 1][0]) || 1);
+}
+
+export { DECK_SOURCES, cassure, drawLong, longLegend, segmentCutsRect, yAt };
