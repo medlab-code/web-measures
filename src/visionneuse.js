@@ -71,12 +71,17 @@ const Visionneuse = {
       });
     }
 
+    let attachTimer = null;
+    let loadedSeq = 0;
+
     /** Branche les clics, la vue et les changements de photo, une fois la visionneuse prête. */
     function attachViewer() {
-      if (etat.psv) return;
-      const timer = setInterval(() => {
+      if (etat.psv || attachTimer) return;
+      attachTimer = setInterval(() => {
         if (!viewer.psv) return;
-        clearInterval(timer);
+        clearInterval(attachTimer);
+        attachTimer = null;
+        if (etat.psv) return;
         etat.psv = viewer.psv;
         // Flèches de navigation au sol de la visite virtuelle (ellipse violette, triangle blanc) et curseur « aller ici » : masqués pendant les mesures et
         // la largeur dans la visionneuse seulement (classe « sans-fleches » sur le conteneur, posée par applyMeasureUi), visibles sinon.
@@ -159,8 +164,12 @@ const Visionneuse = {
             Bus.refresh();
             return;
           }
+          const seq = ++loadedSeq;
+          const startedPhoto = etat.photo;
           try {
             const feature = await Carte.photoById(id);  // null : photo d'une autre instance
+            const psvId = etat.psv?.getPictureMetadata?.()?.id;
+            if (seq !== loadedSeq || etat.photo !== startedPhoto || (psvId && psvId !== id)) return;
             if (feature && passesFilter(feature)) {
               setPhoto(feature, true);
             } else if (etat.photo) {  // photo voisine écartée : retour à la précédente
