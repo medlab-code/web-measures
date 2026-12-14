@@ -562,11 +562,10 @@ import { pourUtilisateur } from "./erreurs.js";
     wantSwap: () => wantSwap(),  // déclaré plus bas
   });
 
-  // « Largeur dans la visionneuse » (expérimental) : droite au sol devant le véhicule, poignées à glisser : src/largeur.js
-  const largeur = Largeur.init({ etat, map, get notice() { return notice; }, get refresh() { return refresh; }, get setStatus() { return setStatus; } });
-
   // Image redressée en glissant sur la droite verte de la hauteur (#81) : src/redresse.js
   const redresse = Redresse.init({ etat, store });
+  // « Largeur dans la visionneuse » (expérimental) : droite au sol devant le véhicule, poignées à glisser : src/largeur.js
+  const largeur = Largeur.init({ etat, map, redresse, get notice() { return notice; }, get refresh() { return refresh; }, get setStatus() { return setStatus; } });
   // Mesure de hauteur : droite verte, curseurs du pied (fixe) et du sommet (glissé, molette, loupe) : src/hauteur-curseur.js
   const hauteurCurseur = HauteurCurseur.init({ etat, redresse });
 

@@ -254,7 +254,8 @@ const Largeur = {
       const pts = line.points, step = pts[1][0] - pts[0][0];
       const f = Math.max(0, Math.min(pts.length - 1, (o - pts[0][0]) / step));
       const i = Math.min(Math.floor(f), pts.length - 2), t = f - i, a = pts[i], b = pts[i + 1];
-      return [a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
+      const dyaw = Math.atan2(Math.sin(b[1] - a[1]), Math.cos(b[1] - a[1]));
+      return [a[1] + t * dyaw, a[2] + t * (b[2] - a[2])];
     }
 
     /** [lon, lat] au décalage o sur la carte : la droite est droite, interpolation linéaire entre ses deux extrémités. */
@@ -475,7 +476,8 @@ const Largeur = {
     /** Écran (px dans la visionneuse) d'une direction de la photo, ou null derrière la vue. */
     function screenOf(yaw, pitch) {
       const view = etat.psv.getPosition();
-      const cos = Math.sin(pitch) * Math.sin(view.pitch) + Math.cos(pitch) * Math.cos(view.pitch) * Math.cos(yaw - view.yaw);
+      const at = host.redresse ? host.redresse.monde({ yaw, pitch }) : { yaw, pitch };
+      const cos = Math.sin(at.pitch) * Math.sin(view.pitch) + Math.cos(at.pitch) * Math.cos(view.pitch) * Math.cos(at.yaw - view.yaw);
       if (cos <= 0.05) return null;
       return etat.psv.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch });
     }
@@ -571,8 +573,10 @@ const Largeur = {
       drag = { side, id: event.pointerId, x, x0: x, y0: y, rotation, double: Boolean(again), started: side === "gauche" || side === "droit", line: found === "droite" };
       if (side === "rotation") ghost = [locate(handles.gauche), ...line.points.filter(([o]) => o > handles.gauche && o < handles.droit).map(([, yaw, pitch]) => [yaw, pitch]), locate(handles.droit)];
       if (side === "profondeur") {  // point de la droite saisi et écart du pointeur à lui (gardés : la droite suit le pointeur sans saut)
+        const p = pointerPitch(x, y);
+        if (p === null) { drag = null; return; }
         drag.o = projectOffset(x, y, handles.gauche, handles.droit) ?? (handles.gauche + handles.droit) / 2;
-        drag.grab = pointerPitch(x, y) - locate(drag.o)[1];
+        drag.grab = p - locate(drag.o)[1];
       }
       if (touch && (side === "gauche" || side === "droit")) {  // au doigt : la poignée garde son décalage initial sous le doigt (pas de saut à la saisie)
         const foot = screenOf(...locate(handles[side]));
@@ -624,15 +628,17 @@ const Largeur = {
     }
 
     /** Élévation (rad) de la direction pointée dans la visionneuse. */
-    const pointerPitch = (x, y) => etat.psv.dataHelper.viewerCoordsToSphericalCoords({ x, y }).pitch;
+    const pointerPitch = (x, y) => etat.psv.dataHelper.viewerCoordsToSphericalCoords({ x, y })?.pitch ?? null;
 
     /** Distance de la droite (m) qui amène la poignée de profondeur sous le pointeur (x, y) : même élévation, modèle de sol plat autour de
      * l'élévation actuelle de la poignée (l'inclinaison de la photo décale l'élévation de la même quantité près de ce point ; la droite
      * étant recalculée à chaque mouvement, l'écart ne s'accumule pas). Les butées sont appliquées par Python. */
     function depthFromPointer(x, y) {
+      const p = pointerPitch(x, y);
+      if (p === null) return line.d;
       const o = drag.o, p0 = locate(o)[1], h = line.hauteur - groundAt(o);
       const dep0 = Math.atan2(h, Math.hypot(o, line.d));
-      const dep = dep0 + (p0 - (pointerPitch(x, y) - drag.grab));  // pointeur plus haut dans l'image : droite plus loin (dépression moindre)
+      const dep = dep0 + (p0 - (p - drag.grab));  // pointeur plus haut dans l'image : droite plus loin (dépression moindre)
       if (dep <= 0.01) return line.d_max;
       return Math.sqrt(Math.max((h / Math.tan(dep)) ** 2 - o * o, 0));
     }
@@ -781,9 +787,10 @@ const Largeur = {
 
     /** Ce que la loupe montre à chaque « render » (voir src/loupe.js) : le point visé de la poignée suivie, null (loupe cachée) si l'outil est inactif ou la poignée derrière la vue. */
     function loupeSource() {
+      if (!active || !usable() || !loupeSide) return null;
       const side = loupeSide, o = handles[side], other = side === "gauche" ? "droit" : "gauche";
-      const point = side ? screenOf(...locate(o)) : null;
-      if (!active || !usable() || !point) return null;
+      const point = screenOf(...locate(o));
+      if (!point) return null;
       const a = screenOf(...locate(o - 0.05)), b = screenOf(...locate(o + 0.05));  // échelle locale au sol : écart à l'écran de deux points de la droite à ±5 cm du bord
       const wrong = side === "gauche" ? o > 0 : o < 0;  // poignée passée de l'autre côté de la caméra
       return {
@@ -897,8 +904,11 @@ const Largeur = {
       map.on("touchmove", mapMove);
       map.on("mouseup", mapUp);
       map.on("touchend", mapUp);
+      map.on("touchcancel", mapUp);
       map.on("dblclick", mapDouble);
       window.addEventListener("mouseup", mapUp);
+      window.addEventListener("touchend", mapUp);
+      window.addEventListener("touchcancel", mapUp);
       map.getContainer().addEventListener("contextmenu", (event) => {
         const box = map.getContainer().getBoundingClientRect();
         blockMenu(event, mapLineNear({ x: event.clientX - box.left, y: event.clientY - box.top }));
@@ -1080,6 +1090,8 @@ const Largeur = {
       resetCalage();
       drag = null;
       ghost = null;
+      mapHover = false;
+      anchors = { gauche: null, droit: null };
       if (map) {
         map.dragPan.enable();
         map.getContainer().classList.remove("largeur-droite-survol");
@@ -1109,11 +1121,21 @@ const Largeur = {
       if (etat.photo.id !== photoId) {
         photoId = etat.photo.id;
         etat.app?.birdeye_request();
+        cancelAnimationFrame(frame);
+        frame = null;
         resetCalage();
         drag = null;
         ghost = null;
+        anchors = { gauche: null, droit: null };
         loupe.hide();
-        map?.dragPan.enable();
+        etat.psv?.container?.classList.remove("largeur-poignee", "largeur-glisse", "largeur-droite");
+        if (map) {
+          setMapHover(false);
+          map.dragPan.enable();
+          map.getCanvas().style.cursor = "";
+        } else {
+          mapHover = false;
+        }
         rotation = 0;
         depth = null;
           keep = false;

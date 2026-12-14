@@ -64,8 +64,10 @@ function rotation(a, angle) {
 /** Angles de la sphère -> vecteur de PSV, et retour (même convention que dataHelper : yaw dans [0, 2π[). */
 const toVector = ({ yaw, pitch }) => [-Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
 function toAngles([x, y, z]) {
-  const length = Math.hypot(x, y, z), i = Math.atan2(x, z);
-  return { yaw: i < 0 ? -i : TWO_PI - i, pitch: Math.PI / 2 - Math.acos(y / length) };
+  const length = Math.hypot(x, y, z);
+  if (!length) return { yaw: 0, pitch: 0 };
+  const i = Math.atan2(x, z), raw = i <= 0 ? -i : TWO_PI - i;
+  return { yaw: raw >= TWO_PI ? 0 : raw, pitch: Math.asin(Math.max(-1, Math.min(1, y / length))) };
 }
 
 /** Rotation de PSV (sphereCorrection : pan, tilt, roll, ordre YXZ de three.js) équivalente à la matrice m. */
@@ -175,6 +177,10 @@ const Redresse = {
      * que visuelle. */
     function onPicture(id) {
       if (id !== photoId) {
+        if (drag) {
+          drag = null;
+          bubble(null, "");
+        }
         if (photoId) {
           if (isIdentity(R)) views.delete(photoId);
           else views.set(photoId, { R, total });
@@ -200,13 +206,21 @@ const Redresse = {
 
     /** Bulle près du pointeur (event : clientX, clientY) ; texte vide : bulle cachée. */
     function bubble(event, label) {
+      if (!label) {
+        if (bubbleBox) {
+          bubbleBox.textContent = "";
+          bubbleBox.hidden = true;
+        }
+        return;
+      }
+      if (!event) return;
       const view = $("#vue").getBoundingClientRect();
       if (!bubbleBox) {
         bubbleBox = Object.assign(document.createElement("div"), { id: "redresse-bulle", className: "redresse-bulle" });
         $("#vue").append(bubbleBox);
       }
       bubbleBox.textContent = label;
-      bubbleBox.hidden = !label;
+      bubbleBox.hidden = false;
       bubbleBox.style.left = `${event.clientX - view.left + 24}px`;
       bubbleBox.style.top = `${event.clientY - view.top - 14}px`;
     }
