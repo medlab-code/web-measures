@@ -148,6 +148,32 @@ const Carte = (() => {
   const BUILDING_LAYERS = ["bati_surf", "building"], buildingMax = new Map();  // couche -> zoom maximal de son style
   const buildingZoom = (map, id) => map.setLayerZoomRange(id, map.getLayer(id).minzoom ?? 0,
     cadastreOn ? Math.min(buildingMax.get(id), CADASTRE_BATIMENTS_ZOOM) : buildingMax.get(id));
+  /** Préfixe un nom ou expression MapLibre `icon-image` / `*-pattern` par la clé du sprite. */
+  function prefixImage(key, image) {
+    if (typeof image === "string") {
+      const parts = image.split(/\{([^}]+)\}/).map((part, i) => (i % 2 ? ["to-string", ["get", part]] : part))
+        .filter((part) => part !== "");
+      if (!parts.length) return "";
+      if (parts.length === 1 && typeof parts[0] === "string") return `${key}:${image}`;
+      image = parts.length === 1 ? parts[0] : ["concat", ...parts];
+    } else if (Array.isArray(image) && image[0] === "step") {
+      return [...image.slice(0, 2), prefixImage(key, image[2]), ...image.slice(3).map((v, i) => (i % 2 ? prefixImage(key, v) : v))];
+    } else if (image?.stops) return { ...image, stops: image.stops.map(([z, v]) => [z, prefixImage(key, v)]) };
+    return ["let", "i", image,
+      ["case", ["==", ["to-string", ["var", "i"]], ""], "", ["concat", `${key}:`, ["to-string", ["var", "i"]]]]];
+  }
+
+  /** Ajoute le sprite s'il est absent (sans écraser les sprites déjà chargés ni dupliquer une URL) et rend sa clé. */
+  function ensureSprite(map, key, sprite) {
+    const spriteUrl = typeof sprite === "string" ? sprite : sprite?.[0]?.url;
+    if (!spriteUrl) return null;
+    // MapLibre refuse un sprite déjà présent (même identifiant ou même URL : « all the sprites' URLs must be unique »)
+    const existing = map.getSprite().find((s) => s.id === key || s.url === spriteUrl);
+    if (existing) return existing.id;
+    map.addSprite(key, spriteUrl);
+    return key;
+  }
+
   /** Ajoute (une fois) les couches d'un fond vectoriel, au-dessus des fonds en images et sous tout le reste ; shown() :
    * encore choisi à leur arrivée. */
   function loadVector(map, key, shown) {
@@ -155,12 +181,10 @@ const Carte = (() => {
     base.loading ??= (async () => {
       try {
         const def = VECTOR_BASES[key], style = await (await fetch(def.style)).json();
-        const spriteUrl = typeof style.sprite === "string" ? style.sprite : style.sprite[0].url;
-        // MapLibre refuse un sprite déjà présent (même identifiant ou même URL : « all the sprites' URLs must be unique »)
-        if (!map.getSprite().some((sprite) => sprite.id === key || sprite.url === spriteUrl)) map.addSprite(key, spriteUrl);
+        const spriteKey = ensureSprite(map, key, style.sprite) || key;
         // Pictogrammes nommés par le style mais absents de ses images (OpenFreeMap : bicycle_parking, gate…) : image vide
         map.on("styleimagemissing", ({ id }) => {
-          if (id.startsWith(`${key}:`) && !map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
+          if (id.startsWith(`${spriteKey}:`) && !map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
         });
         const sources = {};
         for (const [name, source] of Object.entries(style.sources)) {
@@ -171,21 +195,7 @@ const Carte = (() => {
             : { type: "vector", url: source.url, attribution: def.attribution });
           sources[name] = id;
         }
-        /** Nom d'image du style préfixé de la clé : nom, nom à jetons ("{class}_11") ou expression (sorties d'un step
-         * ou d'un interpolate sur le zoom traitées une à une : le zoom n'est permis qu'au sommet). */
-        const prefixed = (image) => {
-          if (typeof image === "string") {
-            const parts = image.split(/\{([^}]+)\}/).map((part, i) => (i % 2 ? ["to-string", ["get", part]] : part))
-              .filter((part) => part !== "");
-            if (!parts.length) return "";
-            if (parts.length === 1 && typeof parts[0] === "string") return `${key}:${image}`;
-            image = parts.length === 1 ? parts[0] : ["concat", ...parts];
-          } else if (Array.isArray(image) && image[0] === "step") {
-            return [...image.slice(0, 2), prefixed(image[2]), ...image.slice(3).map((v, i) => (i % 2 ? prefixed(v) : v))];
-          } else if (image?.stops) return { ...image, stops: image.stops.map(([z, v]) => [z, prefixed(v)]) };
-          return ["let", "i", image,
-            ["case", ["==", ["to-string", ["var", "i"]], ""], "", ["concat", `${key}:`, ["to-string", ["var", "i"]]]]];
-        };
+        const prefixed = (image) => prefixImage(spriteKey, image);
         for (const layer of style.layers) {
           if (layer.type !== "background" && !sources[layer.source]) continue;
           if (PLAN_PARCELS.includes(layer["source-layer"])) continue;
@@ -239,7 +249,7 @@ const Carte = (() => {
         const style = await (await fetch(NAMES_STYLE)).json();
         const { tiles, scheme } = Object.values(style.sources)[0];
         map.setGlyphs(style.glyphs);
-        map.setSprite(style.sprite);
+        const spriteKey = ensureSprite(map, "noms", style.sprite);
         map.addSource("noms", { type: "vector", tiles, scheme, minzoom: 0, maxzoom: 18, attribution: ATTRIBUTION_IGN });
         for (const layer of style.layers) {
           if (layer.type !== "symbol" || !NAMES_LAYERS.includes(layer["source-layer"])) continue;
@@ -253,6 +263,9 @@ const Carte = (() => {
             layout: {
               ...layer.layout, visibility: namesShown ? "visible" : "none",
               ...(layer.layout?.["text-size"] != null && { "text-size": scaledSize(layer.layout["text-size"]) }),
+              ...(spriteKey && layer.layout?.["icon-image"] != null && {
+                "icon-image": prefixImage(spriteKey, layer.layout["icon-image"]),
+              }),
             },
           }, "grille");
           namesIds.push(id);
