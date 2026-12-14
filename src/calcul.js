@@ -108,7 +108,8 @@ const Calcul = (() => {
   const IDLE_MS = 30000;
 
   let workersOk = typeof Worker === "function";  // faux : Web Worker interdit ou chargement du Worker impossible
-  const pool = [];  // { worker, current : n° de la demande en cours ou null, answered, timer }
+  let everAnswered = false;  // vrai dès qu'un Worker a répondu au moins une fois (les suivants tolèrent un incident transitoire)
+  const pool = [];  // { worker, current : n° de la demande en cours ou null, timer }
   const waiting = new Map();  // n° de requête -> { resolve, reject }
   let nextId = 1;
   // File d'attente commune (FIFO) : une demande à la fois par Worker. Celles qui attendent encore ici peuvent être
@@ -138,16 +139,19 @@ const Calcul = (() => {
 
   function spawn() {
     const worker = new Worker(new URL(`src/worker-calcul.js${versionSuffix()}`, document.baseURI), { type: "module" });
-    const slot = { worker, current: null, answered: false, timer: 0 };
+    const slot = { worker, current: null, timer: 0 };
     // Chargement raté ou Worker arrêté (mémoire…) : sa demande en cours échoue au lieu d'attendre indéfiniment, et il est
-    // remplacé à la demande suivante ; s'il n'a jamais répondu, c'est le chargement qui est en cause : plus de Workers
+    // remplacé à la demande suivante ; si aucun Worker n'a encore répondu, le chargement initial est en cause : plus de Workers
     const fail = (error) => {
       console.error("Worker de calcul :", error);
       drop(slot, error);
-      if (!slot.answered) {
+      if (!everAnswered) {
         workersOk = false;
         rejectAll(new Error(String(error)));
-        for (const other of pool.splice(0)) other.worker.terminate();
+        for (const other of pool.splice(0)) {
+          clearTimeout(other.timer);
+          other.worker.terminate();
+        }
         document.dispatchEvent(new Event("calcul-worker"));
       }
       pump();
@@ -159,7 +163,7 @@ const Calcul = (() => {
         fail(error);
         return;
       }
-      slot.answered = true;
+      everAnswered = true;
       const request = waiting.get(id);
       waiting.delete(id);
       slot.current = null;
