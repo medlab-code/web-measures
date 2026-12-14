@@ -327,6 +327,7 @@ const Fiche = (() => {
    * de la fiche, puis « Valider le cadrage » lance la fiche (go) ; « Annuler » ou Échap y renoncent. */
   let cadrageMsg = null;  // consigne de cadrage tenue affichée (effacée à la fin du cadrage, si elle est encore là)
   function reframeFiche(frame, go) {
+    if (!frame) return;
     const bar = Object.assign(document.createElement("div"), { className: "cadre-boutons" });
     const button = (text, cls, action) => {
       const b = Object.assign(document.createElement("button"), { type: "button", textContent: text, className: cls });

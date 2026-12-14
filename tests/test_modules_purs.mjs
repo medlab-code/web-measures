@@ -791,3 +791,17 @@ test("dessus-terrain.js : gardes sur listes vides, direction nulle et horizon d'
   const u = uncertainty([0, 3], [1, 3], pose, 0.02);
   assert.ok(Number.isFinite(u) && u >= 0);
 });
+
+test("couche.js : géométries aux coordonnées vides ignorées sans erreur", () => {
+  const geo = JSON.stringify({
+    type: "FeatureCollection",
+    features: [
+      { type: "Feature", properties: { nom: "vide" }, geometry: { type: "LineString", coordinates: [] } },
+      { type: "Feature", properties: { nom: "vide2" }, geometry: { type: "Polygon", coordinates: [[]] } },
+      { type: "Feature", properties: { nom: "ok" }, geometry: { type: "Point", coordinates: [5.0, 47.3] } },
+    ],
+  });
+  const res = Couche.read(geo);
+  assert.equal(res.features.length, 1);
+  assert.equal(res.features[0].properties.nom, "ok");
+});

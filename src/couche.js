@@ -87,7 +87,8 @@ const Couche = (() => {
   function read(text) {
     const data = JSON.parse(text);
     const all = data.type === "FeatureCollection" ? data.features || [] : data.type === "Feature" ? [data] : [];
-    const features = all.filter((f) => f?.geometry?.coordinates && f.geometry.type !== "GeometryCollection");
+    const hasCoords = (c) => Array.isArray(c) && (typeof c[0] === "number" ? c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]) : c.some(hasCoords));
+    const features = all.filter((f) => f?.geometry?.type !== "GeometryCollection" && hasCoords(f?.geometry?.coordinates));
     if (!features.length) throw new ErreurClaire("aucun objet avec une géométrie");
     const firstOf = (c) => (typeof c[0] === "number" ? c : firstOf(c[0]));
     const first = firstOf(features[0].geometry.coordinates);
@@ -170,7 +171,11 @@ const Couche = (() => {
       legend.push({ cle: "tous", couleur: SINGLE, texte: "tous les objets" });
     } else if (values.length && numbers.every(Number.isFinite) && distinct.length >= NUMERIC_MIN) {
       // dégradé : mélange des couleurs du minimum et du maximum, pondéré par la valeur
-      const min = Math.min(...numbers), max = Math.max(...numbers);
+      let min = Infinity, max = -Infinity;
+      for (const x of numbers) {
+        if (x < min) min = x;
+        if (x > max) max = x;
+      }
       const [low, high] = [
         hexColor(Object.hasOwn(safeCustom, "min") ? safeCustom.min : null, RAMP[0]),
         hexColor(Object.hasOwn(safeCustom, "max") ? safeCustom.max : null, RAMP[1]),

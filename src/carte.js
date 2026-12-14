@@ -463,7 +463,8 @@ const Carte = (() => {
         })
         .catch((error) => {
           console.warn(`Limites administratives (${key}) :`, error);
-          entry.boxes.splice(entry.boxes.indexOf(box), 1);  // à redemander
+          const idx = entry.boxes.indexOf(box);
+          if (idx >= 0) entry.boxes.splice(idx, 1);  // à redemander
         });
     }
     all();  // entités déjà connues tout de suite (changement de zoom)
@@ -1022,7 +1023,7 @@ const Carte = (() => {
   /** Curseurs glissés le long de la droite de coupe : liste (celle des curseurs posés, vidée d'abord), classe CSS ajoutée à
    * « bord-curseur », nom pour l'accessibilité et l'infobulle. */
   function curseursTravers(map, spec, list, extraClass, nom) {
-    for (const marker of list.splice(0)) marker.remove();
+    for (const cleanup of list.splice(0)) cleanup();
     if (!spec) return;
     const [o, p] = spec.repere, k = 111320, c = Math.cos(o[1] * Math.PI / 180);
     const [ux, uy] = [(p[0] - o[0]) * c * k, (p[1] - o[1]) * k], norm2 = ux * ux + uy * uy;
@@ -1039,7 +1040,14 @@ const Carte = (() => {
       element.title = `Glisser ${nom === "Bord" ? "le bord" : "l'accotement"} ${side} le long de la droite de coupe`;
       const marker = new maplibregl.Marker({ element, rotation: bearing + 90, rotationAlignment: "map", pitchAlignment: "map" })
         .setLngLat(at(spec.x[side])).addTo(map);
-      let drag = null, readout = null;
+      let drag = null, readout = null, wheel = null, accumulated = 0;
+      const cancelWheel = () => {
+        if (!wheel) return;
+        clearTimeout(wheel.timer);
+        wheel.readout?.remove();
+        wheel = null;
+        accumulated = 0;
+      };
       const point = (event) => {
         const box = map.getCanvasContainer().getBoundingClientRect();
         return map.unproject([event.clientX - box.left, event.clientY - box.top]);
@@ -1047,6 +1055,7 @@ const Carte = (() => {
       for (const type of ["mousedown", "touchstart", "dblclick", "click"]) element.addEventListener(type, (event) => event.stopPropagation());
       element.addEventListener("pointerdown", (event) => {
         if (event.button) return;
+        cancelWheel();
         event.preventDefault();
         event.stopPropagation();
         try { element.setPointerCapture(event.pointerId); } catch { /* pointeur synthétique (essais) : sans capture */ }
@@ -1078,7 +1087,6 @@ const Carte = (() => {
       // (vers le bas : à droite du profil, vers le haut : à gauche, quelle que soit l'orientation de la carte), 1 cm par cran,
       // 10 cm avec Maj. Un cran de souris (100 px, ou 3 lignes) = un pas ; le pavé tactile s'accumule (un pas par 100 px).
       // mêmes limites qu'au glissement ; le repère en mètres reste affiché ; un seul recalcul (deplace) 300 ms après le dernier cran
-      let wheel = null, accumulated = 0;
       element.addEventListener("wheel", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -1104,7 +1112,13 @@ const Carte = (() => {
           if (done.x !== spec.x[side] && element.isConnected) spec.deplace(side, done.x);
         }, 300);
       }, { passive: false });
-      list.push(marker);
+      list.push(() => {
+        cancelWheel();
+        readout?.remove();
+        readout = null;
+        drag = null;
+        marker.remove();
+      });
     }
   }
 

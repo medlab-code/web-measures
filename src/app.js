@@ -837,7 +837,11 @@ import { pourUtilisateur } from "./erreurs.js";
     if (modal) dialog.showModal();
     else {
       dialog.show();
-      const onEscape = (event) => { if (event.key === "Escape") { event.preventDefault(); dialog.close(); } };
+      const onEscape = (event) => {
+        if (event.key !== "Escape" || [...document.querySelectorAll("dialog[open]")].some((d) => d !== dialog)) return;
+        event.preventDefault();
+        dialog.close();
+      };
       document.addEventListener("keydown", onEscape);
       etat.escapeProfil = onEscape;  // la carte détachée (choix.js) y transmet aussi la touche Échap pressée dans sa fenêtre
       dialog.addEventListener("close", () => {

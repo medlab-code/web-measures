@@ -445,10 +445,18 @@ const Objets = {
       $("#couche-modele").disabled = Boolean(host.fieldsError(host.overlayFields()));
       showOverlayStyle();
       if (fit) {
-        const xs = [], ys = [];
-        (function walk(c) { if (typeof c[0] === "number") { xs.push(c[0]); ys.push(c[1]); } else c.forEach(walk); })(
-          read.features.map((f) => f.geometry.coordinates));
-        map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: 30, maxZoom: 17 });
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        (function walk(c) {
+          if (typeof c[0] === "number") {
+            if (c[0] < minX) minX = c[0];
+            if (c[0] > maxX) maxX = c[0];
+            if (c[1] < minY) minY = c[1];
+            if (c[1] > maxY) maxY = c[1];
+          } else if (Array.isArray(c)) {
+            for (const sub of c) walk(sub);
+          }
+        })(read.features.map((f) => f.geometry.coordinates));
+        if (minX <= maxX) map.fitBounds([[minX, minY], [maxX, maxY]], { padding: 30, maxZoom: 17 });
       }
       proposeRecaledPhoto();
       return n;
